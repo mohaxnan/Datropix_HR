@@ -43,6 +43,8 @@ function defaults(): SettingView[] {
     row('leave.balance_year_start', 'LEAVE', 'STRING', '01-01'),
     row('leave.annual_year_end', 'LEAVE', 'STRING', 'CARRY_UP_TO'),
     row('leave.annual_availability', 'LEAVE', 'STRING', 'ACCRUED'),
+    row('leave.request_max_past_days', 'LEAVE', 'INTEGER', -1),
+    row('leave.request_max_future_days', 'LEAVE', 'INTEGER', -1),
     row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
@@ -109,6 +111,8 @@ const EOS_RULES: Schemas['EosRules'] = {
   } as Schemas['EosRules']['awards'],
 };
 
+const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_future_days']);
+
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers(): RequestHandler[] {
   let settings = defaults();
@@ -116,6 +120,15 @@ export function createSettingsHandlers(): RequestHandler[] {
     http.get('*/v1/tenancy/settings', () => HttpResponse.json({ settings })),
     http.patch('*/v1/tenancy/settings', async ({ request }) => {
       const { changes } = (await request.json()) as { changes: Array<{ key: string; value?: unknown }> };
+      // The range checks the screens rely on (tenancy `int_in`): the leave request window, -1 (no limit) to 3650.
+      const problems = changes.flatMap((change, index) => {
+        if (!WINDOW_KEYS.has(change.key) || change.value === null || change.value === undefined) return [];
+        if (typeof change.value !== 'number' || !Number.isInteger(change.value)) return [{ field: `changes[${index}].value`, code: 'INVALID_VALUE' }];
+        return change.value < -1 || change.value > 3650 ? [{ field: `changes[${index}].value`, code: 'OUT_OF_RANGE' }] : [];
+      });
+      if (problems.length > 0) {
+        return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details: problems } }, { status: 400 });
+      }
       settings = settings.map((s) => {
         const change = changes.find((c) => c.key === s.key);
         if (!change) return s;

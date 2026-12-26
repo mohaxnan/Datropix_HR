@@ -24,6 +24,11 @@
   LESSONS: openapi.yaml is hand-written and must match utoipa's structure (normalizer drops descriptions/examples, keeps
   patterns/required/formats); lint can be run with node by importing `contracts/tools/src/lint.mjs` + `yaml` by file URL.
   A new crate dependency needs a hand edit of `backend/Cargo.lock` (CI runs `--locked`).
+- 2026-12-26 IN REVIEW T-0093 PART 3 PR #707 (branch task/T-0093-p3, agent worktree, migration 0088, claude-db sign-off
+  pending; stripped hash `73d1263f4398f58a...`): invites (create grant <= own / list / resend / revoke, 48 h, kind
+  MEMBER) delivered by Keycloak execute-actions-email; `POST /v1/auth/invite` + callback accept through
+  `auth_invite_accept`; membership deactivate / reactivate (+ door `auth_revoke_membership_sessions`). Issues filed:
+  invite-redirect-uri-realm (devops), invite-role-scopes (db), invite-audit-labels (web). Part 2 still not started.
 - 2026-12-26 IN REVIEW T-0254 S1 server PR #700 (branch task/T-0254-s1, agent worktree, migration 0087, claude-db sign-off
   pending; stripped hash `c22634a51ced6338...`): settings `leave.request_max_past_days` / `leave.request_max_future_days`
   (-1 = no limit default, 0-3650) via `tenancy::settings::leave_request_window`; leave type version columns
@@ -1403,6 +1408,13 @@
   A final (insert-only) line must not be written while a PENDING request of that period is open. utoipa internally
   tagged enum (`serde(tag = "kind")`) = oneOf of objects with `kind: {type: string, enum: [X]}`; my hand-written guess
   passed the drift check. Python edits on Windows: never pipe non-ASCII through stdout (cp1252) — it emptied a PR body.
+- 2026-12-26 T-0093 part 3 (PR #707, migration 0088): invites reuse the Keycloak Admin client (find-or-create by
+  exact e-mail, execute-actions-email; same answer for new/existing addresses). The accept door writes scope SELF, so
+  `owner` is not invitable and grant <= own is checked at scope ALL. A deactivate must end the member's sessions in
+  the SAME tenant tx (new door), else a reactivate revives old sessions. Hand-written YAML: quote any plain-scalar
+  description that contains ": " (js-yaml refuses it); run the generator + `lintContract` with node by file-URL
+  import from another worktree's node_modules (`dist/index.mjs`, `yaml/dist/index.js`). A PR in CONFLICTING state
+  gets NO pull_request CI at all: merge main first.
 - 2026-12-26 T-0252 S4 (PR #674): list-only fields on a shared struct break any test that compares the list with the
   batched path; strip them in the test (or keep the batch untouched). A breakdown that must "add up" should be derived
   from the same `year_ends_of` call as the available figure, then the identity is algebra, not luck.

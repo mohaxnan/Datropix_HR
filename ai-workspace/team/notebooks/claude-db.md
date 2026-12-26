@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0087)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0088)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0088 (#707, T-0093 part 3 invite kind + membership session door, stripped hash 73d1263f), APPROVE, no blocker; d707-1..4; record PR on `records/db-pr707`. Issue invite-role-scopes = follow-up with T-0264.
+  Lesson: a definer door that any app_user can call is safe when its only effect is one the caller's state already implies (here: ending sessions of an already inactive membership in the same tenant); check both joined tables carry the tenant filter.
 - 2026-12-26: SQL sign-off of 0087 (#700, T-0254 S1 leave request date window, stripped hash c22634a5), APPROVE, no blocker; d700-1..3; record PR on `records/db-pr700`.
   Lesson: on a versioned table a new column needs only a column INSERT grant, but check the code copies it into the next version (omit = as before), or a later version silently resets it to NULL.
 - 2026-12-26: SQL sign-off of 0086 (#689, T-0249 S1 business units + grades, stripped hash fe291881), APPROVE, no blocker; d689-1..5; record PR on `records/db-pr689`.

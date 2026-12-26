@@ -216,7 +216,7 @@ WHERE tenant_id = :'tenant'::uuid;
 -- T-0200 employee file (migration 0046): a location, a row per employee in each part, a waiting change each.
 INSERT INTO work_locations (tenant_id, code, name_ar, name_en, city)
 VALUES (:'tenant'::uuid, 'HQ', 'موقع تجريبي', 'Synthetic location', 'Riyadh');
--- T-0249 S2 (migration 0088): an area managed by the first employee, the location under it in its own time zone.
+-- T-0249 S2 (migration 0089): an area managed by the first employee, the location under it in its own time zone.
 INSERT INTO areas (tenant_id, code, name_ar, name_en, country, manager_employee_id)
 SELECT tenant_id, 'CENTRAL', 'المنطقة الوسطى', 'Central area', 'SAU', id
 FROM employees WHERE tenant_id = :'tenant'::uuid ORDER BY employee_code LIMIT 1;

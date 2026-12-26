@@ -290,3 +290,8 @@
   IN_USE says "switch it off" for an off value, field-level VALUE_INACTIVE names both fields, switch-off pressable before
   the waiting count arrives, live regions mounted with text again, ladder direction unstated, gendered copy again).
   Lesson: when a warning is there to stop an action, the action must wait until the warning is known.
+- 2026-12-26 one-round review of PR #708 (T-0254 S1 screen, request date window, claude-web) @ fbeca859 → **APPROVE (UX)**,
+  comment 8082692405; records branch `records/ux-pr708`. 13 → T-0116 u708-1..13 (reason said twice because the permission label
+  already ends "with a reason", the past-only tail shown under the future key, «موقع العمل» drift, a server-asked reason box with
+  no "why", the appearing warning neither announced nor described-by, three names for one right, gendered copy again).
+  Lesson: when a sentence quotes a permission label, read the label too: labels that end in a condition make the sentence repeat it.

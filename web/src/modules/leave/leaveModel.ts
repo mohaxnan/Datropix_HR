@@ -23,6 +23,7 @@ import {
   PRIVATE_LEAVE_CODE,
   type RequestableLeaveType,
 } from './leaveTypes';
+import { type StartWindow, type WindowRule, windowRuleError, windowRuleOf, windowRuleValue, windowSentence } from './requestWindowModel';
 
 /** Form errors: field → i18n key (`leave:…`). */
 export type Errors<F extends string> = Partial<Record<F, string>>;
@@ -190,9 +191,12 @@ export function typesForEmployee(types: readonly LeaveType[], gender: string | n
 
 /**
  * A type the request form can offer: the full listing (HR on behalf) or the caller's own `requestable_types` joined
- * with the listing where it is readable (T-0248 S4). Only the code, names and day count are sure.
+ * with the listing where it is readable (T-0248 S4). Only the code, names and day count are sure. The allowed start
+ * dates (T-0254 S1) come only with the caller's own list.
  */
-export type OfferedType = Pick<LeaveType, 'code' | 'name_ar' | 'name_en' | 'day_count'> & Partial<LeaveType>;
+export type OfferedType = Pick<LeaveType, 'code' | 'name_ar' | 'name_en' | 'day_count'> &
+  Partial<LeaveType> &
+  Partial<Pick<RequestableLeaveType, 'earliest_start_date' | 'latest_start_date'>>;
 
 /**
  * The types the employee may ask for himself: the server's `requestable_types` (in force, enabled, not HR-only, open
@@ -262,15 +266,21 @@ export function lawLineParts(
 
 /**
  * The words for a refusal on a request field: the server's key, made exact with the type's own numbers where the
- * message can say them (window, notice, yearly limit), and said to the employee himself where it reads otherwise.
+ * message can say them (window, notice, yearly limit, the allowed start dates of T-0254), and said to the employee
+ * himself where it reads otherwise. `from` / `to` are civil dates for the screen to format.
  */
 export function refusalMessage(
   field: string,
   key: string,
   type: Pick<OfferedType, 'event_window_days' | 'min_notice_days' | 'max_days_per_year'> | undefined,
   mine: boolean,
-): { key: string; n?: number; days?: number } {
+  window?: StartWindow,
+): { key: string; n?: number; days?: number; from?: string; to?: string } {
   const code = key.replace(/^leave:error\./, '');
+  if (code === 'BEFORE_REQUEST_WINDOW' || code === 'AFTER_REQUEST_WINDOW') {
+    const range = window ? windowSentence(window) : null;
+    return range ? { key: `leave:error.REQUEST_WINDOW_${range.form}`, from: range.from, to: range.to } : { key };
+  }
   if (field === 'event_date' && code === 'OUT_OF_RANGE') return { key: 'leave:error.EVENT_OUT_OF_RANGE' };
   if (code === 'NOT_ELIGIBLE' && mine) return { key: 'leave:error.NOT_ELIGIBLE_MINE' };
   if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', n: type.event_window_days };
@@ -342,11 +352,13 @@ export function validateLeaveForm(values: LeaveFormValues, eventRule: EventRule 
   return errors;
 }
 
+/** `windowReason`: why the start lies outside the request window (T-0254 S1); sent only when given. */
 export function toLeaveRequestInput(
   values: LeaveFormValues,
   employeeId?: string | null,
   paperIds: readonly string[] = [],
   eventRule: EventRule = 'NONE',
+  windowReason: string | null = null,
 ): LeaveRequestInput {
   const range = formRange(values)!;
   const note = values.note.trim();
@@ -359,6 +371,7 @@ export function toLeaveRequestInput(
     ...(event ? { event_date: event } : {}),
     ...(employeeId ? { employee_id: employeeId } : {}),
     ...(paperIds.length > 0 ? { paper_file_ids: [...paperIds] } : {}),
+    ...(windowReason?.trim() ? { outside_window_reason: windowReason.trim() } : {}),
   };
 }
 
@@ -446,6 +459,9 @@ export const KNOWN_CODES: ReadonlySet<string> = new Set([
   'HR_ONLY',
   'NOTICE_TOO_SHORT',
   'ABOVE_YEARLY_LIMIT',
+  // T-0254 S1: the start date outside the type's request window.
+  'BEFORE_REQUEST_WINDOW',
+  'AFTER_REQUEST_WINDOW',
 ]);
 
 // --- balance adjustment --------------------------------------------------------------------------
@@ -562,6 +578,9 @@ export interface TypeVersionValues {
   self_service: boolean;
   private: boolean;
   max_days_per_year: string;
+  /** T-0254 S1: the type's own request window, kept from the version before unless changed. */
+  request_max_past_days: WindowRule;
+  request_max_future_days: WindowRule;
 }
 
 export type TypeVersionField = Exclude<
@@ -596,6 +615,8 @@ export function typeToVersionValues(type: LeaveType, today: string): TypeVersion
     self_service: type.self_service ?? true,
     private: type.private ?? false,
     max_days_per_year: text(type.max_days_per_year),
+    request_max_past_days: windowRuleOf(type.request_max_past_days),
+    request_max_future_days: windowRuleOf(type.request_max_future_days),
   };
 }
 
@@ -628,6 +649,10 @@ export function validateTypeVersion(values: TypeVersionValues): Errors<TypeVersi
   }
   const yearly = optionalInt(values.max_days_per_year);
   if (yearly !== null && (Number.isNaN(yearly) || yearly < 1 || yearly > 366)) errors.max_days_per_year = 'leave:types.dayRange';
+  for (const field of ['request_max_past_days', 'request_max_future_days'] as const) {
+    const problem = windowRuleError(values[field]);
+    if (problem) errors[field] = problem;
+  }
   const service = optionalInt(values.min_service_days);
   if (service === null) errors.min_service_days = REQUIRED;
   else if (Number.isNaN(service)) errors.min_service_days = 'leave:types.wholeNumber';
@@ -662,5 +687,8 @@ export function toTypeVersionInput(values: TypeVersionValues): LeaveTypeVersionI
     self_service: values.self_service,
     private: values.private,
     max_days_per_year: optionalInt(values.max_days_per_year),
+    // Always said: the values of the version before are kept by sending them again.
+    request_max_past_days: windowRuleValue(values.request_max_past_days),
+    request_max_future_days: windowRuleValue(values.request_max_future_days),
   };
 }

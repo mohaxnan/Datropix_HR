@@ -668,7 +668,7 @@ pub async fn ensure_can_grant(
 }
 
 /// [`ensure_can_grant`] with the reason of a refusal (`None` = allowed).
-async fn grant_denial(
+pub(crate) async fn grant_denial(
     tx: &mut TenantTx,
     principal: &Principal,
     role: &RoleRef,

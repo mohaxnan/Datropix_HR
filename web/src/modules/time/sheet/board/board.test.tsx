@@ -98,6 +98,26 @@ describe('the board', () => {
     expect(await screen.findByText('Nothing waits for a decision in these days')).toBeInTheDocument();
   });
 
+  it('keeps the people of one work location, and the counts follow (T-0254 board add-on)', async () => {
+    const setup = setUp();
+    setup.sheet.placeOf = (id) => setup.people.job.places.get(id) ?? null;
+    // Employees 1 and 4 work at two different places, employee 2 has none on his record.
+    [1, 2, 4].forEach((i) => setup.drop(i, DAYS[2]!));
+    const { user } = await openBoard(setup);
+    const kinds = screen.getByRole('group', { name: 'Kinds of issues' });
+    expect(within(kinds).getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
+    const place = screen.getByLabelText('Place of work');
+    // A closed place stays in the list: people may still carry it.
+    expect(within(place).getByRole('option', { name: 'Example warehouse (closed)' })).toBeInTheDocument();
+    await user.selectOptions(place, 'Head office');
+    await waitFor(() => expect(within(list()).getAllByRole('listitem')).toHaveLength(1));
+    expect(within(list()).getByText(setup.name(4))).toBeInTheDocument();
+    expect(within(kinds).getByRole('button', { name: 'All (1)' })).toBeInTheDocument();
+    await user.selectOptions(place, 'Jeddah branch');
+    await waitFor(() => expect(within(list()).getByText(setup.name(1))).toBeInTheDocument());
+    expect(within(list()).getAllByRole('listitem')).toHaveLength(1);
+  });
+
   it('u695-1: says how many chosen issues an action leaves as they are', async () => {
     const setup = setUp();
     setup.drop(1, DAYS[2]!);

@@ -219,7 +219,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
     },
     // T-0117 people tables: every fixture creates its own parents first (CTE), so with B's id (or no
     // tenant context) the FIRST insert is already refused by RLS.
-    // T-0249 S2 (0088): the company's own areas.
+    // T-0249 S2 (0089): the company's own areas.
     TenantTable {
         name: "public.areas",
         insert: with_params!(
@@ -2543,7 +2543,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{GRADE}', $1::uuid, $3 \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
     },
-    // T-0249 S2 (0088): an area's manager; a work location's area.
+    // T-0249 S2 (0089): an area's manager; a work location's area.
     FkProbe {
         constraint: "public.areas.areas_manager_fk",
         target: FkTarget::Employee,

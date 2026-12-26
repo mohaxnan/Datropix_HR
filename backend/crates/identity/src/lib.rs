@@ -13,9 +13,11 @@
 //! login round trip ([`Identity::start`], [`Identity::callback`]). Every database access goes
 //! through the T-0091 SECURITY DEFINER doors ([`store`]).
 //!
-//! Card T-0093 is delivered in parts: part 1 (this) = login, session, switch, step-up, re-auth,
-//! logout, CSRF/Origin. Part 2 = back-channel logout endpoint + event-feed worker job. Part 3 =
-//! invites + provisioning client + membership deactivate.
+//! Card T-0093 is delivered in parts: part 1 = login, session, switch, step-up, re-auth, logout,
+//! CSRF/Origin. Part 2 = back-channel logout endpoint + event-feed worker job. Part 3 = invites
+//! (send, list, resend, revoke, accept through the accept door) + the Keycloak provisioning client
+//! ([`keycloak::Keycloak::invitee`], [`keycloak::Keycloak::send_actions_email`]); membership
+//! deactivate lives with the memberships in the `access` crate (`access::users`).
 
 pub mod config;
 pub mod crypto;
@@ -28,8 +30,10 @@ pub mod testing;
 
 pub use config::{ClientCredentials, ClientKinds, ConfigProblem, IdentityConfig, Secret};
 pub use service::{
-    CallbackInput, CurrentSession, Identity, LoginStart, MembershipView, Outcome, Purpose,
-    RequestInfo, SessionView, SignedIn,
+    CallbackInput, CurrentSession, INVITE_ACCEPT, INVITE_CREATE, INVITE_LIFETIME, INVITE_RESEND,
+    INVITE_REVOKE, Identity, InviteCreateInput, InviteKind, InvitePage, InviteStart, InviteState,
+    InviteView, LoginStart, MAX_INVITE_ROLES, MembershipView, Outcome, Purpose, RequestInfo,
+    SessionView, SignedIn, normalized_email,
 };
 
 /// The session cookie (AC-S3: `__Host-` prefix, `Secure; HttpOnly; SameSite=Lax; Path=/`, no

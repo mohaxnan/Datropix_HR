@@ -13,8 +13,10 @@ import {
   DATE_KEYS,
   ATTENDANCE_SOURCE_KEY,
   MONTH_DAY_KEYS,
+  NO_LIMIT,
   OVERTIME_DAY_KEY,
   RAMADAN_KEY,
+  REQUEST_WINDOW_KEYS,
   SHORT_ABSENCE_LIMIT_KEY,
   type SettingView,
   i18nKeyOf,
@@ -39,6 +41,12 @@ const AttendanceSourceHelp = lazy(() => import('@/modules/payroll/AttendanceSour
 /** A setting value as words, in the active language (for "Default: …" and read-only values). */
 export function formatSettingValue(t: Translate, key: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return t('settings.value.none');
+  if (REQUEST_WINDOW_KEYS.has(key) && typeof value === 'number') {
+    const side = key.endsWith('past_days') ? 'past' : 'future';
+    if (value < 0) return t('settings.value.request_window.none');
+    if (value === 0) return t(`settings.value.request_window.${side}_today`);
+    return t(`settings.value.request_window.${side}`, { count: value });
+  }
   const choice = CHOICES[key];
   if (choice && (typeof value === 'string' || typeof value === 'number')) {
     return t(`settings.value.${choice.i18n}.${value}`, { defaultValue: String(value) });
@@ -131,7 +139,12 @@ export function SettingControl({
   const invalid = errorCode ? true : undefined;
   const common = { id, 'aria-describedby': describedBy, 'aria-invalid': invalid, disabled: busy };
   const radioLike = (CHOICES[setting.key]?.values.length ?? 0) > 1 && !CHOICES[setting.key]?.list;
-  const groupLike = radioLike || setting.key === 'work.weekend_days' || setting.key === RAMADAN_KEY || MONTH_DAY_KEYS.has(setting.key);
+  const groupLike =
+    radioLike ||
+    setting.key === 'work.weekend_days' ||
+    setting.key === RAMADAN_KEY ||
+    MONTH_DAY_KEYS.has(setting.key) ||
+    REQUEST_WINDOW_KEYS.has(setting.key);
 
   const control = renderControl();
 
@@ -253,6 +266,46 @@ export function SettingControl({
         <p id={id} className="text-sm">
           {formatSettingValue(t, setting.key, value)}
         </p>
+      );
+    }
+    if (REQUEST_WINDOW_KEYS.has(setting.key)) {
+      // "No limit" (-1) or a number of days; choosing a number starts from the saved one, else empty to type.
+      const limited = value !== NO_LIMIT;
+      const saved = typeof setting.value === 'number' && setting.value >= 0 ? setting.value : '';
+      return (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            <label className="inline-flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input type="radio" name={id} checked={!limited} disabled={busy} onChange={() => onChange(NO_LIMIT)} className="size-4 accent-primary" />
+              {t('settings.value.request_window.none')}
+            </label>
+            <label className="inline-flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input type="radio" name={id} checked={limited} disabled={busy} onChange={() => onChange(saved)} className="size-4 accent-primary" />
+              {t('settings.value.request_window.limited')}
+            </label>
+          </div>
+          {limited ? (
+            <div className="flex flex-col gap-1.5">
+              <label htmlFor={`${id}-days`} className="text-sm">
+                {t('settings.value.request_window.days')}
+              </label>
+              <Input
+                id={`${id}-days`}
+                aria-describedby={describedBy}
+                aria-invalid={invalid}
+                disabled={busy}
+                type="text"
+                inputMode="numeric"
+                dir="ltr"
+                autoComplete="off"
+                value={value === null || value === undefined ? '' : String(value)}
+                onChange={(event) => onChange(integerInput(event.target.value))}
+                className="max-w-40 tabular-nums"
+              />
+              {typeof value === 'number' ? <p className="text-sm">{formatSettingValue(t, setting.key, value)}</p> : null}
+            </div>
+          ) : null}
+        </div>
       );
     }
     const choice = CHOICES[setting.key];

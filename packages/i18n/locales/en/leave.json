@@ -232,7 +232,12 @@
     "ABOVE_YEARLY_LIMIT": "The days exceed the yearly limit of this type (pending and approved requests together).",
     "ABOVE_YEARLY_LIMIT_n": "The days exceed the yearly limit of this type: {{days}} a year, pending and approved requests together.",
     "NOT_ELIGIBLE_MINE": "This type is not available to you.",
-    "EVENT_OUT_OF_RANGE": "The event date is more than a year after the start of the leave."
+    "EVENT_OUT_OF_RANGE": "The event date is more than a year after the start of the leave.",
+    "BEFORE_REQUEST_WINDOW": "The start date is earlier than this type allows.",
+    "AFTER_REQUEST_WINDOW": "The start date is later than this type allows.",
+    "REQUEST_WINDOW_between": "This start date is not allowed: it must be from {{from}} to {{to}}.",
+    "REQUEST_WINDOW_from": "This start date is not allowed: it must be {{from}} or later.",
+    "REQUEST_WINDOW_until": "This start date is not allowed: it must be {{to}} or earlier."
   },
   "adjust": {
     "title": "Adjust balance of {{name}}",
@@ -796,6 +801,30 @@
       "lawHint": "Anything that gives less than the labour law for his service on this date is not offered.",
       "belowLaw": "below the law for his service",
       "none": "No entitlements are offered. Add them under “Annual leave entitlements” in the leave settings."
+    }
+  },
+  "window": {
+    "between": "The leave may start from {{from}} to {{to}}.",
+    "from": "The leave may start on {{from}} or later.",
+    "until": "The leave may start up to {{to}}.",
+    "today": "(by the type's rules in force today)",
+    "outsideMayPass": "The start date is outside the dates this type allows. Your role lets you record it with a reason; the reason is kept in the audit log.",
+    "reason": "Reason for starting outside the allowed dates",
+    "reasonHint": "Required, up to {{max}} characters.",
+    "reasonTooLong": "The reason is longer than 500 characters.",
+    "daysRange": "Type a whole number from 0 to 3650.",
+    "type": {
+      "legend": "Start date of a request",
+      "hint": "How many days before or after the day a request is sent the leave may start. Only someone whose role holds the right to pass this window can go beyond it, and only with a reason.",
+      "past": "Earliest start (before the day of the request)",
+      "future": "Latest start (after the day of the request)",
+      "COMPANY": "As the company setting",
+      "NONE": "No limit",
+      "DAYS": "A number of days",
+      "pastDays": "Days before the day of the request",
+      "futureDays": "Days after the day of the request",
+      "pastZero": "0 = not before the day of the request.",
+      "futureZero": "0 = not after the day of the request."
     }
   }
 }

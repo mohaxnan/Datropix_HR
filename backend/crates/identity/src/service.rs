@@ -9,8 +9,20 @@
 //!    (issuer, `sub`), tenant choice, absolute bound from `auth_time`, MFA level from `acr`, then
 //!    OUR session (`__Host-` cookie, hashed token, one tenant) — or ONE automatic redirect
 //!    (restart with `prompt=login`, or step-up to LoA 2).
+//!
+//! Invitations (T-0093 part 3, [`invites`]): the company sends them (`/v1/access/invites`); the
+//! person opens the link → `POST /v1/auth/invite` → [`Identity::start_invite`] (a round trip whose
+//! login state carries the token hash) → the same callback, which accepts the invitation through
+//! the accept door before it opens the session.
 
+mod invites;
 mod login;
+
+pub use invites::{
+    INVITE_ACCEPT, INVITE_CREATE, INVITE_LIFETIME, INVITE_RESEND, INVITE_REVOKE, InviteCreateInput,
+    InviteKind, InvitePage, InviteStart, InviteState, InviteView, MAX_INVITE_ROLES,
+    normalized_email,
+};
 
 use std::net::IpAddr;
 use std::sync::Arc;

@@ -73,7 +73,7 @@ contract block in `contracts/openapi.yaml`).
   shown and the people are counted only within the reader's reach (`limited`). Changed with `people.employee.write` for the
   whole company. Every change is audited (`people.business_unit.*`, `people.grade.*`). Not here: group criteria on these
   catalogues (T-0260); employment types, supply companies (T-0249 S3).
-- `areas` (T-0249 S2, migration 0088): names ar / en, optional code, `country` (ISO 3166-1 alpha-3, only a code of
+- `areas` (T-0249 S2, migration 0089): names ar / en, optional code, `country` (ISO 3166-1 alpha-3, only a code of
   `countries`, the same list as nationality), optional area manager, on / off. `/v1/people/areas` (list, create, replace,
   delete). A work location belongs to at most one area (`WorkLocationInput.area_id`; left out = unchanged); an employee is
   in the area of his work location (no own field, no dated change). Switched off = a location keeps it, a location moved

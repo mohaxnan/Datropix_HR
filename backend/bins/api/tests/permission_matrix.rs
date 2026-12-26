@@ -22,13 +22,15 @@ const NOBODY: &[&str] = &[];
 
 /// Endpoints with no permission code: no authentication (`/health`, `/openapi.json`), or the
 /// session endpoints that start / end a session (T-0093; tested in `tests/auth_api.rs`).
-const PUBLIC: [(&str, &str); 8] = [
+const PUBLIC: [(&str, &str); 9] = [
     ("GET", "/health"),
     // T-0123: the public check of a printed letter (tested in crates/letters tests/letters_db.rs).
     ("GET", "/v1/letters/verify/{code}"),
     ("GET", "/openapi.json"),
     ("POST", "/v1/auth/login"),
     ("POST", "/v1/auth/callback"),
+    // T-0093 part 3: the start of an invite acceptance (pre-session; tested in tests/invites_api.rs).
+    ("POST", "/v1/auth/invite"),
     ("GET", "/v1/auth/session"),
     ("POST", "/v1/auth/switch"),
     ("POST", "/v1/auth/logout"),
@@ -98,6 +100,19 @@ const SELF_LINKED: [(&str, &str); 24] = [
         "POST",
         "/v1/me/privacy-notices/{notice_key}/acknowledgements",
     ),
+];
+
+/// T-0093 part 3: invitations (they need sign-in configured: the matrix router has none, and
+/// sending one calls the Keycloak provisioning client) and membership deactivate / reactivate
+/// (each succeeds once per target). Every default role and the refusals are tested in
+/// tests/invites_api.rs against a fake Keycloak.
+const INVITES_ELSEWHERE: [(&str, &str); 6] = [
+    ("GET", "/v1/access/invites"),
+    ("POST", "/v1/access/invites"),
+    ("POST", "/v1/access/invites/{invite_id}/resend"),
+    ("POST", "/v1/access/invites/{invite_id}/revoke"),
+    ("POST", "/v1/access/users/{membership_id}/deactivate"),
+    ("POST", "/v1/access/users/{membership_id}/reactivate"),
 ];
 
 /// T-0242 S2: the kept coordinates of ONE punch outside every fence (HR admin with `time.punch_position.read` and a
@@ -5651,6 +5666,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())
         .chain(DEVICES_ELSEWHERE.iter())
+        .chain(INVITES_ELSEWHERE.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

@@ -38,10 +38,14 @@ pub enum AccessAction {
     SensitiveGrant,
     /// The "who can" list was exported.
     LookupExport,
+    /// A membership was deactivated: the person loses access to the company (T-0093 part 3).
+    MembershipDeactivate,
+    /// A deactivated membership was made active again.
+    MembershipReactivate,
 }
 
 impl AccessAction {
-    pub const ALL: [AccessAction; 11] = [
+    pub const ALL: [AccessAction; 13] = [
         AccessAction::AssignmentCreate,
         AccessAction::AssignmentDelete,
         AccessAction::SystemRoleSync,
@@ -53,6 +57,8 @@ impl AccessAction {
         AccessAction::RoleDelete,
         AccessAction::SensitiveGrant,
         AccessAction::LookupExport,
+        AccessAction::MembershipDeactivate,
+        AccessAction::MembershipReactivate,
     ];
 
     /// The audit action code.
@@ -69,6 +75,8 @@ impl AccessAction {
             AccessAction::RoleDelete => "access.role.delete",
             AccessAction::SensitiveGrant => "security_alert.role.sensitive_grant",
             AccessAction::LookupExport => "access.lookup.export",
+            AccessAction::MembershipDeactivate => "access.membership.deactivate",
+            AccessAction::MembershipReactivate => "access.membership.reactivate",
         }
     }
 
@@ -78,6 +86,8 @@ impl AccessAction {
             AccessAction::AssignmentCreate => Some("security_alert.role_assignment.create"),
             AccessAction::AssignmentDelete => Some("security_alert.role_assignment.delete"),
             AccessAction::AssignmentUpdate => Some("security_alert.role_assignment.update"),
+            AccessAction::MembershipDeactivate => Some("security_alert.membership.deactivate"),
+            AccessAction::MembershipReactivate => Some("security_alert.membership.reactivate"),
             AccessAction::SystemRoleSync
             | AccessAction::RoleCreate
             | AccessAction::RoleUpdate
@@ -102,6 +112,9 @@ impl AccessAction {
             | AccessAction::RoleDelete
             | AccessAction::SensitiveGrant => "role",
             AccessAction::LookupExport => "permission",
+            AccessAction::MembershipDeactivate | AccessAction::MembershipReactivate => {
+                "user_membership"
+            }
         }
     }
 

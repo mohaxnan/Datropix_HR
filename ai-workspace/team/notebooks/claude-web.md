@@ -1450,3 +1450,20 @@
 - Mock: `mocks/catalogueHandlers.ts`, seeded per employee by `seededCatalogueValues(db, i)`; employee PUT with a differing value
   → 409 USE_EMPLOYMENT_CHANGE, create with a switched-off value → 400 INACTIVE; job change → 409 VALUE_INACTIVE.
 - Trap: Python text writes on Windows produce CRLF — always `newline=''`.
+
+## 2026-12-26 — T-0254 S1 screen: leave request date window (IN REVIEW, PR #708, branch `task/T-0254-s1-web` from 4e600111)
+- `leave/requestWindowModel.ts`: `startWindowOf(type, company, today)` (the caller's own `earliest/latest_start_date` from
+  `requestable_types` win; else type value null = company, -1 = none; `undefined` side = unknown → nothing said, server decides),
+  `windowMiss`, `windowSentence` (only when both sides known), reason rules (≤500, `windowReasonRefusal`), type-form
+  `WindowRule` (COMPANY / NONE / DAYS ↔ null / -1 / n). `useCompanyWindow(active)` reads `/v1/tenancy/settings` only with
+  `platform.settings.read` or `leave.type.manage`.
+- `RequestLeaveDialog`: window line under «From» + "(by the type's rules in force today)" (q700-1); picker min/max unless the
+  reader may pass; client refusal `leave:error.{BEFORE|AFTER}_REQUEST_WINDOW` → `refusalMessage(..., window)` gives
+  `REQUEST_WINDOW_{between|from|until}` with dates. Reason box = (miss && employeeId && can(outside_window) && !denied) ||
+  server asked (`outside_window_reason` REQUIRED); a server start_date window refusal sets `windowDenied`. Self requests never
+  get the box (q700-3 open on the server).
+- Type form: `RequestWindowFields` in both dialogs (`window.type.*`). Settings: `REQUEST_WINDOW_KEYS` radios + days, words
+  with Arabic plural keys `settings.value.request_window.{past|future}_*`, override sentence `settings.request_window_override`
+  (d700-3). Roles: `usePermissionNote()` → `roles:permNote.<code>` under the row.
+- Board: `work_location_id` select (closed places "(closed)"); mock `SheetDb.placeOf` (wired to `people.job.places`).
+- Mock leave: `db.requestWindow`, `db.outsideWindow`, `db.windowReasons`, exported `startWindow(db, type)`.

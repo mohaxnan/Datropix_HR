@@ -63,14 +63,17 @@ impl ClientKinds {
     }
 }
 
+/// The web route of an invite link (the SPA's accept page).
+pub const INVITE_ACCEPT_PATH: &str = "/invite/accept";
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IdentityConfig {
     /// The realm issuer exactly as the ID token's `iss`, e.g. `https://auth.example/realms/datropix`.
     pub issuer: Url,
     /// The login client (ADR-0017 D2.1: confidential, code + PKCE, no service account).
     pub login_client: ClientCredentials,
-    /// The provisioning client (D4.6); this part uses it only to delete a Keycloak user session at
-    /// logout (D2.10).
+    /// The provisioning client (D4.6): deletes a Keycloak user session at logout (D2.10); for an
+    /// invite finds or creates the account and sends its actions e-mail (D4.5).
     pub provisioning_client: ClientCredentials,
     /// The one exact redirect URI registered on the login client: the web callback route (D2.5).
     pub redirect_uri: Url,
@@ -131,6 +134,15 @@ impl IdentityConfig {
                 .extend(["protocol", "openid-connect", endpoint]);
         }
         url
+    }
+
+    /// The web page an invite e-mail ends at: `{web_origin}/invite/accept?token=<token>`
+    /// (ADR-0017 D4.5). The page sends the token to `POST /v1/auth/invite`.
+    pub(crate) fn invite_accept_url(&self, token: &str) -> Option<Url> {
+        let mut url = Url::parse(&self.web_origin).ok()?;
+        url.set_path(INVITE_ACCEPT_PATH);
+        url.query_pairs_mut().append_pair("token", token);
+        Some(url)
     }
 
     /// The issuer as the ID token carries it (no trailing slash).
@@ -261,6 +273,17 @@ mod tests {
         assert_eq!(
             config.issuer_str(),
             "https://auth.example/kc/realms/datropix"
+        );
+    }
+
+    #[test]
+    fn invite_links_end_at_the_web_accept_page() {
+        let mut config = config("https://auth.example/realms/datropix");
+        config.web_origin = "https://app.example".into();
+        let url = config.invite_accept_url("abc_-123").unwrap();
+        assert_eq!(
+            url.as_str(),
+            "https://app.example/invite/accept?token=abc_-123"
         );
     }
 

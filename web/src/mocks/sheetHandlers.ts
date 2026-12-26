@@ -102,6 +102,8 @@ export interface SheetDb {
   readyMarks: Map<string, Map<string, string>>;
   /** The caller has no `time.sheet.manage` over the people (T-0256 board): rows carry no actions, actions are OUT_OF_REACH. */
   boardViewOnly: boolean;
+  /** The work location on an employee's record today (the board's `work_location_id` filter, T-0254 add-on); absent = none. */
+  placeOf?: (employeeId: string) => string | null;
   now: () => string;
   seq: number;
 }

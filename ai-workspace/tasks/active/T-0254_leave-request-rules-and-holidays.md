@@ -84,9 +84,18 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   attendance board_db `the_location_filter_keeps_the_people_of_that_place`. ci-gate was NOT green on that run: the rust job
   was cancelled at its 40-minute limit while building the api smoke step, and restore-drill failed on Docker
   `toomanyrequests`. A new run follows this commit; its result is reported on the PR, not here.
+- S1 screen (PR #708, claude-web): CI run 51881867934 on 0fc0e50b: node vitest 2727 passed / 1 failed (an existing exact
+  `toCreateInput` body test without the two new null fields; fixed in the next commit), incl. `leave/requestWindow.test.tsx`
+  (11 tests: window rules, employee refusal with dates, HR reason flow, server-asked reason, TOO_LONG, denial in Arabic,
+  type form); isolation, e2e, contract green. Final run after the fix: on the PR.
 - Screenshots / logs:
 
 ## Log
+- 2026-12-26 claude-web: S1 screen, PR #708 (branch task/T-0254-s1-web from 4e600111): settings rows for the two keys (no
+  limit / days, d700-3 sentence), type form window fields (kept across versions), request form dates from `requestable_types`
+  (HR: type + company settings when readable; q700-1 note), HR reason (`outside_window_reason`, REQUIRED / TOO_LONG), role
+  editor note (d700-3), board work location select. Locks used beyond the card list, from the orch brief:
+  `web/src/modules/roles/**` (note), `web/src/modules/time/sheet/**` (board add-on).
 - 2026-12-26 claude-backend: claimed S1 (server). Branch task/T-0254-s1 from origin/main 1503b7bc. Settings
   `leave.request_max_past_days` / `leave.request_max_future_days` (-1 = no limit, default; 0–3650), per type version
   `request_max_past_days` / `request_max_future_days` (NULL = company, -1 = none), permission `leave.request.outside_window`

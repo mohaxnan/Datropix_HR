@@ -1,7 +1,8 @@
 //! TEST ONLY (feature `test-util`): an ES256 signing key and a fake Keycloak realm.
 //!
-//! The fake serves the three endpoints the crate calls — token (authorization code with PKCE
-//! check, client credentials), JWKS, Admin API session delete — over real HTTP on 127.0.0.1, so the
+//! The fake serves the endpoints the crate calls — token (authorization code with PKCE check,
+//! client credentials), JWKS, Admin API session delete, and the provisioning calls of invites
+//! (users by e-mail, create user, execute-actions-email) — over real HTTP on 127.0.0.1, so the
 //! crate's real client is exercised. Synthetic values only.
 //!
 //! No axum `Router`, `Json` or `Path` (banned outside the api by backend/clippy.toml): one
@@ -112,6 +113,31 @@ impl FakeLogin {
     }
 }
 
+/// A Keycloak account of the fake realm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FakeAccount {
+    pub id: String,
+    pub email: String,
+    pub required_actions: Vec<String>,
+}
+
+/// One `execute-actions-email` order the fake received (the e-mail Keycloak would send).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActionsEmail {
+    pub user_id: String,
+    pub actions: Vec<String>,
+    pub client_id: String,
+    pub redirect_uri: String,
+    pub lifespan: u64,
+}
+
+impl ActionsEmail {
+    /// The invite token in the link's redirect (`…/invite/accept?token=…`).
+    pub fn invite_token(&self) -> String {
+        query(&self.redirect_uri)["token"].clone()
+    }
+}
+
 struct PendingCode {
     challenge: String,
     id_token: String,
@@ -123,6 +149,10 @@ struct FakeState {
     jwks_fetches: usize,
     deleted_sessions: Vec<String>,
     admin_tokens_issued: usize,
+    accounts: Vec<FakeAccount>,
+    actions_emails: Vec<ActionsEmail>,
+    /// When set, every Admin API users call answers this status (outage tests).
+    users_api_status: Option<u16>,
 }
 
 /// A fake realm on a random local port.
@@ -246,6 +276,28 @@ impl FakeKeycloak {
     pub fn admin_tokens_issued(&self) -> usize {
         self.state.lock().unwrap().admin_tokens_issued
     }
+
+    /// An account that exists before any invite (an existing person, D4.5).
+    pub fn add_account(&self, id: &str, email: &str) {
+        self.state.lock().unwrap().accounts.push(FakeAccount {
+            id: id.into(),
+            email: email.into(),
+            required_actions: Vec::new(),
+        });
+    }
+
+    pub fn accounts(&self) -> Vec<FakeAccount> {
+        self.state.lock().unwrap().accounts.clone()
+    }
+
+    pub fn actions_emails(&self) -> Vec<ActionsEmail> {
+        self.state.lock().unwrap().actions_emails.clone()
+    }
+
+    /// Every later users call answers `status` (`None` = normal again).
+    pub fn fail_users_api(&self, status: Option<u16>) {
+        self.state.lock().unwrap().users_api_status = status;
+    }
 }
 
 /// The query parameters of a URL.
@@ -269,6 +321,12 @@ async fn dispatch(State(shared): State<Shared>, request: Request) -> Response {
     let path = parts.uri.path();
     let oidc = format!("/realms/{REALM}/protocol/openid-connect");
     let sessions = format!("/admin/realms/{REALM}/sessions/");
+    let users = format!("/admin/realms/{REALM}/users");
+    if let Some(rest) = path.strip_prefix(&users) {
+        let query = parts.uri.query().unwrap_or("").to_owned();
+        let body = axum::body::to_bytes(body, 64 * 1024).await.unwrap();
+        return users_api(&shared, &parts.method, &parts.headers, rest, &query, &body);
+    }
     if parts.method == Method::GET && path == format!("{oidc}/certs") {
         return certs(&shared);
     }
@@ -376,6 +434,93 @@ fn token(shared: &Shared, headers: &HeaderMap, body: &[u8]) -> Response {
         }
         _ => oauth_error(StatusCode::BAD_REQUEST, "unsupported_grant_type"),
     }
+}
+
+fn is_admin(headers: &HeaderMap) -> bool {
+    headers.get("authorization").and_then(|v| v.to_str().ok())
+        == Some("Bearer synthetic-admin-token")
+}
+
+/// `GET /users?email=&exact=true`, `POST /users`, `PUT /users/{id}/execute-actions-email`.
+fn users_api(
+    shared: &Shared,
+    method: &Method,
+    headers: &HeaderMap,
+    rest: &str,
+    query: &str,
+    body: &[u8],
+) -> Response {
+    if !is_admin(headers) {
+        return StatusCode::UNAUTHORIZED.into_response();
+    }
+    let mut state = shared.state.lock().unwrap();
+    if let Some(status) = state.users_api_status {
+        return StatusCode::from_u16(status).unwrap().into_response();
+    }
+    let params: HashMap<String, String> = url::form_urlencoded::parse(query.as_bytes())
+        .into_owned()
+        .collect();
+    if *method == Method::GET && rest.is_empty() {
+        assert_eq!(params.get("exact").map(String::as_str), Some("true"));
+        let email = params.get("email").cloned().unwrap_or_default();
+        let found: Vec<Value> = state
+            .accounts
+            .iter()
+            .filter(|account| account.email == email)
+            .map(|account| {
+                json!({
+                    "id": account.id, "username": account.email, "email": account.email,
+                    "enabled": true, "requiredActions": account.required_actions,
+                })
+            })
+            .collect();
+        return json_response(StatusCode::OK, &Value::Array(found));
+    }
+    if *method == Method::POST && rest.is_empty() {
+        let user: Value = serde_json::from_slice(body).unwrap();
+        let email = user["email"].as_str().unwrap().to_owned();
+        assert_eq!(user["username"], json!(email));
+        assert_eq!(user["emailVerified"], json!(false));
+        if state.accounts.iter().any(|account| account.email == email) {
+            return StatusCode::CONFLICT.into_response();
+        }
+        let id = format!("kc-account-{}", state.accounts.len() + 1);
+        let required_actions = user["requiredActions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|action| action.as_str().unwrap().to_owned())
+            .collect();
+        state.accounts.push(FakeAccount {
+            id: id.clone(),
+            email,
+            required_actions,
+        });
+        let location = format!("http://127.0.0.1/admin/realms/{REALM}/users/{id}");
+        return (StatusCode::CREATED, [(header::LOCATION, location)]).into_response();
+    }
+    if *method == Method::PUT
+        && let Some(user_id) = rest
+            .strip_prefix('/')
+            .and_then(|rest| rest.strip_suffix("/execute-actions-email"))
+    {
+        if !state.accounts.iter().any(|account| account.id == user_id) {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        let actions: Vec<String> = serde_json::from_slice(body).unwrap();
+        state.actions_emails.push(ActionsEmail {
+            user_id: user_id.to_owned(),
+            actions,
+            client_id: params.get("client_id").cloned().unwrap_or_default(),
+            redirect_uri: params.get("redirect_uri").cloned().unwrap_or_default(),
+            lifespan: params
+                .get("lifespan")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or_default(),
+        });
+        return StatusCode::NO_CONTENT.into_response();
+    }
+    StatusCode::NOT_FOUND.into_response()
 }
 
 fn delete_session(shared: &Shared, headers: &HeaderMap, sid: String) -> Response {

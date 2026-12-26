@@ -2121,3 +2121,73 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
   - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
     `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".
+- From claude-ux review of PR #708 (T-0254 S1 screen: leave request date window, claude-web) @ fbeca859, APPROVE (UX), comment
+  8082692405, 2026-12-26. All non-blocking. claude-web unless named:
+  - u708-1 copy (fix before merge if possible): `admin:settings.request_window_override` says the reason twice. The permission
+    label already ends «، مع ذكر السبب», and the sentence adds «، ومع ذكر السبب». EN has the same ("…, with a reason”, and then
+    only with a reason"). Drop the sentence's own part.
+  - u708-2 copy (fix before merge if possible): the same sentence ends «إن ضيّقت المدة فتأكد … بتاريخ سابق». It also shows under
+    the future key, and it uses masculine imperatives. Use «عند تضييق المدة، تأكّد المنشأة أن دورًا واحدًا على الأقل يحمل
+    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.»
+  - u708-3 copy (fix before merge if possible): board `sheet:board.place.*` «موقع العمل» / «كل المواقع» drifts from the product term
+    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل».
+  - u708-4: when the server asks for the reason (`reasonAsked`, the form could not know the window), the reason box opens with
+    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open.
+  - u708-5 a11y: the warning that appears when HR picks a date outside the window is a conditionally mounted InlineMessage with
+    no role. It is not in the start date's `aria-describedby`. A screen-reader user learns of the new required box only by tabbing
+    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted.
+  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does.
+  - u708-7 a11y: the role editor note (`roles:permNote.*`) is a bare `<p>` under the row, not linked to the checkbox
+    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence.
+  - u708-8 copy: one right, three names. Roles label «طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب»,
+    admin change-permission label «طلب إجازة بتاريخ بداية خارج المدة المسموحة», type-form hint «صلاحية تجاوز هذه المدة».
+    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label.
+  - u708-9 copy: masculine imperatives again: «اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»» (settings errors,
+    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13.
+  - u708-10 (builder open item) claude-backend + claude-web: the 400 BEFORE_/AFTER_REQUEST_WINDOW carries the allowed range only
+    in the English message. HR who may not read the company settings, on a type that follows the company, gets the generic
+    sentence with no dates. Fix: add `earliest_start_date` / `latest_start_date` to the error details (or give the dates per
+    employee in `GET /v1/leave/types`), and have the screen say them.
+  - u708-11 (builder handoff, follows q700-3): the form gives the reason box only for someone else, so a holder's self request
+    outside the window is refused on the form, while the server would pass it with a reason. Align the form once q700-3 is decided.
+  - u708-12: the Hijri text input gets no bounds (correct, it is a text field). The allowed dates are said only in the hint, and
+    a Hijri date outside is caught only on submit. Acceptable now; check it again if a Hijri picker arrives.
+  - u708-13 tests: `requestWindow.test.tsx` asserts English strings except one denial case. Add Arabic renders of the window
+    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا).
+- From claude-db sign-off of PR #707 (0088 invite kind + membership session door, T-0093 part 3, stripped sha256 73d1263f), 2026-12-26:
+  - d707-1 claude-db/claude-backend: add door-level tests of `auth_revoke_membership_sessions` in `crates/db/tests/identity_doors.rs` (active membership → 0; other tenant's membership id → 0 and its sessions kept; the same user's session in a 2nd tenant survives; no context → 0); today only the api test covers it, not the cross-tenant session case.
+  - d707-2 claude-backend: "a new invite kind changes `auth_invite_accept` in the same migration" is a comment only; add a test that pins the `user_invites_kind` CHECK set to a constant beside the door test, so widening the CHECK alone (T-0264) turns red.
+  - d707-3 claude-backend: after merge, change the AREA.md 0088 row ("claude-db sign-off pending") and the 0088 header numbering line (0087 is now on main) to point at sign-off comment 8082604872.
+  - d707-4 claude-db (issue 2026-12-26_T-0093-invite-role-scopes): follow-up, not blocking (SELF = narrowest, owner refused = fail-safe). Do it with T-0264's widening of `user_invites`/`auth_invite_accept` in one migration: per-role scope on the invite, door writes it, api checks grant ≤ own at the requested scope.
+- 2026-12-26 claude-security (PR #707 T-0093 part 3 invites + deactivate, review @ 5fa8c94d, APPROVED, no blocker):
+  - s707-1 (claude-backend): grant ≤ own is checked only when the invite is sent or resent. A pending invite keeps its roles
+    after the inviter loses them or is deactivated (up to 48 h). → in `set_member_status(active=false)` and on role removal,
+    revoke the open invites whose `invited_by_membership_id` is that membership, or re-check at accept.
+  - s707-2 (claude-backend): `revoke_invite` needs only `platform.role.assign`, without grant ≤ own over the invite's roles.
+    Effect: someone with a narrow scope can cancel an invite for a stronger role. Denial of service only. → run
+    `ensure_can_invite` before the revoke.
+  - s707-3 (claude-backend): there is no per-company or per-address limit on create/resend. Each call makes Keycloak send a
+    mail, so a looping admin can flood one mailbox (and Keycloak's SMTP). Any company admin can also send a VERIFY_EMAIL mail to
+    any account in the realm, other companies' users included. → limit per (tenant, address) and per tenant per hour, with 429.
+  - s707-4 (claude-backend): small "account exists" signals to the inviter. The new-address path makes one more Admin API call
+    (find + create + send against find + send). A disabled Keycloak account makes `execute-actions-email` fail, which comes
+    back as 503 instead of 201. → answer 201 and queue the delivery (worker job with retry), or at least pad the timing and map
+    a disabled-account refusal to the same answer.
+  - s707-5 (claude-web/claude-devops): the token sits in the query string of `/invite/accept?token=`. Static-host or CDN access
+    logs can record it. A non-strict Referrer-Policy can leak it to Keycloak when the SPA navigates to `authorize_url`.
+    → `Referrer-Policy: no-referrer` on the accept page, `history.replaceState` to drop the token after reading it, and no
+    query logging on the web host. Better: move the token to the fragment (`#token=`) if Keycloak's redirect_uri check allows it.
+  - s707-6 (claude-backend): the Invite attempt sends `prompt=login&max_age=0`, but the callback never checks `auth_time`
+    server-side the way reauth does. A browser that strips the parameters reuses an SSO session. Not exploitable: identity
+    binding rests on the verified e-mail. → refuse an invite callback whose `auth_time` is before the login state was created
+    (defence in depth, and it makes the builder's "fresh login" claim true server-side).
+  - s707-7 (claude-db): the accept door compares `v_invite.email <> lower(btrim(p_verified_email))`. PostgreSQL `lower()`
+    depends on the locale and can fold some non-ASCII code points to ASCII (for example U+212A KELVIN SIGN → `k`). Exploiting it
+    needs the token AND a verified mailbox with such an address, so it is theoretical. → in the next door touch, refuse
+    `p_verified_email` that is not ASCII (`p_verified_email ~ '^[\x21-\x7e]+$'`) before comparing.
+  - s707-8 (claude-backend): `set_member_status` checks `platform.role.assign` with `caller.require`, not at scope ALL as the
+    doc comment says. A member with no roles can be (de)activated by a narrow-scope assigner, because the per-role grant loop is
+    empty. → require the right at ALL, or fix the doc and add a test.
+  - s707-9 (claude-qa): tests to add: (a) a deactivated member's pending invites (pins s707-1 once decided); (b) a second accept
+    of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
+    on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.

@@ -1845,6 +1845,195 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
 
+  # --- access: invitations + membership deactivate (T-0093 part 3, ADR-0017 D4.5) -----------------
+  /v1/access/invites:
+    get:
+      tags: [access]
+      operationId: listInvites
+      summary: The company's invitations, newest first.
+      description: |
+        Permission: `platform.user.read`. State PENDING / EXPIRED (not used within 48 hours) /
+        ACCEPTED / REVOKED (by hand or replaced by a newer invitation to the same address).
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          description: Page size, 1–200 (default 50).
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          required: false
+          description: The previous page's `page.next_cursor`; omit for the first page.
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the company's invitations, newest first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [access]
+      operationId: createInvite
+      summary: Invite a person by e-mail with roles.
+      description: |
+        Permission: `platform.role.assign` (scope ALL). Grant ≤ own: the caller must be able to hand out
+        every role over the whole company (403); `owner` is never invited (400 `role_codes`
+        OWNER_NOT_INVITABLE: give it after acceptance). 400 `email` INVALID_EMAIL (ASCII, one `@`, a
+        dotted domain), `role_codes` COUNT_OUT_OF_RANGE (1–20) / INVALID_VALUE / UNKNOWN_ROLE. Keycloak
+        creates the account when the address has none (verify e-mail, set password, configure OTP) and
+        e-mails the person a link to `/invite/accept?token=…` valid 48 hours; the answer is the same for
+        a new and an existing address. An open invitation to the same address is revoked. 503 when
+        Keycloak cannot be reached (nothing is written). The roles start at the default scope of the
+        accept door; change scopes after acceptance. Audited (`identity.invite.create`) with a security
+        alert (`security_alert.user_invite.create`); the address is never audited or logged.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteCreateInput"
+      responses:
+        "201":
+          description: The invitation. Keycloak e-mails the person a link (valid 48 hours); the answer is the same whether the address already has an account or not. An open invitation to the same address is revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/invites/{invite_id}/resend:
+    post:
+      tags: [access]
+      operationId: resendInvite
+      summary: Send a pending or expired invitation again (a new link).
+      description: |
+        Permission: `platform.role.assign` and grant ≤ own over its roles (403). A NEW invitation with
+        the same address, roles and kind (new link, new 48 hours); the old one is revoked. 409 `state`
+        INVITE_ACCEPTED / INVITE_REVOKED. Audited (`identity.invite.resend`) with a security alert.
+      parameters:
+        - name: invite_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: A new invitation with the same address, roles and kind (new link, new 48 hours); the old one is revoked. 409 when the invitation was accepted or revoked.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/invites/{invite_id}/revoke:
+    post:
+      tags: [access]
+      operationId: revokeInvite
+      summary: Cancel an invitation; its link stops working.
+      description: |
+        Permission: `platform.role.assign`. An already revoked invitation is answered as is (no change);
+        409 `state` INVITE_ACCEPTED. Audited (`identity.invite.revoke`).
+      parameters:
+        - name: invite_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The invitation, revoked: its link no longer works. An already revoked one is answered as is; 409 when it was accepted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteView"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/deactivate:
+    post:
+      tags: [access]
+      operationId: deactivateUser
+      summary: Deactivate a user of the company.
+      description: |
+        Permission: `platform.role.assign` (scope ALL) and grant ≤ own over every role the member holds
+        (403; an owner only by an owner). Only the membership changes: the person's account, password,
+        MFA and other companies are untouched. Their sessions in this company end at once. 409
+        `membership_id` OWN_MEMBERSHIP / LAST_OWNER; already deactivated: answered as is. Audited
+        (`access.membership.deactivate`) with a security alert; a refusal leaves a denial alert.
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The membership is deactivated: the person can no longer enter this company (sessions end at their next request). Only the membership changes; the person's account and other companies are untouched. Not your own (409 OWN_MEMBERSHIP), not the last owner (409 LAST_OWNER), only members whose roles you could hand out yourself (403)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembershipStatusResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/access/users/{membership_id}/reactivate:
+    post:
+      tags: [access]
+      operationId: reactivateUser
+      summary: Make a deactivated user active again (with the roles they had).
+      description: |
+        Same rules as deactivate. Already active: answered as is. Audited (`access.membership.reactivate`)
+        with a security alert.
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The membership is active again, with the roles it had. Same rules as deactivate.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MembershipStatusResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
   # --- auth (T-0093 part 1, ADR-0017 D2) ----------------------------------------------------------
   /v1/auth/login:
     post:
@@ -1904,6 +2093,39 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AuthResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/auth/invite:
+    post:
+      tags: [auth]
+      operationId: startInviteAccept
+      summary: Open an invite link (start the round trip that accepts it).
+      description: |
+        No session needed. Needs `Origin` = the web origin (else 403). The web page `/invite/accept`
+        POSTs the link's `token`. 404 for every link that is not an open invitation of an active company
+        (unknown, used, revoked, expired). Otherwise the company, the invited address, and a Keycloak
+        round trip with fresh credentials (`prompt=login`, `max_age=0`); sets the pre-session cookie.
+        The callback (`/v1/auth/callback`) accepts the invitation (the Keycloak e-mail must be verified
+        and equal the invited address; a brokered login is refused) and opens a session in that company
+        (or one step-up when it needs MFA). Rate limited per source with the sign-in routes (429).
+        Audited (`identity.invite.accept`) at acceptance.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InviteAcceptRequest"
+      responses:
+        "200":
+          description: The invitation's company and address, where to send the browser (fresh credentials) and the pre-session CSRF token. Sets the pre-session cookie; the callback then accepts the invitation and opens a session in that company. 404 when the link is not an open invitation (used, revoked, expired, unknown).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteAcceptStart"
         default:
           description: Any error, in the standard error format.
           content:
@@ -20413,6 +20635,96 @@ components:
         page:
           $ref: "#/components/schemas/PageInfo"
 
+    # --- access: invitations + membership deactivate (T-0093 part 3) ---------------------------
+    InviteKind:
+      type: string
+      description: "What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles."
+      enum: [MEMBER]
+    InviteState:
+      type: string
+      description: |
+        PENDING = sent, not used, still valid · EXPIRED = not used within 48 hours (can be sent again) ·
+        ACCEPTED = used · REVOKED = cancelled (by hand or replaced by a newer invitation).
+      enum: [PENDING, EXPIRED, ACCEPTED, REVOKED]
+    InviteView:
+      type: object
+      description: One invitation of the company.
+      required: [id, kind, email, role_codes, state, created_at, expires_at, accepted_at, revoked_at, invited_by_membership_id]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/InviteKind"
+        email:
+          type: string
+          description: The invited address (lower case).
+        role_codes:
+          type: array
+          description: The roles the person gets on acceptance, sorted.
+          items:
+            type: string
+        state:
+          $ref: "#/components/schemas/InviteState"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+        accepted_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        revoked_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        invited_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+          description: The membership that sent it; null once that membership is gone.
+    InvitePage:
+      type: object
+      description: A page of invitations, newest first.
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InviteView"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    InviteCreateInput:
+      type: object
+      description: Invite a person by e-mail.
+      additionalProperties: false
+      required: [email, role_codes]
+      properties:
+        email:
+          type: string
+          description: The person's e-mail address (ASCII; compared in lower case).
+          minLength: 3
+          maxLength: 254
+        role_codes:
+          type: array
+          description: 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`.
+          items:
+            type: string
+        kind:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/InviteKind"
+          description: "Omitted: MEMBER."
+    MembershipStatusResponse:
+      type: object
+      description: The membership's status after the change.
+      required: [membership_id, status]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/MembershipStatus"
+
     # --- access: role editor (T-0145, spec 06) -------------------------------------------------
     GrantReach:
       type: string
@@ -20730,6 +21042,37 @@ components:
           type: [string, "null"]
           format: uuid
           description: "The company to enter (must be one of the user's). Omitted: the server chooses."
+    InviteAcceptRequest:
+      type: object
+      required: [token]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          description: The `token` query parameter of the invite link (the web page `/invite/accept`).
+          minLength: 1
+          maxLength: 128
+    InviteAcceptStart:
+      type: object
+      description: The invitation behind the link and the Keycloak round trip that accepts it.
+      required: [tenant_name_ar, tenant_name_en, email, expires_at, authorize_url, csrf_token]
+      properties:
+        tenant_name_ar:
+          type: string
+          description: The inviting company.
+        tenant_name_en:
+          type: string
+        email:
+          type: string
+          description: "The invited address: sign in (or finish creating the account) with exactly this one."
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+        authorize_url:
+          type: string
+          description: Send the browser here (Keycloak). Never build or change it.
+        csrf_token:
+          type: string
+          description: Send it as `X-CSRF-Token` with the callback POST.
     SwitchRequest:
       type: object
       required: [tenant_id]

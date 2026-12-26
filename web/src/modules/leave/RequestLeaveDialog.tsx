@@ -5,7 +5,8 @@ import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { useDateFormatters } from '@/lib/date';
+import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { usePermissions } from '@/lib/permissions';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import {
   type CalendarChoice,
@@ -37,6 +38,16 @@ import {
 import { availabilityKey } from './balanceYearModel';
 import { leaveApi } from './leaveApi';
 import type { DayCountResult, LeaveBalance, LeaveRequest } from './leaveTypes';
+import {
+  OUTSIDE_WINDOW_PERMISSION,
+  WINDOW_REASON_MAX,
+  startWindowOf,
+  windowMiss,
+  windowReasonError,
+  windowReasonRefusal,
+  windowSentence,
+} from './requestWindowModel';
+import { useCompanyWindow } from './useCompanyWindow';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 /** How long typing must pause before the day count is asked for. */
@@ -56,6 +67,10 @@ type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; dat
  * under both rules; `balances` (today) only fills the line under the type.
  * `employeeId`: HR requesting for someone else (his balance is counted); omitted = for myself (`types` = the caller's
  * `requestable_types`).
+ * T-0254 S1: the allowed start dates of the type (the caller's own from `requestable_types`, for someone else worked
+ * out from the type and the company settings when readable) bound the date picker and are said under the type; a start
+ * outside is refused with those dates. A holder of `leave.request.outside_window` recording for someone else gives a
+ * reason instead (the server checks his reach; it asks for the reason itself when the form could not tell).
  */
 export function RequestLeaveDialog({
   types,
@@ -94,6 +109,14 @@ export function RequestLeaveDialog({
   const [paper, setPaper] = useState<UnsentFiles>(noUnsentFiles);
   const [paperAsked, setPaperAsked] = useState(false);
   const [paperProblem, setPaperProblem] = useState<string | null>(null);
+  const permissions = usePermissions();
+  const today = useTodayCivilDate();
+  const company = useCompanyWindow(!!employeeId);
+  const [windowReason, setWindowReason] = useState('');
+  const [reasonProblem, setReasonProblem] = useState<string | null>(null);
+  // The server asked for a reason (the form could not tell the date was outside), or refused one (no right on him).
+  const [reasonAsked, setReasonAsked] = useState(false);
+  const [windowDenied, setWindowDenied] = useState(false);
 
   const range = formRange(values);
   const code = values.leave_type_code;
@@ -122,6 +145,11 @@ export function RequestLeaveDialog({
   function set<K extends keyof LeaveFormValues>(field: K, value: LeaveFormValues[K]) {
     setValues((prev) => ({ ...prev, [field]: value }));
     if (field in errors) setErrors((prev) => ({ ...prev, [field]: undefined }));
+    // Another date or type: what the server said about the window was about the old one.
+    if (field === 'start_date' || field === 'leave_type_code') {
+      setReasonAsked(false);
+      setWindowDenied(false);
+    }
   }
 
   function switchCalendar(calendar: CalendarChoice) {
@@ -137,16 +165,22 @@ export function RequestLeaveDialog({
 
   async function submit(): Promise<boolean> {
     const found = validateLeaveForm(values, eventRule);
+    if (!found.start_date && miss && !askReason) found.start_date = `leave:error.${miss}_REQUEST_WINDOW`;
     setErrors(found);
     const paperFound = paperError(paper.files, needsPaper);
     setPaperProblem(paperFound);
+    const reasonFound = askReason ? windowReasonError(windowReason) : null;
+    setReasonProblem(reasonFound);
     setFailure(null);
     setPersonError(null);
     setPrivateDenied(false);
-    if (Object.keys(found).length > 0 || paperFound) return true;
+    if (Object.keys(found).length > 0 || paperFound || reasonFound) return true;
     setSaving(true);
     const outcome = await callApi(() =>
-      leaveApi.submitRequest(client, toLeaveRequestInput(values, employeeId, unsentIds(paper.files), eventRule)),
+      leaveApi.submitRequest(
+        client,
+        toLeaveRequestInput(values, employeeId, unsentIds(paper.files), eventRule, askReason ? windowReason : null),
+      ),
     );
     setSaving(false);
     if (outcome.ok) {
@@ -166,18 +200,39 @@ export function RequestLeaveDialog({
     setPersonError(employeeError ?? null);
     const refusedPaper = paperRefusal(outcome.failure.details);
     setPaperProblem(refusedPaper);
+    const refusedReason = windowReasonRefusal(outcome.failure.details);
+    if (refusedReason) setReasonAsked(true);
+    // Outside the window and not passed: the right does not reach this employee, so no reason can help.
+    if (/^leave:error\.(BEFORE|AFTER)_REQUEST_WINDOW$/.test(fieldErrors.start_date ?? '')) {
+      setWindowDenied(true);
+      setReasonAsked(false);
+    }
+    setReasonProblem(refusedReason);
     setFailure(employeeError ? null : outcome.failure);
-    return Object.keys(fieldErrors).length > 0 || refusedPaper !== null;
+    return Object.keys(fieldErrors).length > 0 || refusedPaper !== null || refusedReason !== null;
   }
 
   const hijri = values.calendar === 'HIJRI';
   const selected = types.find((type) => type.code === code);
   const eventRule = selected?.event_rule ?? 'NONE';
+  const startWindow = startWindowOf(selected, company, today);
+  const miss = windowMiss(toCivil(values.start_date, values.calendar), startWindow);
+  const mayPass = !!employeeId && permissions.can(OUTSIDE_WINDOW_PERMISSION) && !windowDenied;
+  const askReason = (miss !== null && mayPass) || reasonAsked;
+  const allowed = windowSentence(startWindow);
+  const windowLine = allowed
+    ? `${t(`window.${allowed.form}`, { from: allowed.from ? dates.civil(allowed.from) : undefined, to: allowed.to ? dates.civil(allowed.to) : undefined })} ${t('window.today')}`
+    : null;
   const error = (field: LeaveFormField) => {
     const key = errors[field];
     if (!key) return undefined;
-    const said = refusalMessage(field, key, selected, !employeeId);
-    return t(said.key, { n: said.n, days: said.days === undefined ? undefined : t('common.days', { ...dayWords(said.days) }) });
+    const said = refusalMessage(field, key, selected, !employeeId, startWindow);
+    return t(said.key, {
+      n: said.n,
+      days: said.days === undefined ? undefined : t('common.days', { ...dayWords(said.days) }),
+      from: said.from ? dates.civil(said.from) : undefined,
+      to: said.to ? dates.civil(said.to) : undefined,
+    });
   };
   const balance = balances.find((item) => item.leave_type_code === code && item.balance_rule === 'ACCRUAL');
   const counted = count.status === 'ready' ? count.data.days : null;
@@ -200,7 +255,13 @@ export function RequestLeaveDialog({
       )
     : [];
 
-  const dateField = (field: 'start_date' | 'end_date' | 'event_date', label: string, required: boolean, rules: string[] = []) => {
+  const dateField = (
+    field: 'start_date' | 'end_date' | 'event_date',
+    label: string,
+    required: boolean,
+    rules: string[] = [],
+    bounds: { min?: string; max?: string } = {},
+  ) => {
     const civil = toCivil(values[field], values.calendar);
     const hint = [civil ? dates.civil(civil) : hijri ? t('request.hijriHint') : null, ...rules].filter(Boolean).join(' ');
     return (
@@ -213,6 +274,8 @@ export function RequestLeaveDialog({
             type={hijri ? 'text' : 'date'}
             inputMode={hijri ? 'numeric' : undefined}
             placeholder={hijri ? '1448-07-01' : undefined}
+            min={hijri ? undefined : bounds.min}
+            max={hijri ? undefined : bounds.max}
             dir="ltr"
             value={values[field]}
             onChange={(event) => set(field, event.target.value)}
@@ -228,7 +291,7 @@ export function RequestLeaveDialog({
       description={t('request.description')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.values(errors).some(Boolean) || paperProblem !== null}
+      hasErrors={Object.values(errors).some(Boolean) || paperProblem !== null || reasonProblem !== null}
       stickyActions
       onClose={onClose}
       onSubmit={submit}
@@ -304,9 +367,41 @@ export function RequestLeaveDialog({
           ])
         : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {dateField('start_date', t('request.field.start_date'), true)}
+        {dateField(
+          'start_date',
+          t('request.field.start_date'),
+          true,
+          windowLine ? [windowLine] : [],
+          // The picker offers only the allowed days, unless the reader may pass them with a reason.
+          mayPass ? {} : { min: startWindow.earliest ?? undefined, max: startWindow.latest ?? undefined },
+        )}
         {dateField('end_date', t('request.field.end_date'), true)}
       </div>
+      {askReason ? (
+        <div className="flex flex-col gap-3">
+          {miss ? <InlineMessage tone="warning">{t('window.outsideMayPass')}</InlineMessage> : null}
+          <Field
+            label={t('window.reason')}
+            required
+            hint={t('window.reasonHint', { max: WINDOW_REASON_MAX })}
+            error={reasonProblem ? t(reasonProblem) : undefined}
+          >
+            {(control) => (
+              <textarea
+                {...control}
+                name="outside_window_reason"
+                rows={2}
+                className="w-full rounded-input border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-danger-border"
+                value={windowReason}
+                onChange={(event) => {
+                  setWindowReason(event.target.value);
+                  setReasonProblem(null);
+                }}
+              />
+            )}
+          </Field>
+        </div>
+      ) : null}
       <div role="status" aria-live="polite">
         {count.status === 'loading' ? (
           <p className="text-sm text-muted-foreground">{t('request.counting')}</p>

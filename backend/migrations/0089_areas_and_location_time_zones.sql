@@ -1,4 +1,4 @@
--- 0088 — T-0249 slice 2: the company's own areas above its work locations, and the time zone of a work location.
+-- 0089 — T-0249 slice 2: the company's own areas above its work locations, and the time zone of a work location.
 --
 -- areas           the company's areas: names ar / en, optional code (unique in the company), the country (ISO 3166-1
 --                 alpha-3, the same codes as nationality and the qualification country), an optional area manager (an
@@ -14,8 +14,8 @@
 -- codes, countries and zones are company configuration, no personal data; the manager is an id. The api and the worker
 -- get the same rights, as on every people table.
 --
--- Written by claude-backend (card T-0249 S2; 0088 = the next free number, checked against main (0087) and the open
--- pull requests (none with a migration)); claude-db sign-off pending.
+-- Written by claude-backend (card T-0249 S2; first written as 0088, renumbered 0089 after #707 merged
+-- 0088_invite_kind_membership_sessions.sql into main); claude-db sign-off pending.
 
 -- areas -----------------------------------------------------------------------------------------
 

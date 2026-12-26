@@ -1,5 +1,7 @@
 //! The outbound calls to Keycloak, through the `openidconnect` crate: authorize URL, code
-//! exchange (PKCE S256), realm JWKS, and the Admin API session delete (plain HTTPS).
+//! exchange (PKCE S256), realm JWKS; and the Admin API calls of the provisioning client (plain
+//! HTTPS, D4.6): session delete, and for invites find a user by e-mail, create a user, send the
+//! actions e-mail. The provisioning client never reads or sets a credential (KC-10).
 //!
 //! Every URL comes from [`IdentityConfig`] (ADR-0017 D2.1, AC-I5; no discovery document);
 //! redirects are never followed; response bodies are never logged (they hold tokens). Errors carry
@@ -104,6 +106,31 @@ pub struct AuthorizeRequest<'a> {
     pub acr: &'a str,
     pub max_age: Duration,
     pub prompt_login: bool,
+}
+
+/// The required actions an invited person may be sent (ADR-0017 D4.5): a new account gets all
+/// three; an existing one only what it still has pending, plus the mailbox proof.
+pub const VERIFY_EMAIL: &str = "VERIFY_EMAIL";
+pub const UPDATE_PASSWORD: &str = "UPDATE_PASSWORD";
+pub const CONFIGURE_TOTP: &str = "CONFIGURE_TOTP";
+const INVITE_ACTIONS: [&str; 3] = [VERIFY_EMAIL, UPDATE_PASSWORD, CONFIGURE_TOTP];
+
+/// One Keycloak account as the Admin API lists it (only the fields we read).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct AdminUser {
+    id: String,
+    #[serde(default)]
+    email: Option<String>,
+    #[serde(default)]
+    required_actions: Vec<String>,
+}
+
+/// A Keycloak account found or created for an invite: its id and the actions to e-mail.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Invitee {
+    pub user_id: String,
+    pub actions: Vec<&'static str>,
 }
 
 /// HTTP client for one realm.
@@ -250,6 +277,145 @@ impl Keycloak {
     /// Ends one Keycloak user session through the Admin API (D2.10). An already gone session
     /// (404) counts as ended.
     pub async fn delete_user_session(&self, sid: &str) -> Result<(), KeycloakError> {
+        let url = self.admin_url(&["sessions", sid])?;
+        let response = self
+            .admin_call(|http, token| http.delete(url.clone()).bearer_auth(token))
+            .await?;
+        match response.status().as_u16() {
+            200..=299 | 404 => Ok(()),
+            status => Err(KeycloakError::Status(status)),
+        }
+    }
+
+    /// The Keycloak account for an invited e-mail (ADR-0017 D4.5), created when there is none: a
+    /// new account gets the required actions verify e-mail, set password and configure OTP. The
+    /// answer is the account id and the actions to e-mail: always `VERIFY_EMAIL` (mailbox proof)
+    /// plus the invite actions the account still has pending. `email` is already normalized.
+    pub async fn invitee(&self, email: &str) -> Result<Invitee, KeycloakError> {
+        let user = match self.find_user_by_email(email).await? {
+            Some(user) => user,
+            None => match self.create_user(email).await? {
+                Some(user) => user,
+                // Created by a parallel call between our lookup and our create.
+                None => self
+                    .find_user_by_email(email)
+                    .await?
+                    .ok_or(KeycloakError::BadResponse)?,
+            },
+        };
+        let actions = INVITE_ACTIONS
+            .into_iter()
+            .filter(|action| {
+                *action == VERIFY_EMAIL
+                    || user
+                        .required_actions
+                        .iter()
+                        .any(|held| held.as_str() == *action)
+            })
+            .collect();
+        Ok(Invitee {
+            user_id: user.id,
+            actions,
+        })
+    }
+
+    /// Sends the account its actions e-mail (`execute-actions-email`): the link is valid for
+    /// `lifespan` and ends at `redirect` (our invite page, D4.5). Keycloak writes the e-mail; we
+    /// never see the action token.
+    pub async fn send_actions_email(
+        &self,
+        user_id: &str,
+        actions: &[&str],
+        redirect: &url::Url,
+        lifespan: Duration,
+    ) -> Result<(), KeycloakError> {
+        let url = self.admin_url(&["users", user_id, "execute-actions-email"])?;
+        let lifespan = lifespan.as_secs().max(1).to_string();
+        let query = [
+            ("client_id", self.config.login_client.client_id.as_str()),
+            ("redirect_uri", redirect.as_str()),
+            ("lifespan", lifespan.as_str()),
+        ];
+        let response = self
+            .admin_call(|http, token| {
+                http.put(url.clone())
+                    .bearer_auth(token)
+                    .query(&query)
+                    .json(&actions)
+            })
+            .await?;
+        match response.status().as_u16() {
+            200..=299 => Ok(()),
+            status => Err(KeycloakError::Status(status)),
+        }
+    }
+
+    /// The account whose e-mail is exactly `email` (duplicate e-mails are off in the realm).
+    async fn find_user_by_email(&self, email: &str) -> Result<Option<AdminUser>, KeycloakError> {
+        let url = self.admin_url(&["users"])?;
+        let query = [("email", email), ("exact", "true")];
+        let response = self
+            .admin_call(|http, token| http.get(url.clone()).bearer_auth(token).query(&query))
+            .await?;
+        if !response.status().is_success() {
+            return Err(KeycloakError::Status(response.status().as_u16()));
+        }
+        let users: Vec<AdminUser> = response
+            .json()
+            .await
+            .map_err(|_| KeycloakError::BadResponse)?;
+        // `exact=true` already matches the whole address; the check keeps a looser server honest.
+        Ok(users.into_iter().find(|user| {
+            user.email
+                .as_deref()
+                .is_some_and(|found| found.eq_ignore_ascii_case(email))
+        }))
+    }
+
+    /// Creates an enabled account with an unverified e-mail and the three invite actions.
+    /// `None` = the e-mail already has an account (409).
+    async fn create_user(&self, email: &str) -> Result<Option<AdminUser>, KeycloakError> {
+        let url = self.admin_url(&["users"])?;
+        let body = serde_json::json!({
+            "username": email,
+            "email": email,
+            "enabled": true,
+            "emailVerified": false,
+            "requiredActions": INVITE_ACTIONS,
+        });
+        let response = self
+            .admin_call(|http, token| http.post(url.clone()).bearer_auth(token).json(&body))
+            .await?;
+        match response.status().as_u16() {
+            201 => {}
+            409 => return Ok(None),
+            status => return Err(KeycloakError::Status(status)),
+        }
+        // Keycloak answers the new account's URL; its last path segment is the id.
+        let id = response
+            .headers()
+            .get(reqwest::header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|location| url::Url::parse(location).ok())
+            .and_then(|location| {
+                location
+                    .path_segments()
+                    .and_then(|mut segments| segments.next_back().map(str::to_owned))
+            })
+            .filter(|id| !id.is_empty())
+            .ok_or(KeycloakError::BadResponse)?;
+        Ok(Some(AdminUser {
+            id,
+            email: Some(email.to_owned()),
+            required_actions: INVITE_ACTIONS
+                .iter()
+                .map(|action| (*action).to_owned())
+                .collect(),
+        }))
+    }
+
+    /// `{server}/admin/realms/{realm}/<segments>` (each segment path-encoded).
+    fn admin_url(&self, segments: &[&str]) -> Result<url::Url, KeycloakError> {
         let Some((base, realm)) = self.config.realm() else {
             return Err(KeycloakError::BadResponse);
         };
@@ -257,24 +423,27 @@ impl Keycloak {
         url.path_segments_mut()
             .map_err(|_| KeycloakError::BadResponse)?
             .pop_if_empty()
-            .extend(["admin", "realms", realm.as_str(), "sessions", sid]);
+            .extend(["admin", "realms", realm.as_str()])
+            .extend(segments);
+        Ok(url)
+    }
+
+    /// One Admin API call with the cached admin token. A 401 drops the token (revoked or rotated)
+    /// so the next call fetches a new one; the 401 itself is answered as is.
+    async fn admin_call(
+        &self,
+        build: impl Fn(&reqwest::Client, &str) -> reqwest::RequestBuilder,
+    ) -> Result<reqwest::Response, KeycloakError> {
         let token = self.admin_token().await?;
-        let response = self
-            .http
-            .delete(url)
-            .bearer_auth(token)
+        let response = build(&self.http, &token)
             .send()
             .await
             .map_err(|_| KeycloakError::Unreachable)?;
-        match response.status().as_u16() {
-            200..=299 | 404 => Ok(()),
-            401 => {
-                // A revoked or rotated admin token: drop it so the next call fetches a new one.
-                *self.admin_token.lock().await = None;
-                Err(KeycloakError::Status(401))
-            }
-            status => Err(KeycloakError::Status(status)),
+        if response.status().as_u16() == 401 {
+            *self.admin_token.lock().await = None;
+            return Err(KeycloakError::Status(401));
         }
+        Ok(response)
     }
 
     async fn admin_token(&self) -> Result<String, KeycloakError> {

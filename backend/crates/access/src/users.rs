@@ -7,13 +7,20 @@ use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use db::Database;
-use kernel::{AppError, EmployeeRef, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, PageInfo, PageRequest, Timestamp};
 use serde::Serialize;
+use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::roles::{RoleAssignment, to_assignment};
-use crate::{Caller, USER_READ, cursor, query_failed};
+use crate::roles::{
+    RoleAssignment, find_role, grant_denial, is_only_active_owner, lock_owner_set, refuse,
+    to_assignment,
+};
+use crate::{
+    AccessAction, AccessChange, AccessDenial, AccessDenied, Caller, ChangeLog, DenialReason,
+    ROLE_ASSIGN, USER_READ, cursor, field_error, query_failed,
+};
 
 /// Status of a membership in this company (deactivating a user changes only this, spec §13 G3).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -132,4 +139,178 @@ pub async fn list_members(
         items: members,
         page,
     })
+}
+
+/// Deactivates (`active = false`) or reactivates a membership of the caller's company (spec §4
+/// "Users (invite, deactivate)", §13 G3; card T-0093 part 3). Only the membership changes: the
+/// person's global account, password and MFA are never touched, and the person keeps every other
+/// company. A deactivated membership opens no session; its live sessions in this company are
+/// revoked in the same transaction (door `auth_revoke_membership_sessions`, migration 0088).
+///
+/// Rules (the same as removing roles, [`crate::roles::unassign_role`]):
+/// - the caller needs `platform.role.assign` over the whole company;
+/// - not one's own membership (409 `OWN_MEMBERSHIP`);
+/// - grant ≤ own: the caller must be able to hand out every role the member holds, at its scope
+///   (403; so an HR admin cannot switch off an owner);
+/// - the last active owner cannot be deactivated (409 `LAST_OWNER`);
+/// - a membership already in the asked status is answered as is (no change, no audit row).
+///
+/// Every change writes its audit row AND a security alert in the same transaction; a refused one
+/// (403 / 409 last owner) writes a denial alert in its own transaction (T-0107).
+pub async fn set_member_status(
+    database: &Database,
+    caller: &Caller<'_>,
+    log: &dyn ChangeLog,
+    membership_id: Uuid,
+    active: bool,
+) -> Result<MembershipStatus, AppError> {
+    let attempted = if active {
+        AccessAction::MembershipReactivate
+    } else {
+        AccessAction::MembershipDeactivate
+    };
+    let denial = |reason| AccessDenial {
+        attempted,
+        reason,
+        membership_id,
+        target: json!({ "active": active }),
+    };
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    if let Err(error) = caller.require(&mut tx, ROLE_ASSIGN).await {
+        if error.code != ErrorCode::Forbidden {
+            return Err(error);
+        }
+        drop(tx);
+        return Err(refuse(
+            database,
+            caller,
+            log,
+            denial(DenialReason::MissingPermission),
+            error,
+        )
+        .await);
+    }
+    if membership_id == caller.principal.membership_id {
+        return Err(AppError {
+            code: ErrorCode::Conflict,
+            message: "You cannot change your own access.".to_owned(),
+            details: vec![field_error("membership_id", "OWN_MEMBERSHIP")],
+        });
+    }
+    // Before reading anything: two concurrent changes must not both see "another owner left".
+    lock_owner_set(&mut tx).await?;
+    let tenant_id = *tx.tenant().tenant_id.as_uuid();
+    let status: String = sqlx::query_scalar(
+        "SELECT status FROM user_memberships WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tenant_id)
+    .bind(membership_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("lock membership"))?
+    .ok_or_else(AppError::not_found)?;
+    let before = status_of(&status)?;
+    let after = if active {
+        MembershipStatus::Active
+    } else {
+        MembershipStatus::Suspended
+    };
+    if before == after {
+        return Ok(before);
+    }
+
+    let rows = sqlx::query(
+        "SELECT id, membership_id, role_code, scope, scope_legal_entity_id, scope_org_unit_id, created_at \
+         FROM membership_roles WHERE tenant_id = $1 AND membership_id = $2 ORDER BY role_code",
+    )
+    .bind(tenant_id)
+    .bind(membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("read role assignments"))?;
+    for row in &rows {
+        let assignment = to_assignment(row).map_err(query_failed("read role assignment"))?;
+        let scope = assignment.data_scope().ok_or_else(|| {
+            tracing::error!("stored role assignment scope does not fit");
+            AppError::internal()
+        })?;
+        let role = find_role(&mut tx, &assignment.role_code)
+            .await?
+            .ok_or_else(|| {
+                tracing::error!("role assignment names a missing role");
+                AppError::internal()
+            })?;
+        if let Some(reason) = grant_denial(&mut tx, &caller.principal, &role, scope).await? {
+            drop(tx);
+            return Err(refuse(database, caller, log, denial(reason), AccessDenied.into()).await);
+        }
+    }
+    if !active && is_only_active_owner(&mut tx, membership_id).await? {
+        drop(tx);
+        let error = AppError {
+            code: ErrorCode::Conflict,
+            message: "The company must keep at least one active owner.".to_owned(),
+            details: vec![field_error("membership_id", "LAST_OWNER")],
+        };
+        return Err(refuse(
+            database,
+            caller,
+            log,
+            denial(DenialReason::LastOwner),
+            error,
+        )
+        .await);
+    }
+
+    sqlx::query("UPDATE user_memberships SET status = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tenant_id)
+        .bind(membership_id)
+        .bind(after.db_value())
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("change membership status"))?;
+    if !active {
+        // Every live session of the person in THIS company ends now (the door acts only on an
+        // inactive membership of the transaction's tenant), so a later reactivation cannot bring
+        // an old session back.
+        sqlx::query("SELECT auth_revoke_membership_sessions($1)")
+            .bind(membership_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("revoke membership sessions"))?;
+    }
+    crate::request_cache::clear();
+    log.record(
+        &mut tx,
+        AccessChange {
+            action: attempted,
+            entity_id: Some(membership_id),
+            before: Some(json!({ "status": before.db_value() })),
+            after: Some(json!({ "status": after.db_value() })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+impl MembershipStatus {
+    /// The `user_memberships.status` value.
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            MembershipStatus::Active => "active",
+            MembershipStatus::Suspended => "suspended",
+        }
+    }
+}
+
+fn status_of(value: &str) -> Result<MembershipStatus, AppError> {
+    match value {
+        "active" => Ok(MembershipStatus::Active),
+        "suspended" => Ok(MembershipStatus::Suspended),
+        _ => {
+            tracing::error!("unknown membership status");
+            Err(AppError::internal())
+        }
+    }
 }

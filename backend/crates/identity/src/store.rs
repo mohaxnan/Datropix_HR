@@ -41,6 +41,26 @@ pub struct LoginState {
     pub nonce: String,
     pub code_verifier: String,
     pub flow: String,
+    /// `invite_accept` round trips only: SHA-256 of the invite token.
+    pub invite_token_hash: Option<[u8; 32]>,
+}
+
+/// An open, unexpired invite of an active company (`auth_invite_lookup`).
+#[derive(Debug, Clone)]
+pub struct InviteLookup {
+    pub invite_id: Uuid,
+    pub tenant_id: TenantId,
+    pub tenant_name_ar: String,
+    pub tenant_name_en: String,
+    pub email: Pii<String>,
+    pub expires_at: DateTime<Utc>,
+}
+
+/// What the accept door wrote (`auth_invite_accept`).
+#[derive(Debug, Clone, Copy)]
+pub struct AcceptedInvite {
+    pub user_id: UserId,
+    pub membership_id: Uuid,
 }
 
 #[derive(Debug)]
@@ -105,6 +125,8 @@ pub enum SecurityEventKind {
     ReauthRefused,
     EmailMismatch,
     SessionsRevoked,
+    InviteAccepted,
+    InviteAcceptRefused,
 }
 
 impl SecurityEventKind {
@@ -117,6 +139,8 @@ impl SecurityEventKind {
             SecurityEventKind::ReauthRefused => "reauth_refused",
             SecurityEventKind::EmailMismatch => "email_mismatch",
             SecurityEventKind::SessionsRevoked => "sessions_revoked",
+            SecurityEventKind::InviteAccepted => "invite_accepted",
+            SecurityEventKind::InviteAcceptRefused => "invite_accept_refused",
         }
     }
 }
@@ -156,18 +180,20 @@ impl Store {
         nonce: &str,
         code_verifier: &str,
         flow: &str,
+        invite_token_hash: Option<&[u8; 32]>,
     ) -> Result<(), AppError> {
         let mut tx = self
             .database
             .begin_without_tenant()
             .await
             .map_err(begin_error)?;
-        sqlx::query("SELECT auth_login_state_put($1, $2, $3, $4, $5, NULL)")
+        sqlx::query("SELECT auth_login_state_put($1, $2, $3, $4, $5, $6)")
             .bind(state_hash.as_slice())
             .bind(binding_hash.as_slice())
             .bind(nonce)
             .bind(code_verifier)
             .bind(flow)
+            .bind(invite_token_hash.map(<[u8; 32]>::as_slice))
             .execute(&mut *tx)
             .await
             .map_err(db_error("auth_login_state_put"))?;
@@ -185,19 +211,94 @@ impl Store {
             .begin_without_tenant()
             .await
             .map_err(begin_error)?;
-        let row: Option<(String, String, String)> =
-            sqlx::query_as("SELECT nonce, code_verifier, flow FROM auth_login_state_take($1, $2)")
-                .bind(state_hash.as_slice())
-                .bind(binding_hash.as_slice())
-                .fetch_optional(&mut *tx)
-                .await
-                .map_err(db_error("auth_login_state_take"))?;
+        let row: Option<(String, String, String, Option<Vec<u8>>)> = sqlx::query_as(
+            "SELECT nonce, code_verifier, flow, invite_token_hash FROM auth_login_state_take($1, $2)",
+        )
+        .bind(state_hash.as_slice())
+        .bind(binding_hash.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error("auth_login_state_take"))?;
         tx.commit().await.map_err(begin_error)?;
-        Ok(row.map(|(nonce, code_verifier, flow)| LoginState {
+        let Some((nonce, code_verifier, flow, invite_token_hash)) = row else {
+            return Ok(None);
+        };
+        let invite_token_hash = match invite_token_hash {
+            None => None,
+            Some(bytes) => Some(<[u8; 32]>::try_from(bytes.as_slice()).map_err(|_| {
+                tracing::error!("login state holds a malformed invite hash");
+                AppError::internal()
+            })?),
+        };
+        Ok(Some(LoginState {
             nonce,
             code_verifier,
             flow,
+            invite_token_hash,
         }))
+    }
+
+    /// The open invite behind a token hash, before any tenant is known (`auth_invite_lookup`:
+    /// unexpired, unrevoked, unaccepted, active company; nothing about the inviter).
+    pub async fn invite_lookup(
+        &self,
+        token_hash: &[u8; 32],
+    ) -> Result<Option<InviteLookup>, AppError> {
+        let mut tx = self
+            .database
+            .begin_without_tenant()
+            .await
+            .map_err(begin_error)?;
+        let row: Option<(Uuid, Uuid, String, String, String, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT invite_id, tenant_id, tenant_name_ar, tenant_name_en, email, expires_at \
+             FROM auth_invite_lookup($1)",
+        )
+        .bind(token_hash.as_slice())
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error("auth_invite_lookup"))?;
+        tx.commit().await.map_err(begin_error)?;
+        Ok(row.map(
+            |(invite_id, tenant_id, tenant_name_ar, tenant_name_en, email, expires_at)| {
+                InviteLookup {
+                    invite_id,
+                    tenant_id: TenantId::from_uuid(tenant_id),
+                    tenant_name_ar,
+                    tenant_name_en,
+                    email: Pii::new(email),
+                    expires_at,
+                }
+            },
+        ))
+    }
+
+    /// The accept door (`auth_invite_accept`) inside the caller's transaction (the invite
+    /// company's, which also writes the audit row). `None` = refused (closed, expired, other
+    /// e-mail, account linked elsewhere, already a member, unknown role).
+    pub async fn accept_invite_in(
+        tx: &mut TenantTx,
+        token_hash: &[u8; 32],
+        issuer: &str,
+        subject: &str,
+        verified_email: &str,
+    ) -> Result<Option<AcceptedInvite>, AppError> {
+        let row: Option<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+            "SELECT user_id, tenant_id, membership_id FROM auth_invite_accept($1, $2, $3, $4)",
+        )
+        .bind(token_hash.as_slice())
+        .bind(issuer)
+        .bind(subject)
+        .bind(verified_email)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(db_error("auth_invite_accept"))?;
+        let tenant_id = *tx.tenant().tenant_id.as_uuid();
+        Ok(row
+            .filter(|(_, accepted_tenant, _)| *accepted_tenant == tenant_id)
+            .map(|(user_id, _, membership_id)| AcceptedInvite {
+                user_id: UserId::from_uuid(user_id),
+                membership_id,
+            }))
     }
 
     pub async fn find_user_by_subject(
