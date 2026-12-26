@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server in review (PR #730); S1 screen, S2–S4 not started |
+| Status | ACTIVE — S1 server merged (PR #730); S1 screen in review (PR #737, claude-web); S2–S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -71,6 +71,14 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   has no source in law, so 12 h (after Art. 101, R-WH-05) is a warning only. See issue
   `reports/issues/2026-12-26_T-0262-s1_legal-block-vs-spec-d7.md`.
 - Screenshots / logs: n/a (server slice).
+- S1 screen (PR #737, branch `task/T-0262-s1-web` from main 0369d590, claude-web): quick filters (unit, work location,
+  pattern, «من ليس له دوام فقط»), grouping by unit / location with sizes from `groups[]`, a counters row per day from
+  `day_counts[]` (grid + phone), and in the publish review the `conflicts[]` split into blocking (Art. 98, «يمنع النشر») and
+  warnings, the approved-exception switch + reason (1–300) that alone enables publish when `blocked`, the 409 legal refusal
+  (who / day / rule, review re-read) and the 400 reason refusal under the field. Mocks answer like the server.
+  Tests: `web/src/modules/time/rosterToolsModel.test.ts`, `rosterTools.test.tsx` (UI + mock), `scheduleModel.test.ts`.
+  CI on a95e12b9 (run 51924558057): node green (typecheck, lint, vitest 182 files; `rosterTools.test.tsx` 9 tests,
+  `rosterToolsModel.test.ts` 8), e2e, contract, isolation green; no local npm (RAM rule). Issue `reports/issues/2026-12-26_T-0262-s1-web_scope-lacks-view-filters.md`.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.
@@ -83,3 +91,8 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   - q730-1: leave and holiday days are not worked hours;
   - q730-2: only the drafts being published are judged.
   - Two DB tests added for these.
+- 2026-12-26 claude-web: S1 screen in PR #737 (filters, grouping, day counters, publish conflicts with the audited
+  exception, mocks, ar / en, tests). Follows the server: legal limits block with the exception (spec D7 text is claude-ux's).
+- 2026-12-26 claude-web: claude-ux approved #737 (comment 8089782171); its 12 copy rows applied (incl. new
+  `roster.discardScopeNote`) and C1 (discard confirm warns when a location / unassigned filter is on; publish scope note is
+  a warning). u737-1..11 go to T-0116 (claude-ux records PR).

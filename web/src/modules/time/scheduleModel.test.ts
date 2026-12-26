@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
 import { readNewPatternQuery, readPatternPath } from './paths';
 import {
+  NO_ROSTER_FILTERS,
   type PatternForm,
   assignmentKind,
   cellKind,
@@ -263,12 +264,14 @@ describe('roster cells', () => {
     const store = new Map<string, string>();
     const storage = { getItem: (key: string) => store.get(key) ?? null, setItem: (key: string, value: string) => void store.set(key, value) };
     const unit = '11111111-1111-4111-8111-111111111111';
-    saveFilters(storage, { legal_entity_id: '', org_unit_id: unit, shift_id: 'not-a-uuid' });
-    expect(readSavedFilters(storage)).toEqual({ legal_entity_id: '', org_unit_id: unit, shift_id: '' });
+    saveFilters(storage, { ...NO_ROSTER_FILTERS, org_unit_id: unit, shift_id: 'not-a-uuid', work_location_id: unit, unassigned: true, group_by: 'WORK_LOCATION' });
+    expect(readSavedFilters(storage)).toEqual({ ...NO_ROSTER_FILTERS, org_unit_id: unit, work_location_id: unit, unassigned: true, group_by: 'WORK_LOCATION' });
     const blocked = { getItem: () => { throw new Error('blocked'); }, setItem: () => { throw new Error('blocked'); } };
-    expect(() => saveFilters(blocked, { legal_entity_id: '', org_unit_id: '', shift_id: '' })).not.toThrow();
-    expect(readSavedFilters(blocked)).toEqual({ legal_entity_id: '', org_unit_id: '', shift_id: '' });
-    expect(readSavedFilters({ getItem: () => '{oops' })).toEqual({ legal_entity_id: '', org_unit_id: '', shift_id: '' });
+    expect(() => saveFilters(blocked, NO_ROSTER_FILTERS)).not.toThrow();
+    expect(readSavedFilters(blocked)).toEqual(NO_ROSTER_FILTERS);
+    expect(readSavedFilters({ getItem: () => '{oops' })).toEqual(NO_ROSTER_FILTERS);
+    // Older saved filters (before T-0262) and odd values fall back to "no filter".
+    expect(readSavedFilters({ getItem: () => JSON.stringify({ org_unit_id: unit, unassigned: 'yes', group_by: 'TEAM' }) })).toEqual({ ...NO_ROSTER_FILTERS, org_unit_id: unit });
   });
 });
 

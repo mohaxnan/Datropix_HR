@@ -1,6 +1,6 @@
 # 07 — Shifts & roster: work patterns, the three kinds of schedule, roster with draft → publish, special cases, my schedule
 
-> Card T-0144 · Status: DRAFT v1.0 for build (claude-ux, 2026-12-12) · Conventions, states, terms: README.md
+> Card T-0144 · Status: DRAFT v1.1 for build (claude-ux, 2026-12-12; v1.1 2026-12-26: D7 revised, legal limits block at publish with an audited exception, T-0262 S1) · Conventions, states, terms: README.md
 > Sources: migration 0019 (time_shifts, time_shift_assignments, punches, corrections), contract `/v1/time/*`, web
 > `modules/time` (ShiftsPage at `/admin/time`), settings `work.*`, `payroll.late_*`, knowledge/saudi-labor-rules.md
 > R-WH-01…10, R-OT-01…06. Our own design (CONSTRAINTS rule 20). **[A#]** = assumption, **[D#]** = decision for orch (§9).
@@ -200,6 +200,26 @@ person's week as a list. Bulk select = «تحديد» mode with checkboxes on th
 ```
 - Publishing makes the changes effective for attendance from their dates and notifies employees (default on;
   notification kind `SCHEDULE_PUBLISHED`, ids only). Warnings are listed, never block.
+- **Legal limits across days block (D7, revised 2026-12-26, T-0262 S1).** The preview's `conflicts[]` with `blocking=true`
+  (today: weekly hours over Art. 98) stop publishing. Short rest, overlap and a shift on leave stay warnings.
+  The planner can still publish if the company holds an approved legal exception the system cannot see (Arts. 99, 100, 106, 108).
+  To do so, the planner ticks «أؤكد أن لدى الشركة استثناءً نظامياً معتمداً يغطي التجاوزات المذكورة أعلاه» and writes a reason of
+  1–300 characters (no personal data). The button becomes «نشر مع تسجيل الاستثناء». The exception, its reason and the
+  conflicts are audited under the planner's name.
+  - Copy says «تجاوز للحد النظامي», not «مخالفة»: with an exception, the roster is not a breach.
+  - A blocking line says «يمنع النشر» in words and has its own icon, never colour alone.
+  - A draft that changed after the review gets a 409. Nothing is published, the refusal lists who / which day / which rule, and
+    the review reloads so the exception appears.
+```
+│ ⛔ تجاوز واحد للحد النظامي يمنع النشر                               │
+│ • يمنع النشر — فهد، الأسبوع الذي يبدأ 14/12/2026: ساعات العمل في     │
+│   الأسبوع 54 ساعة، والحد النظامي 48 ساعة (المادة 98)                │
+│ ┌ استثناء معتمد ─────────────────────────────────────────────┐   │
+│ │ [ ] أؤكد أن لدى الشركة استثناءً نظامياً معتمداً يغطي …      │   │
+│ │ سبب الاستثناء [__________________]  0 من 300 حرف            │   │
+│ └────────────────────────────────────────────────────────────┘   │
+│                         [ رجوع ]  [ نشر مع تسجيل الاستثناء ]      │
+```
 - «إلغاء النشر» exists on published future changes only (cell menu «إرجاع إلى مسودة»), needs `time.roster.publish`.
 - Audited: `time.roster.publish` with counts and range; each change keeps who drafted and who published.
 
@@ -285,8 +305,8 @@ API (contract first):
 | `GET /v1/time/roster?from&to&legal_entity_id&org_unit_id&shift_id&q&include_drafts` | ≤ 62 days; rows `{employee_id, name, days:[{date, source, shift_id?, kind, periods[], open_required_minutes?, rest_day, holiday_id?, leave_request_id?, exempt, draft?:{assignment_id, shift_id, kind}}]}`; paged by employees (cursor, 50) |
 | `POST /v1/time/roster/changes` | `{employee_ids[] | org_unit_id, kind, shift_id | custom_periods[], from, to?, weekdays?, note?, replace_overlaps?: bool, change_reason?}` → DRAFT rows; 409 `OVERLAP` lists conflicts; 403 `PAST_DATE` without `time.roster.change_past`; 409 `PAYROLL_LOCKED` |
 | `DELETE /v1/time/roster/changes/{assignment_id}` | drafts only (published → 409, use unpublish) |
-| `POST /v1/time/roster/publish/preview` | `{from, to, filters}` → `{changes[], employees, warnings[]}` |
-| `POST /v1/time/roster/publish` | same body + `notify` → `{batch_id, published}`; audited |
+| `POST /v1/time/roster/publish/preview` | `{from, to, filters}` → `{changes[], employees, warnings[], conflicts[], blocked}` (T-0262 S1) |
+| `POST /v1/time/roster/publish` | same body + `notify` (+ `accept_legal_conflicts`, `legal_exception_reason` 1–300 when blocked) → `{batch_id, published}`; 409 on a legal conflict without the exception; audited |
 | `POST /v1/time/roster/unpublish` | `{assignment_ids[]}`; future dates only |
 | `GET /v1/time/roster/export?…` | CSV, same filters; audited |
 | `GET /v1/me/schedule?from&to` | published only, ≤ 62 days |
@@ -399,7 +419,7 @@ New permission codes (labels for spec 06 §8.3, module «الحضور والدو
 | D4 | Past days are frozen: changing them needs `time.roster.change_past` + reason, and never inside a locked payroll month; pattern edits apply from a chosen date ≥ tomorrow | Attendance is computed on read — editing the past silently rewrites history and pay |
 | D5 | Mobile roster = day list / employee list, not a squeezed grid | A 7-column grid is unreadable at 390 px |
 | D6 | Employee's own schedule uses existing `time.attendance.read` at SELF (no new code) | Fewer codes; same data family |
-| D7 | Labour-law hour limits are **warnings**, not blocks | The law itself has approved exceptions (Arts. 99, 100, 106, 108) the system cannot see |
+| D7 | **Revised 2026-12-26 (orch decision, T-0262 S1):** on a pattern, labour-law hour limits stay **warnings** (§1). At publish, a legal conflict across days (`blocking=true`, today weekly hours over Art. 98) **blocks** unless the planner records an approved exception with a reason (1–300 characters, audited). Other conflicts stay warnings (§5). | The law has approved exceptions (Arts. 99, 100, 106, 108) the system cannot see. So it cannot be a hard stop, but publishing over the limit must be a recorded, named act and not a missed warning. Was: "warnings, not blocks" (v1.0). |
 | D8 | Overtime pay and overtime requests are not here (T-0149/T-0150); this card only counts minutes | Keeps the card buildable in one round |
 
 ## 11. Acceptance checks
