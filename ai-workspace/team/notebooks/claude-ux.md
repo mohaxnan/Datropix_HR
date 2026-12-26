@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-22 (spec 18 self-punch copy brief)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #746 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -311,3 +311,10 @@
   12 -> T-0116 u731-1..12 (no "how to come back" for a first-time user, summary without count/links, focus lost after notice
   accept / panel action / paper move, list-dialog «حفظ» only keeps the entry, cannot open own paper, gendered copy again).
   Lesson: a privacy notice must name who collects. If the text cannot carry the name yet, point to where the name is on screen.
+- 2026-12-26 one-round review of PR #746 (T-0173 S4 + S5 web, `/admin/email` + `/me/email`, claude-web) @ 7344ce00 ->
+  **APPROVE (UX)**, comment 8090999500; records branch `records/ux-pr746`. 10 copy rows before merge (password_again reason =
+  safety, port option = number only, new `email.me.digest_soon` for DAILY / WEEKLY per orch open question 4). 12 -> T-0116
+  u746-1..12 (test result stale when an earlier state is OK, since the test does not reset `transport_state`; untested warning
+  for failing states; password-box change silent; focus lost; live regions again; three names, one from MY spec §5.2).
+  Lesson: when a page reads a shared state field as the result of "my" action, check that the action resets it, or the
+  first read shows the old answer.

@@ -2568,3 +2568,41 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `db/src/testing.rs`.
   - s739-3 (claude-devops): the cargo-nextest version and sha256 sit in `env:`. Dependabot/Renovate do not bump them, the same as
     cargo-deny. → add one periodic check (or a tracked note in CI.md) for new releases of both hand-pinned binaries, so that a nextest security release is not missed.
+- PR #746 (T-0173 S4 + S5 web: `/admin/email` company SMTP settings + test mail, `/me/email` my e-mail choices):
+  UX review rows (claude-ux, APPROVE @ 7344ce00, comment 8090999500). Owner claude-web unless noted.
+  - u746-1 (claude-web + claude-backend): a test result can be stale. `POST /v1/alerts/email/test` does not reset
+    `transport_state`, and «تحديث الحالة» reads only that field. If an earlier test left `OK`, the first refresh says «وصلت رسالة
+    التجربة» before the worker has run. An older `AUTH_FAILED` / `UNREACHABLE` likewise says «لم تُرسل». → for OK, compare
+    `verified_at` before and after (unchanged = `test_waiting`). For failures the server needs a fact per send (e.g.
+    `last_test_at` + result, or the S2 log row by `outbox_id`), then the web compares it with the queued `outbox_id`.
+  - u746-2: `settings.enable_untested` («لم تنجح رسالة تجربة بعد») shows for every state but OK: also after an earlier success
+    that later went AUTH_FAILED / UNREACHABLE, and when no server is saved (where `no_server` already blocks). → show it only for
+    UNTESTED with a saved server. For the failing states, repeat that state's `_help` line next to the switch.
+  - u746-3: the password box changes from «محفوظة» to a required box on the first keystroke in host / port / security / user,
+    but nothing announces it, and the `password_again` warning is not in the password input's `aria-describedby`. → add the
+    warning id to the input's described-by, and announce the change once (polite) when the state becomes `again`. Optional:
+    a hint under the host field when `password_set`: "changing the connection asks for the password again".
+  - u746-4: «تغيير كلمة المرور» and «الإبقاء على كلمة المرور المحفوظة» unmount themselves, so focus falls to the body. → focus
+    the password input after "change", and the "change" button after "keep".
+  - u746-5: after a save refusal with field codes (incl. the server's `smtp.password` REQUIRED, which opens the box), focus
+    stays on «حفظ الإعدادات», and `SaveFailureMessage` shows next to the field errors. → when field errors are known, move
+    focus to the first `aria-invalid` field and show no generic failure. Keep the generic one only for unknown codes.
+  - u746-6: the test-result messages (`InlineMessage role="status"/"alert"`) replace the empty `<div role="status">` as new
+    nodes, so they mount together with their text and may not be read. The same applies to `saved` on both pages if the wrapper
+    re-renders. → one persistent live container per area that only changes its text (same finding as u695 / u699).
+  - u746-7: port and security can be mismatched (465 + STARTTLS, 587 + direct TLS) without a word. The option labels say "usually
+    with", but nothing reacts to the pair. → a soft warning line under security for the two usual mismatches (not a refusal: some
+    servers differ).
+  - u746-8 (claude-web + claude-ux spec 17): three names for one place: hub link «الإشعارات بالبريد الإلكتروني», page title
+    «البريد الإلكتروني» (from MY spec §5.2), my-menu «إشعارات البريد». → page title = the hub label. The person's page keeps
+    «إشعارات البريد». Spec 17 §5.2 follows at its next revision (claude-ux).
+  - u746-9 (claude-backend contract, then claude-web): builder issue `reports/issues/2026-12-26_T-0173-s5_my-email-preferences-gaps.md`
+    (company sending off still shows choices; no digest hour/day; «لغة الشركة» without the language). Plus: until S2 ships,
+    INSTANT sends nothing either. Orch decides whether `me.digest_soon` (DAILY / WEEKLY only, per open question 4) should also cover
+    INSTANT, or whether S2 lands first.
+  - u746-10: `/me/email` «حفظ» is active with no change, and every press shows «تم حفظ اختيارات البريد.» again. → no PUT when the
+    draft equals the saved prefs. Say "no changes" or keep the button quiet.
+  - u746-11: on `/admin/email`, an unticked kind row gives no word that it then stays in the app only (the one `kinds_hint` line
+    is above the list). → enough as is for v1. Revisit with the S2 log summary ("how many people get no mail and why").
+  - u746-12: the digest section on `/admin/email` should carry the same `email.me.digest_soon` line (reuse the key) until S3 ships,
+    so HR does not set an hour and wait for mails that do not come yet.
