@@ -83,10 +83,11 @@ pub const PRE_SESSION_ROUTES: [&str; 3] =
 pub const THROTTLED_PUBLIC_ROUTES: [&str; 1] = ["/v1/letters/verify/{code}"];
 
 /// The only routes a PRE-HIRE session reaches (card T-0264 S1): his own space, the files of his
-/// papers (the files module asks `people::prehire::papers::PrehirePapers` per file), the session,
+/// papers (the files module asks `people::prehire::papers::PrehirePapers` per file; the link
+/// routes also refuse any file that is not a pre-hire paper, `routes::files::only_kind`), the session,
 /// sign-in / sign-out and the public routes. Every other route, including one added later, answers
 /// 403 `session` PREHIRE_ONLY; `tests/prehire_api.rs` walks the whole router to prove it.
-pub const PREHIRE_ALLOWED: [(&str, &str); 18] = [
+pub const PREHIRE_ALLOWED: [(&str, &str); 20] = [
     ("GET", "/v1/prehire/me"),
     ("POST", "/v1/prehire/me/privacy"),
     ("PUT", "/v1/prehire/me/submission"),
@@ -96,6 +97,8 @@ pub const PREHIRE_ALLOWED: [(&str, &str); 18] = [
     ("GET", "/v1/files/{file_id}"),
     ("DELETE", "/v1/files/{file_id}"),
     ("PUT", "/v1/files/{file_id}/content"),
+    ("POST", "/v1/files/{file_id}/links"),
+    ("GET", "/v1/files/links/{token}"),
     ("GET", "/v1/auth/session"),
     ("POST", "/v1/auth/logout"),
     ("POST", "/v1/auth/switch"),

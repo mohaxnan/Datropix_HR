@@ -23,6 +23,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
+use crate::routes::auth::MaybeSession;
 
 /// 10 MiB in this time is about 0.7 Mbit/s; a slower sender gives its place to others.
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(120);
@@ -55,6 +56,16 @@ pub struct FileQuery {
     pub owner_type: String,
     /// Id of the record.
     pub owner_id: Uuid,
+}
+
+/// The one kind of record whose files the session may open: a new hire's (T-0264) opens only his
+/// papers, whatever file id he sends; every other session is judged by the owning module alone.
+fn only_kind(session: &MaybeSession) -> Option<&'static str> {
+    session
+        .0
+        .as_ref()
+        .is_some_and(|session| session.membership_kind == identity::MembershipKind::Prehire)
+        .then_some(people::prehire::papers::PREHIRE_PAPER)
 }
 
 /// The bytes of a file. Documentation type only: the handlers read and write them themselves.
@@ -230,10 +241,19 @@ pub async fn check_file_again(
 pub async fn create_file_link(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
+    session: MaybeSession,
     ApiPath(path): ApiPath<FilePath>,
 ) -> Result<(StatusCode, ApiJson<FileLink>), ApiError> {
     let caller = caller(&state, principal);
-    let link = state.files.create_link(&caller, path.file_id).await?;
+    let link = match only_kind(&session) {
+        Some(owner_type) => {
+            state
+                .files
+                .create_link_of(&caller, path.file_id, owner_type)
+                .await?
+        }
+        None => state.files.create_link(&caller, path.file_id).await?,
+    };
     Ok((StatusCode::CREATED, ApiJson(link)))
 }
 
@@ -252,10 +272,19 @@ pub async fn open_file_link(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
+    session: MaybeSession,
     ApiPath(path): ApiPath<FileLinkPath>,
 ) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    let file = state.files.open_link(&caller, &meta, &path.token).await?;
+    let file = match only_kind(&session) {
+        Some(owner_type) => {
+            state
+                .files
+                .open_link_of(&caller, &meta, &path.token, owner_type)
+                .await?
+        }
+        None => state.files.open_link(&caller, &meta, &path.token).await?,
+    };
     let value =
         |text: &str| HeaderValue::from_str(text).map_err(|_| ApiError(AppError::internal()));
     Ok((

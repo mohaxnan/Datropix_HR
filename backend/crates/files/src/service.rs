@@ -405,9 +405,33 @@ impl Files {
         caller: &Caller<'_>,
         file_id: Uuid,
     ) -> Result<FileLink, AppError> {
+        self.link(caller, file_id, None).await
+    }
+
+    /// [`Self::create_link`] for a caller who may open only the files of one kind of record
+    /// (`owner_type`; a new hire: his papers, T-0264). Any other file is not found, before its
+    /// owning module is asked; the owning module of that kind still decides.
+    pub async fn create_link_of(
+        &self,
+        caller: &Caller<'_>,
+        file_id: Uuid,
+        owner_type: &str,
+    ) -> Result<FileLink, AppError> {
+        self.link(caller, file_id, Some(owner_type)).await
+    }
+
+    async fn link(
+        &self,
+        caller: &Caller<'_>,
+        file_id: Uuid,
+        only: Option<&str>,
+    ) -> Result<FileLink, AppError> {
         self.backend()?;
         let mut tx = self.begin(caller).await?;
         let row = store::find(&mut tx, file_id).await?;
+        if !of_kind(&row, only) {
+            return Err(AppError::not_found());
+        }
         self.authorize_row(&mut tx, caller, &row, FileAction::Open)
             .await?;
         let closed = match row.status() {
@@ -456,6 +480,28 @@ impl Files {
         meta: &RequestMeta,
         token: &str,
     ) -> Result<OpenedFile, AppError> {
+        self.open(caller, meta, token, None).await
+    }
+
+    /// [`Self::open_link`] for a caller who may open only the files of one kind of record (see
+    /// [`Self::create_link_of`]).
+    pub async fn open_link_of(
+        &self,
+        caller: &Caller<'_>,
+        meta: &RequestMeta,
+        token: &str,
+        owner_type: &str,
+    ) -> Result<OpenedFile, AppError> {
+        self.open(caller, meta, token, Some(owner_type)).await
+    }
+
+    async fn open(
+        &self,
+        caller: &Caller<'_>,
+        meta: &RequestMeta,
+        token: &str,
+        only: Option<&str>,
+    ) -> Result<OpenedFile, AppError> {
         let backend = self.backend()?;
         let mut tx = self.begin(caller).await?;
         let tenant = store::tenant_of(&tx);
@@ -470,7 +516,7 @@ impl Files {
         .await
         .map_err(query_failed("read file link"))?;
         let file_id = file_id.ok_or_else(AppError::not_found)?;
-        self.openable(&mut tx, caller, file_id).await?;
+        self.openable(&mut tx, caller, file_id, only).await?;
         tx.commit().await?;
 
         let _place = self.place().await?;
@@ -487,7 +533,7 @@ impl Files {
 
         let mut tx = self.begin(caller).await?;
         // Again: it may have been removed while storage answered.
-        let row = self.openable(&mut tx, caller, file_id).await?;
+        let row = self.openable(&mut tx, caller, file_id, only).await?;
         let bytes = backend.unseal(&mut tx, &row, &sealed).await?;
         store::record_event(
             &mut tx,
@@ -640,8 +686,12 @@ impl Files {
         tx: &mut TenantTx,
         caller: &Caller<'_>,
         file_id: Uuid,
+        only: Option<&str>,
     ) -> Result<FileRow, AppError> {
         let row = store::find(tx, file_id).await?;
+        if !of_kind(&row, only) {
+            return Err(AppError::not_found());
+        }
         self.authorize_row(tx, caller, &row, FileAction::Open)
             .await?;
         if row.status() != FileStatus::Clean {
@@ -664,6 +714,11 @@ impl Files {
             .authorize_existing(tx, caller, &row.owner_type, row.owner_id, action)
             .await
     }
+}
+
+/// Whether the file belongs to the one kind of record the caller may reach (`None`: any kind).
+fn of_kind(row: &FileRow, only: Option<&str>) -> bool {
+    only.is_none_or(|owner_type| row.owner_type == owner_type)
 }
 
 /// A file without a record is seen only by the person who sent it, whoever else may open the record

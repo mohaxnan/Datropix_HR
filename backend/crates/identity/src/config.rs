@@ -102,6 +102,8 @@ pub enum ConfigProblem {
     WebOrigin,
     #[error("https is required outside loopback addresses")]
     InsecureTransport,
+    #[error("the invite client id must be set and must not be the login client id")]
+    InviteClient,
 }
 
 impl IdentityConfig {
@@ -124,6 +126,11 @@ impl IdentityConfig {
             if url.scheme() != "https" && !is_loopback(url) {
                 return Err(ConfigProblem::InsecureTransport);
             }
+        }
+        // An invite e-mail must never name the login client (s720-7): its redirect URIs are exact.
+        let invite = self.invite_client_id.trim();
+        if invite.is_empty() || invite == self.login_client.client_id.trim() {
+            return Err(ConfigProblem::InviteClient);
         }
         Ok(())
     }
@@ -307,6 +314,18 @@ mod tests {
             c.web_origin = bad.into();
             assert_eq!(c.validate(), Err(ConfigProblem::WebOrigin), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_invite_client_is_set_and_is_not_the_login_client() {
+        let mut c = config("https://auth.example/realms/datropix");
+        assert!(c.validate().is_ok());
+        for bad in ["", "   ", "datropix-api", " datropix-api "] {
+            c.invite_client_id = bad.into();
+            assert_eq!(c.validate(), Err(ConfigProblem::InviteClient), "{bad:?}");
+        }
+        c.invite_client_id = "datropix-invite-staging".into();
+        assert!(c.validate().is_ok());
     }
 
     #[test]
