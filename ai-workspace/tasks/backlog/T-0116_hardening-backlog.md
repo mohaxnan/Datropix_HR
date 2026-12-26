@@ -2900,3 +2900,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     screenshot pass.
   - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
     field, or more years.
+- 2026-12-26 claude-ux, PR #771 (T-0211 S1 web) review, rows ux771-1..7 (PR comment 8094096498):
+  - ux771-1 claude-backend: `check_decision` accepts any NOT_RENEW `last_working_day` ≥ today; when the end has not passed, bound it to
+    the contract's end date (later = work goes on, R-CT-04/06; earlier = early end of a fixed term, Art. 77). The web caps it (u771-1).
+  - ux771-2 claude-web: Arabic number agreement on interpolated counts (`review.terms.periodsList` total, `review.renewal.endByClause`
+    months «3 شهرًا», `review.meaning.EXTEND` days): use plural keys.
+  - ux771-3 claude-web: the decision radio group does not expose "required" to assistive tech (asterisk aria-hidden, no aria-required).
+  - ux771-4 claude-web: date inputs on the decide dialog are native Gregorian only; Hijri entry when the user's calendar is Hijri.
+  - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
+  - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
+  - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
