@@ -42,6 +42,9 @@ tracing = { workspace = true }
 url = "2.5.7"
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
+# Measures an uploaded workbook before any reader sees it (T-0262 S2, `workbook`); MIT, already in the graph
+# through rust_xlsxwriter and calamine.
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
 files = { path = ".", features = ["test-util"] }

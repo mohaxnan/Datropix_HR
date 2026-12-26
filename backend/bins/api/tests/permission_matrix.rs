@@ -292,6 +292,13 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
+/// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
+/// company and a member without a role are in tests/roster_import_api.rs.
+const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
+    ("POST", "/v1/time/roster/import"),
+    ("POST", "/v1/time/roster/import/rejected"),
+];
+
 /// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
 /// 2xx here. Every role, a colleague and another company are in crates/people tests/drafts_db.rs.
 const DRAFT_OWNED: [(&str, &str); 4] = [
@@ -1689,6 +1696,13 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/roster/publish",
             "/v1/time/roster/publish".into(),
             Some(scope),
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/time/roster/import/template",
+            "/v1/time/roster/import/template".into(),
+            None,
             HR,
         ),
         case(
@@ -5746,6 +5760,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(ROSTER_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())

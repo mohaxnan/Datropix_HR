@@ -36,6 +36,7 @@ import {
   FilesIcon,
   ReceiptTextIcon,
   KeyRoundIcon,
+  MailIcon,
   UserRoundIcon,
   CalendarRangeIcon,
   ListChecksIcon,
@@ -112,6 +113,7 @@ const SELF_SERVICE_GROUP: NavGroup = {
     { href: '/me/payslips', labelKey: 'nav.me.payslips', icon: ReceiptTextIcon },
     { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
     { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
+    { href: '/me/email', labelKey: 'nav.me.email', icon: MailIcon },
   ],
 };
 
@@ -136,6 +138,7 @@ const SELF_SERVICE_NAV: NavGroup[] = [
       { href: '/loans/mine', labelKey: 'nav.approvals.loans', icon: WalletIcon },
       { href: '/me/violations', labelKey: 'nav.me.violations', icon: GavelIcon },
       { href: '/me/access', labelKey: 'nav.me.access', icon: KeyRoundIcon },
+      { href: '/me/email', labelKey: 'nav.me.email', icon: MailIcon },
     ],
   },
 ];

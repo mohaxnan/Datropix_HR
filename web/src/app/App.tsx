@@ -219,6 +219,10 @@ const NotificationsPage = lazy(() =>
 const AlertSettingsPage = lazy(() =>
   import('@/modules/notifications/AlertSettingsPage').then((module) => ({ default: module.AlertSettingsPage })),
 );
+const EmailSettingsPage = lazy(() =>
+  import('@/modules/notifications/EmailSettingsPage').then((module) => ({ default: module.EmailSettingsPage })),
+);
+const MyEmailPage = lazy(() => import('@/modules/notifications/MyEmailPage').then((module) => ({ default: module.MyEmailPage })));
 const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
 const MyPayslipsPage = lazy(() =>
   import('@/modules/me/MyPayslipsPage').then((module) => ({ default: module.MyPayslipsPage })),
@@ -359,6 +363,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/admin/letter-templates': LetterTemplatesPage,
   '/notifications': NotificationsPage,
   '/admin/alerts': AlertSettingsPage,
+  '/admin/email': EmailSettingsPage,
+  '/me/email': MyEmailPage,
   '/admin/roles': RolesPage,
   '/admin/users': UsersPage,
   '/me/access': MyAccessPage,

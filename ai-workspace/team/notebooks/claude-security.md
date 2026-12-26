@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #702 s697 follow-ups: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #749 T-0262 S2 roster upload: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -13,6 +13,13 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #749 T-0262 S2 roster upload from Excel @ 45aab7f7: APPROVED, no blocker** (comment 8091541672; not
+  merged by me; CI green). New shared gate `files::workbook`: type from content, 2 MiB body, 500 parts, 10 MiB unpacked
+  measured while streaming via take(limit+1) before calamine, macros/ActiveX/embeddings/macroEnabled refused; calamine
+  0.39 resolves only predefined entities (no XXE) and caps reserve at 8192. Right before body, out-of-reach = NOT_FOUND,
+  text written as string cells with @ format. s749-1..8 to T-0116 (s749-1 = move payroll T-0170 gate onto it).
+  LESSON: for an upload gate, check the reader finds its parts by the same names the gate measures (calamine uses the
+  package-rels path + fixed suffix), and that a concurrency permit survives request cancellation.
 - **2026-12-26 PR #727 T-0173 S1 mail settings server @ 9afdc8f0: CHANGES REQUIRED, one blocker s727-1** (comment
   8088536949; not merged by me). A changed host keeps the stored SMTP password, so the test mail can send it to an admin's own
   server (E8 bypass). Fix: REQUIRED password when the server fields change. E9, door, hidden keys and escaping pass. s727-2..10 to T-0116.

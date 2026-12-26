@@ -1501,3 +1501,9 @@
   overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
   No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
   `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.
+- 2026-12-26 T-0262 S2 (no migration): an uploaded file read in memory (never stored) does not go through the files
+  store/AV scan (that only takes pdf/jpeg/png, CHECK of 0040); it goes through `routes::files::receive` (limit + timeout)
+  and the shared gate `files::workbook::check` (type from content, unpacked sizes, no vbaProject/macrosheets/activeX/
+  embeddings/macroEnabled). The rejected rows = same file sent again, same judge fn (payroll T-0170 pattern). Out-of-reach
+  employee = same code as unknown. Never run `cli.mjs check` locally: it builds the server with cargo.
+

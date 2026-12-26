@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server merged (PR #730); S1 screen in review (PR #737, claude-web); S2–S4 not started |
+| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in progress; S3–S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -70,6 +70,17 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - Legal values: 48 h a week (Art. 98, R-WH-01) and 36 h in a full Ramadan week (R-WH-02) block. The rest between shifts
   has no source in law, so 12 h (after Art. 101, R-WH-05) is a warning only. See issue
   `reports/issues/2026-12-26_T-0262-s1_legal-block-vs-spec-d7.md`.
+- S2 server (branch task/T-0262-s2, no migration): CI is the compiler (no local cargo). Tests:
+  `files::workbook::tests` (plain passes; CSV/PDF/docx = NOT_XLSX; vbaProject, macro sheet, dialog sheet, ActiveX,
+  embedding, macroEnabled content type = MACROS_NOT_ALLOWED; size before/after unpacking; HTTP 413/415/400);
+  `roster_import::sheet::tests`; `tests/roster_import_db.rs`: mixed file 3 good + 2 bad -> 3 drafts, 2 rejected with
+  reasons (JSON and xlsx), preview lists the drafts and the S1 conflict SHIFT_ON_LEAVE, nothing published, same file
+  again replaces its own drafts; REPEATED_IN_FILE / pattern NOT_FOUND / DRAFT_EXISTS / OUT_OF_RANGE; wrong type, macro,
+  empty, too large refused and nothing written; out-of-reach employee = same NOT_FOUND as unknown, no right = 403;
+  isolation both ways. `bins/api/tests/roster_import_api.rs`: every default role, no-role member, 413 while arriving,
+  415 wrong type, template headers.
+- Libraries: calamine 0.39 (MIT) reads, rust_xlsxwriter 0.105 (MIT/Apache-2.0) writes, zip 9.9 (MIT) measures; all
+  already in the graph (payroll T-0170).
 - Screenshots / logs: n/a (server slice).
 - S1 screen (PR #737, branch `task/T-0262-s1-web` from main 0369d590, claude-web): quick filters (unit, work location,
   pattern, «من ليس له دوام فقط»), grouping by unit / location with sizes from `groups[]`, a counters row per day from
@@ -91,8 +102,6 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   - q730-1: leave and holiday days are not worked hours;
   - q730-2: only the drafts being published are judged.
   - Two DB tests added for these.
-- 2026-12-26 claude-web: S1 screen in PR #737 (filters, grouping, day counters, publish conflicts with the audited
-  exception, mocks, ar / en, tests). Follows the server: legal limits block with the exception (spec D7 text is claude-ux's).
-- 2026-12-26 claude-web: claude-ux approved #737 (comment 8089782171); its 12 copy rows applied (incl. new
-  `roster.discardScopeNote`) and C1 (discard confirm warns when a location / unassigned filter is on; publish scope note is
-  a warning). u737-1..11 go to T-0116 (claude-ux records PR).
+- 2026-12-26 claude-backend: S2 server on task/T-0262-s2 (no migration). Template, import (one-day TEMPORARY drafts,
+  nothing published), rejected rows as xlsx (same file sent again, nothing stored). The upload gate is new shared code
+  in `files::workbook` (type from content, sizes, no macros); payroll T-0170 still has its own copy (follow-up issue).
