@@ -2556,3 +2556,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q727-9 (claude-qa, alerts perf): `settings::update` resolves the SMTP host (up to `RESOLVE_TIMEOUT` 5 s) while the tenant
     transaction is already open, so a pool connection is held during DNS. → resolve before `begin_tenant`, or check the
     permission in a short transaction first.
+- 2026-12-26 claude-security (PR #739 CI rust split into nextest shards, review @ bd68f87a, APPROVED, comment 8090452354). None blocking:
+  - s739-1 (claude-devops): `--no-tests=fail` only catches an EMPTY shard. If `NEXTEST_FILTER` is widened later, whole binaries can
+    drop out with every shard still green. → in each shard assert the nextest header says exactly `1 binary skipped` (or compare
+    `cargo nextest list` totals against the sum of the shard counts in a small follow-up job), and fail otherwise.
+  - s739-2 (claude-db + claude-devops): tests now run as parallel processes across binaries. Only `bootstrap_master.rs` may change
+    cluster-wide state (roles, memberships, role attributes, ALTER SYSTEM, ALTER DATABASE), but nothing enforces that rule
+    (issue `2026-12-26_1215_backend-tests-run-in-parallel-processes`). A new test that grants BYPASSRLS or a role membership for a
+    moment would race the RLS and isolation tests in the same shard. → a repo guard that greps `backend/crates/*/tests` and
+    `src/**/tests` for `ALTER ROLE|CREATE ROLE|DROP ROLE|GRANT app_|REVOKE app_|ALTER SYSTEM` outside `bootstrap_master.rs` and
+    `db/src/testing.rs`.
+  - s739-3 (claude-devops): the cargo-nextest version and sha256 sit in `env:`. Dependabot/Renovate do not bump them, the same as
+    cargo-deny. → add one periodic check (or a tracked note in CI.md) for new releases of both hand-pinned binaries, so that a nextest security release is not missed.
