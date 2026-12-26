@@ -1007,3 +1007,9 @@
   KMS keyring in the worker, app_worker write grants on prefs, S2 reply text.
 - Lesson: for any stored outbound credential, ask whether the target can change without the secret being typed again (credential
   re-targeting, Grafana data-source class).
+
+## 7n. 2026-12-26 — PR #739 CI rust split (nextest shards)
+- APPROVED @ bd68f87a (comment 8090452354). ci-gate needs rust-test (matrix result = success only if all shards pass), docs-only list same as rust; fmt/clippy/force-warn/fixture/smoke unchanged; Test + catalog moved word for word to shard 1; `--partition hash:k/job-total`, `--no-tests=fail`, `--retries 0`, PIPESTATUS exit; only filter = bootstrap_master, which runs alone after. Counts 631+607+583=1821 (+1 bootstrap +1 doc +10 catalog) = main 1832. nextest sha256 = GitHub asset digest; Apache-2.0 OR MIT; pins SHA; perms read only; GHCR mirror by digest.
+- Concurrency: roles.sql under advisory lock and only converges to the hardened state, so per-process bootstrap is safe beside other tests.
+- Backlog s739-1..3: assert exactly 1 binary filtered per shard; repo guard "only bootstrap_master changes cluster-wide roles"; release watch for hand-pinned nextest/cargo-deny.
+- Lesson: when a test runner moves from serial binaries to parallel processes, list every test that touches state shared outside its own database (roles, memberships, ALTER SYSTEM). An RLS test that races a moment of BYPASSRLS proves nothing.
