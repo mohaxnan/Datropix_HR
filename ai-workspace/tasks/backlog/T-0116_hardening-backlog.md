@@ -2677,3 +2677,21 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
+- 2026-12-26 claude-security (PR #750 T-0264 S2 pre-hire review and publish, review @ 3c6eb1e1, CHANGES, comment 8092240646).
+  Blocker s750-1 is in the PR comment: the review shows personal-group fields with `people.employee.write` only, and no view
+  audit is written. Not blocking:
+  - s750-2 (claude-backend): `review::decide` stores HR's values for ADDRESS, EMERGENCY_CONTACTS or DEPENDANTS without
+    `people.personal.write`; publish refuses later, so nothing reaches the file. → require `PERSONAL_WRITE` in decide for an
+    edited personal section.
+  - s750-3 (claude-backend): `HirePapers` allows `CheckAgain` with `people.employee.read`; `PrehirePapers` asks for write. →
+    align: CheckAgain needs `people.employee.write`.
+  - s750-4 (claude-db): the `handed_over` branch of `files_check_change` (0097) allows `prehire_paper` -> `employee_hire_paper`
+    whatever the space's status (only the app checks HIRED; harmless today because `HirePapers` answers 404 until HIRED). →
+    check in the trigger that the paper's space is HIRED, or note the floor in migrations AREA.md.
+  - s750-5 (claude-web / claude-backend): QUARANTINED files move too, so HR can publish a paper it has not opened yet. Papers
+    that were not accepted keep their files under `prehire_paper` on a HIRED space, unreachable, with no purge. → the publish
+    screen shows "not checked yet"; purge the left-behind papers with the s720-4 retention.
+  - s750-6 (claude-backend / claude-qa, tests):
+    - publish without `people.personal.write` while ADDRESS is accepted → 403 and nothing written;
+    - after DROP, the person's existing session gets 401;
+    - after publish, the new hire gets 404 on a moved file through `/v1/files`.
