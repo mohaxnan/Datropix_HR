@@ -1,6 +1,13 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-19 (rust timeout 25 → 40)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (T-0275 GHCR image mirror)
+
+- 2026-12-26: T-0275 (PR #697, branch `task/T-0275-ci-image-mirror`, card in review/). CI + image builds pull
+  `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:…` (list `.github/image-mirror.txt`, workflow `mirror-images.yml`,
+  guard `image-mirror.test.mjs`, pull helper `pull-images.sh`). Packages PRIVATE (Owner may make them public).
+  Lessons: public.ecr.aws 429s on index copies (many manifest GETs) → fallback `mirror.gcr.io/library/<name>` serves the
+  same digests; perf.yml static test forbids `secrets.` → perf stays on public sources; first-run chicken-and-egg:
+  push the list + workflow first (PR trigger), consumers after the copies exist.
 
 - 2026-12-19: `rust` timeout 25 → 40 min (orch urgent ask, no card; branch `fix/ci-rust-timeout`, worktree
   `.claude/worktrees/devops-timeout`). Measured: main 16m19s / 16m51s / 23m57s (e8691b4e); #553 attempt 1 cancelled at

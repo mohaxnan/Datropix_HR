@@ -31,14 +31,23 @@ digests, with the job's own `GITHUB_TOKEN`. Free, no new account.
 - infra/monitoring/restore-drill/run.sh
 
 ## Acceptance criteria
-- [ ] The mirror workflow copies every listed image to `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>` and verifies the digest.
-- [ ] `rust`, `isolation`, `restore-drill`, `iac`, `keycloak-live` pull and start; ci-gate green on the PR.
-- [ ] No digest changed; the Dockerfile pin (canonical copy) and every existing guard pass.
-- [ ] Guard: every copy reference pinned + equal to the list; merge-gate `image:` keys and CI-built Dockerfiles use copies only.
-- [ ] Token: read-only (`packages: read`) per job that needs it; never in `~/.docker/config.json` across third-party host code.
+- [x] The mirror workflow copies every listed image to `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>` and verifies the digest.
+- [x] `rust`, `isolation`, `restore-drill`, `iac`, `keycloak-live` pull and start; ci-gate green on the PR.
+- [x] No digest changed; the Dockerfile pin (canonical copy) and every existing guard pass.
+- [x] Guard: every copy reference pinned + equal to the list; merge-gate `image:` keys and CI-built Dockerfiles use copies only.
+- [x] Token: read-only (`packages: read`) per job that needs it; never in `~/.docker/config.json` across third-party host code.
 
 ## Evidence (filled by owner before moving to review/)
-- (filled at the end of the session, see Log)
+- Mirror runs: 51862986027 (postgres, dockerfile, cc-debian13 copied; alpine + rust 429 from public.ecr.aws) and
+  51864160085 (alpine + rust copied from mirror.gcr.io in round 1; postgres/dockerfile/cc-debian13 "up to date"):
+  all five copies answer with the pinned digest (sha256 of the raw manifest).
+- CI run 51864160072 @ af961198: ci-gate SUCCESS; rust, isolation (Postgres service from GHCR with credentials),
+  restore-drill + iac (pull-images.sh), keycloak-live (retry pre-pull), repo-guards (image-mirror.test.mjs) all green.
+- deploy-staging run 51864160083 @ af961198 (dry-run): `build` SUCCESS = backend/Dockerfile (# syntax=, rust, distroless
+  from GHCR) + bootstrap acceptance image (rust, postgres from GHCR) built and tested; GHCR logout before npm ci.
+- Local: `node --test image-mirror.test.mjs` 5/5; dockerfile-build-pin + clippy-forcewarn + demo/keycloak static 140/140;
+  canonical check OK; pull-images.sh with a stub docker: 2 failures then success, unpinned refused (exit 2), give-up (exit 1).
+- Every sha256 in the diff equals main's; no digest added or changed.
 
 ## Log
-- 2026-12-26 claude-devops: card created at claude-orch's order (next free id T-0275), built, PR #697.
+- 2026-12-26 claude-devops: card created at claude-orch's order (next free id T-0275), built, PR #697, ci-gate green → review/.
