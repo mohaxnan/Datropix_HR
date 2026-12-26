@@ -77,7 +77,9 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
   - S1 server: CI on PR #720 (task/T-0264-s1), first run 51897076633: rust red on one test only (prehire_api expired step edited an invite row; the close-only
     trigger refuses that, so the test now closes it and inserts an expired one), isolation static scan red on three non-literal
     query texts (fixed with UPPER_CASE constants), keycloak-live red on a registry pull limit (toomanyrequests, infra);
-    everything else green incl. prehire_db and the router walk. Re-run: see PR #720 checks
+    the router walk green. Second run 51898585187: every job green but rust, which hit the job timeout:
+    prehire_db read tenant tables through the owner pool without tenant context (FORCE RLS: no row) and one test kept a
+    transaction open over drop_database; both fixed. Third run: see PR #720 checks
   - New tests: `backend/crates/people/tests/prehire_db.rs` (form, notice / save / submit, papers need a CLEAN file,
     other new hire / member / company 404, cancel ends access, hire -> member linked, draft outlives 30 days, s707-1,
     kind + no-role triggers); `backend/bins/api/tests/prehire_api.rs` (real accept via the fake Keycloak, walk of every

@@ -576,11 +576,15 @@ async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
     let (tx, closed) = prehire::cancel(&hr, &meta(), draft.id).await.unwrap();
     tx.commit().await.unwrap();
     assert_eq!(closed.status, PrehireStatus::Closed);
-    let status: String = sqlx::query_scalar("SELECT status FROM user_memberships WHERE id = $1")
-        .bind(person.membership_id)
-        .fetch_one(db.migrator())
+    let mut owner = db::testing::owner_tenant_tx(db.migrator(), &company.tenant)
         .await
         .unwrap();
+    let status: String = sqlx::query_scalar("SELECT status FROM user_memberships WHERE id = $1")
+        .bind(person.membership_id)
+        .fetch_one(&mut *owner)
+        .await
+        .unwrap();
+    owner.commit().await.unwrap();
     assert_eq!(status, "suspended");
     let live: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM sessions WHERE user_id = $1 AND revoked_at IS NULL",
@@ -617,28 +621,33 @@ async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
     )
     .await
     .unwrap();
+    // Tenant tables: FORCE RLS applies to the owner too, so these reads run in the company's context.
+    let mut owner = db::testing::owner_tenant_tx(db.migrator(), &company.tenant)
+        .await
+        .unwrap();
     let (kind, roles): (String, i64) = sqlx::query_as(
         "SELECT m.kind, (SELECT count(*) FROM membership_roles r WHERE r.membership_id = m.id) \
          FROM user_memberships m WHERE m.id = $1",
     )
     .bind(hire.membership_id)
-    .fetch_one(db.migrator())
+    .fetch_one(&mut *owner)
     .await
     .unwrap();
     assert_eq!((kind.as_str(), roles), ("member", 0));
     let linked: Option<Uuid> =
         sqlx::query_scalar("SELECT membership_id FROM employees WHERE id = $1")
             .bind(employee.id)
-            .fetch_one(db.migrator())
+            .fetch_one(&mut *owner)
             .await
             .unwrap();
     assert_eq!(linked, Some(hire.membership_id));
     let (status, employee_id, draft_id): (String, Option<Uuid>, Option<Uuid>) =
         sqlx::query_as("SELECT status, employee_id, draft_id FROM prehire_spaces WHERE id = $1")
             .bind(space.id)
-            .fetch_one(db.migrator())
+            .fetch_one(&mut *owner)
             .await
             .unwrap();
+    owner.commit().await.unwrap();
     assert_eq!(
         (status.as_str(), employee_id, draft_id),
         ("HIRED", Some(employee.id), None)
@@ -738,5 +747,6 @@ async fn an_inviter_who_loses_access_loses_his_open_invitations_and_kinds_hold()
         db::DbError::from(refused).sqlstate().as_deref(),
         Some("42501")
     );
+    drop(tx);
     db.drop_database().await;
 }
