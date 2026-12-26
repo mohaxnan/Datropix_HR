@@ -295,3 +295,8 @@
   already ends "with a reason", the past-only tail shown under the future key, «موقع العمل» drift, a server-asked reason box with
   no "why", the appearing warning neither announced nor described-by, three names for one right, gendered copy again).
   Lesson: when a sentence quotes a permission label, read the label too: labels that end in a condition make the sentence repeat it.
+- 2026-12-26 one-round review of PR #714 (T-0093 p3 web: users screen, invitations, invite link page, claude-web) @ 181b0e4e →
+  **APPROVE (UX)**, comment 8084321643; records branch `records/ux-pr714`. 16 → T-0116 u714-1..16 (revoke «إلغاء الدعوة» beside
+  «إلغاء» cancel, which came from MY spec 02 §2; deactivate offered where the reader cannot grant the person's roles; expired-revoke
+  body says the link "stops"; invite page result not announced; gendered copy again; builder items 2–4).
+  Lesson: never name a destructive action with the same verb as the dialog's cancel button; check my own specs for it.
