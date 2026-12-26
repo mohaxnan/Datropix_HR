@@ -709,16 +709,16 @@ async fn live_id(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<(), AppError
     Ok(())
 }
 
+/// Both callers locked the draft as live in this transaction first; the pre-hire space is closed or hired
+/// just before, so the live condition is not asked again here (it would no longer hold for a draft past its
+/// 30 days that only its space kept).
 async fn delete(tx: &mut TenantTx, id: Uuid) -> Result<bool, AppError> {
-    let deleted = sqlx::query(concat!(
-        "DELETE FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
-        live!()
-    ))
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(id)
-    .execute(&mut **tx)
-    .await
-    .map_err(write_failed("delete employee draft", &[]))?;
+    let deleted = sqlx::query("DELETE FROM employee_drafts WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut **tx)
+        .await
+        .map_err(write_failed("delete employee draft", &[]))?;
     Ok(deleted.rows_affected() > 0)
 }
 

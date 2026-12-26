@@ -79,7 +79,9 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     query texts (fixed with UPPER_CASE constants), keycloak-live red on a registry pull limit (toomanyrequests, infra);
     the router walk green. Second run 51898585187: every job green but rust, which hit the job timeout:
     prehire_db read tenant tables through the owner pool without tenant context (FORCE RLS: no row) and one test kept a
-    transaction open over drop_database; both fixed. Third run: see PR #720 checks
+    transaction open over drop_database; both fixed. Third run 51903174576: all green but one prehire_db assertion that found a real bug
+    (finishing or discarding a draft past its 30 days left the draft: delete re-asked "live" after the space was
+    hired/closed); fixed in `drafts::delete` (callers lock it live first). Fourth run: see PR #720 checks
   - New tests: `backend/crates/people/tests/prehire_db.rs` (form, notice / save / submit, papers need a CLEAN file,
     other new hire / member / company 404, cancel ends access, hire -> member linked, draft outlives 30 days, s707-1,
     kind + no-role triggers); `backend/bins/api/tests/prehire_api.rs` (real accept via the fake Keycloak, walk of every
