@@ -2748,3 +2748,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     audit detail.
   - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
     discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
+- 2026-12-26 claude-ux (PR #764 T-0254 S4 web, holidays as ranges with scope, review @ 5106a843, APPROVE (UX), comment 8092610427).
+  q736-7 holds (edit and confirm send the whole record, tested). Copy fixes u764-C1..C4 go into the PR before merge. None blocking:
+  - u764-1 (claude-web, a11y): after a save the effects section appears, but focus goes back to the row button and nothing is
+    announced. → move focus to the «أثر التغيير على طلبات الإجازة» heading, or announce it.
+  - u764-2 (claude-web): a refused confirm (400 DUPLICATE, a place NOT_FOUND, 404 deleted meanwhile) shows only the generic
+    banner. → map it with `holidayServerErrors` and add «عدّل العطلة أولًا».
+  - u764-3 (claude-backend + claude-web, lost update): edit and confirm build the full-replacement PUT from the list as it was
+    loaded, so a parallel edit by another HR user is overwritten silently. → If-Match / `version` on PUT, or re-read before confirm.
+  - u764-4 (claude-backend + claude-web): create and delete recount PENDING requests but return no lists (d-S4-3), so HR does not
+    see which requests changed. → return the `HolidayEdit` lists on create / delete too.
+  - u764-5 (claude-web, a11y): the `applies_to` error is not tied to the radios (no aria-invalid or aria-describedby on the
+    inputs), and a place-list error is not described-by on its group.
+  - u764-6 (claude-web): several deleted places all read «مكان لم يعد موجودًا», so the checkboxes have the same name. → number them.
+  - u764-7 (claude-web, copy): when a place list fails to load, the places already chosen are hidden without a word that they are
+    kept. → add «ما اخترته سابقًا محفوظ» when ids exist.
+  - u764-8 (claude-web + claude-backend): the team calendar greys only whole-company days. A member covered by a chosen-place
+    holiday still shows a working day. → grey per person (the client needs the person's place, or a per-person calendar).
+  - u764-9 (claude-web, reflow): the range date cell (Hijri + Gregorian twice) was not checked at 320 px. → add it to the e2e
+    screenshot pass.
+  - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
+    field, or more years.
