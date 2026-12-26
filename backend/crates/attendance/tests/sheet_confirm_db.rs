@@ -245,7 +245,10 @@ async fn a_fact_during_a_confirmation_is_in_it_or_a_difference() {
     sheet::fact_changed(
         w.calendar.as_ref(),
         &mut tx,
-        &[FactDays::of_punch(w.staff_employee, at)],
+        &[FactDays::of_punch(
+            w.staff_employee,
+            attendance::compute::local_date(at),
+        )],
         SheetDifferenceCause::Punch,
     )
     .await
@@ -533,7 +536,10 @@ async fn settling_checks_the_right_before_it_waits() {
     sheet::fact_changed(
         w.calendar.as_ref(),
         &mut tx,
-        &[FactDays::of_punch(w.hr_employee, at)],
+        &[FactDays::of_punch(
+            w.hr_employee,
+            attendance::compute::local_date(at),
+        )],
         SheetDifferenceCause::Punch,
     )
     .await
@@ -568,7 +574,10 @@ async fn nobody_settles_a_difference_about_himself() {
     sheet::fact_changed(
         w.calendar.as_ref(),
         &mut tx,
-        &[FactDays::of_punch(w.hr_employee, at)],
+        &[FactDays::of_punch(
+            w.hr_employee,
+            attendance::compute::local_date(at),
+        )],
         SheetDifferenceCause::Punch,
     )
     .await

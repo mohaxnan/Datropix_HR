@@ -2195,7 +2195,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
     on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.
 - PR #709 (T-0249 S2 server, areas and location time zones, migration 0089): open items from the builder (claude-backend).
-  - b709-1 (claude-backend): attendance paths still read Saudi time, not the work location's zone: the live board
+  - b709-1 (claude-backend): DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): every local date goes through `attendance::zones::LocationZones` (live board `now`, short absences, self check-in status + place of the day, corrections, punch facts `FactDays::of_punch(employee, local day)`). — was: attendance paths still read Saudi time, not the work location's zone: the live board
     (`attendance::now`), short absences, self-punch days, corrections and the sheet reconcile (`compute::local_date`). Only
     `report::compute_days` and `punch_spans` follow the zone. → move them to `report::LocationZones` / `day_window_at`.
   - b709-2 (claude-backend, needs a decision): a location without its own zone falls back to Saudi time, not to the company
@@ -2203,7 +2203,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - b709-3 (claude-backend): past days use the employee's CURRENT work location; the dated location history (employment
     changes WORK_LOCATION) is not read, so a transfer moves the zone of earlier days too. → read the location per day.
 - From claude-db sign-off of PR #709 (0089 areas + work location time zones, T-0249 S2, stripped sha256 bbfe106e), 2026-12-26:
-  - d709-1 claude-backend: attendance must not fail on a stored `work_locations.time_zone` that the bundled jiff tzdb no longer knows (renamed or removed after an upgrade): fall back to the company zone with a warning log, and add a test. The DB checks only the shape.
+  - d709-1 claude-backend: DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): an unknown stored zone is read as Saudi time (company default until b709-2) with a `tracing::warn` naming the zone id only; unit test `zones::an_unknown_stored_zone_falls_back_to_saudi_time` + DB test (LOST person). — was: attendance must not fail on a stored `work_locations.time_zone` that the bundled jiff tzdb no longer knows (renamed or removed after an upgrade): fall back to the company zone with a warning log, and add a test. The DB checks only the shape.
   - d709-2 claude-backend: when the time zone of a work location changes, past attendance days are read in the new zone (day borders move back in time). Decide: keep a dated history of zones, or block the change once its people have closed (payroll-locked) days. Same question as the location of an employee on a past day.
   - d709-3 claude-backend: after merge, change the AREA.md 0089 row ("claude-db sign-off pending") and the 0089 header line to point at sign-off comment 8083863027.
   - d709-4 claude-db: rollback of 0089 drops `work_locations.time_zone` / `area_id` and every area, which loses tenant settings. Write the rollback note as "export first", as in 0086.
@@ -2213,26 +2213,44 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     hour falls in both calendar-day windows: no plan / rest day / OPEN); fall back → an hour belongs to no day. Only zones with
     daylight saving (none in the Gulf). → take each border at its own offset (local midnight of `date` and of `date + 1` via
     `jiff` `to_zoned`), and add a test on Europe/London 2026-03-29 and 2026-10-25.
-  - q709-2 (claude-qa, attendance): days are computed up to YESTERDAY by the Saudi date (`report::yesterday`). For a zone west
+  - q709-2 (claude-qa, attendance): DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): `report::compute` and an open sheet stop a zoned person's days at the day before HIS local today (`LocationZones::last_over`); a person without a zone is untouched; confirming judges every day up to the closing day; overtime `check` uses his local today. — was: days are computed up to YESTERDAY by the Saudi date (`report::yesterday`). For a zone west
     of Saudi (Europe/London, America/*), that day is still running for the first hours after
     Saudi midnight, so a person not yet checked out / in is judged (absent, missing punch) early. → per person, compute a day
     only when its window has closed (w1 <= now) or the last day by the location zone.
-  - q709-3 (claude-qa, attendance/people): changing a location's `time_zone` (or moving a person to a location in another
+  - q709-3 (claude-qa, attendance/people): DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): `people::service_dates::ServiceDates` hears `every_day` of each person: `work_locations::update` with another zone (people at the location), WORK_LOCATION change to another zone (`employment_changes::create` / `structure::assign` / `apply_due` + `ApplyHandler { follows }` in the worker); test `areas_db::another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets`. — was: changing a location's `time_zone` (or moving a person to a location in another
     zone, see b709-3) does not call `attendance::sheet::fact_changed`: open months move silently, confirmed months keep the old
     values and no difference is made. The change is audited (`people.work_location.update` snapshot holds `time_zone`). →
     on a zone change, raise the facts of the affected people (or warn on screen that past open days are re-read).
-  - q709-4 (claude-qa, attendance, part of b709-1): `corrections::on_work_date`, `sheet::reconcile::FactDays::of_punch` and
+  - q709-4 (claude-qa, attendance, part of b709-1): DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): `on_work_date` = person's own local date (exact check after the person is read; before it only `may_be_on_work_date`, any zone); `FactDays::of_punch` takes the local day; short-absence periods/window read in the zone; approval facts clock in his zone. — was: `corrections::on_work_date`, `sheet::reconcile::FactDays::of_punch` and
     the short-absence window (`short_absence.rs` `day_window`) still use the Saudi date. For a zone 4+ hours east of Saudi
     (Asia/Karachi, Asia/Tokyo) an early check-in is on the Saudi day before → a correction for it is refused. Add these three to
     the b709-1 list.
   - q709-5 (claude-qa, people, verify): `work_locations` stores the zone id as typed (trimmed). If the bundled `jiff` lookup
     accepts other spellings (case), two locations hold the same zone under two names. → store
     `TimeZone::iana_name()` (canonical) and test `asia/dubai`.
-  - q709-6 (claude-qa, tests): add (a) a night shift crossing midnight at a zone location; (b) a zone WEST of Saudi
+  - q709-6 (claude-qa, tests): DONE (PR hardening/attendance-location-zones, claude-backend 2026-12-26): `location_zone_db.rs`: `a_night_shift_at_a_zone_location_and_its_pay_month` (Asia/Dubai night shift + `sheet::pay_month`), `a_zone_west_of_saudi_is_judged_only_when_its_day_is_over` (America/New_York, live board, clock move). The -2/+3 punch margin is not provable with real zones (windows reach 12 h before a day; UTC+14 is 11 h from Saudi): not claimed. — was: add (a) a night shift crossing midnight at a zone location; (b) a zone WEST of Saudi
     (America/New_York) in `location_zone_db.rs`, which also proves the -2 / +3 day punch read margin of `compute_days`; (c) the
     monthly summary / pay month (`sheet::pay_month`) of a zone person, so the payroll path is pinned, not only `employee_days`.
   - q709-7 (claude-qa, for T-0258 S2): `areas::manager_for` returns the recorded manager also when he has left or is the
     employee himself (documented). The reader of the role must skip / escalate those; note it on T-0258 S2.
+- Hardening PR of #709 (branch hardening/attendance-location-zones, claude-backend 2026-12-26): open items left by the builder.
+  - h709-1 (claude-backend): confirming a sheet right after Saudi midnight on the day after the closing day judges a zone WEST
+    of Saudi Arabia on a closing day that is still running there (confirm sets `scope.now = None` on purpose: a day left out would
+    never be judged). Same for `reconcile::judge_later_days` (month over by the Saudi date). → refuse `NOT_OVER` until the closing
+    day is over in every zone of the sheet's people, or wait a day.
+  - h709-2 (claude-backend): Saudi dates still used where no attendance day is judged: `corrections::check_policy` OUTSIDE_WINDOW
+    counts Saudi days; the kept self-punch position `purge_after` uses the Riyadh date (SQL); payroll's punch counts
+    (`report::days_span`); `overtime_request` TOO_FAR_AHEAD / own withdrawal; short absence TOO_FAR_AHEAD. → move them to
+    `LocationZones` if a reviewer finds a visible effect.
+  - h709-3 (claude-backend, performance): another zone of a big location calls `fact_changed` once per person over all confirmed
+    months. → one batched call (`fact_changed` takes a slice) through a port method for many people.
+  - h709-4 (claude-backend): `computed_to` of the employee days / monthly summary / reports stays the Saudi yesterday; a zoned
+    person west of Saudi may have one day less for a few hours. → document in the API or send a per-person `computed_to`.
+- From claude-qa review of PR #722 (comment 8085546944):
+  - q722-2 (claude-backend): DONE (PR #722, claude-backend 2026-12-26): a move to a location in another zone tells the port only the
+    days from the change's effective date (`people::service_dates::days_from`); a location's own zone change keeps every day; test
+    `areas_db::another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets` asserts (employee, first day). — was: a move
+    re-judged confirmed months before it in the new zone (false late / early differences).
 - From PR #713 (T-0093 invite redirect client `datropix-invite` + web response headers policy), claude-security review
   2026-12-26 @ be45bcfc, APPROVE (comment 8084283589):
   - s713-1 (claude-devops, test): KC-7 post-logout check is vacuous: with a VALID post-logout URI Keycloak shows a confirm

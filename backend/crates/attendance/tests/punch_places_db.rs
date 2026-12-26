@@ -258,6 +258,7 @@ async fn an_archived_location_never_matches() {
             area_id: None,
             time_zone: None,
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();

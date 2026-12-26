@@ -27,6 +27,7 @@ use crate::employment_changes::{
 };
 use crate::insights::{self, name_columns, scope_of, to_ref};
 use crate::overview::OverviewName;
+use crate::service_dates::ServiceDates;
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 /// The most employees one assignment names.
@@ -361,11 +362,13 @@ pub(crate) fn named(
 /// ([`employment_changes::create`]: checked, applied or scheduled, audited). Needs
 /// `people.employee.write` for the whole company (403 before anything). 400 `employee_ids`
 /// REQUIRED / TOO_MANY / DUPLICATE, `reason`, `effective_date` TOO_FAR_AHEAD and `value`
-/// INVALID_REFERENCE for the whole request; anything else is answered per employee.
+/// INVALID_REFERENCE for the whole request; anything else is answered per employee. `follows`
+/// hears of moves to a work location in another time zone (as [`employment_changes::create`]).
 pub async fn assign(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     input: &StructureAssignInput,
+    follows: &dyn ServiceDates,
 ) -> Result<StructureAssignResult, AppError> {
     let change = EmploymentChangeInput {
         effective_date: input.effective_date,
@@ -406,7 +409,8 @@ pub async fn assign(
 
     let mut items = Vec::with_capacity(input.employee_ids.len());
     for employee_id in &input.employee_ids {
-        let row = match employment_changes::create(ctx, meta, *employee_id, &change).await {
+        let row = match employment_changes::create(ctx, meta, *employee_id, &change, follows).await
+        {
             Ok(done) => StructureAssignRow {
                 employee_id: *employee_id,
                 outcome: StructureAssignOutcome::Done,

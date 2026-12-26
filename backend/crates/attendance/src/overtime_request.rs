@@ -541,7 +541,9 @@ async fn check(
         checked.problem = Some(OvertimeRequestProblem::NotCounted);
         return Ok(checked);
     }
-    let day = if date < module.today() {
+    // Over in his own zone (q709-2), as the judged days count it.
+    let zones = crate::zones::LocationZones::of(tx, &[employee.id]).await?;
+    let day = if date < zones.local_date(employee.id, module.now()) {
         Some(day_facts(module, tx, employee, date).await?)
     } else {
         None

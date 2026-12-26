@@ -306,6 +306,7 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
                 },
             ],
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
