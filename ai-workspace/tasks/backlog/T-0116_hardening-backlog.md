@@ -2526,3 +2526,33 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d727-4 claude-db + claude-security: `host`, `username`, `from_address`, `from_name_*` and `reply_to` are checked only for length. → defence in depth against SMTP header injection: a CHECK `col !~ '[\r\n]'` on each one, plus a minimal `@` shape on the two addresses. The api remains the main validator.
   - d727-5 claude-backend: the AREA.md row for 0092 has no stripped SQL hash (`2b427629…`) and no rollback line. Other rows carry both. Rollback: drop `alerts_member_email(uuid)`, drop both tables, delete the `alerts.email.manage` row if no role holds it. → add both the next time the row is touched.
   - d727-6 claude-db: nothing in the DB requires `verified_at` when `transport_state = 'OK'`. The worker may update the two columns separately. → a CHECK `transport_state <> 'OK' OR verified_at IS NOT NULL`.
+- PR #727 (T-0173 S1 server, notice e-mail settings, own choices, test mail, migration 0092): review rows (claude-qa, @ ed13daee).
+  - q727-1 (claude-qa, alerts tests): the E1 render matrix never checks that each kind × language renders its OWN line. The
+    `_strings.j2` macros fall back to "New notification" for an unknown code, and minijinja runs with lenient undefined, so a
+    missing or misspelt kind in `ar/_strings.j2` still passes. → per kind × language, assert the kind's own subject/line text
+    (not the fallback), and set `UndefinedBehavior::Strict` in `render::environment`.
+  - q727-2 (claude-qa, alerts tests, S2): S1 puts markers only in the company name. The renderer takes a closed type, so names,
+    params and entity data cannot reach it today. The card's E1 test ("marker strings in names, params and entity data") is
+    still owed. → S2: render from real `notifications` rows with marker params and entity data, through the collector, and
+    grep subject + text + HTML.
+  - q727-3 (claude-qa, alerts/tenancy tests): no DB test shows that `PUT /v1/alerts/email/settings` writes exactly one
+    `tenancy.setting.update` audit row per CHANGED `alerts.email.*` key (none for unchanged keys), or that the generic settings
+    API neither lists nor changes these keys. The DB test only greps for "smtp" in some audit row. → one DB test.
+  - q727-4 (claude-qa, alerts tests): E4 is unit-tested only as a mapping (`from_company_default`). No DB test shows that the
+    test mail with no own preference follows `general.default_language = en`, or that the person's own language wins. The fake
+    transport already records `mail.language`. → assert it in `email_db.rs`.
+  - q727-5 (claude-qa, alerts): the 5-per-hour test counter lives in the `email_transports` row. `PUT` with `smtp: null`
+    deletes the row, and saving the server again starts at 0, so the limit can be reset at will. → keep the window outside the
+    deleted row (or keep it on delete).
+  - q727-6 (claude-qa, alerts): `record_state` matches host / port / security / username / from_address, but not the password
+    or a row version. A test still running with the OLD password can finish after a password change and write OK or
+    AUTH_FAILED over the new UNTESTED. → match on a version or `updated_at` set by `save_server`.
+  - q727-7 (claude-qa, alerts): a username with no stored password and no new one is saved with `password_set = false`, and the
+    worker then sends without AUTH, silently. → 400 `smtp.password` REQUIRED when a username is set and no password is stored,
+    or document "username without password = no AUTH" in the contract.
+  - q727-8 (claude-qa, card/contract): the card S1 text still says 422 `muted_kinds` MANDATORY_KIND. The build answers 400
+    VALIDATION_FAILED (deviation 3). The contract also does not say that `smtp.password: null` means "keep", the same as
+    absent. → align the card text and add one line to the contract before S4/S5 web.
+  - q727-9 (claude-qa, alerts perf): `settings::update` resolves the SMTP host (up to `RESOLVE_TIMEOUT` 5 s) while the tenant
+    transaction is already open, so a pool connection is held during DNS. → resolve before `begin_tenant`, or check the
+    permission in a short transaction first.
