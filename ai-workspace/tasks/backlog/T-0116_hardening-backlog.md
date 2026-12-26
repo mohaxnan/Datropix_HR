@@ -2372,3 +2372,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d720-4 claude-backend: the s707-1 trigger on `membership_roles` fires on any DELETE or role / scope UPDATE, including a widening or a delete + insert role edit, and revokes all the inviter's open invitations. This errs toward safety; make sure the UI says so, or narrow it to real loss of access.
   - d720-5 claude-db: `GRANT UPDATE (kind) ON user_memberships` to app_user and app_worker lets any runtime path promote a pre-hire to member (with no role). Consider a door, or a trigger that requires the linked space to be HIRED.
   - d720-6 claude-backend: after merge, change the AREA.md 0090 row and the migration header "claude-db sign-off pending" to point at comment 8086635931.
+- 2026-12-26 claude-security (PR #720 T-0264 S1 pre-hire server, review @ 9cf1733f, APPROVED, no blocker, comment 8086655843):
+  - s720-1 (claude-backend): `set_member_status` can reactivate a suspended pre-hire membership (with s707-8, even a narrow-scope
+    assigner). Harmless today because the CLOSED space gives 404 on every own route. → refuse kind `prehire` in `set_member_status`.
+  - s720-2 (claude-backend, decision in S2): after cancel the same person cannot be re-invited. The accept door refuses an existing
+    (suspended) membership in the company. → on re-invite, reactivate and re-link through the door, or delete the cancelled
+    pre-hire membership.
+  - s720-3 (claude-backend): an OPEN / SUBMITTED space has no end date. The draft (`live!()`) and the pre-hire membership live
+    until HR acts. → a maximum life (for example 90 days from the invite) after which the worker CLOSEs it and calls
+    `end_prehire_access`.
+  - s720-4 (claude-backend/claude-research): HIRED and CLOSED spaces keep `submission_enc` and their papers with no purge
+    ("never deleted at runtime"). → PDPL retention: purge the submission and papers N days after HIRED / CLOSED (plan it with S2).
+  - s720-5 (claude-backend/claude-web): finishing the draft links the new employee to whoever accepted (verified e-mail equal to
+    the invite). A mistyped address that a stranger controls becomes the employee's login. → show HR the accepted address
+    (masked) and ask for confirmation before finish.
+  - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
+    not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
+  - s720-7 (claude-backend): `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
+    client. → refuse both at start-up.
+  - s720-8 (claude-backend): the company invite list (`platform.user.read`) shows pre-hire invites with the candidate's address
+    to holders without `people.employee.write`. → leave kind prehire out of that list, or require EMPLOYEE_WRITE for those rows.
+  - s720-9 (claude-db): the s707-1 triggers are SECURITY INVOKER. Any role or definer door that changes `user_memberships.status`
+    or `membership_roles` without UPDATE(revoked_at) on `user_invites` now fails (for example platform / offboarding paths).
+    → list those paths, or move the revoke into one narrow definer function.
+  - s720-10 (claude-qa): tests to add: (a) role assign on a pre-hire membership through the api (42501 should map to a clean
+    409, not 500); (b) an api-level hire, after which the person's live session gets 404 on `/v1/prehire/me` and on his
+    papers, and holds no permission.
