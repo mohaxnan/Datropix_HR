@@ -37,7 +37,8 @@
       "schedule": "My schedule",
       "payslips": "My payslips",
       "violations": "My violations",
-      "access": "My permissions"
+      "access": "My permissions",
+      "email": "E-mail notifications"
     },
     "people": {
       "group": "People",

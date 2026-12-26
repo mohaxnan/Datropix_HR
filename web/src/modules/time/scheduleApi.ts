@@ -16,6 +16,14 @@ export interface RosterFilters {
   q?: string;
 }
 
+/** The roster read's own filters and grouping (T-0262 S1); the export and the draft scope do not take them. */
+export interface RosterViewFilters extends RosterFilters {
+  work_location_id?: string;
+  unassigned?: boolean;
+  group_by?: RosterGroupBy;
+}
+export type RosterGroupBy = 'ORG_UNIT' | 'WORK_LOCATION';
+
 export const ROSTER_PAGE_SIZE = 50;
 
 /** The contract types binary content as `string`; the browser sends the bytes themselves. */
@@ -45,7 +53,7 @@ export const scheduleApi = {
 
   roster: (
     client: ApiClient,
-    query: RosterFilters & { from: string; to: string; include_drafts?: boolean; cursor?: string; limit?: number },
+    query: RosterViewFilters & { from: string; to: string; include_drafts?: boolean; cursor?: string; limit?: number },
   ) => client.GET('/v1/time/roster', { params: { query: compact({ limit: ROSTER_PAGE_SIZE, ...query }) } }),
   exportRoster: (client: ApiClient, query: RosterFilters & { from: string; to: string }) =>
     client.GET('/v1/time/roster/export', { params: { query: compact(query) } }),

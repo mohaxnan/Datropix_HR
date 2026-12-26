@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server merged (#730); S2 server in review (task/T-0262-s2); S1/S2 screens, S3–S4 not started |
+| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in progress; S3–S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -82,6 +82,14 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - Libraries: calamine 0.39 (MIT) reads, rust_xlsxwriter 0.105 (MIT/Apache-2.0) writes, zip 9.9 (MIT) measures; all
   already in the graph (payroll T-0170).
 - Screenshots / logs: n/a (server slice).
+- S1 screen (PR #737, branch `task/T-0262-s1-web` from main 0369d590, claude-web): quick filters (unit, work location,
+  pattern, «من ليس له دوام فقط»), grouping by unit / location with sizes from `groups[]`, a counters row per day from
+  `day_counts[]` (grid + phone), and in the publish review the `conflicts[]` split into blocking (Art. 98, «يمنع النشر») and
+  warnings, the approved-exception switch + reason (1–300) that alone enables publish when `blocked`, the 409 legal refusal
+  (who / day / rule, review re-read) and the 400 reason refusal under the field. Mocks answer like the server.
+  Tests: `web/src/modules/time/rosterToolsModel.test.ts`, `rosterTools.test.tsx` (UI + mock), `scheduleModel.test.ts`.
+  CI on a95e12b9 (run 51924558057): node green (typecheck, lint, vitest 182 files; `rosterTools.test.tsx` 9 tests,
+  `rosterToolsModel.test.ts` 8), e2e, contract, isolation green; no local npm (RAM rule). Issue `reports/issues/2026-12-26_T-0262-s1-web_scope-lacks-view-filters.md`.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.
