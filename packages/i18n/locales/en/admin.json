@@ -368,6 +368,22 @@
       "privacy_dpo_contact": {
         "label": "Data protection officer (optional)",
         "desc": "Shown in the notice if set; otherwise the line is hidden."
+      },
+      "leave_request_max_past_days": {
+        "label": "Earliest start of a leave request",
+        "desc": "How many days before the day of the request a leave may start. \"No limit\" is the default; 0 means not before the day of the request. A leave type may set its own value.",
+        "error": {
+          "INVALID_VALUE": "Type a whole number from 0 to 3650, or choose \"No limit\".",
+          "OUT_OF_RANGE": "Type a whole number from 0 to 3650, or choose \"No limit\"."
+        }
+      },
+      "leave_request_max_future_days": {
+        "label": "Latest start of a leave request",
+        "desc": "How many days after the day of the request a leave may start. \"No limit\" is the default; 0 means not after the day of the request. A leave type may set its own value.",
+        "error": {
+          "INVALID_VALUE": "Type a whole number from 0 to 3650, or choose \"No limit\".",
+          "OUT_OF_RANGE": "Type a whole number from 0 to 3650, or choose \"No limit\"."
+        }
       }
     },
     "ramadan": {
@@ -487,6 +503,17 @@
         "OFF": "No binding",
         "BLOCK_PUNCH": "Block punches from an unlinked phone",
         "BLOCK_APP": "Block the whole app on an unlinked phone"
+      },
+      "request_window": {
+        "none": "No limit",
+        "limited": "A number of days",
+        "days": "Number of days",
+        "past_today": "Not before the day of the request",
+        "future_today": "Not after the day of the request",
+        "past_one": "Up to 1 day before the day of the request",
+        "past_other": "Up to {{count}} days before the day of the request",
+        "future_one": "Up to 1 day after the day of the request",
+        "future_other": "Up to {{count}} days after the day of the request"
       }
     },
     "weekday": {
@@ -533,6 +560,7 @@
     "controlled_by": "Changed by people with: {{permission}}",
     "readonly_by": "View only. Changing needs the \"{{permission}}\" permission.",
     "used_by": "Affects: {{list}}",
+    "request_window_override": "Nobody can pass this window unless their role holds “{{permission}}”, and then only with a reason. By default the HR manager and HR specialist roles hold it; your company can change that in Roles and permissions. If you narrow the window, make sure someone holds it before back-dated leave needs recording.",
     "last_change": "Last changed: {{date}} · {{name}}",
     "someone": "a user",
     "links": "Related lists",
@@ -837,6 +865,8 @@
       "time_short_absence_month_minutes": "short absence, leave early, limit, استئذان، حد شهري",
       "time_short_absence_over_limit": "short absence, limit, stop, warn, استئذان، تجاوز الحد",
       "leave_annual_availability": "annual leave, accrued, full year, balance, رصيد الإجازة، المكتسب، السنة كاملة",
+      "leave_request_max_past_days": "back-dated, request window, past, تاريخ سابق، بأثر رجعي، بداية الإجازة",
+      "leave_request_max_future_days": "in advance, request window, future, تاريخ لاحق، مقدمًا، بداية الإجازة",
       "leave_balance_year": "balance year, calendar year, joining date, year start, سنة الرصيد، السنة الميلادية، تاريخ التعيين",
       "leave_balance_year_start": "balance year start, custom date, أول يوم في سنة الرصيد",
       "leave_annual_year_end": "year end, carry over, reset, lapse, نهاية السنة، الترحيل، تصفير الرصيد",
@@ -879,6 +909,7 @@
       "people_employee_write": "Add and edit employees",
       "time_shift_manage": "Manage shifts",
       "leave_type_manage": "Manage leave types",
+      "leave_request_outside_window": "Request leave outside the allowed date window",
       "payroll_component_manage": "Manage pay components",
       "eos_rule_manage": "Manage end-of-service rules",
       "approvals_type_manage": "Manage request types",
@@ -899,6 +930,7 @@
       "weekly_hours": "overtime and hourly wage calculations",
       "late": "late deductions in payroll",
       "annual_availability": "new annual leave requests",
+      "request_window": "new leave requests",
       "balance_year": "the annual leave balance and its year end",
       "carry_over": "the annual leave balance at the start of the year",
       "session": "new sessions of all users",

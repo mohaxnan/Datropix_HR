@@ -114,6 +114,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
+  sheet.placeOf = (id) => people.job.places.get(id) ?? null;
   time.short.effect = (date) => ([...sheet.records].some(([key, record]) => record.confirmed && key.endsWith(`|${date.slice(0, 7)}`)) ? 'LATER_DIFFERENCE' : 'SHEET');
   // As a company that never touched the setting: the run follows the sheet that is confirmed on its own page.
   payroll.attendance = createAttendanceMock({

@@ -271,10 +271,16 @@ export function createSheetBoardHandlers(db: SheetDb): RequestHandler[] {
         const range = windowOf(current, read('from'), read('to'));
         const q = read('q')?.toLowerCase();
         const unit = read('org_unit_id');
+        const place = read('work_location_id');
         const only = read('employee_id');
         const filtered = issuesOf(db, current, range).filter(({ item }) => {
           const words = `${item.employee.employee_code} ${item.employee.full_name_ar} ${item.employee.full_name_en}`.toLowerCase();
-          return (!q || words.includes(q)) && (!unit || unitOf(item.employee.id) === unit) && (!only || item.employee.id === only);
+          return (
+            (!q || words.includes(q)) &&
+            (!unit || unitOf(item.employee.id) === unit) &&
+            (!place || (db.placeOf?.(item.employee.id) ?? null) === place) &&
+            (!only || item.employee.id === only)
+          );
         });
         const counts: SheetBoardCount[] = KINDS.map((kind) => {
           const of = (state: SheetBoardState) => filtered.filter((issue) => issue.kind === kind && issue.state === state).length;

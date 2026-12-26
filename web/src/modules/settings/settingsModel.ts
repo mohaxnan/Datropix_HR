@@ -233,6 +233,15 @@ export function dependentsAfterDeciding(settings: readonly SettingView[]): Setti
   return out;
 }
 
+/**
+ * The request window of leave (T-0254 S1): days before / after the day of the request a leave may start, -1 = no limit
+ * (the default), 0 = not before / after that day. Shown as "no limit" or a number of days.
+ */
+export const REQUEST_WINDOW_KEYS: ReadonlySet<string> = new Set(['leave.request_max_past_days', 'leave.request_max_future_days']);
+export const NO_LIMIT = -1;
+/** The right that passes the window, with a reason; the screen says nobody passes it without (d700-3). */
+export const OUTSIDE_WINDOW_PERMISSION = 'leave.request.outside_window';
+
 /** A day as `YYYY-MM-DD`, or empty (T-0229): shown with a date field. */
 export const DATE_KEYS: ReadonlySet<string> = new Set(['payroll.cash_exemption_date']);
 
@@ -251,6 +260,9 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   'security.session_absolute_minutes': { min: 60, max: 1440 },
   'security.password_min_length': { min: 12, max: 128 },
   'leave.annual_carry_over_max_days': { min: 0, max: 366 },
+  // -1 = no limit (T-0254 S1).
+  'leave.request_max_past_days': { min: -1, max: 3650 },
+  'leave.request_max_future_days': { min: -1, max: 3650 },
   'payroll.late_allowance_minutes': { min: 0, max: 600 },
   'time.short_absence_month_minutes': { min: 0, max: 6000 },
   'time.overtime_time_off_valid_days': { min: 1, max: 365 },

@@ -503,5 +503,8 @@
     "invalidEmployee": "The employee ID is not valid."
   },
   "holders_one": "{{count}} user has it",
-  "holders_other": "{{count}} users have it"
+  "holders_other": "{{count}} users have it",
+  "permNote": {
+    "leave_request_outside_window": "Without it nobody can record a leave that starts outside the window the company or the leave type sets. By default the HR manager and HR specialist roles hold it; your company can change that."
+  }
 }

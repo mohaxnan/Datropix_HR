@@ -368,6 +368,22 @@
       "privacy_dpo_contact": {
         "label": "مسؤول حماية البيانات (اختياري)",
         "desc": "إذا عيّنت الشركة مسؤولاً يظهر في الإشعار، وإلا يُخفى السطر."
+      },
+      "leave_request_max_past_days": {
+        "label": "أقدم بداية لطلب الإجازة",
+        "desc": "كم يومًا قبل يوم الطلب يجوز أن تبدأ الإجازة. «بلا حد» هو الافتراضي، و0 يعني لا يُقبل تاريخ قبل يوم الطلب. لكل نوع إجازة أن يحدد قيمته الخاصة.",
+        "error": {
+          "INVALID_VALUE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».",
+          "OUT_OF_RANGE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»."
+        }
+      },
+      "leave_request_max_future_days": {
+        "label": "أبعد بداية لطلب الإجازة",
+        "desc": "كم يومًا بعد يوم الطلب يجوز أن تبدأ الإجازة. «بلا حد» هو الافتراضي، و0 يعني لا يُقبل تاريخ بعد يوم الطلب. لكل نوع إجازة أن يحدد قيمته الخاصة.",
+        "error": {
+          "INVALID_VALUE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».",
+          "OUT_OF_RANGE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»."
+        }
       }
     },
     "ramadan": {
@@ -487,6 +503,25 @@
         "OFF": "بدون ربط",
         "BLOCK_PUNCH": "منع التسجيل من جوال غير مربوط",
         "BLOCK_APP": "منع التطبيق كله على جوال غير مربوط"
+      },
+      "request_window": {
+        "none": "بلا حد",
+        "limited": "عدد أيام محدد",
+        "days": "عدد الأيام",
+        "past_today": "لا يُقبل تاريخ قبل يوم الطلب",
+        "future_today": "لا يُقبل تاريخ بعد يوم الطلب",
+        "past_zero": "حتى {{count}} يوم قبل يوم الطلب",
+        "past_one": "حتى يوم واحد قبل يوم الطلب",
+        "past_two": "حتى يومين قبل يوم الطلب",
+        "past_few": "حتى {{count}} أيام قبل يوم الطلب",
+        "past_many": "حتى {{count}} يومًا قبل يوم الطلب",
+        "past_other": "حتى {{count}} يوم قبل يوم الطلب",
+        "future_zero": "حتى {{count}} يوم بعد يوم الطلب",
+        "future_one": "حتى يوم واحد بعد يوم الطلب",
+        "future_two": "حتى يومين بعد يوم الطلب",
+        "future_few": "حتى {{count}} أيام بعد يوم الطلب",
+        "future_many": "حتى {{count}} يومًا بعد يوم الطلب",
+        "future_other": "حتى {{count}} يوم بعد يوم الطلب"
       }
     },
     "weekday": {
@@ -533,6 +568,7 @@
     "controlled_by": "يتحكم بهذه الإعدادات من لديه صلاحية: {{permission}}",
     "readonly_by": "يمكنك الاطلاع فقط. التعديل يحتاج صلاحية «{{permission}}».",
     "used_by": "تؤثر على: {{list}}",
+    "request_window_override": "لا يتجاوز هذه المدة أحد إلا من يحمل دوره صلاحية «{{permission}}»، ومع ذكر السبب. تُمنح افتراضيًا لدوري مدير الموارد البشرية وأخصائي الموارد البشرية، وللمنشأة أن تغيّر ذلك في الأدوار والصلاحيات. إن ضيّقت المدة فتأكد أن أحدًا يحملها قبل أن تحتاج إلى تسجيل إجازة بتاريخ سابق.",
     "last_change": "آخر تعديل: {{date}} · {{name}}",
     "someone": "مستخدم",
     "links": "قوائم مرتبطة",
@@ -857,6 +893,8 @@
       "time_short_absence_month_minutes": "استئذان، خروج، حد شهري، short absence, limit",
       "time_short_absence_over_limit": "استئذان، تجاوز الحد، منع، short absence, limit",
       "leave_annual_availability": "رصيد الإجازة، المكتسب، السنة كاملة، الاستحقاق، annual leave, accrued, full year",
+      "leave_request_max_past_days": "تاريخ سابق، بأثر رجعي، مدة الطلب، بداية الإجازة، back-dated, request window, past",
+      "leave_request_max_future_days": "تاريخ لاحق، مقدمًا، مدة الطلب، بداية الإجازة، in advance, request window, future",
       "leave_balance_year": "سنة الرصيد، السنة الميلادية، تاريخ التعيين، بداية السنة، balance year, calendar year, joining date",
       "leave_balance_year_start": "أول يوم في سنة الرصيد، بداية السنة، balance year start, custom date",
       "leave_annual_year_end": "نهاية السنة، الترحيل، تصفير الرصيد، سقوط الرصيد، year end, carry over, reset, lapse",
@@ -899,6 +937,7 @@
       "people_employee_write": "إضافة الموظفين وتعديلهم",
       "time_shift_manage": "إدارة الورديات",
       "leave_type_manage": "إدارة أنواع الإجازات",
+      "leave_request_outside_window": "طلب إجازة بتاريخ بداية خارج المدة المسموحة",
       "payroll_component_manage": "إدارة مكوّنات الأجر",
       "eos_rule_manage": "إدارة قواعد نهاية الخدمة",
       "approvals_type_manage": "إدارة أنواع الطلبات",
@@ -919,6 +958,7 @@
       "weekly_hours": "احتساب العمل الإضافي وأجر الساعة",
       "late": "خصم التأخير في مسير الرواتب",
       "annual_availability": "طلبات الإجازة السنوية الجديدة",
+      "request_window": "طلبات الإجازة الجديدة",
       "balance_year": "رصيد الإجازة السنوية وتاريخ نهاية سنته",
       "carry_over": "رصيد الإجازة السنوية في بداية السنة",
       "session": "الجلسات الجديدة لكل المستخدمين",

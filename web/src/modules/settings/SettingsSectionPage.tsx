@@ -16,8 +16,10 @@ import { SettingsHistory } from './SettingsHistory';
 import {
   ATTENDANCE_SOURCE_KEY,
   DEDUCTION_KEYS,
+  OUTSIDE_WINDOW_PERMISSION,
   OVERTIME_DAY_KEY,
   PRIVACY_CONTACT_KEY,
+  REQUEST_WINDOW_KEYS,
   SELF_PUNCH_KEY,
   type Drafts,
   type SettingChange,
@@ -177,6 +179,9 @@ export function SettingsSectionPage({ def }: { def: SectionDef }) {
     const affects = AFFECTS[setting.key];
     const lines = [];
     if (affects) lines.push(<p key="affects">{t('settings.used_by', { list: t(`hub.affects.${affects}`) })}</p>);
+    if (REQUEST_WINDOW_KEYS.has(setting.key)) {
+      lines.push(<p key="override">{t('settings.request_window_override', { permission: permissionLabel(OUTSIDE_WINDOW_PERMISSION) })}</p>);
+    }
     if (setting.changed_at) {
       lines.push(
         <p key="last">
