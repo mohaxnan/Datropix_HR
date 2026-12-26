@@ -1,6 +1,12 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (T-0275 GHCR image mirror)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (T-0116 s697 mirror follow-ups, PR #702)
+
+- 2026-12-26: T-0116 s697-1..5 (PR #702, branch `hardening/ci-mirror-followups`). mirror-images = job `verify`
+  (PRs, packages: read, MODE=verify) + job `mirror` (packages: write, push/dispatch/schedule), logic in
+  `.github/scripts/mirror-images.sh`; deploy build login in `$RUNNER_TEMP/ghcr-docker-config`, rm after acceptance;
+  `github.token` everywhere (no `secrets.` left); guards in image-mirror.test.mjs. Verify on #702 green (5× up to date).
+  Lessons: Git Bash mangles `git show origin/main:path` → `MSYS_NO_PATHCONV=1`; old I3 grep `secrets\.` matched prose.
 
 - 2026-12-26: T-0275 (PR #697, branch `task/T-0275-ci-image-mirror`, card in review/). CI + image builds pull
   `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:…` (list `.github/image-mirror.txt`, workflow `mirror-images.yml`,
