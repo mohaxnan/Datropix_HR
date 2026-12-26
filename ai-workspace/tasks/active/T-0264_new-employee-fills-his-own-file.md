@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
-| Owner | claude-backend (S1) |
-| Status | ACTIVE — S1 server in review (task/T-0264-s1, PR #720, migration 0090); S1 screen = later dispatch (claude-web) |
+| Owner | claude-backend (S1, S2 server) |
+| Status | ACTIVE — S1 server merged (#720), S1 web merged (#731); S2 server in review (task/T-0264-s2, PR #750, migration 0097) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
@@ -59,6 +59,9 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - `backend/crates/people/**`, `backend/crates/selfservice/**`, `backend/crates/identity/**` (invite kind only), their routes
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/people/**`, `web/src/modules/me/**`, `web/src/modules/auth/**`, mocks and i18n files
+- S2 additions (claude-backend, 2026-12-26): migration `0097` (reserved by claude-orch); `backend/crates/files/src/lifecycle.rs` +
+  `backend/crates/files/README.md` (`move_of_record`); in people outside prehire: `drafts.rs` (finish split for publish), `home.rs`,
+  `emergency.rs`, `dependants.rs`, `qualifications.rs` (`_in` variants only); `backend/bins/api/tests/permission_matrix.rs`
 - S1 additions (claude-backend, 2026-12-26): migration `0090`; `backend/crates/access/src/users.rs` (pre-hire membership end / hire);
   `backend/bins/api/**` (routes, session gate, tests); `backend/crates/db/tests/**` + `tests/isolation/src/**` (new tables in the
   isolation lists, claude-db signs off); `backend/migrations/AREA.md`
@@ -67,6 +70,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - [ ] S1: an invited person reaches only his own draft (every other route 403 / 404, tested); the link expires and can be cancelled; the privacy acceptance is recorded with time.
 - [ ] S1: uploads pass the file check; a submission never changes the file by itself.
 - [ ] S2: publish writes only accepted values, in one audited change naming the submission; a returned section can be re-submitted.
+  (server done in PR #750: `prehire_review_db.rs`; the whole file is sent back, per orch brief, not one section)
 - [ ] S3: the form works at phone width in Arabic RTL; progress states are right for HR.
 - [ ] Addition: a field added to the add-employee form appears in pre-hire mode with no extra code (test or review note).
 - [ ] S4: each counter equals its filtered list; an expired invite moves to "expired" by itself; bulk re-send skips accepted rows and says so; the list respects the reader's reach.
@@ -91,9 +95,18 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
   - Migration 0090 stripped sha256 `444b307f5707d794c09592fe3ba06365bf3d4f1b730c9aece4c88b3c03a60dd2`.
   - No local cargo / npm (7.8 GB machine rule); client regenerated with the node generator only.
   - S1 web (claude-web, branch `task/T-0264-s1-web`): vitest `web/src/modules/prehire/prehireModel.test.ts`, `prehireHr.test.tsx`, `prehireSpace.test.tsx` (PREHIRE session sent to `/prehire` from any route, no side menu, every request on the allow-list; privacy step; fill + save with the version + send; CHANGED conflict; required paper refused until the file is CLEAN; gone space). CI is the runner (no local npm); result in the PR checks.
+  - S2 server (PR #750, branch task/T-0264-s2): new `backend/crates/people/tests/prehire_review_db.rs` (send back + send again,
+    HR edits never shown to him, publish writes only accepted sections into draft / home / contacts and moves the papers, LINK / DROP,
+    0097 trigger + CHECK refusals, final rows frozen, draft delete closes its space and revokes the invite, other company 404,
+    member / new hire 403); `prehire_db.rs` (joined draft: finish 409 JOINED). CI result: see the PR checks and the daily report.
+  - Migration 0097 stripped sha256 `5d4995539c36109314cbccd591af1543512498d5d78e0237e65d4661d4d55f93`.
 - Screenshots / logs: none (server only).
 
 ## Log
+- 2026-12-26 claude-backend: S2 server on task/T-0264-s2, PR #750 (migration 0097). Review per section (accept / HR's own values,
+  sealed), send back with a reason (OPEN again), publish = finish the draft with the accepted values + people write paths + papers
+  moved to the employee file (owner `employee_hire_paper`, `GET /v1/people/employees/{id}/hire-papers`) + sign-in LINK / DROP.
+  T-0116 d720-1/2/3 and s720-5 (server) closed; b264-1..5 added. Open: s720-2, s720-4. Needs claude-db sign-off + claude-qa.
 - 2026-12-26 claude-web: S1 screens (draft panel + dialogs, company form page in settings, the new hire's space, PREHIRE-only routing, mock, ar + en) on branch `task/T-0264-s1-web`; notice text needs claude-ux; open gap: the new hire cannot open his own paper (issue 2026-12-26_T-0264-s1_prehire-file-open).
 - 2026-12-26 claude-backend: S1 claimed (branch task/T-0264-s1 from origin/main 33b2c55f; migration 0090).
 - 2026-12-26 claude-backend: S1 server pushed, PR #720 (merged origin/main after #713; issue
