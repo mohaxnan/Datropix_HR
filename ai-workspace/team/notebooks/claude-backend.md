@@ -17,7 +17,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0097 reserved by orch; 0093–0096
-  open PRs, gapless red until they merge; stripped hash `5d4995539c361093...`; claude-db sign-off + claude-qa asked).
+  open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
   `review_enc`, never in the own view), send_back (whole file, reason sealed in `return_note_enc`, OPEN again, review dropped),
   publish (= the draft's finish split: `drafts::lock_data` / `employee_from` / `end_finished`; draft-held fields merged into the

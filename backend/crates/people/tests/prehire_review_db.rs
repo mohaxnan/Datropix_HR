@@ -711,6 +711,24 @@ async fn publish_writes_only_the_accepted_sections_and_moves_the_papers() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
     tx.commit().await.unwrap();
+    // The files trigger allows only that hand-over: never back, never to another record.
+    for sql in [
+        "UPDATE files SET owner_type = 'prehire_paper' WHERE owner_id = $1",
+        "UPDATE files SET owner_id = gen_random_uuid() WHERE owner_id = $1",
+    ] {
+        let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+        let error = sqlx::query(sql)
+            .bind(paper)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        drop(tx);
+        assert_eq!(
+            db::DbError::from(error).sqlstate().as_deref(),
+            Some("23514"),
+            "{sql}"
+        );
+    }
     db.drop_database().await;
 }
 

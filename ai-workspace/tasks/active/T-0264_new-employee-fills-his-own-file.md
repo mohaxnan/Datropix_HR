@@ -99,7 +99,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     HR edits never shown to him, publish writes only accepted sections into draft / home / contacts and moves the papers, LINK / DROP,
     0097 trigger + CHECK refusals, final rows frozen, draft delete closes its space and revokes the invite, other company 404,
     member / new hire 403); `prehire_db.rs` (joined draft: finish 409 JOINED). CI result: see the PR checks and the daily report.
-  - Migration 0097 stripped sha256 `5d4995539c36109314cbccd591af1543512498d5d78e0237e65d4661d4d55f93`.
+  - Migration 0097 stripped sha256 `a8ffbb8d8165e96c1dcddb88d2b220dcc661635f671b53f8a4337a301622eafe`.
 - Screenshots / logs: none (server only).
 
 ## Log

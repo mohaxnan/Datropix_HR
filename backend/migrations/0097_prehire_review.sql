@@ -17,6 +17,10 @@
 -- employee_drafts_close_prehire  (trigger, d720-3) deleting a draft closes its live space and revokes the space's
 --                 open invitations in the same statement, on every path (the people module already closes it first;
 --                 this is the floor under every other path).
+-- files_check_change  (0050 body + ONE more allowed move) publishing hands a new hire's paper to his employee file:
+--                 owner_type `prehire_paper` -> `employee_hire_paper`, the SAME owner_id (the paper row), status unchanged
+--                 and usable (QUARANTINED / CLEAN). Every other owner change is still refused ('a file stays with its
+--                 record'); the unsent -> record move of 0050 is unchanged.
 --
 -- Works with the code of the release before it: new nullable or defaulted columns (no rewrite); the old code never
 -- writes them and its writes keep every new CHECK and the trigger rules (it never moves a final row; it submits with
@@ -131,3 +135,45 @@ $fn$;
 REVOKE ALL ON FUNCTION employee_drafts_close_prehire() FROM PUBLIC;
 CREATE TRIGGER employee_drafts_close_prehire BEFORE DELETE ON employee_drafts
     FOR EACH ROW EXECUTE FUNCTION employee_drafts_close_prehire();
+
+-- files: a published paper goes to the employee file ------------------------------------------------------------
+-- Same body as 0050 with `handed_over` added; everything else is unchanged.
+
+CREATE OR REPLACE FUNCTION files_check_change() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+DECLARE
+    sent_with_record CONSTANT boolean := OLD.owner_type = 'unsent' AND NEW.owner_type <> 'unsent'
+        AND NEW.status = OLD.status AND OLD.status IN ('QUARANTINED', 'CLEAN');
+    handed_over CONSTANT boolean := OLD.owner_type = 'prehire_paper' AND NEW.owner_type = 'employee_hire_paper'
+        AND NEW.owner_id = OLD.owner_id AND NEW.status = OLD.status AND OLD.status IN ('QUARANTINED', 'CLEAN');
+BEGIN
+    IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
+           (OLD.status = 'AWAITING_UPLOAD' AND NEW.status IN ('QUARANTINED', 'REMOVED'))
+        OR (OLD.status = 'QUARANTINED' AND NEW.status IN ('CLEAN', 'INFECTED', 'SCAN_FAILED', 'REMOVED'))
+        OR (OLD.status = 'SCAN_FAILED' AND NEW.status IN ('QUARANTINED', 'REMOVED'))
+        OR (OLD.status IN ('CLEAN', 'INFECTED') AND NEW.status = 'REMOVED')) THEN
+        RAISE EXCEPTION 'file status cannot move from % to %', OLD.status, NEW.status USING ERRCODE = '23514';
+    END IF;
+    IF (NEW.file_name, NEW.content_type, NEW.size_bytes, NEW.sha256, NEW.uploaded_by_membership_id, NEW.created_at)
+       IS DISTINCT FROM (OLD.file_name, OLD.content_type, OLD.size_bytes, OLD.sha256, OLD.uploaded_by_membership_id,
+        OLD.created_at) THEN
+        RAISE EXCEPTION 'what was declared for a file cannot change' USING ERRCODE = '23514';
+    END IF;
+    IF (NEW.owner_type, NEW.owner_id) IS DISTINCT FROM (OLD.owner_type, OLD.owner_id)
+       AND NOT sent_with_record AND NOT handed_over THEN
+        RAISE EXCEPTION 'a file stays with its record' USING ERRCODE = '23514';
+    END IF;
+    IF OLD.purge_started_at IS NOT NULL AND NEW.purge_started_at IS DISTINCT FROM OLD.purge_started_at THEN
+        RAISE EXCEPTION 'a started purge cannot be changed' USING ERRCODE = '23514';
+    END IF;
+    -- `retain_until` is the last day the bytes are kept (Saudi calendar day).
+    IF OLD.purge_started_at IS NULL AND NEW.purge_started_at IS NOT NULL
+       AND NEW.retain_until IS NOT NULL AND (now() AT TIME ZONE 'Asia/Riyadh')::date <= NEW.retain_until THEN
+        RAISE EXCEPTION 'the file is still inside its retention period' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION files_check_change() FROM PUBLIC;
