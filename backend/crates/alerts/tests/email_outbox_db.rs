@@ -18,7 +18,9 @@ use alerts::email::log::{self, EmailLogFilter, EmailSuppressionInput, NoMemberNa
 use alerts::email::outbox::{DELIVER_JOB, EmailPurpose, EmailStatus};
 use alerts::email::preferences::{self, EmailMode, MyEmailPreferencesUpdate};
 use alerts::email::settings::{self, EmailSettingsUpdate, TransportState};
-use alerts::email::smtp::{MailTransport, OutgoingMail, SendOutcome, SmtpPhase, SmtpTarget};
+use alerts::email::smtp::{
+    EnhancedStatus, MailTransport, OutgoingMail, SendOutcome, SmtpPhase, SmtpTarget,
+};
 use alerts::email::test_mail;
 use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
 use audit::RequestMeta;
@@ -309,6 +311,17 @@ fn refused(phase: SmtpPhase, code: u16) -> SendOutcome {
         phase,
         code: Some(code),
         permanent: code >= 500,
+        enhanced: None,
+    }
+}
+
+/// A refusal whose reply starts with an RFC 3463 enhanced status (`5.1.1 …`).
+fn refused_with(phase: SmtpPhase, code: u16, reply: &str) -> SendOutcome {
+    SendOutcome::Refused {
+        phase,
+        code: Some(code),
+        permanent: code >= 500,
+        enhanced: EnhancedStatus::parse_prefix(reply),
     }
 }
 
@@ -491,11 +504,13 @@ async fn every_delivery_outcome_ends_in_its_e10_state() {
         phase: SmtpPhase::Connect,
         code: None,
         permanent: false,
+        enhanced: None,
     };
     let tls = SendOutcome::Refused {
         phase: SmtpPhase::Tls,
         code: None,
         permanent: false,
+        enhanced: None,
     };
     let table = [
         case(SendOutcome::Accepted, "SENT", None, None, None),
@@ -613,6 +628,7 @@ async fn a_refusal_before_the_content_is_tried_again_until_the_last_wait() {
         phase: SmtpPhase::Connect,
         code: None,
         permanent: false,
+        enhanced: None,
     };
     notice(&w, NotificationKind::LetterReady, &w.staff).await;
     collect(&w).await;
@@ -650,18 +666,44 @@ async fn a_refusal_before_the_content_is_tried_again_until_the_last_wait() {
     assert_eq!(last.retry_in, None);
 }
 
-/// E10: a 5xx to RCPT fails the mail and suppresses the address: the next mail to the member is
-/// SUPPRESSED without a connection; HR clears it and he is mailed again. HR can also mark a member.
+/// E10 + s752-1: a server-wide refusal at RCPT (5.7.1 relaying denied, or a 550 without an enhanced
+/// status) fails the mail and suppresses nothing; a 5xx about the mailbox itself (5.1.1) fails it and
+/// suppresses the address: the next mail to the member is SUPPRESSED without a connection; HR clears
+/// it and he is mailed again. HR can also mark a member.
 #[tokio::test]
 async fn a_permanent_refusal_of_the_address_suppresses_it_until_hr_clears_it() {
     let w = world().await;
+    let hr = caller(&w.hr);
+    for policy in [
+        refused_with(SmtpPhase::Rcpt, 550, "5.7.1 Relaying denied"),
+        refused(SmtpPhase::Rcpt, 550),
+    ] {
+        notice(&w, NotificationKind::LetterReady, &w.staff).await;
+        collect(&w).await;
+        deliver(&w, &Script::answering(&[policy])).await;
+        let failed = last_row(&w).await;
+        assert_eq!(failed.status, "FAILED");
+        assert_eq!(failed.last_result.as_deref(), Some("RECIPIENT_REFUSED"));
+        let listed = log::suppressions(w.db.app_user(), &NoMemberNames, &hr)
+            .await
+            .unwrap();
+        assert!(listed.items.is_empty(), "{policy:?} suppressed nothing");
+    }
+
     notice(&w, NotificationKind::LetterReady, &w.staff).await;
     collect(&w).await;
-    deliver(&w, &Script::answering(&[refused(SmtpPhase::Rcpt, 550)])).await;
+    deliver(
+        &w,
+        &Script::answering(&[refused_with(
+            SmtpPhase::Rcpt,
+            550,
+            "5.1.1 <user>: no such user",
+        )]),
+    )
+    .await;
     let failed = last_row(&w).await;
     assert_eq!(failed.status, "FAILED");
     assert_eq!(failed.last_result.as_deref(), Some("RECIPIENT_REFUSED"));
-    let hr = caller(&w.hr);
     let listed = log::suppressions(w.db.app_user(), &NoMemberNames, &hr)
         .await
         .unwrap();
@@ -854,7 +896,15 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
     let queued = test_mail::request(w.db.app_user(), &hr, &meta)
         .await
         .unwrap();
-    deliver(&w, &Script::answering(&[refused(SmtpPhase::Rcpt, 551)])).await;
+    deliver(
+        &w,
+        &Script::answering(&[refused_with(
+            SmtpPhase::Rcpt,
+            551,
+            "5.1.6 mailbox has moved",
+        )]),
+    )
+    .await;
 
     let page = PageRequest::new(Some(50), None).unwrap();
     let all = log::list(

@@ -17,7 +17,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-26 IN REVIEW T-0173 S2 server PR #752 (branch task/T-0173-s2-outbox, agent worktree, migration 0096 reserved by orch;
+- 2026-12-26 IN REVIEW T-0173 S2 server PR #752 (branch task/T-0173-s2-outbox, agent worktree, migration 0095 reserved by orch;
   0093-0095 may be open PRs, gapless test red until they merge; stripped hash `c64dda2e59145226...`; claude-db sign-off +
   claude-security asked). `alerts::email` + outbox (states, D1 waits, ensure_setup of the per-minute collector schedule) /
   collect (one mail per person, 24 h window, `since` = enable time in the schedule payload, stale SENDING -> OUTCOME_UNKNOWN

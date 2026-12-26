@@ -334,6 +334,7 @@ impl DeliverHandler {
                 phase: SmtpPhase::Connect,
                 code: None,
                 permanent: refusal != Some(AddressRefusal::Unresolvable),
+                enhanced: None,
             },
             refused_address: refusal,
         };
@@ -404,21 +405,24 @@ async fn record(tx: &mut TenantTx, prepared: &Prepared, attempt: Attempt) -> Res
     if let Some(Some(run_at)) = next {
         enqueue_delivery(tx, prepared.outbox_id, Some(run_at)).await?;
     }
-    if let SendOutcome::Refused {
-        phase,
-        code: Some(_),
-        permanent: true,
-    } = attempt.outcome
-    {
-        match phase {
-            // E10: the server refused the address for good; later mails to it are SUPPRESSED.
-            SmtpPhase::Rcpt => suppress(tx, prepared).await?,
-            // E10: the server refused the sign-in; no more connects until HR saves the server again.
-            SmtpPhase::Auth if !is_test => {
-                record_state(tx, &prepared.server, TransportState::AuthFailed).await?;
+    // E10 + s752-1: only a permanent refusal of the mailbox itself suppresses the address; a 5.7.x
+    // policy refusal or one without an enhanced status fails this mail and suppresses nothing.
+    if attempt.outcome.mailbox_refused() {
+        suppress(tx, prepared).await?;
+    }
+    // E10: the server refused the sign-in; no more connects until HR saves the server again.
+    if !is_test
+        && matches!(
+            attempt.outcome,
+            SendOutcome::Refused {
+                phase: SmtpPhase::Auth,
+                code: Some(_),
+                permanent: true,
+                ..
             }
-            _ => {}
-        }
+        )
+    {
+        record_state(tx, &prepared.server, TransportState::AuthFailed).await?;
     }
     if is_test {
         let state = match attempt.outcome {
@@ -501,6 +505,7 @@ mod tests {
                 phase: SmtpPhase::Connect,
                 code: None,
                 permanent,
+                enhanced: None,
             },
             refused_address: refusal,
         };

@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (texts, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 + S2, claimed 2026-12-26; S0 done by claude-ux); claude-web (S4 + S5) |
-| Status | ACTIVE — S0 done (PR #591); S1 merged (PR #727, migration 0092); **S2 in review** (claude-backend, PR #752, branch task/T-0173-s2-outbox, migration 0096); **S4 (settings page, no log) + S5 (my choices) web in review** (claude-web, PR #746); D1 decided by orch 2026-12-26 (ADR-0010 amendment) |
+| Status | ACTIVE — S0 done (PR #591); S1 merged (PR #727, migration 0092); **S2 in review** (claude-backend, PR #752, branch task/T-0173-s2-outbox, migration 0095); **S4 (settings page, no log) + S5 (my choices) web in review** (claude-web, PR #746); D1 decided by orch 2026-12-26 (ADR-0010 amendment) |
 | Priority | P1 |
 | Depends on | S1–S5: nothing open. T-0151 is **no longer needed**: a notice goes to a member (a login), and every member has a verified login e-mail (`users.email`, migration 0002 + Keycloak invite accept, 0012). Owner answer Q1 (below) only decides which server sends in production; the build uses plain SMTP and the local catcher. S6 waits for Owner Q2. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 and S2** (secret, outbound connection to a company-given host, PII in mail) |
@@ -318,7 +318,7 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   `bins/worker/Cargo.toml`, `crates/db/tests/common/mod.rs`, `crates/db/SYSTEM_FUNCTIONS.md`, `migrations/AREA.md`,
   `tests/isolation/src/registry.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`.
 - Screenshots / logs: none (server slice).
-- S2 (claude-backend, 2026-12-26, PR #752, branch `task/T-0173-s2-outbox`, migration `0096_email_outbox.sql`,
+- S2 (claude-backend, 2026-12-26, PR #752, branch `task/T-0173-s2-outbox`, migration `0095_email_outbox.sql`,
   SQL sha256 with comments + blank lines stripped `c64dda2e591452263c0a4fd5ebddb143e0d8e9ee484af629016e10f475ce3413`):
   - Test command + result: CI only (no local cargo, machine limits). New `alerts/tests/email_outbox_db.rs`: E1 marker
     test from real notification rows (params, entity, employee, dedupe key, recipient address never in subject / text /
@@ -385,8 +385,13 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   unchanged (DB test in `email_db.rs`). s727-9 (drop app_worker INSERT/UPDATE on `email_preferences`) NOT done: the db
   `TENANT_TABLES` fixtures and the isolation FK probe write that table as both runtime roles, so it is not a one-line
   grant change (needs role-specific fixtures) → stays on T-0116.
-- 2026-12-26 claude-backend: S2 built (orch brief, migration 0096, D1 decided by orch and written into ADR-0010 as an
+- 2026-12-26 claude-backend: S2 built (orch brief, migration 0095, D1 decided by orch and written into ADR-0010 as an
   amendment). PR #752. EMAIL_DELIVERY_FAILING left open for orch.
 - 2026-12-26 claude-web: S4 (settings page without the log) + S5 (my e-mail choices) built against the S1 contract, PR #746.
   Copy from spec 17 §5; new lines written by claude-web (password again / dropped, UNRESOLVABLE, username / password codes,
   test refresh, DAILY / WEEKLY without the hour) wait for claude-ux.
+- 2026-12-26 claude-backend: S2 migration renumbered 0096 -> 0095 (orch decision; stripped hash unchanged
+  c64dda2e…); security s752-1 fixed (address suppressed only for a mailbox-level RCPT refusal, enhanced status 5.1.x /
+  5.2.1; 5.7.x relaying denied or no enhanced status fails the mail without suppressing; tests), s752-2 comment fixed
+  (hash = pseudonymous personal data; HMAC on T-0116). Orch decisions: EMAIL_DELIVERY_FAILING -> S4; HR_MARKED / hash
+  split confirmed; digest rows as notices until S3; s727-2 open; dropping `alerts.email.test` OK.

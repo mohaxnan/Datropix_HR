@@ -1,4 +1,4 @@
--- 0096 — T-0173 slice 2: notice e-mails are sent — the outbox, its once-per-notice items, and the suppressed addresses.
+-- 0095 — T-0173 slice 2: notice e-mails are sent — the outbox, its once-per-notice items, and the suppressed addresses.
 --
 -- (1) email_outbox         one mail to one member: why (NOTICE / DIGEST / TEST), the count per notice kind, the state
 --                          of its delivery (QUEUED -> SENDING -> SENT / FAILED / OUTCOME_UNKNOWN, or SKIPPED /
@@ -7,15 +7,17 @@
 --                          is rebuilt from the codes, and the address is read live through `alerts_member_email` (0092).
 -- (2) email_outbox_items   which notification went into which mail. UNIQUE (tenant_id, notification_id): at most one mail
 --                          per notification, also after a worker restart (card E2).
--- (3) email_suppressions   members the system no longer mails: the server refused the address for good (5xx to RCPT,
+-- (3) email_suppressions   members the system no longer mails: the server refused the MAILBOX for good (5xx to RCPT
+--                          with enhanced status 5.1.x / 5.2.1 only, s752-1;
 --                          `address_sha256` = SHA-256 of the lower-cased address, so a new login e-mail lifts it: the
 --                          row no longer matches), or HR marked the member (no hash: the api never reads addresses). HR
 --                          clears it.
 --
--- Works with the code of the release before it: three new tables, nothing else changes. No personal data is stored
--- here (ids, codes and counts; the address only as a hash).
+-- Works with the code of the release before it: three new tables, nothing else changes. Stored are ids, codes and
+-- counts, and the address only as an unsalted SHA-256: that hash is PSEUDONYMOUS PERSONAL DATA (PDPL), not anonymous
+-- (a known address can be hashed and compared). A keyed hash (HMAC) is follow-up s752-2 on T-0116.
 --
--- Written by claude-backend (card T-0173 S2; number 0096 reserved by claude-orch after the open 0093-0095), claude-db
+-- Written by claude-backend (card T-0173 S2; number 0095 by claude-orch decision after 0093 / 0094), claude-db
 -- sign-off.
 
 -- (1) -------------------------------------------------------------------------------------------

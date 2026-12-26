@@ -548,6 +548,7 @@ async fn the_test_mail_goes_to_the_callers_own_address_and_records_the_state() {
             phase: SmtpPhase::Auth,
             code: Some(535),
             permanent: true,
+            enhanced: None,
         },
         sent: Mutex::new(Vec::new()),
     });

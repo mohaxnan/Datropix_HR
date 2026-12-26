@@ -1,4 +1,4 @@
-//! The outbox of notice e-mails (card T-0173 S2, migration 0096): one `email_outbox` row per mail to one
+//! The outbox of notice e-mails (card T-0173 S2, migration 0095): one `email_outbox` row per mail to one
 //! member, its notifications in `email_outbox_items` (UNIQUE per notification: at most one mail per notice,
 //! E2), the delivery states of E10 and the retry rule of D1.
 //!

@@ -538,7 +538,7 @@ SELECT tenant_id, id, 'AR', 'DAILY' FROM user_memberships WHERE tenant_id = :'te
 INSERT INTO email_transports (tenant_id, host, port, security, username, from_address, from_name_ar, from_name_en)
 VALUES (:'tenant'::uuid, 'smtp.example.test', 587, 'STARTTLS', 'synthetic', 'hr@example.test', 'الموارد البشرية',
         'Synthetic HR');
--- T-0173 S2 (migration 0096): one mail per notice of the tenant (each with its item), and one refused address of a
+-- T-0173 S2 (migration 0095): one mail per notice of the tenant (each with its item), and one refused address of a
 -- member (a hash of a synthetic value, never an address).
 INSERT INTO email_outbox (tenant_id, membership_id, purpose, kind_counts, notification_id)
 SELECT n.tenant_id, n.recipient_membership_id, 'NOTICE', jsonb_build_object(n.kind, 1), n.id
