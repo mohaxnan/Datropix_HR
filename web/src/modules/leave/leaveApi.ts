@@ -53,6 +53,8 @@ export const leaveApi = {
     client.POST('/v1/leave/requests/{leave_request_id}/cancellation', { params: { path: { leave_request_id: id } }, body: { reason } }),
   listHolidays: (client: ApiClient, year: number) => client.GET('/v1/leave/holidays', { params: { query: { year } } }),
   createHoliday: (client: ApiClient, body: HolidayInput) => client.POST('/v1/leave/holidays', { body }),
+  updateHoliday: (client: ApiClient, id: string, body: HolidayInput) =>
+    client.PUT('/v1/leave/holidays/{holiday_id}', { params: { path: { holiday_id: id } }, body }),
   deleteHoliday: (client: ApiClient, id: string) =>
     client.DELETE('/v1/leave/holidays/{holiday_id}', { params: { path: { holiday_id: id } } }),
   /** T-0252 S1: the company's annual entitlements (read: `leave.request.read`; change: `leave.type.manage`). */
