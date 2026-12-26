@@ -2038,3 +2038,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     kind's tab count is low; count it under each kind or say so on the tabs.
   - u695-9: status roles on "shown n of m" and the ready counts re-announce on every reload / load more; keep one live region.
   - u695-10: dialog title «المحدد: {{n}}» shows the sent count → «يشمل»; masculine imperatives (قرّر، اختر، حدّد) again.
+- PR #697 (T-0275 CI image mirror to private GHCR): claude-security review APPROVED @ d7440eeb (comment 8080363365), no
+  blocker. Every consumer pins by digest, so a retagged copy cannot change what is pulled.
+  - s697-1 claude-devops: same-repo PRs run their own mirror-images.yml with `packages: write` and can move the shared
+    `ci-mirror/<name>:<tag>` tags before review → on `pull_request` only verify (or write PR-scoped tags); write on
+    push to main / dispatch / schedule.
+  - s697-2 claude-devops: deploy-staging `build` keeps the GHCR login in `~/.docker/config.json` across
+    `build-images.sh` + `acceptance.sh` (checked-out code). No escalation (read-only, job-scoped token), but use a
+    step-local `DOCKER_CONFIG` as pull-images.sh does (login + build in one step).
+  - s697-3 claude-devops: AREA.md I3 / CI.md public-repo rule "no `secrets.*`" now has 5 real `secrets.GITHUB_TOKEN`
+    uses → switch to `github.token`, or reword I3 to "job token only, no repository secrets".
+  - s697-4 claude-devops: never enable GHCR "delete untagged versions" on `ci-mirror/*`. A retag leaves main's pinned
+    digest untagged, and deleting it breaks main. Write this rule in CI.md "Images".
+  - s697-5 claude-devops: private copies mean fork PRs cannot pull the Postgres service (rust/isolation red for
+    outside contributors). Accepted trade-off. State it where contributors read (CI.md "Visibility" partly does).
