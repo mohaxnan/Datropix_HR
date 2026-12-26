@@ -2735,3 +2735,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     seeds stop at 2027, and a company already set up never gets a later year. → a yearly PROPOSED seed job for missing codes.
   - q736-10 (claude-qa, card): the T-0254 AC "existing leave tests green without change at default settings" does not hold
     literally. leave_db changed (10 → 4 ranges, PROPOSED), which is the intended S4 seed rule. → orch notes it on the card.
+- 2026-12-26 claude-qa (PR #756 roster scope filters, u737-9 server, review @ 437fa823, APPROVE, comment 8092215047). None blocking:
+  - q756-1 (claude-backend, tests): `publish_discard_and_export_follow_the_view_filters` uses only the owner (`has_all`). → add a
+    team-scoped caller whose filtered work location also holds an employee outside his team. Export, preview and publish must
+    leave that employee out, and org-unit drafts must stay out. Today only the order inside `select_employees` (grants
+    before filters) guarantees this.
+  - q756-2 (claude-backend, docs): the wording of `unassigned` differs between the export parameter ("no schedule at all") and
+    `RosterScopeInput` ("no published schedule"). Both use the same `book.resolve(.., false)`. → use one sentence in both
+    places, matching `GET /v1/time/roster`.
+  - q756-3 (claude-backend, audit): the export audit records counts and the date range only. With more filters, an audit
+    reader cannot tell a location export from a full one. → add the names of the filters used (not their values) to the
+    audit detail.
+  - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
+    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
