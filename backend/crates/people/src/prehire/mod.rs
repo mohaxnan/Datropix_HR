@@ -490,7 +490,6 @@ fn chosen(sections: &[PrehireSection]) -> Result<Vec<PrehireSection>, AppError> 
 /// The facts of a space row the module reads.
 pub(crate) struct SpaceRow {
     pub id: Uuid,
-    pub draft_id: Option<Uuid>,
     pub status: PrehireStatus,
     pub membership_id: Option<Uuid>,
     pub field_codes: Vec<String>,
@@ -547,7 +546,6 @@ pub(crate) fn decode_row(row: &sqlx::postgres::PgRow) -> Result<SpaceRow, sqlx::
     };
     Ok(SpaceRow {
         id: row.try_get("id")?,
-        draft_id: row.try_get("draft_id")?,
         status: PrehireStatus::from_db(&status)?,
         membership_id: row.try_get("membership_id")?,
         field_codes: row.try_get("field_codes")?,
