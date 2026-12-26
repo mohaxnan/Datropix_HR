@@ -2191,3 +2191,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s707-9 (claude-qa): tests to add: (a) a deactivated member's pending invites (pins s707-1 once decided); (b) a second accept
     of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
     on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.
+- PR #709 (T-0249 S2 server, areas and location time zones, migration 0089): review rows (claude-qa, APPROVE @ 3a3e048a).
+  - q709-1 (claude-qa, attendance): `compute::zone_offset` reads ONE offset per day (local noon). On a clock-change day the
+    border with the day before is wrong: spring forward → the day starts an hour before the previous day ends (a punch in that
+    hour falls in both calendar-day windows: no plan / rest day / OPEN); fall back → an hour belongs to no day. Only zones with
+    daylight saving (none in the Gulf). → take each border at its own offset (local midnight of `date` and of `date + 1` via
+    `jiff` `to_zoned`), and add a test on Europe/London 2026-03-29 and 2026-10-25.
+  - q709-2 (claude-qa, attendance): days are computed up to YESTERDAY by the Saudi date (`report::yesterday`). For a zone west
+    of Saudi (Europe/London, Africa/Cairo in summer is equal, America/*), that day is still running for the first hours after
+    Saudi midnight, so a person not yet checked out / in is judged (absent, missing punch) early. → per person, compute a day
+    only when its window has closed (w1 <= now) or the last day by the location zone.
+  - q709-3 (claude-qa, attendance/people): changing a location's `time_zone` (or moving a person to a location in another
+    zone, see b709-3) does not call `attendance::sheet::fact_changed`: open months move silently, confirmed months keep the old
+    values and no difference is made. The change is audited (`people.work_location.update` snapshot holds `time_zone`). →
+    on a zone change, raise the facts of the affected people (or warn on screen that past open days are re-read).
+  - q709-4 (claude-qa, attendance, part of b709-1): `corrections::on_work_date`, `sheet::reconcile::FactDays::of_punch` and
+    the short-absence window (`short_absence.rs` `day_window`) still use the Saudi date. For a zone 4+ hours east of Saudi
+    (Asia/Karachi, Asia/Tokyo) an early check-in is on the Saudi day before → a correction for it is refused. Add these three to
+    the b709-1 list.
+  - q709-5 (claude-qa, people, verify): `work_locations` stores the zone id as typed (trimmed). If the bundled `jiff` lookup
+    accepts other spellings (case), two locations hold the same zone under two names. → store
+    `TimeZone::iana_name()` (canonical) and test `asia/dubai`.
+  - q709-6 (claude-qa, tests): add (a) a night shift crossing midnight at a zone location; (b) a zone WEST of Saudi
+    (America/New_York) in `location_zone_db.rs`, which also proves the -2 / +3 day punch read margin of `compute_days`; (c) the
+    monthly summary / pay month (`sheet::pay_month`) of a zone person, so the payroll path is pinned, not only `employee_days`.
+  - q709-7 (claude-qa, for T-0258 S2): `areas::manager_for` returns the recorded manager also when he has left or is the
+    employee himself (documented). The reader of the role must skip / escalate those; note it on T-0258 S2.
