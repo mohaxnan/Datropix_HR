@@ -307,7 +307,7 @@
     "noHolidays": "No public holidays this month.",
     "legend": "Legend",
     "offDay": "Weekend or public holiday",
-    "somePlaces": "(some places only)"
+    "somePlaces": "(some employees only)"
   },
   "admin": {
     "title": "Leave types and holidays",
@@ -513,7 +513,7 @@
     },
     "endHint": "Leave empty for a one-day holiday. At most {{n}} days.",
     "descriptionHint": "Optional, up to {{n}} characters.",
-    "extendsProbationHint": "The holiday's days move the probation end of the employees it applies to.",
+    "extendsProbationHint": "Saved with the holiday; it does not move any probation end yet. It takes effect once the probation end is counted with holidays.",
     "codeHint": "Capital letters and digits, e.g. EID_AL_FITR.",
     "codeInvalid": "Starts with a capital letter; capitals, digits and _ only.",
     "dialogTitle": "Add a public holiday",
@@ -586,8 +586,8 @@
       "recounted_other": "{{count}} pending requests were counted again; their days now follow the holidays after the change.",
       "pending_without_days_one": "1 pending request would count no day after the change, so it was left as it was. Review it with the employee.",
       "pending_without_days_other": "{{count}} pending requests would count no day after the change, so they were left as they were. Review them with the employees.",
-      "approved_one": "1 approved request is touched by the change and did not change. An approved leave is changed through HR requests.",
-      "approved_other": "{{count}} approved requests are touched by the change and did not change. An approved leave is changed through HR requests."
+      "approved_one": "1 approved request is touched by the change; its days and the balance taken for it did not change. Review it with the employee.",
+      "approved_other": "{{count}} approved requests are touched by the change; their days and the balance taken for them did not change. Review them with the employees."
     },
     "proposedNote_one": "1 holiday is proposed and not confirmed yet: it does not apply until you check its dates and confirm it.",
     "proposedNote_other": "{{count}} holidays are proposed and not confirmed yet: they do not apply until you check their dates and confirm them.",

@@ -35,7 +35,8 @@ export function refusalOf(failure: ApiFailure, who: 'you' | 'them'): Refusal | n
     if (field === 'consent' && code === 'CONSENT_REQUIRED') return { key: 'approvals:decide.consentRequired', at: 'form', consent: true };
     // A paper does not help against his own no.
     if (field === 'consent' && code === 'CONSENT_REFUSED') return { key: 'approvals:decide.consentRefused', at: 'form' };
-    // T-0254 S4 (q736-1): a holiday edit counted a pending leave again and the balance no longer covers it.
+    // T-0254 S4 (q736-1): the last approval of a leave whose days the balance no longer covers (the balance changed, or
+    // a holiday edit counted the request again since it was sent).
     if (field === 'request_id' && code === 'INSUFFICIENT_BALANCE') return { key: 'approvals:decide.insufficientBalance', at: 'form' };
     if (field === 'reason') return { key: 'approvals:away.refused.LENGTH', at: 'reason' };
     if (field === 'to_membership_id' && ABOUT_THE_CHOICE.some((known) => known === code)) return { key: `approvals:away.refused.${code}`, at: 'person' };
