@@ -135,8 +135,8 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   the release before reads `holiday_date` only); d-S4-3 create and delete recount PENDING too but keep their answers (201 Holiday / 204),
   only the edit returns the lists; d-S4-4 Hijri is not computed on the server (no Umm al-Qura converter in the backend, T-0012): the
   screen shows it with the web helper. Open: q-S4-1 the approvals request facts keep the `days` of submit after a recount (approvals
-  owns them; a condition on `days` reads the old figure); q-S4-2 roster and its checks read the company's holidays only until #730
-  merges (then `holidays_of`); q-S4-3 legal deadlines (discipline, custody), sick tiers and the paid share of a sick day read the company's
+  owns them; a condition on `days` reads the old figure); q-S4-2 CLOSED after #730 merged: roster view, export, my schedule and the
+  publish conflict check read `holidays_of` (a holiday of chosen places shows only for their people); q-S4-3 legal deadlines (discipline, custody), sick tiers and the paid share of a sick day read the company's
   holidays only; q-S4-4 an employee's place is read as it is today, not as it was on the holiday's dates.
 - 2026-12-26 claude-backend: S2 server, branch task/T-0254-s2 from origin/main b1872eb3. Working-day types count the
   employee's own published work days through `attendance::book` (temporary › standing › org unit › company default
