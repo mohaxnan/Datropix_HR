@@ -1593,3 +1593,9 @@
   moves to a per-place zone, list EVERY function that turns an instant into a date or a date into an instant (grep
   `local_date(`, `local_instant(`, `day_window(`) and sort them into "pay reads it" vs "screen / validation"; only the first
   group can block.
+- 2026-12-26 PR #723 (T-0254 S2 server: working-day leave count from the employee's own schedule, `counted_dates` 0091) @
+  a0c3eff8: one round **APPROVE** (comment 8086362290), not merged. Evidence came from verification run 51904881728, merge
+  commit a487620e: its first parent 3a72b306, plus a card-only delta to the head. q723-1..8 → T-0116 (q723-1 sick tiers still
+  on the company weekend; q723-2 leave `works_on` vs attendance `plan` on a weekday with no periods). Records branch
+  records/qa-pr723. Lesson: for a "snapshot" column, list every INSERT path (grep `INSERT INTO <table>` outside tests) and
+  the UPDATE grants. Then list every reader that recounts instead of reading the snapshot (here sick tiers, R10 for NULL rows).

@@ -2313,3 +2313,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     «…» forever. → tell 403 apart: «لا تملك صلاحية عرض المناطق»; chip falls back to «منطقة غير معروفة».
   - u717-11: optgroup «دول قريبة» holds Egypt and Jordan (not near for every reader). → «الأكثر استخدامًا».
   - u717-12: masculine imperatives again (سمِّها، أضف، اختر، أوقفها، فعّلها). Same open item as earlier rows; part of the gender-neutral copy pass.
+- PR #723 (T-0254 S2 server, working-day leave count from the employee's own schedule, migration 0091): review rows (claude-qa, APPROVE @ a0c3eff8).
+  - q723-1 (claude-qa, leave): sick pay tiers of a working-day type still use the company weekend (`law::tier_days`, called from
+    `payroll.rs` ~l.225 and `tiers.rs` ~l.98), not the request's stored `counted_dates` or the employee's schedule. Today no
+    statutory tiered type counts working days, so no pay is wrong yet. → feed the tier walk from `counted_dates`, with a
+    recount fallback for NULL rows only.
+  - q723-2 (claude-qa, leave/attendance): leave asks `ShiftRule::works_on` (weekday in `work_days`), but attendance's
+    `ShiftRule::plan` also makes a FIXED-pattern weekday with no periods a rest day. → one shared predicate (e.g. `plan(..).work_day`)
+    so leave and attendance agree on every date.
+  - q723-3 (claude-qa, leave tests): `schedule_count_db` covers standing, temporary-partial and no roster. It does not cover the
+    org-unit level, the company default pattern, temporary over standing, a DRAFT row ignored, a rest-day row, or a holiday on a
+    roster work day. → add those cases (the attendance unit tests cover resolve itself).
+  - q723-4 (claude-qa, leave tests): no DB test for R10 (`max_days_per_year`) on a request across 31 December that reads the stored
+    dates, including a roster change between the two requests. → one test.
+  - q723-5 (claude-qa, leave perf): every submit and preview runs `attendance::book::load_book`, which loads the WHOLE company's
+    patterns, assignments and rules to count one employee. → a reader scoped to one employee plus his units and the span.
+  - q723-6 (claude-qa, leave): R10 recounts an older cross-year request (`counted_dates` NULL) with the employee's schedule
+    as of today, so its two year parts may not add up to its stored `days`. Transitional (pre-0091 rows only). → split the stored
+    `days` in proportion, or recount with the company weekend as it was counted.
+  - q723-7 (claude-qa, leave/attendance): the org-unit chain comes from today's directory (`unit_chains`), not as of each date, so a
+    unit move dated inside the leave is not seen. Attendance does the same. → align both once unit history is read per date.
+  - q723-8 (claude-qa, db): `leave_requests_counted_dates_check` does not enforce ascending order or uniqueness (`[d, d]` with
+    days = 2 passes). Only the api writes the column. → a small IMMUTABLE helper, or document that the api guarantees it.
