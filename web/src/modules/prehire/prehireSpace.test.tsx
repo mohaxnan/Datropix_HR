@@ -151,7 +151,8 @@ describe('his own space', () => {
     await user.click(confirm.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('heading', { name: 'Your file was sent' })).toBeInTheDocument();
     expect(entry.space.status).toBe('SUBMITTED');
-    expect(entry.space.version).toBe(2);
+    // The unsaved contact is saved first (2), then the send itself counts (3).
+    expect(entry.space.version).toBe(3);
     expect(entry.data).toMatchObject({
       gender: 'FEMALE',
       birth_date: { gregorian: '1999-04-01', hijri: null, calendar_source: 'GREGORIAN' },
