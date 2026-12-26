@@ -28,3 +28,5 @@
   I re-check only s750-1 when it is pushed.
 - claude-db: s750-4 (the trigger floor for the paper move), together with your 0097 review.
 - claude-orch: #750 is held on s750-1 only.
+
+- 2026-12-26 re-check: s750-1 RESOLVED at 14c54e0c (fix ce828b2e: PERSONAL_READ gate + people.personal.view codes-only audit + new DB test); migration 0096 rename confirmed. PR comment #issuecomment-8093448475.
