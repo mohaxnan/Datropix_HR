@@ -256,6 +256,43 @@ async fn settings_need_the_permission_keep_the_password_write_only_and_audit_wit
         .unwrap();
     assert!(kept.smtp.unwrap().password_set);
 
+    // s727-1: the stored password never follows the server elsewhere. Another host, port, security or user name
+    // without a new password is refused, and neither the secret nor the saved server changes.
+    let before_move = secret_versions(&w).await;
+    assert_eq!(before_move.0, 1);
+    for (key, value) in [
+        ("host", serde_json::Value::from("127.0.0.1")),
+        ("port", serde_json::Value::from(587)),
+        ("security", serde_json::Value::from("TLS")),
+        ("username", serde_json::Value::from("someone-else")),
+    ] {
+        let mut moved = local_server(None);
+        moved[key] = value;
+        let error = save(&w, &w.hr, &update_body(moved)).await.unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed, "{key}");
+        assert_eq!(
+            field_codes(&error),
+            vec![("smtp.password".to_owned(), "REQUIRED".to_owned())],
+            "{key}"
+        );
+        assert_eq!(secret_versions(&w).await, before_move, "{key}");
+    }
+    let unchanged = settings::get(w.db.app_user(), &caller(&w.hr))
+        .await
+        .unwrap()
+        .smtp
+        .unwrap();
+    assert_eq!(unchanged.host, "localhost");
+    assert_eq!(unchanged.port, 2525);
+    // With the password typed again the move is saved (a new secret version).
+    let mut moved = local_server(Some(PASSWORD));
+    moved["host"] = serde_json::Value::from("127.0.0.1");
+    let moved = save(&w, &w.hr, &update_body(moved)).await.unwrap();
+    assert_eq!(moved.smtp.unwrap().host, "127.0.0.1");
+    let after_move = secret_versions(&w).await;
+    assert_eq!(after_move.0, 1);
+    assert!(after_move.1 > before_move.1);
+
     // No audit row carries the password (settings, secret writes).
     let rows: Vec<String> = sqlx::query_scalar(
         "SELECT coalesce(before_data::text, '') || coalesce(after_data::text, '') FROM audit_events WHERE tenant_id = $1",
@@ -539,4 +576,17 @@ async fn owner_tx(w: &World) -> db::TenantTx {
     db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap()
+}
+
+/// (active versions, highest version) of the company's SMTP password secret.
+async fn secret_versions(w: &World) -> (i64, Option<i32>) {
+    let mut tx = owner_tx(w).await;
+    sqlx::query_as(
+        "SELECT count(*) FILTER (WHERE status = 'active'), max(version) FROM tenant_secrets \
+         WHERE tenant_id = $1 AND name = 'alerts.smtp.password'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap()
 }

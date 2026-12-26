@@ -181,7 +181,8 @@ pub struct SmtpServerInput {
     pub security: SmtpSecurity,
     #[serde(default)]
     pub username: Option<String>,
-    /// Write-only, 1–512 characters; absent = keep the stored password.
+    /// Write-only, 1–512 characters; absent = keep the stored password, allowed only while host, port,
+    /// security and username stay the same (else 400 `smtp.password` REQUIRED: s727-1).
     #[serde(default)]
     pub password: Option<String>,
     pub from_address: String,
@@ -281,12 +282,17 @@ impl TransportRow {
         })
     }
 
-    /// The server fields (not state, not password) equal the checked input.
-    fn same_server(&self, input: &CheckedServer) -> bool {
+    /// Where the stored password would be sent (host, port, security, user name) equals the checked input.
+    fn same_endpoint(&self, input: &CheckedServer) -> bool {
         self.host == input.host
             && self.port == input.port
             && self.security == input.security.code()
             && self.username == input.username
+    }
+
+    /// The server fields (not state, not password) equal the checked input.
+    fn same_server(&self, input: &CheckedServer) -> bool {
+        self.same_endpoint(input)
             && self.from_address == input.from_address
             && self.from_name_ar == input.from_name_ar
             && self.from_name_en == input.from_name_en
@@ -697,6 +703,14 @@ async fn save_server(
                 )
                 .await?;
             (true, true)
+        }
+        // s727-1: a stored password goes only to the server it was given for. Moving the host, port, security or
+        // user name needs the password again, or an admin could point the host at his own server and receive it.
+        (Some(_), None) if had_password && saved.is_some_and(|row| !row.same_endpoint(server)) => {
+            return Err(AppError::validation(vec![field(
+                "smtp.password",
+                "REQUIRED",
+            )]));
         }
         (Some(_), None) => (had_password, false),
     };

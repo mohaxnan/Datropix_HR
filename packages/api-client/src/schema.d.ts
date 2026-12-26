@@ -468,7 +468,7 @@ export interface paths {
         };
         /** @description The company's notice e-mail settings (T-0173): on / off, the sender, its own SMTP server (never the password), the kinds sent by e-mail, the digest hour and day. Needs `alerts.email.manage`. */
         get: operations["getEmailSettings"];
-        /** @description Replaces the company's e-mail settings. `smtp.password` is write-only (absent = keep the stored one). The server's host is resolved and every address must be public (E9). Saving the server resets `transport_state` to UNTESTED. Audited (`alerts.email.settings`, never the password). Needs `alerts.email.manage`. 400 with field codes: `transport` NOT_AVAILABLE; `smtp` REQUIRED; `smtp.host` REQUIRED / INVALID / FORBIDDEN_ADDRESS / UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID; `smtp.from_address`, `smtp.reply_to`, `smtp.from_name_ar`, `smtp.from_name_en` INVALID; `kinds[i].kind` UNKNOWN_KIND / DUPLICATE; `digest_hour`, `weekly_day` OUT_OF_RANGE. */
+        /** @description Replaces the company's e-mail settings. `smtp.password` is write-only (absent = keep the stored one). The server's host is resolved and every address must be public (E9). Saving the server resets `transport_state` to UNTESTED. Audited (`alerts.email.settings`, never the password). Needs `alerts.email.manage`. 400 with field codes: `transport` NOT_AVAILABLE; `smtp` REQUIRED; `smtp.host` REQUIRED / INVALID / FORBIDDEN_ADDRESS / UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes); `smtp.from_address`, `smtp.reply_to`, `smtp.from_name_ar`, `smtp.from_name_en` INVALID; `kinds[i].kind` UNKNOWN_KIND / DUPLICATE; `digest_hour`, `weekly_day` OUT_OF_RANGE. */
         put: operations["updateEmailSettings"];
         post?: never;
         delete?: never;
@@ -19851,7 +19851,7 @@ export interface components {
             from_name_ar?: string | null;
             from_name_en?: string | null;
             host: string;
-            /** @description Write-only, 1–512 characters; absent = keep the stored password. */
+            /** @description Write-only, 1–512 characters; absent = keep the stored password, allowed only while host, port, security and username stay the same (else 400 `smtp.password` REQUIRED: a stored password never follows the server elsewhere). */
             password?: string | null;
             /** @description Read-only, ignored. */
             password_set?: boolean | null;

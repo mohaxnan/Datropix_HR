@@ -330,3 +330,8 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   Proposed `last_result` codes (A1) and an `_AUTH` variant param (A2) for S2 to confirm. No Rust touched.
 - 2026-12-26 claude-backend: claimed S1 (orch brief, migration 0092). Ported the unpushed 2026-12-21 WIP branch
   `task/T-0173-s1-email` (was 0077) onto main, fixed it against today's code, PR #727. D1 left open (not decided here).
+- 2026-12-26 claude-backend: security s727-1 fixed — a stored SMTP password is kept only while host, port, security and
+  username stay the same; any of them changed without a new password → 400 `smtp.password` REQUIRED, secret and server
+  unchanged (DB test in `email_db.rs`). s727-9 (drop app_worker INSERT/UPDATE on `email_preferences`) NOT done: the db
+  `TENANT_TABLES` fixtures and the isolation FK probe write that table as both runtime roles, so it is not a one-line
+  grant change (needs role-specific fixtures) → stays on T-0116.

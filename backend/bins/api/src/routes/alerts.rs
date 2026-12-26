@@ -235,7 +235,7 @@ pub async fn get_email_settings(
     operation_id = "updateEmailSettings",
     request_body = EmailSettingsUpdate,
     responses(
-        (status = 200, description = "The e-mail settings after the change. 400 field errors: `smtp.host` FORBIDDEN_ADDRESS / UNRESOLVABLE / INVALID / REQUIRED, `smtp.port` NOT_ALLOWED, `smtp.from_address` / `smtp.reply_to` INVALID, `smtp.password` INVALID, `smtp.username` REQUIRED / INVALID, `kinds[i].kind` UNKNOWN_KIND / DUPLICATE, `transport` NOT_AVAILABLE, `digest_hour` / `weekly_day` OUT_OF_RANGE, `smtp` REQUIRED (sending on without a server).", body = EmailSettings),
+        (status = 200, description = "The e-mail settings after the change. 400 field errors: `smtp.host` FORBIDDEN_ADDRESS / UNRESOLVABLE / INVALID / REQUIRED, `smtp.port` NOT_ALLOWED, `smtp.from_address` / `smtp.reply_to` INVALID, `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes), `smtp.username` REQUIRED / INVALID, `kinds[i].kind` UNKNOWN_KIND / DUPLICATE, `transport` NOT_AVAILABLE, `digest_hour` / `weekly_day` OUT_OF_RANGE, `smtp` REQUIRED (sending on without a server).", body = EmailSettings),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

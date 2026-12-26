@@ -10361,7 +10361,7 @@ paths:
         server's host is resolved and every address must be public (E9). Saving the server resets `transport_state`
         to UNTESTED. Audited (`alerts.email.settings`, never the password). Needs `alerts.email.manage`. 400 with
         field codes: `transport` NOT_AVAILABLE; `smtp` REQUIRED; `smtp.host` REQUIRED / INVALID / FORBIDDEN_ADDRESS /
-        UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID;
+        UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes);
         `smtp.from_address`, `smtp.reply_to`, `smtp.from_name_ar`, `smtp.from_name_en` INVALID; `kinds[i].kind`
         UNKNOWN_KIND / DUPLICATE; `digest_hour`, `weekly_day` OUT_OF_RANGE.
       requestBody:
@@ -20503,7 +20503,7 @@ components:
           type: [ string, "null" ]
         password:
           type: [ string, "null" ]
-          description: Write-only, 1–512 characters; absent = keep the stored password.
+          description: "Write-only, 1–512 characters; absent = keep the stored password, allowed only while host, port, security and username stay the same (else 400 `smtp.password` REQUIRED: a stored password never follows the server elsewhere)."
         from_address:
           type: string
         from_name_ar:
