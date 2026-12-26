@@ -2,6 +2,7 @@
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 server #747; pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S4 server; T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
@@ -32,6 +33,21 @@
   or unique key first (pick an own row without an item); `contracts/tools/node_modules` can be a junction to another
   worktree's copy (gitignored) to run `node src/cli.mjs generate` without npm install; standalone `rustfmt --edition 2024`
   formats without cargo.
+- 2026-12-26 IN REVIEW T-0211 S1 server PR #747 (branch task/T-0211-s1, agent worktree, migration 0094 reserved by orch
+  (0093 = #736: gapless test red until it merges); claude-db sign-off needed; stripped hash in the AREA row). `people::probation`
+  (calendar days, day N = start + N - 1, pauses of R-PR-09 only, port `ProbationCalendar`, `leave::probation::LeaveProbationDays`
+  implements it: holiday codes EID_AL_FITR / EID_AL_ADHA / NATIONAL_DAY / FOUNDING_DAY + APPROVED `sick`). `people::contract_reviews`:
+  list of the latest contract of ACTIVE people (D1 90 / D2 30 days, late rows of both until decided (q747-4), EXTEND moves the contract date (R1)),
+  opinion (HR records it), decision once (UNIQUE contract + subject + stage; stage = EXTEND count), RENEW = `contracts::insert_with`
+  + `Renewal` (renewal_no, first_term_start_date, clause kept), END / NOT_RENEW: route does `plan_end` -> `eos::exit_cases::create`
+  -> `decide(.., Some(case))` (two transactions; DRAFT case can stay if the second fails). Paper = history line
+  (`employment_event_paper`). End terms GET / PUT (`probation_periods`, `renewal_clause_months`). NEXT: CI green, claude-qa,
+  claude-db; S1 screen (claude-web); S2 company values + manager task. OPEN: other readers (employee list "in probation", alerts,
+  groups) still read `probation_end_date` = end of the first period; no dedicated decide right (uses people.employee.write);
+  T-0157 "default probation length" key not built (no port needed yet).
+  LESSONS: a CHECK with `x BETWEEN a AND b` inside an AND chain does not survive dump / restore byte-equal (the restore
+  drill fingerprints differ): write `x >= a AND x <= b`. `Check::finish` takes self: return early with
+  `AppError::validation(vec![field_error(..)])` instead.
 - 2026-12-26 IN PR #740 hardening/prehire-followups (agent worktree, NO migration): pre-hire link routes (POST links + GET
   links/{token}) in `PREHIRE_ALLOWED`, guarded in the handlers (`routes::files::only_kind` -> `Files::create_link_of` /
   `open_link_of`, any non-`prehire_paper` file 404 before its owner is asked); `PrehireOwn.company_name_ar/_en` (optional,
@@ -1522,9 +1538,18 @@
   overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
   No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
   `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.
+- 2026-12-26 T-0211 S1 QA R1 (9732c76f): a decision that changes a date other screens read (EXTEND -> probation end)
+  must write that date on its own row in the same transaction; do it with a direct UPDATE + audit when the normal
+  update service has side effects (here a CASE that forgets named periods). Answer "already decided" (409) before
+  any field check, so a locked row never reads as a 400. A law rule on a record type (non-Saudi = fixed term) goes in
+  the shared create/update path, read from the DB row, not only in the new feature.
 - 2026-12-26 T-0262 S2 (no migration): an uploaded file read in memory (never stored) does not go through the files
   store/AV scan (that only takes pdf/jpeg/png, CHECK of 0040); it goes through `routes::files::receive` (limit + timeout)
   and the shared gate `files::workbook::check` (type from content, unpacked sizes, no vbaProject/macrosheets/activeX/
   embeddings/macroEnabled). The rejected rows = same file sent again, same judge fn (payroll T-0170 pattern). Out-of-reach
   employee = same code as unknown. Never run `cli.mjs check` locally: it builds the server with cargo.
 
+- 2026-12-26 hardening/roster-scope-filters (PR #756, T-0116 u737-9, no migration): an action on "the roster I see" must take
+  the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
+  A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
+  publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.

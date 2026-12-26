@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { addDays, daysBetween, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { PeopleDb } from './peopleData';
+import { createRosterImportHandlers } from './rosterImportHandlers';
 
 /**
  * Demo-mode mock of the T-0144 endpoints (work patterns, roster draft → publish, special cases, my
@@ -436,6 +437,8 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
         groups,
       });
     }),
+    // The roster from one Excel file (T-0262 S2): drafts only, like the server.
+    ...createRosterImportHandlers(db),
     http.get('*/v1/time/roster/export', ({ request }) => {
       const url = new URL(request.url);
       const lines = ['employee_code,date,pattern', ...db.employees.slice(0, 3).map((employee) => `${employee.employee_code},${url.searchParams.get('from')},OFFICE`)];

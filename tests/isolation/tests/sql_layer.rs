@@ -402,6 +402,8 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::PrehireSpace => tenant.prehire_space.to_string(),
         FkTarget::Notification => tenant.notification.to_string(),
         FkTarget::EmailOutbox => tenant.email_outbox.to_string(),
+        FkTarget::Contract => tenant.contract.to_string(),
+        FkTarget::EmploymentEvent => tenant.employment_event.to_string(),
     }
 }
 

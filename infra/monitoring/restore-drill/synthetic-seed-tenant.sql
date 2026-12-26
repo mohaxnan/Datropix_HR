@@ -203,6 +203,10 @@ INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly
 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 800000 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date)
 SELECT tenant_id, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0211 S1 (migration 0094): one probation end to decide per contract, with the opinion heard.
+INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, opinion_at)
+SELECT tenant_id, employee_id, id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now()
+FROM contracts WHERE tenant_id = :'tenant'::uuid;
 -- T-0249 S1 (migration 0086): a business unit managed by the first employee, two grades; everybody in both.
 INSERT INTO business_units (tenant_id, code, name_ar, name_en, manager_employee_id)
 SELECT tenant_id, 'BU1', 'وحدة عمل اصطناعية', 'Synthetic business unit', id
