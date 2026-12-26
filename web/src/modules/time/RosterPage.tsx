@@ -4,6 +4,7 @@ import {
   ChevronRightIcon,
   EllipsisVerticalIcon,
   FileDownIcon,
+  FileSpreadsheetIcon,
   PrinterIcon,
   SendIcon,
   Trash2Icon,
@@ -28,6 +29,7 @@ import { reportsApi } from '@/modules/reports/reportsApi';
 import { AssignDialog, type AssignTarget } from './AssignDialog';
 import { TIME_PATHS, readRosterLink } from './paths';
 import { PublishDialog } from './PublishDialog';
+import { RosterImportDialog } from './RosterImportDialog';
 import { DayCounts, RosterViewFields, useGroupHeader, useGroupName, useWorkLocations } from './RosterTools';
 import { type RosterSection, dayCountsByDate, rosterSections } from './rosterToolsModel';
 import { type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
@@ -109,6 +111,7 @@ export function RosterPage() {
   const [assign, setAssign] = useState<AssignTarget | null>(null);
   const [publishScope, setPublishScope] = useState<{ from: string; to: string; employee_ids?: string[] } | null>(null);
   const [pending, setPending] = useState<Pending>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -250,24 +253,32 @@ export function RosterPage() {
       title={t('roster.title')}
       subtitle={t('roster.subtitle')}
       actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" aria-label={t('roster.menu.page')}>
-              <EllipsisVerticalIcon aria-hidden="true" />
-              <span className="sm:hidden">{t('roster.menu.page')}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {canAssign ? (
+            <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
+              <FileSpreadsheetIcon aria-hidden="true" />
+              {t('roster.menu.import')}
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => void exportCsv()}>
-              <FileDownIcon aria-hidden="true" />
-              {t('roster.menu.export')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => window.print()}>
-              <PrinterIcon aria-hidden="true" />
-              {t('roster.menu.print')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" aria-label={t('roster.menu.page')}>
+                <EllipsisVerticalIcon aria-hidden="true" />
+                <span className="sm:hidden">{t('roster.menu.page')}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void exportCsv()}>
+                <FileDownIcon aria-hidden="true" />
+                {t('roster.menu.export')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => window.print()}>
+                <PrinterIcon aria-hidden="true" />
+                {t('roster.menu.print')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       }
     />
   );
@@ -535,6 +546,20 @@ export function RosterPage() {
           onPublished={(text) => {
             setPublishScope(null);
             changed(text);
+          }}
+        />
+      ) : null}
+      {importOpen ? (
+        <RosterImportDialog
+          canPublish={canPublish}
+          onClose={(end) => {
+            setImportOpen(false);
+            if (end.goTo) setAnchor(end.goTo);
+            if (end.reread) {
+              // The file's rows are drafts: they show only with the draft on.
+              setShowDraft(true);
+              changed(t('rosterImport.inRoster'));
+            }
           }}
         />
       ) : null}

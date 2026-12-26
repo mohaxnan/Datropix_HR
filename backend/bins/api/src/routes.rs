@@ -36,6 +36,7 @@ pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
 pub mod people_groups;
+pub mod people_reviews;
 pub mod people_structure;
 pub mod people_views;
 pub mod prehire;
@@ -251,6 +252,14 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_expiring_documents))
         .routes(routes!(people::list_contracts, people::create_contract))
         .routes(routes!(people::update_contract))
+        // T-0211 S1: contract end and probation end, decided by a person.
+        .routes(routes!(
+            people_reviews::get_contract_end_terms,
+            people_reviews::set_contract_end_terms
+        ))
+        .routes(routes!(people_reviews::list_contract_reviews))
+        .routes(routes!(people_reviews::record_contract_review_opinion))
+        .routes(routes!(people_reviews::decide_contract_review))
         .routes(routes!(people::list_my_team))
         .routes(routes!(people::list_org_units, people::create_org_unit))
         .routes(routes!(

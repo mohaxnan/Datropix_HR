@@ -1552,6 +1552,16 @@
 - Gap: me page cannot say company on/off, digest time, company language → issue 2026-12-26_T-0173-s5_my-email-preferences-gaps.
 - Not built: mail log (S2), `/open/notifications/:id` (E6).
 
+## 2026-12-26 — T-0262 S2 screen: roster upload from Excel (IN REVIEW, PR #753, branch `task/T-0262-s2-web`, main merged after #749)
+- `time/RosterImportDialog.tsx` (template → choose + upload → result; rejected rows list, "show all" after 20),
+  `useRosterImport.ts` (file bytes kept from the choice; `touched` = drafts written or maybe written → page re-reads),
+  `rosterImportModel.ts` (`fileRefusalOf`: `file` detail code, or bare 413/415 from a proxy; `localRefusal` > 2 MiB;
+  `draftedRange`, `rejectedRows`, `problemKeys`). Strings `schedule:rosterImport.*`, `roster.menu.import`.
+- RosterPage: header button (only `timeRosterAssign`) beside the page menu; on close `goTo` → anchor, `reread` → draft on + notice.
+- No answer on upload → "upload the same file again" (safe: the server replaces the file's own one-day drafts).
+- Mock `mocks/rosterImportHandlers.ts` registered inside `createScheduleHandlers`: SheetJS reads/writes real .xlsx; gate
+  (PK + `[Content_Types].xml` + `xl/workbook.xml`, macro part names, 2 MiB), server aliases, `match_key`, REST_WORDS.
+- FilePicker is a copy of payroll's private one → follow-up: shared `components/common/FilePicker`.
 ## 2026-12-26 — T-0254 S4 screen: holidays as ranges with scope (IN REVIEW, branch `task/T-0254-s4-web` from main 536e5af8)
 - `leave/holidaysModel.ts` (pure): `HolidayValues` / `EMPTY_HOLIDAY` / `holidayValuesOf` (old-server defaults), `validateHoliday`
   (server `Clean::of`: end ≥ start, ≤ 60 days incl., names 1–100, description ≤ 500, CHOSEN needs a place, ≤ 200 per list),

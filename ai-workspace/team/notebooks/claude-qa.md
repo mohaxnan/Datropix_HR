@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 (newest): #747 T-0211 S1 server (contract-end / probation-end decisions, 0094) @ 861fb046: CHANGES REQUESTED,
+  comment 8092030824. Only R1 (orch Q1): EXTEND does not move contracts.probation_end_date (only history + review row), so
+  filters / alerts / groups / person summary still show the first period's end. Fix: direct audited UPDATE in the decide tx
+  (NOT contracts::update: its CASE drops probation_periods), DB test asserts it. No re-review: CI green after #736 -> merge.
+  Proof = CI 51939529708 on b56bfc79 (only the 2 gapless-version tests red, 0093 missing; contract_reviews_db 6/6,
+  probation 6/6, contract_reviews unit 7/7, permission_matrix green). q747-1..9 -> T-0116. LESSON: when a decision "moves" a
+  date, grep every reader of the stored column; a history line that says it changed is not proof the row changed.
 - 2026-12-26 (newest): #689 T-0249 S1 server (business units, grades, 0086) @ 692f2f8d: APPROVE, comment 8078510339,
   records PR #696. Proof = throwaway run 51856127223 (rust green, catalogues_db 5/5 by name). Gate: #688 (0085) first, then
   rust + node + ci-gate green on the head. q689-1..6 -> T-0116. LESSON: for catalogue writes, check the scope used to build the
@@ -748,6 +755,14 @@
 - 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 - 2026-12-17 PR #514 (T-0201 s2: amount parts, table xlsx, print shown) APPROVE on `e1eae9e8` by reading + CI green; merged --no-ff, noreply. Code conflict in PayrollRunPage.tsx (main's money-in-doubt checkbox vs PR moving print-all into RunTableActions): kept both intents. Card stays active (slice 3), BOARD 🔨. Backlog q514-1..2.
 - 2026-12-17 PR #540 (T-0150 s2 web: employee answers "received / not received", HR sheet + undo, objections first) APPROVE on `38d51670` by reading + PR CI green; merged --no-ff, noreply. Code conflict in PaymentsPage.tsx (main's `methods` prop vs PR's `DIALOGS` union): kept both, all dialogs share `PaymentDialogProps`. i18n conflicts kept both, checked with a node JSON + duplicate-key script. Removed payments test moved to receipts.test.tsx. Card stays active (slices 3–6). Backlog q540-1..4. Lesson: shell reads of a sibling worktree are blocked, the Read/Edit tools are not.
+- 2026-12-26 PR #756 (hardening/roster-scope-filters, T-0116 u737-9 server: `work_location_id` / `unassigned` on roster
+  preview, publish, discard and export) @ 437fa823: one round **APPROVE**, PR comment 8092215047. Not merged, and CI was still
+  running at review time. No rights leak: `select_employees` drops employees outside the caller's grants before the new
+  filters run, so they only narrow. Org-unit drafts still need `has_all` and are also excluded when a filter is set.
+  Contract and api-client are consistent. q756-1..4 go to T-0116 (q756-1: no test with a team-scoped caller and the new
+  filters). Records branch records/qa-pr756. Lesson: for a new filter on an act-on-scope call, find where the rights filter
+  sits in the selection pipeline. If it runs first, the filter cannot widen the scope. Then ask for one scoped-caller test.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
