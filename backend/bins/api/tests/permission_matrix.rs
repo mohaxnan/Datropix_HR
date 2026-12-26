@@ -3850,6 +3850,50 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/contracts"),
             None,
         ),
+        // T-0211 S1: the fixture contract has a probation of 90 days (always open to CONFIRM), before
+        // the contract cases below add a newer contract (the list reads the latest one).
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms",
+            format!("/v1/people/employees/{employee}/contracts/{contract}/end-terms"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms",
+            format!("/v1/people/employees/{employee}/contracts/{contract}/end-terms"),
+            Some(json!({"probation_periods": [90], "renewal_clause_months": null})),
+        ),
+        case(
+            "GET",
+            "/v1/people/contract-reviews",
+            "/v1/people/contract-reviews?within_days=365".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/contract-reviews/opinion",
+            "/v1/people/contract-reviews/opinion".into(),
+            Some(json!({
+                "employee_id": employee,
+                "contract_id": contract,
+                "subject": "PROBATION_END",
+                "opinion": "CONFIRM",
+                "note": "Synthetic note"
+            })),
+        ),
+        case(
+            "POST",
+            "/v1/people/contract-reviews/decision",
+            "/v1/people/contract-reviews/decision".into(),
+            Some(json!({
+                "employee_id": employee,
+                "contract_id": contract,
+                "subject": "PROBATION_END",
+                "decision": "CONFIRM",
+                "reason": "Synthetic reason"
+            })),
+        ),
         case(
             "POST",
             "/v1/people/employees/{employee_id}/contracts",
@@ -4888,8 +4932,10 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     .await
     .unwrap();
     let contract_id = one(
-        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
-         SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1 RETURNING id",
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, weekly_hours, \
+           basic_salary) \
+         SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', DATE '2026-03-31', 48, 500000 FROM employees \
+         WHERE tenant_id = $1 RETURNING id",
     )
     .fetch_one(&mut *tx)
     .await

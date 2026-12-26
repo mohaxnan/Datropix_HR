@@ -17,6 +17,7 @@
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
+//! - [`probation`] — the days that move the end of probation, for people (its port, T-0211);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
 //!   APPROVED), subscribed to the approvals outbox events;
 //! - [`cancel`] — HR takes back an approved leave (T-0221);
@@ -42,6 +43,7 @@ pub mod law;
 pub mod paper;
 pub mod payroll;
 pub mod privacy;
+pub mod probation;
 pub mod reporting;
 pub mod requests;
 mod tiers;

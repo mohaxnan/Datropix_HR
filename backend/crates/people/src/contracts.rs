@@ -182,10 +182,31 @@ pub(crate) async fn insert(
     employee_id: Uuid,
     input: &ContractInput,
 ) -> Result<Contract, AppError> {
+    insert_with(tx, employee_id, input, None).await
+}
+
+/// What a renewal made by a decision (T-0211) adds to the new contract: the contract it continues,
+/// its number in the row of renewals, the start of the first term and the renewal clause it keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Renewal {
+    pub from: Uuid,
+    pub renewal_no: i32,
+    pub first_term_start: NaiveDate,
+    pub clause_months: Option<i32>,
+}
+
+/// [`insert`], with the renewal columns when `renewal` is given.
+pub(crate) async fn insert_with(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    input: &ContractInput,
+    renewal: Option<Renewal>,
+) -> Result<Contract, AppError> {
     let row = sqlx::query(concat!(
         "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, probation_end_date, \
-           weekly_hours, basic_salary, housing_allowance, other_allowances) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING ",
+           weekly_hours, basic_salary, housing_allowance, other_allowances, renewed_from_contract_id, renewal_no, \
+           first_term_start_date, renewal_clause_months) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ",
         columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -198,6 +219,10 @@ pub(crate) async fn insert(
     .bind(input.basic_salary.halalas())
     .bind(input.housing_allowance.halalas())
     .bind(input.other_allowances.halalas())
+    .bind(renewal.map(|r| r.from))
+    .bind(renewal.map_or(0, |r| r.renewal_no))
+    .bind(renewal.map(|r| r.first_term_start))
+    .bind(renewal.and_then(|r| r.clause_months))
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create contract", &[]))?;
@@ -442,7 +467,7 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
     })
 }
 
-fn snapshot(contract: &Contract) -> serde_json::Value {
+pub(crate) fn snapshot(contract: &Contract) -> serde_json::Value {
     serde_json::json!({
         "employee_id": contract.employee_id,
         "contract_type": contract.contract_type,
@@ -456,7 +481,7 @@ fn snapshot(contract: &Contract) -> serde_json::Value {
     })
 }
 
-async fn record(
+pub(crate) async fn record(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
     meta: &RequestMeta,

@@ -112,6 +112,21 @@ contract block in `contracts/openapi.yaml`).
   A PERSONAL field follows `people.personal.read`: without it 403 on save / preview / members and a null `member_count`.
   Not here (no source data yet): outsourcing company, payroll group; role scope "managed groups" is its own card.
 
+## Contract end and probation end (T-0211 S1, migration 0094)
+- `probation`: the end of probation in calendar days (day N = start + N - 1), moved only by the days of R-PR-09 (Eid
+  al-Fitr, Eid al-Adha, National Day, Founding Day, sick leave; a sick day on a holiday moves it once). The days come
+  through the port `ProbationCalendar` (implemented by `leave::probation::LeaveProbationDays`, wired in the api).
+- `contract_reviews`: ONE list of the decisions due (latest contract of every ACTIVE employee): probation ends 30 days
+  ahead (D2) and up to 90 days late, contract ends 90 days ahead (D1) and late until decided; late rows on top with the
+  legal effect (R-PR-10, R-CT-04 / 05 / 06) and the "may become open-ended" mark (R-CT-06, never for a non-Saudi). The
+  opinion heard (replaceable until the decision), then one decision with a reason: CONFIRM / EXTEND (only into the next
+  period the contract names, `probation_periods`, total <= 180: R-PR-08, D6) / END (only during probation) / RENEW (next
+  contract from the day after, same pay unless given, no probation, `renewal_no` + `first_term_start_date`, hire date
+  untouched: R-CT-08, R-PR-12) / NOT_RENEW. Every decision writes an employment history line: its paper is an
+  `employment_event_paper` file. END / NOT_RENEW: the api opens the exit case (T-0152) first and records its id.
+- Nothing is decided or renewed by the system. Rights: list `people.employee.read`; opinion, decision and end terms
+  `people.employee.write`, never on one's own record. Reason and note are never logged or audited.
+
 ## Tests
 `tests/groups_db.rs` (T-0172): rules with why, joiner and move, exclusion wins, static list, another company's ids and groups,
 stale version, the request-type audience by group, delete refused while used, a reader with a limited reach.
@@ -119,6 +134,8 @@ T-0240 in the same file: extra managers checked and read back, UNDER_EMPLOYEE at
 choice-field groups and the personal right. API: `bins/api/tests/people_groups_api.rs`.
 `tests/catalogues_db.rs` (T-0249 S1): defined, moved onto files, list column / filter / ladder sort, switched off not deleted,
 a waiting change failing on its day, unique codes, the manager rule, a narrow reader's reach, another company.
+`tests/contract_reviews_db.rs` (T-0211 S1): the list order and window, moved days, the opinion, each decision kind, the
+renewal continuing the service, another company.
 `tests/drafts_db.rs`: counted nowhere, finished all or nothing, ended, rights, another company.
 `tests/people_db.rs` (real PostgreSQL + test keyring): lifecycle, encryption at rest, search, history,
 contracts, documents expiry, cross-tenant 404, permissions, demo seed + paging.

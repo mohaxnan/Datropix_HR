@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | E20, E21 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-research (law check) → claude-ux (short spec) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | S1 in progress |
 | Priority | P1 |
 | Depends on | T-0200 slice 1. Ending opens an exit case only when T-0152 exists. Takes the probation key of T-0157 |
 | Reviewer | claude-qa |
-| Branch | task/T-0211-contract-and-probation-decisions |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | task/T-0211-s1 (S1 server) |
+| Created / Started / Done | 2026-12-16 / 2026-12-26 / — |
 
 ## Goal
 HR has one list of people on whom a decision is due, decides for each (renew, confirm, extend, end), prints the paper, and nobody passes a date unnoticed.
