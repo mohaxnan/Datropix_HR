@@ -24738,6 +24738,13 @@ components:
           $ref: "#/components/schemas/PrehireSpace"
         data:
           $ref: "#/components/schemas/PrehireData"
+        company_name_ar:
+          type: [string, "null"]
+          description: The company's display name (`company.display_name_ar`) that the privacy notice names as the
+            one who collects his data; null while the company has not set it.
+        company_name_en:
+          type: [string, "null"]
+          description: "`company.display_name_en`; null while the company has not set it."
     PrehirePrivacyInput:
       type: object
       description: '"I have read the privacy notice" for the version shown.'

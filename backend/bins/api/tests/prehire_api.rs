@@ -3,7 +3,7 @@
 //! his session reaches only `PREHIRE_ALLOWED` (a route added later fails
 //! `a_new_hire_reaches_only_his_own_space` until it is refused or listed on purpose); his papers go through the
 //! files module's content check and count only once checked; another new hire, an employee and another company
-//! reach nothing; used, revoked, expired and replayed invitations open nothing; cancel ends his access; an inviter
+//! reach nothing; he opens his own papers and no other file; used, revoked, expired and replayed invitations open nothing; cancel ends his access; an inviter
 //! who is deactivated loses his open invitations. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -243,6 +243,32 @@ impl Env {
     }
 }
 
+impl Env {
+    /// A checked file of record kind `owner_type` (a record that does not exist), sent in the name of
+    /// the person of pre-hire space `space`: the worst case for the new hire's link routes.
+    async fn clean_file_of(&self, tenant: TenantContext, owner_type: &str, space: &Value) -> Uuid {
+        let space = Uuid::parse_str(space.as_str().unwrap()).unwrap();
+        let mut tx = db::testing::owner_tenant_tx(self.db.migrator(), &tenant)
+            .await
+            .unwrap();
+        let id: Uuid = sqlx::query_scalar(
+            "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+             status, uploaded_by_membership_id, uploaded_at, scanned_at, scanner) \
+             SELECT tenant_id, $2, gen_random_uuid(), 'synthetic.pdf', 'application/pdf', $3, $4, 'CLEAN', \
+             membership_id, now(), now(), 'test' FROM prehire_spaces WHERE id = $1 RETURNING id",
+        )
+        .bind(space)
+        .bind(owner_type)
+        .bind(i64::try_from(SAMPLE_PDF.len()).unwrap())
+        .bind(sha256_of(SAMPLE_PDF))
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        id
+    }
+}
+
 async fn started_of(response: Response<Body>) -> Started {
     let pre_session = set_cookie(&response, identity::PRE_SESSION_COOKIE).unwrap();
     let body = json_body(response).await;
@@ -424,11 +450,23 @@ async fn a_new_hire_reaches_only_his_own_space() {
     }
     assert!(refused > 100, "only {refused} routes walked");
 
-    // His own space: the notice first, then his entries.
+    // His own space: the notice first (naming the company once it has a display name), then his entries.
     let response = env.get("/v1/prehire/me", &me).await;
     assert_eq!(response.status(), StatusCode::OK);
     let own = json_body(response).await;
     assert_eq!(own["space"]["id"], sent["space"]["id"]);
+    assert_eq!(own["company_name_ar"], Value::Null);
+    let response = env
+        .put(
+            "/v1/tenancy/company-profile",
+            json!({ "display_name_ar": "شركة تجريبية للاختبار", "display_name_en": "Synthetic Test Co" }),
+            &hr,
+        )
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let own = json_body(env.get("/v1/prehire/me", &me).await).await;
+    assert_eq!(own["company_name_ar"], "شركة تجريبية للاختبار");
+    assert_eq!(own["company_name_en"], "Synthetic Test Co");
     let notice = own["space"]["privacy_notice_version"].clone();
     let response = env
         .post("/v1/prehire/me/privacy", json!({ "version": notice }), &me)
@@ -502,6 +540,35 @@ async fn a_new_hire_reaches_only_his_own_space() {
         .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
+    // He opens his own paper, also once it is sent; another new hire gets no link to it.
+    let links = format!("/v1/files/{file_id}/links");
+    let response = env.post(&links, Value::Null, &me).await;
+    assert_eq!(response.status(), StatusCode::CREATED);
+    let url = json_body(response).await["url"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let response = env.get(&url, &me).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    assert_eq!(bytes.as_ref(), SAMPLE_PDF);
+    assert_eq!(
+        env.post(&links, Value::Null, &other).await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(env.get(&url, &other).await.status(), StatusCode::NOT_FOUND);
+    // A file of an employee's record, even one he is named as the sender of: no link.
+    let foreign = env
+        .clean_file_of(tenant, "employment_event_paper", &sent["space"]["id"])
+        .await;
+    let response = env
+        .post(&format!("/v1/files/{foreign}/links"), Value::Null, &me)
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
     // HR sees the state and the papers, never adds one.
     let response = env
         .get(&format!("/v1/people/employee-drafts/{draft}/prehire"), &hr)
@@ -511,6 +578,10 @@ async fn a_new_hire_reaches_only_his_own_space() {
     assert_eq!(status["space"]["status"], "SUBMITTED");
     assert_eq!(status["invite"]["state"], "ACCEPTED");
     assert_eq!(env.get(&list, &hr).await.status(), StatusCode::OK);
+    assert_eq!(
+        env.post(&links, Value::Null, &hr).await.status(),
+        StatusCode::CREATED
+    );
     let response = env
         .post("/v1/files", declaration(&paper, SAMPLE_PDF), &hr)
         .await;

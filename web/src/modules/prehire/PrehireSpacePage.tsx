@@ -7,6 +7,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
+import { companyName, currentMembership, useSession } from '@/modules/auth/session';
 import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
 import { type PrehireOwn, prehireApi } from './prehireApi';
 import {
@@ -72,9 +73,21 @@ function Gone() {
   return <EmptyState icon={FileXIcon} title={t('prehire.space.gone.title')} description={t('prehire.space.gone.text')} />;
 }
 
+/** Who collects his data: the company's display name, else the name of his sign-in (the one at the top of the page). */
+function useCompanyName(own: PrehireOwn): string {
+  const { i18n } = usePeopleTranslation();
+  const session = useSession();
+  const english = i18n.language === 'en';
+  const named = (english ? own.company_name_en || own.company_name_ar : own.company_name_ar || own.company_name_en)?.trim();
+  if (named) return named;
+  const membership = session.state.status === 'signed-in' ? currentMembership(session.state.session) : undefined;
+  return membership ? companyName(membership, i18n.language) : '';
+}
+
 /** The notice before anything is entered; "I have read it" is sent with the version shown. */
 function PrivacyStep({ own, onAccepted, onReload }: { own: PrehireOwn; onAccepted: (own: PrehireOwn) => void; onReload: () => void }) {
   const { t } = usePeopleTranslation();
+  const company = useCompanyName(own);
   const client = useApiClient();
   const [read, setRead] = useState(false);
   const [missing, setMissing] = useState(false);
@@ -110,7 +123,7 @@ function PrivacyStep({ own, onAccepted, onReload }: { own: PrehireOwn; onAccepte
         {(['who', 'what', 'why', 'who_sees', 'until', 'rights'] as const).map((part) => (
           <div key={part} className="flex flex-col gap-1">
             <h3 className="text-sm font-semibold">{t(`prehire.notice.${part}.title`)}</h3>
-            <p className="max-w-prose text-sm">{t(`prehire.notice.${part}.text`)}</p>
+            <p className="max-w-prose text-sm">{t(`prehire.notice.${part}.text`, { company })}</p>
           </div>
         ))}
         <p className="text-xs text-muted-foreground">

@@ -112,6 +112,17 @@ describe('his own space', () => {
     expect(entry.space.privacy_accepted_at).not.toBeNull();
   });
 
+  it('names the company that collects his data in the notice (u731-1)', async () => {
+    let db: PrehireDb | undefined;
+    const named = http.get('*/v1/prehire/me', () => {
+      const entry = db!.spaces[0]!;
+      return HttpResponse.json({ space: entry.space, data: entry.data, company_name_ar: 'شركة النخيل التجريبية', company_name_en: 'Palm Test Co.' });
+    });
+    const made = openSpacePage({ extra: [named], locale: 'en' });
+    db = made.db;
+    expect(await screen.findByText('Palm Test Co., the company that invited you to join it, through the HR system it uses.')).toBeInTheDocument();
+  });
+
   it('fills, saves with the version, adds an emergency contact and sends his file (English)', async () => {
     const { user, entry } = openSpacePage({ accepted: true, locale: 'en' });
     expect(await screen.findByRole('heading', { name: 'Personal details' })).toBeInTheDocument();

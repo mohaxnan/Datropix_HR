@@ -29,6 +29,11 @@ use crate::common::{conflict, field_error, query_failed, write_failed};
 pub struct PrehireOwn {
     pub space: PrehireSpace,
     pub data: PrehireData,
+    /// The company's display name (`company.display_name_ar`) that the privacy notice names as the
+    /// one who collects his data; null while the company has not set it.
+    pub company_name_ar: Option<String>,
+    /// `company.display_name_en`; null while the company has not set it.
+    pub company_name_en: Option<String>,
 }
 
 /// "I have read the privacy notice" for the version shown.
@@ -303,5 +308,12 @@ async fn entries(
 async fn view(tx: &mut TenantTx, ctx: &Ctx<'_>, row: &SpaceRow) -> Result<PrehireOwn, AppError> {
     let data = entries(tx, ctx, row).await?;
     let space = present(tx, row.id).await?;
-    Ok(PrehireOwn { space, data })
+    let (name_ar, name_en) = tenancy::settings::company_display_names(tx).await?;
+    let set = |name: String| (!name.is_empty()).then_some(name);
+    Ok(PrehireOwn {
+        space,
+        data,
+        company_name_ar: set(name_ar),
+        company_name_en: set(name_en),
+    })
 }

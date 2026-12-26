@@ -2054,7 +2054,7 @@
       "title": "Privacy notice",
       "who": {
         "title": "Who collects your data",
-        "text": "The company that invited you to join it (its name is at the top of the page), through the HR system it uses."
+        "text": "{{company}}, the company that invited you to join it, through the HR system it uses."
       },
       "what": {
         "title": "What you are asked",
