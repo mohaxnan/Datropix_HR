@@ -94,6 +94,16 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `toCreateInput` body test without the two new null fields; fixed in the next commit), incl. `leave/requestWindow.test.tsx`
   (11 tests: window rules, employee refusal with dates, HR reason flow, server-asked reason, TOO_LONG, denial in Arabic,
   type form); isolation, e2e, contract green. Final run after the fix: on the PR.
+- S2 (PR #723, head a136d440 code + docs): PR run 51902506420: contract, isolation, node, e2e green; rust red ONLY on
+  db `versions_are_a_gapless_sequence_from_one` (0091 ahead of 0090 = PR #720, open), and cargo stopped at the db crate,
+  so the leave tests did not run there. Verification run 51904881728 (workflow_dispatch on a temporary branch = this PR
+  merged with #720 head 2bbc162e, branch deleted after): every test before `people` passed, incl. leave
+  `law::tests::working_dates_follow_the_schedule_and_fall_back_to_the_weekend`, `schedule_count_db` (4/4:
+  `a_sunday_to_thursday_roster_and_a_six_day_roster_count_the_same_dates_differently`,
+  `a_date_without_a_roster_follows_the_company_weekend`, `a_roster_change_after_approval_keeps_the_stored_count`,
+  `the_database_refuses_counted_dates_that_disagree_with_the_request`), all other leave suites and the api test binaries;
+  it stopped at #720's own `people::prehire_db::cancel_ends_access_and_finishing_makes_an_ordinary_member` (not this
+  PR). Crates after `people` (payroll, reports, tenancy, today, ...) are not yet verified: they run once #720 merges.
 - Screenshots / logs:
 
 ## Log
