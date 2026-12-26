@@ -138,7 +138,7 @@ impl EmailStatus {
 
 /// The wait before attempt `attempts + 1`, when D1 allows another one.
 pub fn retry_delay(attempts: i16) -> Option<Duration> {
-    if attempts < 1 || attempts >= MAX_ATTEMPTS {
+    if !(1..MAX_ATTEMPTS).contains(&attempts) {
         return None;
     }
     usize::try_from(attempts - 1)

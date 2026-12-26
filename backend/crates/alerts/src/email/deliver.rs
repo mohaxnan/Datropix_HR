@@ -1,5 +1,5 @@
-//! Sending one outbox row (card T-0173 S2, job [`DELIVER_JOB`]): every mail — notices, digests and the
-//! test mail of the settings page — goes out here.
+//! Sending one outbox row (card T-0173 S2, job [`DELIVER_JOB`](super::outbox::DELIVER_JOB)): every
+//! mail — notices, digests and the test mail of the settings page — goes out here.
 //!
 //! 1. Claim the row (`QUEUED` -> `SENDING`, one attempt more) in a short transaction. A row that is not
 //!    `QUEUED` any more is left alone, so a second job for the same row sends nothing.
@@ -32,8 +32,7 @@ use zeroize::Zeroizing;
 
 use super::address::{self, AddressRefusal};
 use super::outbox::{
-    DELIVER_JOB, EmailPurpose, EmailStatus, enqueue_delivery, finish, kind_counts_from_db,
-    retry_delay,
+    EmailPurpose, EmailStatus, enqueue_delivery, finish, kind_counts_from_db, retry_delay,
 };
 use super::preferences::of_member;
 use super::render::{self, MailPurpose, MailRequest};
@@ -44,13 +43,13 @@ use super::smtp::{MailTransport, OutgoingMail, Security, SendOutcome, SmtpPhase,
 use super::{MailLanguage, MailPolicy, SMTP_PASSWORD_SECRET};
 use crate::query_failed;
 
-/// The payload of [`DELIVER_JOB`]: one id, never an address or a password (E8).
+/// The payload of [`DELIVER_JOB`](super::outbox::DELIVER_JOB): one id, never an address or a password (E8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DeliverPayload {
     pub outbox_id: Uuid,
 }
 
-/// The worker side of [`DELIVER_JOB`].
+/// The worker side of [`DELIVER_JOB`](super::outbox::DELIVER_JOB).
 #[derive(Clone)]
 pub struct DeliverHandler {
     /// Opens the stored SMTP password. `None` = this worker has no key: a server with a password
@@ -481,6 +480,7 @@ async fn record_state(
 
 #[cfg(test)]
 mod tests {
+    use super::super::outbox::DELIVER_JOB;
     use super::*;
 
     #[test]
