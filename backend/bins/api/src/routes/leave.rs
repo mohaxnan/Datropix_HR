@@ -16,7 +16,7 @@ use leave::entitlements::{
     EmployeeEntitlementInput, EmployeeEntitlementList, LeaveEntitlement, LeaveEntitlementInput,
     LeaveEntitlementList, LeaveEntitlementRecalculation, LeaveEntitlementRecalculationInput,
 };
-use leave::holidays::{Holiday, HolidayInput, HolidayList};
+use leave::holidays::{Holiday, HolidayEdit, HolidayInput, HolidayList};
 use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
     RequestFilter,
@@ -206,7 +206,7 @@ pub async fn create_leave_type_version(
     operation_id = "listHolidays",
     params(HolidayQuery),
     responses(
-        (status = 200, description = "The public holidays of one year, by date.", body = HolidayList),
+        (status = 200, description = "The public holidays that touch one year (proposed ones included), by first day.", body = HolidayList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -241,6 +241,31 @@ pub async fn create_holiday(
     let caller = caller(&state, principal);
     let created = leave::holidays::create(&module(&state), &caller, &meta, &input).await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/leave/holidays/{holiday_id}",
+    tag = "leave",
+    operation_id = "updateHoliday",
+    params(HolidayPath),
+    request_body = HolidayInput,
+    responses(
+        (status = 200, description = "The edited holiday, the PENDING requests counted again and the APPROVED ones it touches.", body = HolidayEdit),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_holiday(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<HolidayPath>,
+    ApiJson(input): ApiJson<HolidayInput>,
+) -> Result<ApiJson<HolidayEdit>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::holidays::update(&module(&state), &caller, &meta, path.holiday_id, &input).await?,
+    ))
 }
 
 #[utoipa::path(

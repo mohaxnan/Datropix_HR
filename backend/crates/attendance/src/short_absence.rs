@@ -319,7 +319,11 @@ async fn schedule_of(
         return Ok(None);
     }
     let calendar = module.calendar.as_ref();
-    if calendar.holidays(tx, date, date).await?.contains(&date) {
+    if calendar
+        .holidays_of(tx, &[employee.id], date, date)
+        .await?
+        .on(employee.id, date)
+    {
         return Ok(None);
     }
     let leaves = calendar

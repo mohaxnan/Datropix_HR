@@ -224,7 +224,7 @@ pub async fn lost_share_on(
     }
     let weekend = tenancy::current_settings(tx).await?.weekend_days;
     let first = rows.iter().map(|row| row.0).min().unwrap_or(date);
-    let mut holidays = crate::holidays::dates_between(tx, first, date).await?;
+    let mut holidays = crate::holidays::company_dates(tx, first, date).await?;
     holidays.remove(&date);
     let tiers = tier_days_in(&leaves, date, date, &weekend, &holidays);
     Ok(tiers.first().map_or(0, |tier| FULL_PAY_BP - tier.pay_bp))

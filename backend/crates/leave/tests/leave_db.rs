@@ -258,22 +258,29 @@ async fn annual_leave_runs_through_manager_then_hr_and_deducts_the_balance() {
     let holidays = leave::holidays::list(&w.leave, &caller(&w.staff), 2026)
         .await
         .unwrap();
+    // T-0254 S4: one range per holiday, PROPOSED until HR confirms the dates.
     assert_eq!(
         holidays.items.len(),
-        10,
-        "Founding + National Day + 2 × 4 Eid days"
+        4,
+        "Founding Day, Eid al-Fitr (4 days), Eid al-Adha (4 days), National Day"
+    );
+    assert!(
+        holidays
+            .items
+            .iter()
+            .all(|h| h.status == leave::holidays::HolidayStatus::Proposed)
     );
     // A company holiday inside the leave: Sun 13 – Sat 19 Dec = 5 working days − 1 holiday.
     leave::holidays::create(
         &w.leave,
         &caller(&w.hr),
         &meta,
-        &leave::holidays::HolidayInput {
-            holiday_date: date(2026, 12, 15),
-            code: "COMPANY_DAY".into(),
-            name_ar: "يوم الشركة".into(),
-            name_en: "Company day".into(),
-        },
+        &leave::holidays::HolidayInput::one_day(
+            date(2026, 12, 15),
+            "COMPANY_DAY",
+            "يوم الشركة",
+            "Company day",
+        ),
     )
     .await
     .unwrap();
@@ -841,19 +848,47 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
     w.db.drop_database().await;
 }
 
-/// T-0120: the attendance calendar port sees the public holidays (seeded on first use) and only
-/// APPROVED leave that overlaps the range.
+/// T-0120: the attendance calendar port sees the public holidays (seeded on first use; T-0254 S4: once HR
+/// confirmed them) and only APPROVED leave that overlaps the range.
 #[tokio::test]
 async fn the_attendance_calendar_sees_holidays_and_approved_leave_only() {
     use attendance::AbsenceCalendar;
     let w = world().await;
     let ymd = |y, m, d| chrono::NaiveDate::from_ymd_opt(y, m, d).unwrap();
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let calendar = leave::calendar::LeaveCalendar;
-    let holidays = calendar
-        .holidays(&mut tx, ymd(2026, 9, 1), ymd(2026, 9, 30))
+    let (from, to) = (ymd(2026, 9, 1), ymd(2026, 9, 30));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let proposed = calendar.holidays(&mut tx, from, to).await.unwrap();
+    assert!(
+        !proposed.contains(&ymd(2026, 9, 23)),
+        "a proposed holiday applies to nobody"
+    );
+    tx.commit().await.unwrap();
+    let national = leave::holidays::list(&w.leave, &caller(&w.staff), 2026)
         .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|h| h.code == "NATIONAL_DAY")
         .unwrap();
+    let mut confirm = leave::holidays::HolidayInput::one_day(
+        national.holiday_date,
+        "NATIONAL_DAY",
+        &national.name_ar,
+        &national.name_en,
+    );
+    confirm.status = Some(leave::holidays::HolidayStatus::Confirmed);
+    leave::holidays::update(
+        &w.leave,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        national.id,
+        &confirm,
+    )
+    .await
+    .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let holidays = calendar.holidays(&mut tx, from, to).await.unwrap();
     assert!(holidays.contains(&ymd(2026, 9, 23)), "National Day");
     for (status, start, end) in [
         ("APPROVED", ymd(2026, 10, 30), ymd(2026, 11, 2)),
