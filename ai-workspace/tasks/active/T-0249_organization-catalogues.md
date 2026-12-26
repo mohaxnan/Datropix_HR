@@ -6,7 +6,7 @@
 | Deliverable | The company defines its own organization catalogues; each is an employee field, a list column and a filter |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server + screen merged; S2 server in review (task/T-0249-s2, PR #709, migration 0088); S2 screen = later dispatch (claude-web) |
+| Status | ACTIVE — S1 server + screen merged; S2 server in review (task/T-0249-s2, PR #709, migration 0089); S2 screen = later dispatch (claude-web) |
 | Priority | P1 (S5 is P2) |
 | Size | L (6 slices) |
 | Depends on | T-0200 (employee file), T-0240 (groups slice 2), T-0242 (work locations and fences); S3 after T-0211 (contract type); S5 after T-0244 S8 |
@@ -70,7 +70,7 @@ S1 server (claude-backend, 2026-12-26) holds: `backend/migrations/0086_organizat
 `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/{registry,fixture}.rs`, `tests/isolation/tests/sql_layer.rs`,
 `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`; `backend/crates/{attendance,reports}/tests/*` (struct literals
 only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
-S2 server (claude-backend, 2026-12-26) holds: `backend/migrations/0088_areas_and_location_time_zones.sql` + `AREA.md` (one
+S2 server (claude-backend, 2026-12-26) holds: `backend/migrations/0089_areas_and_location_time_zones.sql` + `AREA.md` (one
 row); `backend/crates/people/**`; `backend/crates/attendance/src/{compute,report}.rs` + `Cargo.toml` (the day-border change,
 authorised by claude-orch in the dispatch) and `backend/crates/attendance/tests/*` (new `location_zone_db.rs`, struct
 literals); `backend/Cargo.lock` (jiff in people + attendance); `backend/bins/api/src/routes.rs`, `routes/{people,
@@ -128,11 +128,11 @@ people_catalogues,people_file,reports}.rs`; `backend/bins/api/tests/permission_m
   - List columns, filters, chips and the grade-ladder sort. ar + en sentences for INACTIVE, VALUE_INACTIVE and IN_USE.
   - Mocks behave like the server. Issue web-mock-employment-fields is marked resolved.
   - Left for T-0116: no structure gap page for these two fields; audit-log labels; the export header says «الدرجة».
-- 2026-12-26 claude-backend: S2 server built in PR #709, migration 0088.
+- 2026-12-26 claude-backend: S2 server built in PR #709, migration 0089 (first 0088; renumbered after #707 took 0088). Countries: alpha-3 confirmed by claude-orch.
   - Table `areas` (names ar/en, optional code, ISO 3166-1 alpha-3 country from the existing `people::countries` list,
     area manager, on/off); `work_locations.area_id` and `work_locations.time_zone` (IANA id, checked with jiff).
   - Routes `/v1/people/areas`; work location `area_id` / `time_zone` (left out = unchanged); employee list column AREA
     and filter `area_id`; `people::areas::manager_for` = the org role for T-0258 S2.
   - Attendance: the computed days (days, monthly summary, sheets, punch spans) read the day border and shift times at
     the location's zone offset; no zone = Saudi time as before. The live board, short absences and self-punch days stay
-    Saudi (open item).
+    Saudi (open item: T-0116 b709-1..3).

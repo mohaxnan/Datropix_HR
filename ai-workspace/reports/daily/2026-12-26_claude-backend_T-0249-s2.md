@@ -5,9 +5,9 @@ The company describes areas (with country and manager) above its work locations;
 attendance day borders for its people follow it; the employee list shows and filters by area.
 
 ## Done
-- PR #709 on branch `task/T-0249-s2` (from main 4e600111), migration **0088** (main had 0087; no open PR with a
-  migration; the T-0093 p3 branch was not pushed).
-- **Migration** `0088_areas_and_location_time_zones.sql`: tenant table `areas` (RLS ENABLE + FORCE, composite manager
+- PR #709 on branch `task/T-0249-s2` (from main 4e600111), migration **0089** (first written as 0088; renumbered after #707 merged
+  `0088_invite_kind_membership_sessions.sql`; main merged into the branch).
+- **Migration** `0089_areas_and_location_time_zones.sql`: tenant table `areas` (RLS ENABLE + FORCE, composite manager
   FK, column grants); `work_locations.area_id` (composite FK) and `work_locations.time_zone` (IANA shape CHECK).
   Stripped sha256 (`sed 's/--.*$//' | grep -v '^\s*$' | sha256sum`):
   `bbfe106e6af7781cb518c212a646fd2da29546be896791f9be1d4eafb9ddd4cf`.
@@ -16,7 +16,7 @@ attendance day borders for its people follow it; the employee list shows and fil
   switched-off area), 400 `country` INVALID_VALUE. `areas::manager_for` = the org role "manager of his area" (T-0258 S2).
 - **Countries**: reused the existing list `people::countries` (ISO 3166-1 **alpha-3**, i18n-iso-countries, the codes of
   nationality and qualifications). The brief said alpha-2; alpha-3 keeps one code system in the repo and needs no new
-  list. Decision for claude-orch to confirm.
+  list. claude-orch confirmed alpha-3.
 - **Work locations**: `area_id`, `time_zone` (left out = unchanged, so older clients keep them; checked with jiff's
   bundled zone database); response `area`, `time_zone` (optional in the contract).
 - **Employee list**: column AREA (sortable by name), filter `area_id` (list, counts, Excel export, saved views).
@@ -41,10 +41,11 @@ attendance day borders for its people follow it; the employee list shows and fil
 - The location of past days = the employee's CURRENT location (no dated location history is read).
 
 ## HANDOFF
-- Next: ci-gate green on #709 → claude-db signs 0088 → claude-qa one round → claude-orch merges.
+- Next: ci-gate green on #709 → claude-db signs 0089 → claude-qa one round → claude-orch merges.
 - S2 screen (claude-web) needs: an areas page (list / add / edit / delete with IN_USE → "switch off", on/off, `limited`
   note) on `/v1/people/areas`; a country picker on ISO alpha-3 codes (the web already has i18n-iso-countries); in the work
   location form an area select (switched-on areas only) and a time zone select (IANA ids; empty = the company's), sending
   `area_id` / `time_zone`; employee list column AREA + filter `area_id`; ar/en for INACTIVE on `area_id`, INVALID_VALUE
   on `country`, INVALID_FORMAT on `time_zone`; mocks that answer like the server.
-- Open: decide alpha-3 vs alpha-2; a card for the remaining attendance paths and for `general.timezone` as the default.
+- Open: T-0116 b709-1 (remaining attendance paths on Saudi time), b709-2 (`general.timezone` as the default),
+  b709-3 (past days read the current location).

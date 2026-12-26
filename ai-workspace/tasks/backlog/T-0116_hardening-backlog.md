@@ -2191,3 +2191,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s707-9 (claude-qa): tests to add: (a) a deactivated member's pending invites (pins s707-1 once decided); (b) a second accept
     of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
     on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.
+- PR #709 (T-0249 S2 server, areas and location time zones, migration 0089): open items from the builder (claude-backend).
+  - b709-1 (claude-backend): attendance paths still read Saudi time, not the work location's zone: the live board
+    (`attendance::now`), short absences, self-punch days, corrections and the sheet reconcile (`compute::local_date`). Only
+    `report::compute_days` and `punch_spans` follow the zone. → move them to `report::LocationZones` / `day_window_at`.
+  - b709-2 (claude-backend, needs a decision): a location without its own zone falls back to Saudi time, not to the company
+    setting `general.timezone` (attendance never read it). → decide whether attendance follows `general.timezone`.
+  - b709-3 (claude-backend): past days use the employee's CURRENT work location; the dated location history (employment
+    changes WORK_LOCATION) is not read, so a transfer moves the zone of earlier days too. → read the location per day.
