@@ -196,7 +196,7 @@ describe('Roster quick filters, grouping and counters', () => {
     expect(within(lists[1]!).getByText('إجازة: 0')).toBeInTheDocument();
     // Counters are header cells: the 14 schedule cells stay the only grid cells.
     expect(within(grid).getAllByRole('gridcell')).toHaveLength(14);
-    expect(screen.getByText('الأعداد لكل موظفي التصفية في الجدول المنشور، لا للصفحة المعروضة فقط.')).toBeInTheDocument();
+    expect(screen.getByText('الأعداد من الجدول المنشور (لا تشمل المسودة)، ولكل موظفي التصفية لا للصفحة المعروضة فقط.')).toBeInTheDocument();
   });
 
   it('shows the day counters and group headings on the phone list', async () => {
@@ -214,6 +214,20 @@ describe('Roster quick filters, grouping and counters', () => {
 });
 
 describe('Publish review with conflicts across days', () => {
+  it('warns in the review and in the discard confirm that a work-location filter does not narrow them', async () => {
+    window.localStorage.setItem(ROSTER_FILTERS_KEY, JSON.stringify({ work_location_id: PLACE }));
+    const { client } = rosterApi({ 'POST /v1/time/roster/publish/preview': () => jsonResponse(200, cleanPreview) });
+    const { user } = renderScreen(<RosterPage />, { client });
+    await user.click(await screen.findByRole('button', { name: 'تجاهل المسودة' }));
+    const discard = await screen.findByRole('dialog', { name: 'تجاهل المسودة؟' });
+    expect(within(discard).getByRole('status')).toHaveTextContent(/^تصفية موقع العمل و«من ليس له دوام فقط» لا تحصر الحذف/);
+    await user.click(within(discard).getByRole('button', { name: 'إلغاء' }));
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    const note = await within(review).findByText(/^انتبه: يشمل النشر كل مسودات الفترة/);
+    expect(note).toHaveClass('text-warning-fg');
+  });
+
   it('marks the legal conflict as blocking, keeps the warning apart, and publishes only with the recorded exception', async () => {
     const { client, requests } = rosterApi({
       'POST /v1/time/roster/publish/preview': () => jsonResponse(200, blockedPreview),
@@ -222,15 +236,15 @@ describe('Publish review with conflicts across days', () => {
     const { user } = renderScreen(<RosterPage />, { client });
     await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
     const dialog = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
-    const blocking = await within(dialog).findByRole('list', { name: 'مخالفة نظامية واحدة تمنع النشر' });
+    const blocking = await within(dialog).findByRole('list', { name: 'تجاوز واحد للحد النظامي يمنع النشر' });
     expect(blocking).toHaveTextContent(/^يمنع النشر — نورة \(تجريبي\)، الأسبوع الذي يبدأ .+: ساعات العمل في الأسبوع 54 ساعة، والحد النظامي 48 ساعة \(المادة 98\)$/);
-    const warnings = within(dialog).getByRole('list', { name: 'تنبيه واحد عبر الأيام' });
-    expect(warnings).toHaveTextContent(/^تنبيه — فهد \(تجريبي\)، .+: الراحة بين دوامين 10 ساعات فقط، وهي أقل من 12 ساعة$/);
+    const warnings = within(dialog).getByRole('list', { name: 'تحذير واحد عبر الأيام' });
+    expect(warnings).toHaveTextContent(/^تحذير — فهد \(تجريبي\)، .+: الراحة بين دوامين 10 ساعات فقط، وهي أقل من 12 ساعة$/);
 
     const publish = within(dialog).getByRole('button', { name: 'نشر مع تسجيل الاستثناء' });
     expect(publish).toBeDisabled();
-    expect(within(dialog).getByText('لا يُنشر حتى تفعّل الاستثناء وتكتب سببه، أو تعدّل المسودة.')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('checkbox', { name: 'لدى الشركة استثناء معتمد من هذا الحد، فانشر رغم المخالفة' }));
+    expect(within(dialog).getByText('لا يُنشر حتى تؤكد الاستثناء وتكتب سببه، أو تعدّل المسودة.')).toBeInTheDocument();
+    await user.click(within(dialog).getByRole('checkbox', { name: 'أؤكد أن لدى الشركة استثناءً نظامياً معتمداً يغطي التجاوزات المذكورة أعلاه' }));
     expect(publish).toBeDisabled();
     await user.type(within(dialog).getByLabelText(/^سبب الاستثناء/), '  موافقة مكتب العمل رقم 7  ');
     expect(within(dialog).getByText(/23 من 300 حرف/)).toBeInTheDocument();
@@ -249,8 +263,8 @@ describe('Publish review with conflicts across days', () => {
     const { user } = renderScreen(<RosterPage />, { client });
     await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
     const dialog = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
-    expect(await within(dialog).findByRole('list', { name: 'تنبيه واحد عبر الأيام' })).toBeInTheDocument();
-    expect(within(dialog).queryByRole('checkbox', { name: /^لدى الشركة استثناء/ })).toBeNull();
+    expect(await within(dialog).findByRole('list', { name: 'تحذير واحد عبر الأيام' })).toBeInTheDocument();
+    expect(within(dialog).queryByRole('checkbox', { name: /^أؤكد أن لدى الشركة استثناء/ })).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'نشر تغيير واحد' }));
     await screen.findByText('نُشر تغيير واحد. أُشعر موظف واحد.');
     const sent = requests.find((request) => request.path === '/v1/time/roster/publish')!;
@@ -268,9 +282,9 @@ describe('Publish review with conflicts across days', () => {
     const dialog = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
     await user.click(await within(dialog).findByRole('button', { name: 'نشر تغيير واحد' }));
     const alert = await within(dialog).findByRole('alert');
-    expect(alert).toHaveTextContent('رُفض النشر: تغيّر الجدول بعد المراجعة، وفيه الآن مخالفة لنظام العمل.');
+    expect(alert).toHaveTextContent('لم يُنشر شيء: تغيّرت المسودة بعد فتح المراجعة، وصار فيها تجاوز للحد النظامي.');
     expect(alert).toHaveTextContent(/نورة \(تجريبي\)، .+: ساعات العمل في الأسبوع فوق الحد النظامي/);
-    expect(await within(dialog).findByRole('checkbox', { name: /^لدى الشركة استثناء معتمد/ })).toBeInTheDocument();
+    expect(await within(dialog).findByRole('checkbox', { name: /^أؤكد أن لدى الشركة استثناءً نظامياً معتمداً/ })).toBeInTheDocument();
   });
 
   it('puts the server refusal of the reason under the reason field', async () => {
@@ -281,9 +295,9 @@ describe('Publish review with conflicts across days', () => {
     const { user } = renderScreen(<RosterPage />, { client, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Review and publish' }));
     const dialog = await screen.findByRole('dialog', { name: /^Review and publish roster/ });
-    expect(await within(dialog).findByText('1 legal breach blocks publishing', { selector: 'p' })).toBeInTheDocument();
-    expect(within(dialog).getByRole('list', { name: '1 legal breach blocks publishing' })).toHaveTextContent('(Art. 98)');
-    await user.click(within(dialog).getByRole('checkbox', { name: /^The company holds an approved exception/ }));
+    expect(await within(dialog).findByText('1 case over a legal limit blocks publishing', { selector: 'p' })).toBeInTheDocument();
+    expect(within(dialog).getByRole('list', { name: '1 case over a legal limit blocks publishing' })).toHaveTextContent('(Art. 98)');
+    await user.click(within(dialog).getByRole('checkbox', { name: /^I confirm the company holds an approved legal exception/ }));
     await user.type(within(dialog).getByLabelText(/^Reason for the exception/), 'Approval 7');
     await user.click(within(dialog).getByRole('button', { name: 'Publish and record the exception' }));
     expect(await within(dialog).findByText('The reason is longer than 300 characters.')).toBeInTheDocument();

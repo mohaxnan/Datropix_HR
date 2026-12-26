@@ -120,7 +120,7 @@ export function PublishDialog({
                 employees: t('common.employees', { count: data.employees }),
               })}
             </DialogDescription>
-            {narrowedByView ? <InlineMessage tone="info">{t('publish.scopeNote')}</InlineMessage> : null}
+            {narrowedByView ? <InlineMessage tone="warning">{t('publish.scopeNote')}</InlineMessage> : null}
             <ConflictLists conflicts={data.conflicts} employeeName={employeeName} />
             {data.warnings.length > 0 ? (
               <InlineMessage tone="warning" role="status">

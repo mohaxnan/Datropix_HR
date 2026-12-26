@@ -555,6 +555,11 @@ export function RosterPage() {
           }}
         >
           <p>{t('roster.discardConfirm')}</p>
+          {narrowedByView ? (
+            <InlineMessage tone="warning" role="status">
+              {t('roster.discardScopeNote')}
+            </InlineMessage>
+          ) : null}
         </ConfirmDialog>
       ) : null}
       {pending?.kind === 'remove' ? (

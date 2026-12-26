@@ -93,3 +93,6 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   - Two DB tests added for these.
 - 2026-12-26 claude-web: S1 screen in PR #737 (filters, grouping, day counters, publish conflicts with the audited
   exception, mocks, ar / en, tests). Follows the server: legal limits block with the exception (spec D7 text is claude-ux's).
+- 2026-12-26 claude-web: claude-ux approved #737 (comment 8089782171); its 12 copy rows applied (incl. new
+  `roster.discardScopeNote`) and C1 (discard confirm warns when a location / unassigned filter is on; publish scope note is
+  a warning). u737-1..11 go to T-0116 (claude-ux records PR).
