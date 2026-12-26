@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 in progress (server, branch task/T-0262-s1) |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
 | Reviewer | claude-qa (each slice) · claude-security on S2 (file upload) |
 | Branch | task/T-0262-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 / — |
 
 evidence: private repo, indexed in its README.md
 

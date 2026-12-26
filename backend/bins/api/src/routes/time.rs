@@ -742,6 +742,13 @@ pub struct RosterQuery {
     pub shift_id: Option<Uuid>,
     /// Part of the employee code or name.
     pub q: Option<String>,
+    /// The work location on the employee's record.
+    pub work_location_id: Option<Uuid>,
+    /// Only employees with no schedule at all on at least one employed date of the range.
+    pub unassigned: Option<bool>,
+    /// Rows ordered by group, then employee code; the response lists the groups.
+    #[param(inline)]
+    pub group_by: Option<attendance::roster_view::RosterGroupBy>,
     pub include_drafts: Option<bool>,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
@@ -955,6 +962,9 @@ pub async fn get_roster(
         shift_id: query.shift_id,
         q: query.q.clone(),
         employee_ids: None,
+        work_location_id: query.work_location_id,
+        unassigned: query.unassigned.unwrap_or(false),
+        group_by: query.group_by,
     };
     Ok(ApiJson(
         attendance::roster::get(
@@ -994,6 +1004,7 @@ pub async fn export_roster(
         shift_id: query.shift_id,
         q: query.q.clone(),
         employee_ids: None,
+        ..RosterFilter::default()
     };
     Ok(ApiJson(
         attendance::roster::export(

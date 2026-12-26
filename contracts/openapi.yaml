@@ -9468,7 +9468,9 @@ paths:
       operationId: getRoster
       description: Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are
         listed. The resolved published schedule of each date, plus the draft change of each date when
-        `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order).
+        `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order; with `group_by`
+        by group, then code). `day_counts` and `groups` cover every employee of the filter, not only the page
+        (T-0262 S1).
       parameters:
         - name: from
           in: query
@@ -9509,6 +9511,27 @@ paths:
           required: false
           schema:
             type: string
+        - name: work_location_id
+          in: query
+          description: The work location on the employee's record.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: unassigned
+          in: query
+          description: Only employees with no schedule at all on at least one employed date of the range.
+          required: false
+          schema:
+            type: boolean
+        - name: group_by
+          in: query
+          description: Rows ordered by group, then employee code; the response lists the groups.
+          required: false
+          schema:
+            type: string
+            description: How the roster rows are grouped (and ordered - by group, then employee code).
+            enum: [ORG_UNIT, WORK_LOCATION]
         - name: include_drafts
           in: query
           required: false
@@ -9680,7 +9703,8 @@ paths:
       tags: [time]
       operationId: previewRosterPublish
       description: Needs `time.roster.publish`. The drafts a publish of this range and filter would make
-        effective, and the labour-law warnings of the resulting schedule (never blocking).
+        effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts
+        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`.
       requestBody:
         content:
           application/json:
@@ -9708,7 +9732,10 @@ paths:
         batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the
         company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts
         before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a
-        day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149).
+        day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict
+        of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict
+        (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a
+        `legal_exception_reason` (audited with the conflicts).
       requestBody:
         content:
           application/json:
@@ -30216,7 +30243,7 @@ components:
             - $ref: "#/components/schemas/RosterDraft"
     RosterRow:
       type: object
-      required: [employee_id, employee_code, full_name_ar, full_name_en, days]
+      required: [employee_id, employee_code, full_name_ar, full_name_en, org_unit_id, work_location_id, days]
       properties:
         employee_id:
           type: string
@@ -30227,13 +30254,21 @@ components:
           type: string
         full_name_en:
           type: string
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+          description: The employee's own org unit (the `ORG_UNIT` group). Always sent.
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+          description: The work location on the employee's record (the `WORK_LOCATION` group). Always sent.
         days:
           type: array
           items:
             $ref: "#/components/schemas/ScheduleDay"
     Roster:
       type: object
-      required: [from, to, items, page, draft_changes, draft_employees]
+      required: [from, to, items, page, draft_changes, draft_employees, day_counts, groups]
       properties:
         from:
           $ref: "#/components/schemas/CivilDate"
@@ -30252,6 +30287,53 @@ components:
         draft_employees:
           type: integer
           format: int64
+        day_counts:
+          type: array
+          description: The counters of each date over every employee of the filter (all pages; published schedule).
+          items:
+            $ref: "#/components/schemas/RosterDayCount"
+        groups:
+          type: array
+          description: The groups in row order when `group_by` is set (all pages); empty otherwise.
+          items:
+            $ref: "#/components/schemas/RosterGroup"
+    RosterDayCount:
+      type: object
+      description: The counters of one date over every employee of the filter (all pages). Each employed person
+        counts once a day, in the first bucket that fits - on leave, unassigned, off, planned.
+      required: [date, planned, off, on_leave, unassigned]
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        planned:
+          type: integer
+          format: int64
+          description: A work day of a pattern.
+        off:
+          type: integer
+          format: int64
+          description: A rest day or a public holiday.
+        on_leave:
+          type: integer
+          format: int64
+          description: Approved leave.
+        unassigned:
+          type: integer
+          format: int64
+          description: No pattern at all (no own, org unit or company default schedule).
+    RosterGroup:
+      type: object
+      description: One group of the roster, in the order of the rows.
+      required: [id, employees]
+      properties:
+        id:
+          type: [string, "null"]
+          format: uuid
+          description: The org unit or work location; null = employees without one.
+        employees:
+          type: integer
+          format: int64
+          description: Employees of the group in the filter (all pages).
     RosterExport:
       type: object
       required: [file_name, content_type, content, row_count]
@@ -30450,6 +30532,13 @@ components:
         notify:
           type: [boolean, "null"]
           description: Default true (and only when the setting `time.notify_on_publish` is on).
+        accept_legal_conflicts:
+          type: [boolean, "null"]
+          description: Publish although legal conflicts are listed - the company holds an exception the system
+            cannot see (Labor Law Arts. 99, 100, 106, 108). Needs `legal_exception_reason`; audited.
+        legal_exception_reason:
+          type: [string, "null"]
+          description: 1–300 characters, only with `accept_legal_conflicts`. No personal data.
       additionalProperties: false
     RosterPublishWarning:
       type: object
@@ -30465,7 +30554,7 @@ components:
           $ref: "#/components/schemas/PatternWarningCode"
     RosterPublishPreview:
       type: object
-      required: [changes, employees, warnings]
+      required: [changes, employees, warnings, conflicts, blocked]
       properties:
         changes:
           type: array
@@ -30479,6 +30568,48 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RosterPublishWarning"
+        conflicts:
+          type: array
+          description: The conflicts across days of the affected employees (T-0262) - legal ones block publishing.
+          items:
+            $ref: "#/components/schemas/RosterConflict"
+        blocked:
+          type: boolean
+          description: A legal conflict is listed - publish is refused unless an exception is recorded.
+    RosterConflictCode:
+      type: string
+      description: WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with
+        reduced hours) and blocks publishing; SHORT_DAILY_REST (under 12 h between two shifts, after Art. 101),
+        OVERLAPPING_SHIFTS and SHIFT_ON_LEAVE (a work day on approved leave) warn.
+      enum: [OVERLAPPING_SHIFTS, SHORT_DAILY_REST, WEEKLY_HOURS_OVER_LEGAL, SHIFT_ON_LEAVE]
+    RosterConflict:
+      type: object
+      description: One conflict of the schedule of one employee.
+      required: [employee_id, date, code, blocking, law_article, minutes, limit_minutes]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        date:
+          $ref: "#/components/schemas/CivilDate"
+          description: The day of the later shift; for weekly hours the first day of the week inside the range.
+        code:
+          $ref: "#/components/schemas/RosterConflictCode"
+        blocking:
+          type: boolean
+          description: True - breaks the law and blocks publishing unless an approved exception is recorded.
+        law_article:
+          type: [integer, "null"]
+          format: int32
+          description: The Saudi Labor Law article of a legal conflict; null for a warning.
+        minutes:
+          type: [integer, "null"]
+          format: int64
+          description: The measured minutes - the week's hours, the rest, or the overlap; null for a leave day.
+        limit_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: The limit the minutes are measured against; null for an overlap or a leave day.
     RosterPublishResult:
       type: object
       required: [batch_id, published, notified]
