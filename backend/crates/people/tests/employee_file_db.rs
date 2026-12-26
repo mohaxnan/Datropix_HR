@@ -161,7 +161,10 @@ impl Company {
     /// One run of the job on `day`, as the worker.
     async fn run(&self, db: &TestDb, day: NaiveDate) -> Ran {
         let mut tx = db.app_worker().begin_tenant(&self.tenant).await.unwrap();
-        let ran = employment_changes::apply_due(&mut tx, day).await.unwrap();
+        let ran =
+            employment_changes::apply_due(&mut tx, day, &people::service_dates::NothingFollows)
+                .await
+                .unwrap();
         tx.commit().await.unwrap();
         ran
     }
@@ -441,6 +444,7 @@ async fn another_company_sees_and_changes_nothing() {
             after(day, 5),
             &[to(EmploymentField::WorkLocation, Some(branch.id))],
         ),
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
@@ -471,13 +475,25 @@ async fn another_company_sees_and_changes_nothing() {
             .await
             .err(),
         qualifications::list(&theirs, employee).await.err(),
-        work_locations::update(&theirs, &meta, branch.id, &location("JED"))
-            .await
-            .err(),
+        work_locations::update(
+            &theirs,
+            &meta,
+            branch.id,
+            &location("JED"),
+            &people::service_dates::NothingFollows,
+        )
+        .await
+        .err(),
         employment_changes::list(&theirs, employee).await.err(),
-        employment_changes::create(&theirs, &meta, employee, &wanted)
-            .await
-            .err(),
+        employment_changes::create(
+            &theirs,
+            &meta,
+            employee,
+            &wanted,
+            &people::service_dates::NothingFollows,
+        )
+        .await
+        .err(),
         employment_changes::cancel(&theirs, &meta, stranger, waiting.id)
             .await
             .err(),
@@ -487,7 +503,14 @@ async fn another_company_sees_and_changes_nothing() {
     }
     // Our work location is no work location of theirs.
     refused(
-        employment_changes::create(&theirs, &meta, stranger, &wanted).await,
+        employment_changes::create(
+            &theirs,
+            &meta,
+            stranger,
+            &wanted,
+            &people::service_dates::NothingFollows,
+        )
+        .await,
         ErrorCode::ValidationFailed,
         "INVALID_REFERENCE",
     );
@@ -613,6 +636,7 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
                 to(EmploymentField::Manager, Some(boss)),
             ],
         ),
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
@@ -641,6 +665,7 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
             &meta,
             employee,
             &moving(NaiveDate::from_ymd_opt(2025, 2, 1).unwrap(), &unit(None)),
+            &people::service_dates::NothingFollows,
         )
         .await,
         ErrorCode::Conflict,
@@ -652,6 +677,7 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
             &meta,
             employee,
             &moving(NaiveDate::from_ymd_opt(2024, 12, 31).unwrap(), &unit(None)),
+            &people::service_dates::NothingFollows,
         )
         .await,
         ErrorCode::ValidationFailed,
@@ -663,6 +689,7 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
             &meta,
             employee,
             &moving(day, &unit(Some(company.unit))),
+            &people::service_dates::NothingFollows,
         )
         .await,
         ErrorCode::ValidationFailed,
@@ -676,6 +703,7 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
                 &meta,
                 who,
                 &moving(day, &[to(EmploymentField::Manager, Some(manager))]),
+                &people::service_dates::NothingFollows,
             )
             .await,
             ErrorCode::Conflict,
@@ -692,8 +720,14 @@ async fn a_change_up_to_today_is_done_at_once_with_its_reason() {
         )
         .await;
     refused(
-        employment_changes::create(&ctx, &meta, boss, &moving(day, &unit(Some(company.unit))))
-            .await,
+        employment_changes::create(
+            &ctx,
+            &meta,
+            boss,
+            &moving(day, &unit(Some(company.unit))),
+            &people::service_dates::NothingFollows,
+        )
+        .await,
         ErrorCode::Conflict,
         "OWN_RECORD",
     );
@@ -711,12 +745,25 @@ async fn a_change_ahead_is_done_once_on_its_day() {
     let opening = after(day, 10);
     context!(ctx, db, keyring, company.hr, &ACCESS);
     let wanted = moving(opening, &[to(EmploymentField::OrgUnit, Some(company.unit))]);
-    let waiting = employment_changes::create(&ctx, &meta, employee, &wanted)
-        .await
-        .unwrap();
+    let waiting = employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &wanted,
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     assert_eq!(waiting.status, EmploymentChangeStatus::Scheduled);
     refused(
-        employment_changes::create(&ctx, &meta, employee, &wanted).await,
+        employment_changes::create(
+            &ctx,
+            &meta,
+            employee,
+            &wanted,
+            &people::service_dates::NothingFollows,
+        )
+        .await,
         ErrorCode::Conflict,
         "ALREADY_WAITING",
     );
@@ -766,20 +813,33 @@ async fn a_cancelled_change_is_not_done_and_a_failed_one_says_why() {
     let opening = after(today(&db).await, 10);
     context!(ctx, db, keyring, company.hr, &ACCESS);
     let unit = to(EmploymentField::OrgUnit, Some(company.unit));
-    let first = employment_changes::create(&ctx, &meta, cancelled, &moving(opening, &[unit]))
-        .await
-        .unwrap();
+    let first = employment_changes::create(
+        &ctx,
+        &meta,
+        cancelled,
+        &moving(opening, &[unit]),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     employment_changes::cancel(&ctx, &meta, cancelled, first.id)
-        .await
-        .unwrap();
-    employment_changes::create(&ctx, &meta, left, &moving(opening, &[unit]))
         .await
         .unwrap();
     employment_changes::create(
         &ctx,
         &meta,
+        left,
+        &moving(opening, &[unit]),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
+    employment_changes::create(
+        &ctx,
+        &meta,
         led,
         &moving(opening, &[unit, to(EmploymentField::Manager, Some(boss))]),
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
@@ -843,15 +903,22 @@ async fn an_archived_location_takes_nobody_new() {
     assert_eq!(duplicate.details[0].field, "code");
     let mut archived = location("JED");
     archived.status = WorkLocationStatus::Archived;
-    work_locations::update(&ctx, &meta, branch.id, &archived)
-        .await
-        .unwrap();
+    work_locations::update(
+        &ctx,
+        &meta,
+        branch.id,
+        &archived,
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     refused(
         employment_changes::create(
             &ctx,
             &meta,
             employee,
             &moving(day, &[to(EmploymentField::WorkLocation, Some(branch.id))]),
+            &people::service_dates::NothingFollows,
         )
         .await,
         ErrorCode::Conflict,
@@ -919,9 +986,15 @@ async fn a_replace_keeps_the_placement_and_refuses_to_move_anybody() {
     ];
     // HR read the employee before this change was made.
     let mut input = same(&employees::get(&ctx, employee).await.unwrap());
-    employment_changes::create(&ctx, &meta, employee, &moving(day, &placed))
-        .await
-        .unwrap();
+    employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &moving(day, &placed),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     let wanted = employment_changes::list(&ctx, employee)
         .await
         .unwrap()
@@ -1042,9 +1115,15 @@ async fn a_change_names_its_values_for_those_who_may_see_them() {
             .collect()
     };
     let some = |name: &str| Some(name.to_owned());
-    let done = employment_changes::create(&ctx, &meta, employee, &moving(day, &placed))
-        .await
-        .unwrap();
+    let done = employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &moving(day, &placed),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     assert_eq!(
         names(&done),
         [
@@ -1061,9 +1140,15 @@ async fn a_change_names_its_values_for_those_who_may_see_them() {
     let leave_boss = moving(after(day, 6), &[to(EmploymentField::Manager, None)]);
     {
         context!(blind, db, keyring, company.hr, &WriteOnly);
-        let waiting = employment_changes::create(&blind, &meta, employee, &leave_unit)
-            .await
-            .unwrap();
+        let waiting = employment_changes::create(
+            &blind,
+            &meta,
+            employee,
+            &leave_unit,
+            &people::service_dates::NothingFollows,
+        )
+        .await
+        .unwrap();
         assert_eq!(waiting.changes[0].before, Some(company.unit));
         assert_eq!(names(&waiting), [(None, None)]);
         let cancelled = employment_changes::cancel(&blind, &meta, employee, waiting.id)
@@ -1071,9 +1156,15 @@ async fn a_change_names_its_values_for_those_who_may_see_them() {
             .unwrap();
         assert_eq!(names(&cancelled), [(None, None)]);
     }
-    employment_changes::create(&ctx, &meta, employee, &leave_boss)
-        .await
-        .unwrap();
+    employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &leave_boss,
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     let list = employment_changes::list(&ctx, employee).await.unwrap();
     assert_eq!(names(&list.items[0]), [(some("Synthetic Employee"), None)]);
     assert_eq!(names(&list.items[1]), [(some("Unit"), None)]);
@@ -1156,9 +1247,15 @@ async fn the_paper_of_a_decision_follows_the_employee_file() {
     let day = today(&db).await;
     context!(ctx, db, keyring, company.hr, &ACCESS);
     let unit = [to(EmploymentField::OrgUnit, Some(company.unit))];
-    let moved = employment_changes::create(&ctx, &meta, employee, &moving(day, &unit))
-        .await
-        .unwrap();
+    let moved = employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &moving(day, &unit),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     assert_eq!((moved.file_count, moved.unusable_file_count), (0, 0));
 
     let (yes, no, nothing) = (Ok(()), Err(ErrorCode::Forbidden), Err(ErrorCode::NotFound));
@@ -1243,9 +1340,15 @@ async fn the_paper_of_a_decision_follows_the_employee_file() {
 
     // Cancelled: what is there stays readable, nothing is added or removed.
     let none = [to(EmploymentField::OrgUnit, None)];
-    let waiting = employment_changes::create(&ctx, &meta, employee, &moving(after(day, 5), &none))
-        .await
-        .unwrap();
+    let waiting = employment_changes::create(
+        &ctx,
+        &meta,
+        employee,
+        &moving(after(day, 5), &none),
+        &people::service_dates::NothingFollows,
+    )
+    .await
+    .unwrap();
     assert_eq!(rights(company.hr, &ACCESS, waiting.id).await, [yes; 4]);
     employment_changes::cancel(&ctx, &meta, employee, waiting.id)
         .await

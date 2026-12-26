@@ -13,7 +13,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::people::{caller, ctx};
+use crate::routes::people::{caller, ctx, sheet_dates};
 
 /// Which gap, and paging.
 #[derive(Debug, Deserialize, IntoParams)]
@@ -92,6 +92,6 @@ pub async fn assign_structure(
 ) -> Result<ApiJson<StructureAssignResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        people::structure::assign(&ctx(&state, &caller), &meta, &input).await?,
+        people::structure::assign(&ctx(&state, &caller), &meta, &input, &sheet_dates()).await?,
     ))
 }

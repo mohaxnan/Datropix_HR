@@ -7,7 +7,7 @@
 use access::Caller;
 use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Datelike, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -16,7 +16,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::compute::local_date;
+use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
     APPROVAL_TYPE_CODE, ATTENDANCE_READ, Attendance, CORRECTION_SUBMIT,
     CORRECTION_SUBMIT_ON_BEHALF, ensure_setup, field_error, invalid, query_failed,
@@ -193,8 +193,10 @@ pub async fn submit(
     {
         problems.push(field_error("check_out_at", "BEFORE_CHECK_IN"));
     }
-    for (field, at) in [("check_in_at", check_in), ("check_out_at", check_out)] {
-        if at.is_some_and(|at| !on_work_date(at, date)) {
+    let sides = [("check_in_at", check_in), ("check_out_at", check_out)];
+    for (field, at) in sides {
+        // In no time zone on the work date; the employee's own zone is asked below.
+        if at.is_some_and(|at| !may_be_on_work_date(at, date)) {
             problems.push(field_error(field, "OUTSIDE_WORK_DATE"));
         }
         if at.is_some_and(|at| at > module.now()) {
@@ -205,7 +207,8 @@ pub async fn submit(
     if !(1..=MAX_REASON).contains(&reason.chars().count()) {
         problems.push(field_error("reason", "INVALID_VALUE"));
     }
-    if date > module.today() {
+    // Tomorrow in Saudi Arabia may already be today in a zone east of it: asked again below.
+    if date > module.today() + Duration::days(1) {
         problems.push(field_error("work_date", "IN_THE_FUTURE"));
     }
     if !problems.is_empty() {
@@ -217,6 +220,18 @@ pub async fn submit(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
+    let mut outside: Vec<_> = sides
+        .into_iter()
+        .filter(|(_, at)| at.is_some_and(|at| !zones.on_work_date(employee.id, at, date)))
+        .map(|(field, _)| field_error(field, "OUTSIDE_WORK_DATE"))
+        .collect();
+    if date > zones.local_date(employee.id, module.now()) {
+        outside.push(field_error("work_date", "IN_THE_FUTURE"));
+    }
+    if !outside.is_empty() {
+        return Err(AppError::validation(outside));
+    }
     if date < employee.hire_date || employee.end_date.is_some_and(|end| date > end) {
         return Err(invalid("work_date", "OUTSIDE_EMPLOYMENT"));
     }
@@ -295,12 +310,6 @@ pub async fn submit(
     let created = load(&mut tx, id).await?.ok_or_else(AppError::internal)?;
     tx.commit().await?;
     Ok(created)
-}
-
-/// The instant's Saudi date is the work date or the next day (overnight shifts).
-pub(crate) fn on_work_date(at: DateTime<Utc>, date: NaiveDate) -> bool {
-    let day = local_date(at);
-    day == date || date.succ_opt() == Some(day)
 }
 
 pub(crate) async fn resolve_employee(

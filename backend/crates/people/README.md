@@ -15,7 +15,10 @@ contract block in `contracts/openapi.yaml`).
 - `entities::entity_histories` tells which legal entity employed somebody on a day, from the TRANSFER events. A move is effective on the day
   it is entered; there is no way to give another date, and a row changed without its event is not seen (T-0149).
 - `employees::update` and `deactivate` call the port `service_dates::ServiceDates` in their transaction when a hire date or an end of service
-  changes; the api passes the implementation of `attendance`.
+  changes; the api passes the implementation of `attendance`. The same port hears of every day of a person whose days are read in another
+  time zone now (q709-3, `service_dates::every_day`): `work_locations::update` with another `time_zone` (each person at the location) and an
+  employment change of WORK_LOCATION to a location of another zone (`employment_changes::create`, `structure::assign`, and the job
+  `apply_due` / `ApplyHandler { follows }`, wired in the worker).
 - Employees and contracts are never deleted (deactivate = `INACTIVE` + `end_date` + TERMINATION event).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).
 - **Org units, their heads and positions** belong to the whole company: reading needs `people.employee.read` and
@@ -84,8 +87,9 @@ contract block in `contracts/openapi.yaml`).
 - A work location's `time_zone` (IANA id, checked against `jiff`'s bundled database; null = the company's, which
   attendance still reads as Saudi time, as before): attendance reads the day border and shift times of the people who
   work there in it (`work_locations::time_zones`, read by
-  `attendance::report`). Only the attendance computation (days, monthly summary, sheets, punch spans) follows it; the live
-  board, short absences and self-punch days still use Saudi time.
+  `attendance::zones`). Every local date of attendance follows it (days, monthly summary, sheets, punch spans, the live
+  board, short absences, corrections, self check-in, sheet differences). A zone the bundled database no longer knows is read
+  as Saudi time with a warning in the log.
 
 ## Employee groups (T-0172, migration 0068)
 - `groups`: a named group, DYNAMIC (include rule sets OR-ed, each an AND of conditions; exclude rule sets) or STATIC (a named

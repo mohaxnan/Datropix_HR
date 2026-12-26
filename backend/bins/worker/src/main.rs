@@ -217,10 +217,15 @@ fn registry(
         JobOptions::default(),
     )?;
     // Employee file (T-0200): waiting changes of unit, position, manager or work location, applied on
-    // their day (hourly per company, idempotent).
+    // their day (hourly per company, idempotent). A move to a location in another time zone tells the
+    // confirmed attendance sheets (T-0249 S2, q709-3).
     registry.register_job(
         people::employment_changes::APPLY_JOB,
-        people::employment_changes::ApplyHandler,
+        people::employment_changes::ApplyHandler {
+            follows: Arc::new(attendance::sheet::SheetDates {
+                calendar: Arc::new(leave::calendar::LeaveCalendar),
+            }),
+        },
         JobOptions::default(),
     )?;
     // Half-entered people (T-0210): deleted 30 days after the last save (daily per company, idempotent).

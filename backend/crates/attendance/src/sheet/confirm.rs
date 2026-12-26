@@ -139,6 +139,9 @@ pub async fn confirm(
         ));
     }
     let sheet = lock_scope(&mut tx, &mut scope).await?;
+    // Confirming judges every day up to the closing day for everybody, also a day still running in
+    // a zone west of Saudi Arabia: a day left out here would never be judged later.
+    scope.now = None;
     let people = people_of(&mut tx, caller, &scope, None).await?;
     if !covers_all(&grants, caller, &people) {
         return Err(out_of_reach());

@@ -2,6 +2,11 @@
 //! (T-0149): a confirmed attendance sheet keeps days that are now outside his service, or misses
 //! days that are now inside it. The higher layer implements it (`attendance::sheet::SheetDates`) and
 //! the binaries pass it to [`crate::employees::update`] and [`crate::employees::deactivate`].
+//!
+//! The same port hears of a changed time zone of somebody's days (T-0249 S2, q709-3): attendance
+//! reads a person's days in the zone of his work location, so a location whose zone changes
+//! ([`crate::work_locations::update`]) and a person who moves to a location in another zone
+//! ([`crate::employment_changes`]) change how every one of his days is read ([`every_day`]).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -42,6 +47,15 @@ impl ServiceDates for NothingFollows {
 
     fn changed<'a>(&'a self, _tx: &'a mut TenantTx, _days: ServiceDaysChanged) -> DatesFuture<'a> {
         Box::pin(async { Ok(()) })
+    }
+}
+
+/// Every day of the employee: his days are read in another time zone now.
+pub(crate) fn every_day(employee_id: Uuid) -> ServiceDaysChanged {
+    ServiceDaysChanged {
+        employee_id,
+        from: NaiveDate::MIN,
+        to: None,
     }
 }
 

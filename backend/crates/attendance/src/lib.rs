@@ -37,6 +37,10 @@
 //! itself (slice 2), its status, the privacy notice acknowledgement and HR's read of a kept position; [`devices`], device
 //! binding of the phone channel (slice 3): the gate of phone requests, binding requests (`time.device_binding`) and HR's
 //! list and release.
+//!
+//! Card T-0249 S2 (+ hardening of #709): `zones`, the time zone of each person's work location; every local
+//! date of a person (the judged day, the live board, short absences, corrections, self check-in, sheet
+//! differences) is read through it.
 
 pub mod book;
 pub mod compute;
@@ -60,6 +64,7 @@ pub mod self_punch;
 pub mod sheet;
 pub mod shifts;
 pub mod short_absence;
+pub(crate) mod zones;
 
 use std::collections::BTreeSet;
 use std::future::Future;

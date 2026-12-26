@@ -11,6 +11,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `compute` | pure: punches + pattern + leave → one judged day, and the totals of days |
 | `report` | `compute` = the days of many employees in one transaction (payroll uses it too); summary; own days |
 | `now` | where one person is at this moment (T-0210): today is never an absence before the working hours are over |
+| `zones` | the time zone a person's days are read in: his work location's own zone, else Saudi time (T-0249 S2, hardening #709) |
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
@@ -124,6 +125,18 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   changes: an absence outside his service is given back, an absence inside it counts. A present day stays silent; payroll counts the days of
   service itself. NOT covered: somebody who is created late with a hire date inside a confirmed month.
 - `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
+- Another time zone of a person's days (his location's zone changes, or he moves to a location of another zone) reaches the same port
+  for ALL his days (`people::service_dates::every_day`, cause `EMPLOYMENT`, q709-3): past days are read in the zone of today until
+  b709-3 / d709-2 are decided.
+
+## Time zones (`zones`, T-0249 S2 + hardening of #709)
+- One helper, `LocationZones`, answers every "which day is it for him": `offset` (the day's offset, read at local noon), `local_date` (his
+  date at an instant), `midnight`, `day` (the plan read in his zone + its punch window), `on_work_date`, `last_over`. A location without a
+  zone, a person without a location and a stored zone `jiff` does not know (warning in the log, d709-1) are Saudi time: exactly as before.
+- Days of a zoned person stop at the day before HIS local today when `report::compute` (and an open sheet) reads them (q709-2): west of
+  Saudi Arabia the Saudi "yesterday" is still running for some hours. Confirming a sheet judges every day up to the closing day.
+- Validation that runs before the person is known (corrections, short absences) only refuses an instant that is on the work date in no
+  zone (`may_be_on_work_date`); the exact check in his zone follows once he is read.
 - People left out get their days as differences with nothing before. The days after an early closing day, and the week that ends in
   them, are judged once per version: by the daily job `sheet::run_month_end`, or when a later month is confirmed. The job has one transaction per legal entity.
 - Nobody settles his own difference. `ADDED` goes to the month HR chose among `open_months`, else to the first open later sheet of the same legal entity (T-0231). The employee is told by
