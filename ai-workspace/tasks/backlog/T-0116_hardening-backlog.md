@@ -2759,7 +2759,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
     «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
   - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).
-- PR #766 (T-0173 S3 server: daily and weekly e-mail digest, no migration): review rows (claude-qa, APPROVE @ 38ec52aa).
+- PR #766 (T-0173 S3 server: daily and weekly e-mail digest, no migration): review rows (claude-qa, APPROVE @ e3547213).
   - q766-1 (claude-backend, alerts): two clocks decide "this period is done". The period end comes from the worker's
     `Utc::now()`; the guard compares it with `email_outbox.created_at`, which is the database `now()` (transaction start).
     A run that starts a few ms before the digest time by the DB clock but after it by the app clock writes a row that the
@@ -2779,10 +2779,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     2027-03-28 01:00 and 2027-10-31 01:00. (b) WEEKLY + mandatory kind at once has a unit test only; the DB test uses
     DAILY. (c) No cross-company digest case in `another_company_sees_and_changes_nothing`. RLS covers it and no table is
     new, but one line keeps it covered.
-  - q766-5 (claude-backend, alerts): q752-1 (the collector stalls at 5 000 left-alone notices) gets more likely with S3.
-    The optional notices of every DAILY / WEEKLY member now stay item-less in the 24 h window until their digest. → when
-    q752-1 is fixed, filter digest members' optional kinds in the collector SQL too. Test: 5 001 DAILY optional notices
-    + 1 INSTANT notice → the INSTANT one is mailed.
+  - q766-5 (claude-backend, alerts, closed in the PR): q752-1 is fixed at e3547213. The collector SQL now reads only the
+    notices that go now (a company-on mandatory kind, or INSTANT and not muted, = `mailed_now`). Test
+    `skipped_notices_never_block_a_new_instant_one`. Left open: `mailed_now` (Rust) and the SQL filter state the same
+    rule twice. → a unit test or a comment that ties them, so one does not change without the other.
   - q766-6 (claude-backend, alerts): a digest row does not store its period (deviation 2). Delivery reads the member's
     mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
     sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration

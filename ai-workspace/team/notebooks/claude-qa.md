@@ -1635,7 +1635,7 @@
   approval overdraws; q736-7: PUT is a full replacement, so a one-day "confirm" body shrinks a 4-day Eid). Records branch
   records/qa-pr736. Lesson: when a background step rewrites a figure that a submit-time check guarded (here PENDING `days`),
   ask whether the check runs again on the new figure, and which direction (up or down) can break it.
-- 2026-12-26 PR #766 (T-0173 S3 server: daily / weekly e-mail digest, no migration) @ 38ec52aa: one round **APPROVE**, not
+- 2026-12-26 PR #766 (T-0173 S3 server: daily / weekly e-mail digest, no migration) @ e3547213 (S3 + the q752-1 collector fix): one round **APPROVE**, not
   merged. Reviewed only the S3 delta over S2 (#752). The period guard has three parts: items UNIQUE + a "DIGEST row created
   at or after the period end" check + a shared advisory lock. q766-1..6 → T-0116 (q766-1: the period end comes from the app
   clock and `created_at` from the DB clock; q766-3: a test assertion behind a wall-clock `if`). Records branch
