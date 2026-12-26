@@ -120,10 +120,24 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
     if kinds.is_empty() {
         return Ok(done);
     }
+    let mandatory: Vec<String> = EMAIL_KINDS
+        .iter()
+        .filter(|(kind, mandatory)| *mandatory && keys.kinds.contains(kind))
+        .map(|(kind, _)| kind.db_value().to_owned())
+        .collect();
+    // q752-1: only the notices that go NOW are read (the rule of [`mailed_now`], in SQL), so the run limit
+    // counts mail-bound notices only. Each of them is linked to its mail in this transaction and never read
+    // again; notices left for the digest, the optional kinds of an OFF member and muted kinds are never
+    // selected, so however many of them there are, a new INSTANT notice still goes out. A member whose
+    // choice changes back to INSTANT gets his waiting notices at the next run (within the window).
     let notices: Vec<(Uuid, Uuid, String)> = sqlx::query_as(
         "SELECT n.id, n.recipient_membership_id, n.kind FROM notifications AS n \
+         LEFT JOIN email_preferences AS p \
+           ON p.tenant_id = n.tenant_id AND p.membership_id = n.recipient_membership_id \
          WHERE n.tenant_id = $1 AND n.kind = ANY($2) AND n.created_at >= $3 \
            AND n.created_at > now() - make_interval(hours => $4) \
+           AND (n.kind = ANY($6) OR (COALESCE(p.mode, 'INSTANT') = 'INSTANT' \
+                AND NOT (n.kind = ANY(COALESCE(p.muted_kinds, '{}'::text[]))))) \
            AND NOT EXISTS (SELECT 1 FROM email_outbox_items AS i \
                            WHERE i.tenant_id = n.tenant_id AND i.notification_id = n.id) \
          ORDER BY n.created_at, n.id LIMIT $5",
@@ -133,6 +147,7 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
     .bind(since)
     .bind(INSTANT_WINDOW_HOURS)
     .bind(NOTICES_PER_RUN)
+    .bind(&mandatory)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read new notices for e-mail"))?;

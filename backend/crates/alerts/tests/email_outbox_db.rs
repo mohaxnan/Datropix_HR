@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use alerts::email::MailPolicy;
-use alerts::email::collect::{Collected, collect_once};
+use alerts::email::collect::{Collected, NOTICES_PER_RUN, collect_once};
 use alerts::email::deliver::DeliverHandler;
 use alerts::email::digest::{DigestWindows, Digested, company_zone, digest_once};
 use alerts::email::log::{self, EmailLogFilter, EmailSuppressionInput, NoMemberNames};
@@ -1475,4 +1475,46 @@ async fn the_digest_follows_the_choices_at_build_time() {
         digest_rows_of(&rows(&w, &w.tenant).await, &late)[0].kind_counts,
         serde_json::json!({"LETTER_READY": 1})
     );
+}
+
+/// q752-1: notices that are not mailed now (left for the digest, optional kinds of an OFF member, muted
+/// kinds) never fill the collector's run limit: with more of them than one run reads, a new INSTANT notice
+/// still goes out in the next run, and the skipped ones stay unmailed.
+#[tokio::test]
+async fn skipped_notices_never_block_a_new_instant_one() {
+    let w = world().await;
+    let daily = staff(&w.db, w.tenant).await;
+    let off = staff(&w.db, w.tenant).await;
+    let muting = staff(&w.db, w.tenant).await;
+    choose(&w, &daily, EmailMode::Daily, &[], "AR").await;
+    choose(&w, &off, EmailMode::Off, &[], "AR").await;
+    choose(&w, &muting, EmailMode::Instant, &["LETTER_READY"], "AR").await;
+    let per_member = NOTICES_PER_RUN / 3 + 1;
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    for who in [&daily, &off, &muting] {
+        sqlx::query(
+            "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
+             SELECT $1, $2, 'LETTER_READY', 'APPROVAL_REQUEST', gen_random_uuid(), 'bulk-' || g \
+             FROM generate_series(1, $3) AS g",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(who.membership_id)
+        .bind(per_member)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    assert!(3 * per_member > NOTICES_PER_RUN);
+    // Two runs: neither picks a skipped notice.
+    assert_eq!(collect(&w).await.mails, 0);
+    assert_eq!(collect(&w).await.mails, 0);
+
+    // The new INSTANT notice is newer than every skipped one, and still goes out.
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    let done = collect(&w).await;
+    assert_eq!((done.mails, done.notices), (1, 1));
+    let queued = rows(&w, &w.tenant).await;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].membership_id, w.staff.membership_id);
 }

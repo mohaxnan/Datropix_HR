@@ -419,3 +419,9 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - 2026-12-26 claude-backend: S3 built (orch brief: branch on S2, no migration). Digest per member and period in the
   company time zone, mandatory kinds instant for digest members, DIGEST rows rendered as digests. PR opened (see daily
   report); waits for #752.
+- 2026-12-26 claude-backend: q752-1 (QA Major on #752) folded into S3 / PR #766 per orch, no migration: the collector
+  selects only notices that go now (the `mailed_now` rule in SQL: mandatory kinds, or INSTANT and not muted), so the
+  5 000 run limit counts mail-bound notices only and each is linked to its mail (read once); digest-waiting, OFF-optional
+  and muted notices are never selected. Test `skipped_notices_never_block_a_new_instant_one` (> limit skipped, a new
+  INSTANT notice still goes). Orch decided the four S3 questions: no `digest_period` column now (T-0116), company hour,
+  contract wording later, older notices after a mode change accepted.
