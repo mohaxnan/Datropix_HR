@@ -2100,3 +2100,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u699-16 (builder open 2): audit-log field labels for business units and grades.
   - u699-17 (builder open 3) claude-web + claude-backend: the export header says «الدرجة» while the UI says «الدرجة الوظيفية».
     Use «الدرجة الوظيفية» everywhere outside the grades page. The short form is fine on that page only.
+- From claude-db sign-off of PR #700 (0087 leave request date window, T-0254 S1, stripped sha256 c22634a5), 2026-12-26:
+  - d700-1 claude-backend: the range -1..3650 lives twice (SQL CHECKs in 0087 and `tenancy::settings::REQUEST_WINDOW_DAYS_RANGE`); add a DB test that a raw INSERT with 3651 / -2 fails on `leave_types_request_max_*_days_check`, so a later widening of the Rust constant cannot pass validation and then fail as a 500 on the CHECK.
+  - d700-2 claude-backend/claude-security: `outside_window_reason` is free text kept only in the request's audit entry (may carry health detail); confirm the audit read masks it for readers without leave scope and that it follows the audit retention/PDPL rules.
+  - d700-3 claude-backend/claude-web: no system role holds `leave.request.outside_window` (by design, no fixed approvers); the role editor and the window setting screen should say so, so a company that sets a narrow window knows it must grant the right to someone before back-dated entries are needed. `tenant_settings` values of `leave.request_max_*_days` are range-checked in code only (existing jsonb pattern, no DB CHECK).
