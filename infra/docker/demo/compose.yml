@@ -70,6 +70,9 @@ services:
     networks: [kc-db, kc-front]
     ports:
       - "127.0.0.1:${DEMO_MAIL_PORT:-58225}:8025"
+      # T-0173: SMTP for the host api/worker's notice e-mails. Fixed 2525 (one of the four ports the app allows);
+      # plain text, so the api and worker need MAIL_ALLOW_PLAINTEXT=true (demo only, refused in staging/production).
+      - "127.0.0.1:2525:1025"
     mem_limit: 128m
     security_opt: [no-new-privileges:true]
     cap_drop: [ALL]

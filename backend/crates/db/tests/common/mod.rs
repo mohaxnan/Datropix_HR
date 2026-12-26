@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 129] = [
+pub const TENANT_TABLES: [TenantTable; 131] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -189,6 +189,20 @@ pub const TENANT_TABLES: [TenantTable; 129] = [
         name: "employment_events",
         insert: "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
                  SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    // T-0173 e-mail: one preference row per member and one sending server per company, so the
+    // fixtures upsert (the seeded row exists and the fixture runs once per runtime role). With B's
+    // tenant id WITH CHECK refuses the insert before the conflict is looked at.
+    TenantTable {
+        name: "email_preferences",
+        insert: "INSERT INTO email_preferences (tenant_id, membership_id, language, mode) VALUES ($1, $3, 'EN', 'DAILY') \
+                 ON CONFLICT (tenant_id, membership_id) DO UPDATE SET mode = EXCLUDED.mode",
+    },
+    TenantTable {
+        name: "email_transports",
+        insert: "INSERT INTO email_transports (tenant_id, host, port, security, username, from_address) \
+                 VALUES ($1, 'smtp.example.test', 587, 'STARTTLS', 'fixture', 'fixture@example.test') \
+                 ON CONFLICT (tenant_id) DO UPDATE SET host = EXCLUDED.host",
     },
     TenantTable {
         name: "feature_flags",
@@ -1430,6 +1444,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          WHERE d.tenant_id = $1",
         "INSERT INTO today_alert_receipts (tenant_id, alert_id, membership_id, read_at) \
          SELECT $1, id, $3, now() FROM today_alerts WHERE tenant_id = $1",
+        // T-0173: the owner's e-mail preferences and the company's sending server.
+        "INSERT INTO email_preferences (tenant_id, membership_id, language) VALUES ($1, $3, 'AR')",
+        "INSERT INTO email_transports (tenant_id, host, port, security, username, from_address) \
+         VALUES ($1, 'smtp.example.test', 587, 'STARTTLS', 'seed', 'hr@example.test')",
         // T-0130: one notification for the owner.
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
          VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'seed')",

@@ -522,6 +522,13 @@ SELECT d.tenant_id, m.id, 'DOCUMENT_EXPIRING', 'IDENTITY_DOCUMENT', d.id, d.empl
        'DOCUMENT_EXPIRING:' || replace(d.id::text, '-', '') || ':drill'
 FROM identity_documents AS d JOIN user_memberships AS m ON m.tenant_id = d.tenant_id
 WHERE d.tenant_id = :'tenant'::uuid;
+-- T-0173 e-mail (migration 0092): every member's preferences and the company's sending server (no password:
+-- the secret stays unset, `password_set` false).
+INSERT INTO email_preferences (tenant_id, membership_id, language, mode)
+SELECT tenant_id, id, 'AR', 'DAILY' FROM user_memberships WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO email_transports (tenant_id, host, port, security, username, from_address, from_name_ar, from_name_en)
+VALUES (:'tenant'::uuid, 'smtp.example.test', 587, 'STARTTLS', 'synthetic', 'hr@example.test', 'الموارد البشرية',
+        'Synthetic HR');
 -- T-0148 tasks (migration 0035): a template, a rule, a series with its first task, the counter, and the task's
 -- checklist item, comment and timeline event.
 INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern)

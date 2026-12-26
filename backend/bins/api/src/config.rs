@@ -50,6 +50,9 @@ pub struct ApiConfig {
     /// File storage and scanner (`FILES_S3_*`, `FILES_SCANNER`; T-0111). Files work only when both
     /// and the key-encryption key are set. The test scanner is refused outside `local` / `test`.
     pub files: FilesConfig,
+    /// Notice e-mails (T-0173 E9): `MAIL_ALLOW_PLAINTEXT=true` (local / test only) lets the demo save the
+    /// Mailpit catcher on a loopback or private address. Strict otherwise.
+    pub mail_policy: alerts::email::MailPolicy,
 }
 
 /// The configured key-encryption key provider. Holds no key material (only a file path or an alias
@@ -116,6 +119,14 @@ impl ApiConfig {
         let runtime = RuntimeConfig::from_env(env)?;
         let kek = KekSetting::from_env(env, runtime.app_env)?;
         let files = files_from_env(env, runtime.app_env)?;
+        let mail_policy = alerts::email::MailPolicy::from_setting(
+            env.get(alerts::email::ALLOW_PLAINTEXT_VAR).as_deref(),
+            matches!(runtime.app_env, AppEnv::Local | AppEnv::Test),
+        )
+        .map_err(|reason| ConfigError {
+            name: alerts::email::ALLOW_PLAINTEXT_VAR,
+            reason,
+        })?;
         let trusted_proxy_hops: usize = read_or(env, TRUSTED_PROXY_HOPS_VAR, 0)?;
         if trusted_proxy_hops > 3 {
             return Err(ConfigError {
@@ -135,6 +146,7 @@ impl ApiConfig {
             runtime,
             kek,
             files,
+            mail_policy,
         })
     }
 }

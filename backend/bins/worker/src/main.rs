@@ -35,7 +35,14 @@ async fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    let worker = match registry(&database, &config.web_origin, files)
+    let mail = match mail_handler(&config) {
+        Ok(mail) => mail,
+        Err(error) => {
+            tracing::error!(%error, "worker failed to start: notice e-mails");
+            return ExitCode::FAILURE;
+        }
+    };
+    let worker = match registry(&database, &config.web_origin, files, mail)
         .and_then(|registry| Worker::new(database.clone(), registry, worker_config.clone()))
     {
         Ok(worker) => worker,
@@ -80,6 +87,25 @@ fn files_handlers(
     }))
 }
 
+/// The test mail job (T-0173 S1): the real SMTP client, the E9 policy, and the key that opens the stored
+/// SMTP password (none without `SECRETS_KEK=local`: a server with a password then cannot be tested).
+fn mail_handler(
+    config: &WorkerProcessConfig,
+) -> Result<alerts::email::test_mail::TestMailHandler, Box<dyn std::error::Error>> {
+    let keyring = match &config.local_kek_file {
+        Some(key_file) => Some(Arc::new(secrets::Keyring::new(Arc::new(
+            secrets::LocalKek::from_key_file(key_file)?,
+        )))),
+        None => None,
+    };
+    Ok(alerts::email::test_mail::TestMailHandler {
+        keyring,
+        transport: Arc::new(alerts::email::smtp::LettreTransport),
+        policy: config.mail_policy,
+        web_origin: config.web_origin.clone(),
+    })
+}
+
 /// The composition root: every module registers its job handlers, external writes, event
 /// subscriptions and system tasks here (architecture/module-boundaries.md: bins wire, crates own
 /// the logic). Built-in kinds (outbox dispatch, external read-back) need no registration.
@@ -87,8 +113,15 @@ fn registry(
     database: &db::Database,
     web_origin: &str,
     files: Option<files::jobs::ScanHandler>,
+    mail: alerts::email::test_mail::TestMailHandler,
 ) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
+    // Notice e-mails (T-0173 S1): one test mail, sent once (an external write, ADR-0010).
+    registry.register_job(
+        alerts::email::test_mail::TEST_JOB,
+        mail,
+        JobOptions::default(),
+    )?;
     // Uploaded files (T-0111): check a quarantined file, delete bytes that may go. Not set up =
     // no handler: the jobs wait in the queue until a worker has the settings.
     if let Some(scan) = files {
@@ -274,6 +307,12 @@ mod tests {
             &db::Database::connect_lazy(&config),
             "https://hr.example",
             None,
+            alerts::email::test_mail::TestMailHandler {
+                keyring: None,
+                transport: Arc::new(alerts::email::smtp::LettreTransport),
+                policy: alerts::email::MailPolicy::default(),
+                web_origin: "https://hr.example".to_owned(),
+            },
         )
         .unwrap()
     }
