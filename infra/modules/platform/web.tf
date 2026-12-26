@@ -66,9 +66,41 @@ resource "aws_acm_certificate_validation" "web" {
 }
 
 locals {
-  # AWS managed policies (fixed IDs): CachingOptimized, SecurityHeadersPolicy.
+  # AWS managed policy (fixed ID): CachingOptimized.
   cf_cache_policy_caching_optimized = "658327ea-f89d-4fab-a63d-7e88639e58f6"
-  cf_headers_policy_security        = "67f7725c-6f97-4210-82d7-5512b31e9d03"
+}
+
+# The AWS managed SecurityHeadersPolicy, except Referrer-Policy: no-referrer (managed: strict-origin-when-cross-origin).
+# Pages that carry a secret in their URL must never send it on: the login callback (?code=&state=, ADR-0017 D2.5)
+# and the invite page (/invite/accept?token=…, T-0116 s707-5). The SPA serves every route from index.html, which
+# also sets <meta name="referrer" content="no-referrer">; the header covers the response before any script runs.
+# No access logs on this distribution (no logging_config): they would record that query string (tftest).
+resource "aws_cloudfront_response_headers_policy" "web" {
+  name    = "${var.name}-web-security-headers"
+  comment = "${var.name} web: managed security headers + Referrer-Policy no-referrer"
+
+  security_headers_config {
+    strict_transport_security {
+      access_control_max_age_sec = 31536000
+      override                   = true
+    }
+    content_type_options {
+      override = true
+    }
+    frame_options {
+      frame_option = "SAMEORIGIN"
+      override     = true
+    }
+    xss_protection {
+      protection = true
+      mode_block = true
+      override   = true
+    }
+    referrer_policy {
+      referrer_policy = "no-referrer"
+      override        = true
+    }
+  }
 }
 
 resource "aws_cloudfront_distribution" "web" {
@@ -92,7 +124,7 @@ resource "aws_cloudfront_distribution" "web" {
     cached_methods             = ["GET", "HEAD"]
     compress                   = true
     cache_policy_id            = local.cf_cache_policy_caching_optimized
-    response_headers_policy_id = local.cf_headers_policy_security
+    response_headers_policy_id = aws_cloudfront_response_headers_policy.web.id
   }
 
   # Single-page app: unknown paths serve index.html (client-side routing).

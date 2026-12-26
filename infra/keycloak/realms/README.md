@@ -22,7 +22,7 @@ their roles.
 | `DATROPIX_PLATFORM_REDIRECT_URI` | the one exact redirect URI of `datropix-platform-api` |
 | `DATROPIX_SMTP_HOST`, `DATROPIX_SMTP_PORT`, `DATROPIX_SMTP_FROM` | tenant-realm mail (verify e-mail, reset, invite actions) |
 | `DATROPIX_SMTP_SSL`, `DATROPIX_SMTP_STARTTLS`, `DATROPIX_SMTP_AUTH` | mail transport security, `"true"`/`"false"`. Only the local test/dev sink uses `false`; **staging and production set STARTTLS (or SSL) and AUTH to `true`** (static test: the file never hard-codes them) |
-| `DATROPIX_WEB_ORIGIN` | origin (scheme://host[:port], no path, no wildcard) of `DATROPIX_API_REDIRECT_URI`; the only extra source in the tenant realm CSP `form-action` (the BFF client itself still has no web origins) |
+| `DATROPIX_WEB_ORIGIN` | origin (scheme://host[:port], no path, no wildcard) of `DATROPIX_API_REDIRECT_URI`; the only extra source in the tenant realm CSP `form-action` (the BFF client itself still has no web origins); also the origin of `datropix-invite`'s one redirect `${DATROPIX_WEB_ORIGIN}/invite/accept*` (must equal the API's `WEB_ORIGIN`) |
 | `DATROPIX_PLATFORM_WEB_ORIGIN` | origin of `DATROPIX_PLATFORM_REDIRECT_URI`; the only extra source in the platform realm CSP `form-action` |
 
 **Why `form-action` lists the app origin:** Chromium applies `form-action` to the redirect that follows a form POST.
@@ -56,7 +56,7 @@ required actions.
 | Self-service | registration off; username and e-mail editable by admins only (user profile); `UPDATE_EMAIL` and delete-account off; account console kept (tenant) for password/OTP/recovery codes, with re-auth ≤ 5 min (`max_auth_age` 300) |
 | Reset | e-mail link to the address on record, action token ≤ 30 min, flow has **no Reset-OTP step** (OTP kept) |
 | Brokering | first-broker-login flow never creates a user, never links by e-mail alone: existing account's password **and** OTP; every IdP must have trust-e-mail off (test) |
-| Clients | `datropix-api`: confidential, code + PKCE S256, one exact redirect URI, no web origins, no refresh token, back-channel logout with session required, `identity_provider` claim in the ID token. ROPC/implicit/device/CIBA/token-exchange off everywhere; the direct-grant flow is bound to deny-access anyway. `admin-cli` and `security-admin-console` disabled in both realms |
+| Clients | `datropix-api`: confidential, code + PKCE S256, one exact redirect URI, no web origins, no refresh token, back-channel logout with session required, `identity_provider` claim in the ID token. ROPC/implicit/device/CIBA/token-exchange off everywhere; the direct-grant flow is bound to deny-access anyway. `admin-cli` and `security-admin-console` disabled in both realms. `datropix-invite` (tenant realm): the `client_id` of the invite action e-mail only (D4.5) — confidential, **every flow and the service account off, no scopes, no mappers**, so it can never receive a code or a token; its one redirect is `${DATROPIX_WEB_ORIGIN}/invite/accept*` (path prefix on the exact app origin: the link carries `?token=…`, which only a trailing `*` matches). The only `*` in the files; the login client keeps its one exact URI |
 | Admin API | `datropix-provisioning` (manage/view/query users) and `datropix-events-reader` (view-events) only. Since 26.8 a token needs the `kc-admin-api` scope (Admin API audience) — only these two clients have it. `fullScopeAllowed` is false everywhere, so `clientScopeMappings` must list exactly the same `realm-management` roles (otherwise the token carries no role and the Admin API answers 403) |
 | Default role | 26.8.2 import always adds `offline_access` + `uma_authorization` to the default role; the files declare them so KC-8 stays exact. No client offers the `offline_access` scope: asking for it is refused (`invalid_scope`), and no login client issues a refresh token (KC-7) |
 | Sessions | SSO idle 60 min / max 24 h (tenant), 30 min / 10 h (platform); access token 5 min; no refresh tokens on any client |
@@ -86,6 +86,14 @@ required actions.
   through a reviewed apply step (claude-devops), and KC-8 shows any difference.
 
 ## Migration notes for an existing realm
+### Invite-link client `datropix-invite` (2026-12-26, ADR-0017 D4.5)
+Additive: nothing existing changes, so it can go in any time **before** the API that names `datropix-invite` in
+`execute-actions-email` (until then invites answer 503 on a real realm). Local demo: `scripts/demo-up.sh` rebuilds
+the realm by itself (fingerprint, T-0162). A deployed realm (none yet: staging has no Keycloak, production not
+applied): through the reviewed apply step — admin console (master realm, private admin host) → realm `datropix` →
+Clients → Import client with the `datropix-invite` entry of `datropix-realm.json`, `${DATROPIX_WEB_ORIGIN}`
+replaced by the environment's app origin; then KC-8 must show no difference.
+
 ### T-0139 — one OTP prompt per sign-in (levels `loa2` / `loa2-required`)
 **Deploy the realm change and the API that asks `loa2` / `loa2-required` together, in one maintenance step.**
 Neither order is unsafe (both fail closed), but each one alone breaks sign-in for some users until the other lands:

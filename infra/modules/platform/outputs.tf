@@ -68,6 +68,14 @@ output "cloudfront_domain" {
   value = aws_cloudfront_distribution.web.domain_name
 }
 
+# T-0116 s707-5: plan facts of the web distribution (tftest): secrets in page URLs never leave by Referer or logs.
+output "web_url_secret_facts" {
+  value = {
+    referrer_policy = one(one(aws_cloudfront_response_headers_policy.web.security_headers_config).referrer_policy).referrer_policy
+    access_logs     = length(aws_cloudfront_distribution.web.logging_config) > 0
+  }
+}
+
 output "alb_dns_name" {
   value = aws_lb.api.dns_name
 }
