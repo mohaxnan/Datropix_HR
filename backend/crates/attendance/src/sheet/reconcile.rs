@@ -536,21 +536,25 @@ fn employs(
         .is_some_and(|history| history.days_in(sheet.entity, from, to).is_some())
 }
 
-/// A public holiday was added or removed: everybody who works or has a confirmed day on it.
+/// A public holiday was added, changed or removed on the days `from..=to` (T-0254 S4: a range): everybody
+/// who works or has a confirmed day on one of them. Whose holiday it is (the whole company or chosen
+/// places) does not matter here: a day whose facts did not change makes no difference.
 pub async fn holiday_changed(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
-    date: NaiveDate,
+    from: NaiveDate,
+    to: NaiveDate,
 ) -> Result<(), AppError> {
-    let employed = people::directory::employees_employed_between(tx, date, date).await?;
+    let employed = people::directory::employees_employed_between(tx, from, to).await?;
     let mut ids: BTreeSet<Uuid> = employed.iter().map(|p| p.id).collect();
     let confirmed: Vec<Uuid> = sqlx::query_scalar(
         "SELECT DISTINCT d.employee_id FROM time_sheets s \
          JOIN time_sheet_days d ON d.tenant_id = s.tenant_id AND d.version_id = s.current_version_id \
-         WHERE s.tenant_id = $1 AND d.work_date = $2",
+         WHERE s.tenant_id = $1 AND d.work_date BETWEEN $2 AND $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(date)
+    .bind(from)
+    .bind(to)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who has a confirmed day"))?;
@@ -559,8 +563,8 @@ pub async fn holiday_changed(
         .into_iter()
         .map(|employee_id| FactDays {
             employee_id,
-            from: date,
-            to: date,
+            from,
+            to,
         })
         .collect();
     fact_changed(calendar, tx, &facts, SheetDifferenceCause::Holiday).await

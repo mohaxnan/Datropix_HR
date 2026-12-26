@@ -3,8 +3,9 @@
 //! A type counted in working days counts the employee's own work days: each date is looked up in his published
 //! schedule as the attendance module resolves it ([`attendance::book::ShiftBook::resolve`]: temporary › standing ›
 //! org unit › company default pattern; drafts never count). A date no schedule covers follows the company weekend
-//! (`work.weekend_days`). A public holiday never counts. Without an employee (a preview by a caller linked to none)
-//! every date follows the company weekend.
+//! (`work.weekend_days`). A public holiday never counts: the CONFIRMED holidays of the whole company and those of his
+//! own work location, area or org unit (T-0254 S4). Without an employee (a preview by a caller linked to none) every
+//! date follows the company weekend and only the company's holidays apply.
 //!
 //! The counted dates are stored on the request at submit (`leave_requests.counted_dates`, migration 0091), beside
 //! its `days`: a later roster or pattern change never changes a sent request. A change of an approved leave goes
@@ -19,6 +20,7 @@ use kernel::AppError;
 use people::directory::EmployeeFacts;
 use uuid::Uuid;
 
+use crate::holidays::{HolidayRanges, Place};
 use crate::law::{self, DayCount};
 
 /// The counted days of a span.
@@ -66,10 +68,12 @@ impl WorkSchedule {
     }
 }
 
-/// Counts the days of leaves of one employee (or of none): the company weekend and his schedule, read once.
+/// Counts the days of leaves of one employee (or of none): the company weekend, his schedule and his place, read once.
 pub(crate) struct DayCounter {
     weekend: Vec<u8>,
     schedule: Option<WorkSchedule>,
+    /// Where he works, for the holidays of chosen places (T-0254 S4).
+    place: Option<Place>,
 }
 
 impl DayCounter {
@@ -78,14 +82,22 @@ impl DayCounter {
         employee: Option<&EmployeeFacts>,
     ) -> Result<Self, AppError> {
         let weekend = tenancy::current_settings(tx).await?.weekend_days;
-        let schedule = match employee {
-            Some(employee) => Some(WorkSchedule::of(tx, employee).await?),
-            None => None,
+        let (schedule, place) = match employee {
+            Some(employee) => {
+                let schedule = WorkSchedule::of(tx, employee).await?;
+                let place = Place::of(tx, employee.id, schedule.units.clone()).await?;
+                (Some(schedule), Some(place))
+            }
+            None => (None, None),
         };
-        Ok(DayCounter { weekend, schedule })
+        Ok(DayCounter {
+            weekend,
+            schedule,
+            place,
+        })
     }
 
-    /// Counted days of `start..=end` (holidays from the table).
+    /// Counted days of `start..=end` (the holidays that apply to him, from the table).
     pub async fn count(
         &self,
         tx: &mut TenantTx,
@@ -93,7 +105,10 @@ impl DayCounter {
         start: NaiveDate,
         end: NaiveDate,
     ) -> Result<CountedDays, AppError> {
-        let holidays: BTreeSet<NaiveDate> = crate::holidays::dates_between(tx, start, end).await?;
+        let holidays: BTreeSet<NaiveDate> =
+            HolidayRanges::read(tx, start, end)
+                .await?
+                .dates(self.place.as_ref(), start, end);
         let working_dates = law::working_dates(start, end, &self.weekend, &holidays, |date| {
             self.schedule
                 .as_ref()

@@ -628,7 +628,7 @@ paths:
             minimum: 2000
       responses:
         "200":
-          description: The public holidays of one year, by date.
+          description: The public holidays that touch one year (proposed ones included), by first day.
           content:
             application/json:
               schema:
@@ -662,6 +662,35 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/holidays/{holiday_id}:
+    put:
+      tags: [ leave ]
+      operationId: updateHoliday
+      parameters:
+        - name: holiday_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/HolidayInput"
+        required: true
+      responses:
+        "200":
+          description: The edited holiday, the PENDING requests counted again and the APPROVED ones it touches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HolidayEdit"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
     delete:
       tags: [ leave ]
       operationId: deleteHoliday
@@ -6829,7 +6858,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run)."
+          description: "The request after the decision. After a step of the request was given away or decided in somebody's place: 409 `member` DECIDES_TWICE (you approved another step of this round or gave it away) or PREPARED_THE_RUN (you prepared or calculated the payroll run). The last approval of a leave request whose days the balance no longer covers (a holiday edit counted it again): 409 `request_id` INSUFFICIENT_BALANCE."
           content:
             application/json:
               schema:
@@ -19179,11 +19208,30 @@ components:
       type: object
       required: [ id, holiday_date, code, name_ar, name_en ]
       properties:
+        applies_to:
+          $ref: "#/components/schemas/HolidayScope"
+          description: Always sent.
+        area_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "With `applies_to` CHOSEN: the people of the work locations of these areas. Always sent."
         code:
           type: string
           description: e.g. `EID_AL_FITR`, `NATIONAL_DAY`.
+        description:
+          type: [ string, "null" ]
+          description: Null when none. Always sent.
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: The last day (inclusive; the first day for a one-day holiday). Always sent.
+        extends_probation:
+          type: boolean
+          description: The holiday moves the probation end of whom it applies to (read by T-0254 S3 and T-0211). Always sent.
         holiday_date:
           $ref: "#/components/schemas/CivilDate"
+          description: The first day of the holiday.
         id:
           type: string
           format: uuid
@@ -19191,19 +19239,99 @@ components:
           type: string
         name_en:
           type: string
+        org_unit_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "With `applies_to` CHOSEN: the people of these org units (departments) and their sub-units. Always sent."
+        status:
+          $ref: "#/components/schemas/HolidayStatus"
+          description: Always sent.
+        work_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: "With `applies_to` CHOSEN: the people of these work locations. Always sent."
+    HolidayEdit:
+      type: object
+      description: An edited holiday and what it did to the leave requests of its old and new days.
+      required: [ holiday, recounted, approved, pending_without_days ]
+      properties:
+        approved:
+          type: array
+          items:
+            $ref: "#/components/schemas/HolidayTouchedLeave"
+          description: |-
+            APPROVED requests whose count the change touches. Not changed: a change of an approved leave goes
+            through HR (T-0153).
+        holiday:
+          $ref: "#/components/schemas/Holiday"
+        pending_without_days:
+          type: array
+          items:
+            $ref: "#/components/schemas/HolidayTouchedLeave"
+          description: "PENDING requests that would count no day at all: left as they were, for HR to look at."
+        recounted:
+          type: array
+          items:
+            $ref: "#/components/schemas/HolidayTouchedLeave"
+          description: "PENDING requests counted again: their days and counted dates now follow the holidays after the change."
     HolidayInput:
       type: object
+      description: |-
+        A new holiday, or all of an edited one (PUT: a field left out takes its default, `status` excepted). The
+        optional fields are left out rather than sent as null.
       required: [ holiday_date, code, name_ar, name_en ]
       properties:
+        applies_to:
+          $ref: "#/components/schemas/HolidayScope"
+          description: |-
+            Omit: COMPANY when no place is named, else CHOSEN. 400 `applies_to` NOTHING_CHOSEN (CHOSEN without a
+            place), PLACES_WITH_COMPANY (COMPANY with places).
+        area_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: At most 200; 400 `area_ids` TOO_MANY, `area_ids[i]` NOT_FOUND.
         code:
           type: string
           description: "`^[A-Z][A-Z0-9_]{0,40}$`."
+        description:
+          type: [ string, "null" ]
+          description: Up to 500 characters (400 `description` TOO_LONG); empty = none.
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The last day (inclusive), at most 60 days after the first; omit for a one-day holiday. 400 `end_date`
+            BEFORE_START_DATE, SPAN_TOO_LONG.
+        extends_probation:
+          type: boolean
+          description: Default false.
         holiday_date:
           $ref: "#/components/schemas/CivilDate"
+          description: The first day.
         name_ar:
           type: string
         name_en:
           type: string
+        org_unit_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: At most 200; 400 `org_unit_ids` TOO_MANY, `org_unit_ids[i]` NOT_FOUND.
+        status:
+          $ref: "#/components/schemas/HolidayStatus"
+          description: "New holiday: default CONFIRMED. Edit: omit to keep it; CONFIRMED confirms a proposed holiday."
+        work_location_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: At most 200; 400 `work_location_ids` TOO_MANY, `work_location_ids[i]` NOT_FOUND.
       additionalProperties: false
     HolidayList:
       type: object
@@ -19213,6 +19341,44 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Holiday"
+    HolidayScope:
+      type: string
+      description: COMPANY = everybody; CHOSEN = only the people of the chosen work locations, areas or org units.
+      enum: [ COMPANY, CHOSEN ]
+    HolidayStatus:
+      type: string
+      description: PROPOSED = shown, never applied (the seeded holidays until HR confirms their dates); CONFIRMED = applied.
+      enum: [ PROPOSED, CONFIRMED ]
+    HolidayTouchedLeave:
+      type: object
+      description: A leave request whose counted days an edited holiday touches.
+      required: [ request_id, employee_id, leave_type_code, status, start_date, end_date, days_before, days_after ]
+      properties:
+        days_after:
+          type: integer
+          format: int32
+          description: |-
+            The days it counts with the holidays after the change: stored for a recounted PENDING request, only told
+            for an APPROVED one.
+        days_before:
+          type: integer
+          format: int32
+          description: The days stored before the change.
+        employee_id:
+          type: string
+          format: uuid
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+        leave_type_code:
+          type: string
+          description: "`private` for a private type the reader may not see (T-0247)."
+        request_id:
+          type: string
+          format: uuid
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
     LeaveSickYear:
       type: object
       description: "A sick year (Art. 117): 12 months from the first sick day."

@@ -269,7 +269,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::list_leave_types, leave::create_leave_type))
         .routes(routes!(leave::create_leave_type_version))
         .routes(routes!(leave::list_holidays, leave::create_holiday))
-        .routes(routes!(leave::delete_holiday))
+        .routes(routes!(leave::update_holiday, leave::delete_holiday))
         .routes(routes!(leave::list_leave_balances))
         .routes(routes!(leave::adjust_leave_balance))
         .routes(routes!(

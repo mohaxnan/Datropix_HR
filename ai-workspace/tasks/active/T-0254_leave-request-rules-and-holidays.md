@@ -6,7 +6,7 @@
 | Deliverable | Request date window, day count from the employee's own schedule, probation rules per type, holidays as scoped ranges |
 | Role | claude-backend → claude-web (claude-db for each migration) |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE (S1 server + screen in PR; S2 server in PR) |
+| Status | ACTIVE (S1 server + screen in PR; S2 server in PR; S4 server in PR #736) |
 | Priority | P1 (S5 is P2) |
 | Size | M (5 slices) |
 | Depends on | T-0248 S2 (shares `backend/crates/leave/**`, take turns); S2 needs the published roster (attendance); S3 needs T-0211 (probation end); S4 scope by area needs T-0249 S2 |
@@ -73,6 +73,16 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `backend/crates/attendance/**` read only (public `book::load_book`, `book::unit_chains`, `ShiftBook::resolve`; no
   attendance file changed); `contracts/openapi.yaml` (`LeaveRequest.counted_dates`) + `packages/api-client/src/schema.d.ts`
   (regenerated). No leave route changed (the request shape gains one optional field).
+- S4 (claude-backend, 2026-12-26, branch task/T-0254-s4, PR #736): `backend/migrations/0093_leave_holiday_ranges.sql` (number
+  reserved by claude-orch; 0092 = T-0173 S1, PR #727) + `backend/migrations/AREA.md` (its row); `backend/crates/leave/**` (holidays,
+  new `recount`, counting, calendar, law defaults, lib seed, tiers / payroll readers, README, new `tests/holiday_ranges_db.rs`,
+  `tests/leave_db.rs`); the holiday parts of attendance: `src/lib.rs` (port `holidays_of` + `HolidayDates`), `src/report.rs`,
+  `src/now.rs`, `src/short_absence.rs`, `src/overtime_request.rs`, `src/sheet/reconcile.rs` (`holiday_changed` takes a range),
+  `tests/sheet_confirm_db.rs` (its one call), README; NOT `roster.rs` / `roster_check.rs` (PR #730). Beyond the brief's list,
+  needed by the readers: `backend/crates/people/src/places.rs` (new, read only) + `src/lib.rs` (one `pub mod`) + README;
+  `backend/crates/payroll/src/attendance_month.rs` (one reader line); `backend/crates/settingshub/src/lib.rs` (the holidays step
+  counts a CONFIRMED one); `backend/bins/api/src/routes/leave.rs` + `routes.rs` (PUT route); `backend/bins/api/tests/permission_matrix.rs`
+  (PUT row + `HolidayInput::one_day`); `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (regenerated).
 
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
@@ -104,9 +114,33 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `the_database_refuses_counted_dates_that_disagree_with_the_request`), all other leave suites and the api test binaries;
   it stopped at #720's own `people::prehire_db::cancel_ends_access_and_finishing_makes_an_ordinary_member` (not this
   PR). Crates after `people` (payroll, reports, tenancy, today, ...) are not yet verified: they run once #720 merges.
+- S4 (PR #736, head 5e5b3a53): PR run 51926253854: contract, isolation, node, e2e, restore-drill green; rust red ONLY on
+  db `versions_are_a_gapless_sequence_from_one` (0093 ahead of 0092 = PR #727, open). Verification run 51926258703
+  (workflow_dispatch on temporary branch verify/T-0254-s4 = this PR merged with #727 head ed13daee, deleted after):
+  conclusion success, rust and ci-gate green, incl. `holiday_ranges_db` (4 tests), `holidays::tests::*`, `law::tests::*`,
+  leave_db `the_attendance_calendar_sees_holidays_and_approved_leave_only`, api `every_default_role_against_every_endpoint`.
 - Screenshots / logs:
 
 ## Log
+- 2026-12-26 claude-backend: S4 server, branch task/T-0254-s4 from origin/main 7fcbc6dd, PR #736. Holidays are ranges
+  (`holiday_date` = first day kept under its name so every old writer, reader and fixture still works; `end_date` <= 60 days) with
+  description, status PROPOSED / CONFIRMED and scope COMPANY / CHOSEN (work locations, areas, org units with their sub-units; uuid
+  arrays checked on write, no FK, a deleted place matches nobody); `extends_probation` stored only. `PUT /v1/leave/holidays/{id}` →
+  `HolidayEdit`. Seeds PROPOSED (2025–2027, one range per holiday). Readers: leave count (employee's place) and attendance
+  `AbsenceCalendar::holidays_of` (judged days, live board, short absences, overtime requests, payroll's sheet); `holidays()` = the
+  company's (roster, demo, discipline / custody deadlines, sick tiers). A change recounts PENDING working-day requests on the old and
+  new days (days, counted_dates, one-rate pay share; audited `leave.request.recount`; 0 days = left and told) and lists APPROVED ones.
+  Decisions: d-S4-1 the field `holiday_date` keeps its name (the first day) and every new input field is optional and non-null in the
+  contract, so the current screen and mocks compile unchanged; d-S4-2 old rows are NOT merged into multi-day ranges (expand / contract:
+  the release before reads `holiday_date` only); d-S4-3 create and delete recount PENDING too but keep their answers (201 Holiday / 204),
+  only the edit returns the lists; d-S4-4 Hijri is not computed on the server (no Umm al-Qura converter in the backend, T-0012): the
+  screen shows it with the web helper. Open: q-S4-1 the approvals request facts keep the `days` of submit after a recount (approvals
+  owns them; a condition on `days` reads the old figure); q-S4-2 CLOSED after #730 merged: roster view, export, my schedule and the
+  publish conflict check read `holidays_of` (a holiday of chosen places shows only for their people); q-S4-3 legal deadlines (discipline, custody), sick tiers and the paid share of a sick day read the company's
+  holidays only; q-S4-4 an employee's place is read as it is today, not as it was on the holiday's dates.
+- 2026-12-26 claude-backend: S4 follow-up on PR #736 after #727 and #730 merged: main merged (AREA.md 0092 + 0093 rows kept,
+  notebook both blocks); roster reads `holidays_of` (q-S4-2 closed); q736-1: the last APPROVE of a leave request re-checks the
+  balance (`leave::approval_check`, 409 `request_id` INSUFFICIENT_BALANCE), DB test in `holiday_ranges_db`.
 - 2026-12-26 claude-backend: S2 server, branch task/T-0254-s2 from origin/main b1872eb3. Working-day types count the
   employee's own published work days through `attendance::book` (temporary › standing › org unit › company default
   pattern; drafts never); a date no schedule covers follows `work.weekend_days`; holidays never count. Submit stores the

@@ -550,7 +550,10 @@ async fn check(
     };
     checked.worked_minutes = day.map(|day| day.worked);
     let calendar = module.calendar.as_ref();
-    let holiday = calendar.holidays(tx, date, date).await?.contains(&date);
+    let holiday = calendar
+        .holidays_of(tx, &[employee.id], date, date)
+        .await?
+        .on(employee.id, date);
     let leaves = calendar
         .approved_leave(tx, &[employee.id], date, date)
         .await?;

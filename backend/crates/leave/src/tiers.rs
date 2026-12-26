@@ -85,7 +85,8 @@ pub(crate) async fn stored(
         .collect()
 }
 
-/// The company's weekend and the holidays that can fall inside the leaves.
+/// The company's weekend and the holidays that can fall inside the leaves: the CONFIRMED holidays of the whole
+/// company (a holiday of chosen places only is not read here yet, T-0254 S4).
 pub(crate) struct DaysOff {
     weekend: Vec<u8>,
     holidays: BTreeSet<NaiveDate>,
@@ -96,7 +97,7 @@ impl DaysOff {
     pub async fn read(tx: &mut TenantTx, from: NaiveDate, to: NaiveDate) -> Result<Self, AppError> {
         Ok(DaysOff {
             weekend: tenancy::current_settings(tx).await?.weekend_days,
-            holidays: crate::holidays::dates_between(tx, from, to).await?,
+            holidays: crate::holidays::company_dates(tx, from, to).await?,
         })
     }
 
