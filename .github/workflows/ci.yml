@@ -212,8 +212,9 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the Postgres service image from the GHCR copy (T-0275)
-    # 15 until 2026-12-16, 25 until 2026-12-19: runs that passed every step were cut at the limit (CI.md "Time budget").
-    timeout-minutes: 40
+    # Lint + smoke half of the Rust checks; the tests run in the rust-test shards below (split 2026-12-26 after a
+    # cold-cache run hit the old 40-minute limit, CI.md "Time budget").
+    timeout-minutes: 20
     services:
       # Throwaway database for the db crate's real-Postgres tests (T-0009, harness: backend/crates/db/src/testing.rs).
       # Same server version as local dev (infra/docker/docker-compose.yml: postgres:17.6-alpine), pinned by the
@@ -314,23 +315,8 @@ jobs:
       - name: Force-warn layer proof — seeded fixture (every hidden form reported incl. release-only code and non-member path crates; the allowed use passes)
         run: node .github/scripts/clippy-forcewarn-fixture.mjs
 
-      - name: Test
-        working-directory: backend
-        run: cargo test --workspace --locked
-
-      - name: RLS catalog test (T-0009)
-        working-directory: backend
-        run: |
-          # T-0009 named the guard tests/catalog.rs (not rls_catalog.rs as first planned in CI.md).
-          if [ -f crates/db/tests/catalog.rs ]; then
-            cargo test -p db --test catalog --locked
-          else
-            echo "::notice title=RLS catalog test SKIPPED::backend/crates/db/tests/catalog.rs does not exist yet (lands with T-0009). This step is NOT a pass."
-            echo "### RLS catalog test: SKIPPED (not built yet — T-0009)" >> "$GITHUB_STEP_SUMMARY"
-          fi
-
-      # The build in this step recompiles the workspace crates on purpose: `cargo test --workspace` builds them with
-      # the test-only feature `test-util`; this is the only step that links and runs the api without it.
+      # The build in this step compiles the workspace crates WITHOUT the test-only feature `test-util` (the test
+      # builds in rust-test turn it on): this is the only step that links and runs the api without it.
       - name: Smoke test — start the api binary, GET /health, stop it with SIGTERM
         working-directory: backend
         env:
@@ -387,6 +373,142 @@ jobs:
           ' "$log" >/dev/null \
             || { echo "::error::log does not show a SIGTERM-triggered graceful stop"; exit 1; }
           echo "api stopped gracefully on SIGTERM (exit 0)"
+
+  # The backend test suite, split over parallel shards (2026-12-26, CI.md "Time budget"). `cargo test --workspace`
+  # ran its ~170 test binaries one after the other and needed ~30 minutes; cargo-nextest runs every test of the
+  # workspace as its own process, several at a time, and `--partition hash:k/n` puts each test in exactly one shard
+  # (n comes from strategy.job-total, so the matrix and n cannot disagree). Doc tests (nextest does not run them),
+  # the serial cluster-role test and the RLS catalog test run after the shard's tests, in shard 1 only.
+  rust-test:
+    name: rust-test (${{ matrix.shard }})
+    needs: changes
+    if: needs.changes.outputs.heavy == 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # pull the Postgres service image from the GHCR copy (T-0275)
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    services:
+      # Same service as the rust job (one per shard: shards never share a server). Credentials are CI-only.
+      postgres:
+        image: ghcr.io/mohaxnan/ci-mirror/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-throwaway
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d postgres"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 30
+    env:
+      TEST_DATABASE_ADMIN_URL: postgres://postgres:ci-throwaway@localhost:5432/postgres
+      TEST_DATABASE_ROLE_PASSWORD: ci-throwaway-roles
+      EXPECTED_POSTGRES_VERSION: "17.6"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      # cargo-nextest (MIT OR Apache-2.0, nextest-rs/nextest): official release binary, version + sha256 pinned.
+      NEXTEST_VERSION: 0.9.154
+      NEXTEST_SHA256: 20e8811cceb5e48aadaec635b5f8429933d358ab701891f2eebb31a8e1c080a1 # cargo-nextest-0.9.154-x86_64-unknown-linux-musl.tar.gz
+      SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+      # crates/db/tests/bootstrap_master.rs changes cluster-wide roles (it grants and revokes memberships and
+      # attributes of app_user / app_worker / app_migrator for a moment). cargo test ran it with no other test
+      # binary alive; under nextest a test of another binary could run at the same time and see those roles.
+      # It is left out of the parallel run and runs alone afterwards (step "Cluster-role test alone").
+      NEXTEST_FILTER: not binary_id(db::bootstrap_master)
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: PostgreSQL service is up, reachable and the pinned version
+        run: |
+          version=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SHOW server_version")
+          super=$(psql "$TEST_DATABASE_ADMIN_URL" -v ON_ERROR_STOP=1 -Atc "SELECT rolsuper FROM pg_roles WHERE rolname = current_user")
+          echo "server_version=$version superuser=$super"
+          case "$version" in
+            "$EXPECTED_POSTGRES_VERSION"|"$EXPECTED_POSTGRES_VERSION "*) ;;
+            *) echo "::error::PostgreSQL service is $version, expected $EXPECTED_POSTGRES_VERSION (keep ci.yml and infra/docker in step)"; exit 1 ;;
+          esac
+          [ "$super" = "t" ] || { echo "::error::the admin URL is not a superuser (the db test harness needs one)"; exit 1; }
+
+      - name: Install the pinned Rust toolchain (rust-toolchain.toml)
+        run: |
+          rustup toolchain install
+          rustc --version
+          cargo --version
+
+      # Every shard builds the same test binaries, so they share one cache; only shard 1 saves it.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: backend -> target
+          save-if: ${{ matrix.shard == 1 }}
+
+      - name: Install cargo-nextest (pinned version + sha256)
+        run: |
+          tgz="$RUNNER_TEMP/cargo-nextest.tar.gz"
+          curl -fsSL -o "$tgz" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${NEXTEST_VERSION}/cargo-nextest-${NEXTEST_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          echo "${NEXTEST_SHA256}  $tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/bin"
+          tar -xzf "$tgz" -C "$RUNNER_TEMP/bin" cargo-nextest
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/cargo-nextest" nextest --version
+
+      - name: Build the test binaries
+        working-directory: backend
+        run: cargo nextest run --workspace --locked --no-run
+
+      # No retries (a flaky test fails), no skipped shard (--no-tests=fail), every failure listed (--no-fail-fast).
+      - name: Test (shard ${{ matrix.shard }} of ${{ strategy.job-total }})
+        working-directory: backend
+        run: |
+          log="$RUNNER_TEMP/nextest.log"
+          set +e
+          cargo nextest run --workspace --locked --no-fail-fast --no-tests=fail --retries 0 \
+            --partition "hash:$SHARD" -E "$NEXTEST_FILTER" 2>&1 | tee "$log"
+          code=${PIPESTATUS[0]}
+          set -e
+          {
+            echo "### rust-test shard $SHARD (exit $code)"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^ +Summary |^ +Starting ' || true
+            echo '```'
+            echo "Slowest tests:"
+            echo '```'
+            sed 's/\x1b\[[0-9;]*m//g' "$log" | grep -E '^ +(PASS|SLOW) \[' | sort -t'[' -k2 -rn | head -10 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          exit "$code"
+
+      - name: Doc tests (nextest does not run them)
+        if: matrix.shard == 1
+        working-directory: backend
+        run: cargo test --workspace --locked --doc
+
+      - name: Cluster-role test alone (crates/db/tests/bootstrap_master.rs, left out of the parallel run)
+        if: matrix.shard == 1
+        working-directory: backend
+        run: cargo test -p db --test bootstrap_master --locked
+
+      - name: RLS catalog test (T-0009)
+        if: matrix.shard == 1
+        working-directory: backend
+        run: |
+          # T-0009 named the guard tests/catalog.rs (not rls_catalog.rs as first planned in CI.md).
+          if [ -f crates/db/tests/catalog.rs ]; then
+            cargo test -p db --test catalog --locked
+          else
+            echo "::notice title=RLS catalog test SKIPPED::backend/crates/db/tests/catalog.rs does not exist yet (lands with T-0009). This step is NOT a pass."
+            echo "### RLS catalog test: SKIPPED (not built yet — T-0009)" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
   # Cross-tenant isolation suite (T-0041, owner claude-qa; wired by T-0106). tests/isolation is a Cargo workspace of
   # its own (backend/Dockerfile builds from backend/ alone, so it cannot be a backend member): `cargo test
@@ -1413,7 +1535,7 @@ jobs:
   ci-gate:
     name: ci-gate
     if: always()
-    needs: [changes, rust, isolation, node, e2e, contract, iac, iac-guardrails, keycloak-live, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
+    needs: [changes, rust, rust-test, isolation, node, e2e, contract, iac, iac-guardrails, keycloak-live, restore-drill, supply-chain, repo-guards, private-paths, secret-scan, commit-identity, touched-areas]
     runs-on: ubuntu-24.04
     timeout-minutes: 2
     steps:
@@ -1431,7 +1553,7 @@ jobs:
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
-              elif $result == "skipped" and $docs_only and ($job | IN("rust", "isolation", "node", "contract"))
+              elif $result == "skipped" and $docs_only and ($job | IN("rust", "rust-test", "isolation", "node", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
               elif $result == "skipped" and $no_infra and ($job | IN("iac", "iac-guardrails"))
                 then "\($job)\tNOT NEEDED (infra/ untouched)"
