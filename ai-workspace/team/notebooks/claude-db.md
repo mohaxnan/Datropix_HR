@@ -422,3 +422,5 @@
   TOCTOU window; ask for a status re-check `FOR SHARE` inside the writing transaction.
 - 2026-12-26: signed off 0089 (areas + work_locations.area_id / time_zone, PR #709, head 3a3e048a), hash bbfe106e6af7781c, comment 8083863027. Hardening d709-1..4.
   Lesson: for an IANA zone column, the shape CHECK is enough in the DB. `pg_timezone_names` follows the server's tzdata, not the app's bundled tzdb, so a DB lookup would disagree with the app.
+- 2026-12-26: signed off 0090 (pre-hire space + invite kind prehire + s707-1 revoke triggers + accept door rewrite, PR #720, read at 9cf1733f, head 48239037), hash 444b307f5707d794, comment 8086635931. Hardening d720-1..6.
+  Lesson: before replacing an unnamed CHECK by a stricter one, check the old CHECK's text. Here 0011's `cardinality >= 1` makes the new kind-bound CHECK valid for every existing row.
