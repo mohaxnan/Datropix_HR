@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 3 (row 9) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (texts, S0) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S0 and S1 can start now; S2 waits for the orch decision D1 below) |
+| Owner | claude-backend (S1, claimed 2026-12-26; S0 done by claude-ux) |
+| Status | ACTIVE — S0 done (PR #591); **S1 in progress → review** (claude-backend, branch task/T-0173-s1-mail-settings, migration 0092); S2 still waits for the orch decision D1 below |
 | Priority | P1 |
 | Depends on | S1–S5: nothing open. T-0151 is **no longer needed**: a notice goes to a member (a login), and every member has a verified login e-mail (`users.email`, migration 0002 + Keycloak invite accept, 0012). Owner answer Q1 (below) only decides which server sends in production; the build uses plain SMTP and the local catcher. S6 waits for Owner Q2. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 and S2** (secret, outbound connection to a company-given host, PII in mail) |
 | Branch | task/T-0173-<slice>, for example task/T-0173-s1-mail-settings |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-26 (S1) / — |
 
 ## Goal
 A manager learns by email that something waits for him, opens the link, signs in and decides. The email itself gives
