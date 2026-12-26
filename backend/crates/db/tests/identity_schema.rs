@@ -93,6 +93,8 @@ const IDENTITY_COLUMNS: &[(&str, &[(&str, &str)])] = &[
             ("expires_at", TS),
             ("id", "uuid"),
             ("invited_by_membership_id", "uuid"),
+            // 0088 (T-0093 part 3): what accepting does; configuration, not personal data.
+            ("kind", "text"),
             ("revoked_at", TS),
             ("role_codes", "text[]"),
             ("tenant_id", "uuid"),

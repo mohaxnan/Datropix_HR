@@ -23,6 +23,7 @@ pub mod loans;
 pub mod me;
 pub mod me_devices;
 pub mod me_punch;
+pub mod memberships;
 pub mod payroll;
 pub mod payroll_corrections;
 pub mod payroll_limits;
@@ -175,8 +176,17 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(roles::get_effective_permissions))
         .routes(routes!(roles::list_permission_holders))
         .routes(routes!(roles::export_permission_holders))
+        .routes(routes!(
+            memberships::list_invites,
+            memberships::create_invite
+        ))
+        .routes(routes!(memberships::resend_invite))
+        .routes(routes!(memberships::revoke_invite))
+        .routes(routes!(memberships::deactivate_user))
+        .routes(routes!(memberships::reactivate_user))
         .routes(routes!(auth::start_login))
         .routes(routes!(auth::complete_login))
+        .routes(routes!(auth::start_invite_accept))
         .routes(routes!(auth::get_session))
         .routes(routes!(auth::switch_company))
         .routes(routes!(auth::logout))

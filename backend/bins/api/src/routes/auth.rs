@@ -1,5 +1,6 @@
-//! `/v1/auth/*`: sign-in through Keycloak (ADR-0017 D2, T-0093 part 1). Thin HTTP layer: the
-//! cookies in and out, everything else in the `identity` crate.
+//! `/v1/auth/*`: sign-in through Keycloak (ADR-0017 D2, T-0093 part 1) and the start of an
+//! invite acceptance (D4.5, part 3). Thin HTTP layer: the cookies in and out, everything else in
+//! the `identity` crate.
 //!
 //! Cookies (AC-S3): `__Host-` prefix, `Secure; HttpOnly; SameSite=Lax; Path=/`, no `Domain`. The
 //! session cookie has no `Max-Age` (it ends with the browser; the server enforces idle and absolute
@@ -70,6 +71,29 @@ pub struct CallbackRequest {
     /// The company to enter (must be one of the user's). Omitted: the server chooses.
     #[serde(default)]
     pub tenant_id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InviteAcceptRequest {
+    /// The `token` query parameter of the invite link (the web page `/invite/accept`).
+    #[schema(min_length = 1, max_length = 128)]
+    pub token: String,
+}
+
+/// The invitation behind the link and the Keycloak round trip that accepts it.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct InviteAcceptStart {
+    /// The inviting company.
+    pub tenant_name_ar: String,
+    pub tenant_name_en: String,
+    /// The invited address: sign in (or finish creating the account) with exactly this one.
+    pub email: String,
+    pub expires_at: kernel::Timestamp,
+    /// Send the browser here (Keycloak). Never build or change it.
+    pub authorize_url: String,
+    /// Send it as `X-CSRF-Token` with the callback POST.
+    pub csrf_token: String,
 }
 
 #[derive(Debug, Deserialize, ToSchema)]
@@ -271,6 +295,37 @@ pub async fn complete_login(
         .await?;
     let outcome = with_outcome_permissions(&state, outcome).await?;
     Ok(outcome_response(outcome))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/auth/invite",
+    tag = "auth",
+    operation_id = "startInviteAccept",
+    request_body = InviteAcceptRequest,
+    responses(
+        (status = 200, description = "The invitation's company and address, where to send the browser (fresh credentials) and the pre-session CSRF token. Sets the pre-session cookie; the callback then accepts the invitation and opens a session in that company. 404 when the link is not an open invitation (used, revoked, expired, unknown).", body = InviteAcceptStart),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn start_invite_accept(
+    State(state): State<AppState>,
+    meta: Meta,
+    ApiJson(request): ApiJson<InviteAcceptRequest>,
+) -> Result<Response, ApiError> {
+    let identity = identity(&state)?;
+    let started = identity.start_invite(&request.token, info(&meta)).await?;
+    let mut response = ApiJson(InviteAcceptStart {
+        tenant_name_ar: started.tenant_name_ar,
+        tenant_name_en: started.tenant_name_en,
+        email: started.email.into_inner(),
+        expires_at: started.expires_at.into(),
+        authorize_url: started.login.authorize_url,
+        csrf_token: started.login.csrf_token,
+    })
+    .into_response();
+    set_pre_session(&mut response, &started.login.pre_session_token);
+    Ok(response)
 }
 
 #[utoipa::path(

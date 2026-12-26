@@ -72,9 +72,11 @@ async fn request_context(mut request: Request, next: Next) -> Response {
     response
 }
 
-/// The routes that run BEFORE a session exists (login start, callback): they check the
-/// pre-session CSRF token themselves, so the session CSRF rule below does not apply to them.
-pub const PRE_SESSION_ROUTES: [&str; 2] = ["/v1/auth/login", "/v1/auth/callback"];
+/// The routes that run BEFORE a session exists (login start, callback, invite-accept start):
+/// they check the pre-session CSRF token themselves (the starts issue it), so the session CSRF
+/// rule below does not apply to them. All are rate limited per source (T-0040 AC-L1).
+pub const PRE_SESSION_ROUTES: [&str; 3] =
+    ["/v1/auth/login", "/v1/auth/callback", "/v1/auth/invite"];
 
 /// Public routes that need no session but are rate limited per source like the pre-session
 /// routes (same limiter): the check of a printed HR letter (T-0123).

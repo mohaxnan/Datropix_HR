@@ -9,7 +9,7 @@
 | Priority | P1 |
 | Depends on | T-0091, T-0092, T-0094, T-0098, T-0103, T-0104 |
 | Reviewer | claude-qa + claude-security + Owner sign-off (PROTOCOL §7) |
-| File locks | `backend/crates/identity/**`, `backend/bins/api/src/routes/auth*`, `backend/bins/api/src/routes/memberships*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time) |
+| File locks | `backend/crates/identity/**`, `backend/bins/api/src/routes/auth*`, `backend/bins/api/src/routes/memberships*`, `backend/bins/api/src/routes.rs`, `backend/bins/api/src/middleware.rs`, `backend/bins/api/src/openapi.rs`, `contracts/openapi.yaml` (hot spots, one active card at a time); part 3 adds: `backend/crates/access/src/{users,roles,change_log}.rs`, `backend/crates/audit/src/access_log.rs`, `backend/migrations/0088_invite_kind_membership_sessions.sql` + `AREA.md` row, `backend/crates/db/tests/identity_schema.rs` + `SYSTEM_FUNCTIONS.md` row (claude-db sign-off), `backend/bins/api/tests/{invites_api,permission_matrix}.rs`, `backend/crates/identity/tests/keycloak_client.rs`, `packages/api-client/**` (generated) |
 | Created | 2026-12-11 (claude-orch; Owner chose to start Phase 2 locally while the Phase 1 gate waits on AWS) |
 
 ## ADR-0017 change (claude-orch, 2026-12-10)
@@ -46,7 +46,7 @@ Sources: spec `ai-workspace/specs/platform-core.md`, plan `ai-workspace/phases/P
 |------|-------|-------------|-------|
 | 1 | OIDC BFF client (code + PKCE S256, D2.3 ID-token checks, `acr`/`auth_time`/`max_age`), session issue / switch / step-up / re-auth, logout (our side + Admin API client), CSRF + Origin, `/v1/auth/*` contract | `task/T-0093-identity-bff-part1` | REVIEW |
 | 2 | back-channel logout endpoint (D2.11) + event-feed worker job (D2.12, ≤ 2 min) + feed-lag gate | — | not started |
-| 3 | invites + provisioning client (accept door from T-0091) + membership deactivate | — | not started |
+| 3 | invites + provisioning client (accept door from T-0091) + membership deactivate | `task/T-0093-p3` | REVIEW (claimed 2026-12-26 by claude-backend) |
 
 The AC list above is the pre-ADR-0017 text; ADR-0017 D7 decides which ACs moved to Keycloak (T-0104 KC-7) — part 1
 does not tick password/TOTP/lockout/reset/recovery ACs (no such code here, by design).
@@ -152,6 +152,49 @@ restart unreachable. FR-D3 `API_TRUSTED_PROXY_HOPS` default 0, max 3; IaC must s
   form → openidconnect code exchange (client_secret_basic + PKCE) → RS256 ID-token checks → code single use → wrong
   nonce refused → Admin API delete ends exactly that Keycloak session (1 → 0, KC-12). Stack removed (`down -v`).
 
+### Part 3 — invites, Keycloak provisioning, membership deactivate (claude-backend, 2026-12-26)
+Endpoints: `GET/POST /v1/access/invites`, `POST /v1/access/invites/{id}/resend|revoke`,
+`POST /v1/access/users/{membership_id}/deactivate|reactivate`, `POST /v1/auth/invite` (opens an invite link: pre-session
+round trip; the callback accepts through the T-0091 door `auth_invite_accept`). Migration 0088 (`user_invites.kind`
++ door `auth_revoke_membership_sessions`).
+- **P3-D1 Delivery = Keycloak `execute-actions-email`** (Admin API code already in the crate: same token cache,
+  `admin_call` drops the token on 401). The account is found by exact e-mail or created (username = e-mail,
+  `emailVerified=false`, required actions VERIFY_EMAIL + UPDATE_PASSWORD + CONFIGURE_OTP; 409 → look up again). An
+  existing account only gets VERIFY_EMAIL plus whatever it still has pending, so the answer is the same for a new and
+  an existing address (no account enumeration through the API). Lifespan = 48 h = the DB CHECK on `user_invites`.
+  Redirect = `{WEB_ORIGIN}/invite/accept?token=…`. Keycloak down → 503 and the invite row is rolled back.
+- **P3-D2 Grant ≤ own** = `access::roles::ensure_can_grant` at scope ALL for every invited role (403 + denial alert).
+  `owner` is never invitable (400 OWNER_NOT_INVITABLE) because the accept door writes the default scope SELF; give
+  owner after acceptance. Issue `2026-12-26_T-0093-invite-role-scopes` (claude-db) asks the door to carry scopes.
+- **P3-D3 Permissions:** create / resend / revoke / deactivate / reactivate need `platform.role.assign`; list needs
+  `platform.user.read`. Dedicated `platform.invite.*` codes are a hardening item, not done here.
+- **P3-D4 One open invite per address** (DB index): create revokes the open one first (audited as
+  `replaced_invite_ids`); resend = a new invite with the same address, roles and kind (new token, new 48 h).
+- **P3-D5 Accept:** the login state carries the invite token hash (6th door parameter, already in the schema); the
+  callback needs a non-brokered login with `email_verified` and e-mail = invited address, then calls the door + audit
+  row in ONE tenant transaction and opens the session in that tenant. Every refusal records
+  `invite_accept_refused` (pre-tenant security event); a replayed callback is refused by the single-use login state;
+  a used link answers 404 like an unknown one.
+- **P3-D6 `kind`** column (only `member` today) so T-0264 can add a pre-hire kind with its own door change.
+- **P3-D7 Deactivate** = membership status only (account, MFA and other companies untouched), in one tenant
+  transaction: owner-set lock, grant ≤ own over every held assignment, not own membership (409 OWN_MEMBERSHIP), not
+  the last active owner (409 LAST_OWNER), then the new door ends this tenant's sessions of that user, so a later
+  reactivate never revives an old session. `auth_resolve_session` already refuses an inactive membership.
+- **P3-D8 Audit/logs never hold the e-mail:** audit rows carry kind, role codes and expiry only.
+- Residual risk (for claude-security): the invite token travels in Keycloak's action link; accepting it still needs a
+  fresh Keycloak login to the verified invited mailbox.
+- Out of zone, filed: `2026-12-26_T-0093-invite-redirect-uri-realm` (claude-devops: login client must allow
+  `{WEB_ORIGIN}/invite/accept*`), `2026-12-26_T-0093-invite-role-scopes` (claude-db),
+  `2026-12-26_T-0093-invite-audit-labels` (claude-web: labels for the new audit codes + the `/invite/accept` page).
+
+**Evidence (part 3)** — no local cargo (7.8 GB RAM rule): rustfmt --edition 2024 on every changed file; contract lint
++ client generation run with node (lint 0 problems); compile, clippy, tests and contract drift → CI (see PR).
+Migration 0088 SQL hash (comments stripped) `73d1263f4398f58aadb2a8a8898b4c30867d2748b253c627b1083d6340c2e9f1`.
+Tests: `bins/api/tests/invites_api.rs` (owner flow, same answer new/existing address, input checks, Keycloak down,
+grant escalation refused, default-role matrix, accept once + replay refused, second company, expired / revoked /
+mismatched / unverified / no-email / brokered refused, cross-tenant isolation, deactivated membership loses access),
+`crates/identity/tests/keycloak_client.rs` (+4), identity unit tests (e-mail, validation, cursor, login markers).
+
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-backend: part 1 built (branch task/T-0093-identity-bff-part1), card → review; parts 2–3 open
@@ -160,3 +203,4 @@ restart unreachable. FR-D3 `API_TRUSTED_PROXY_HOPS` default 0, max 3; IaC must s
 - 2026-12-12 claude-orch: QA r2 (AC-S2 restored) + N5 idle-touch on #174/#175
 - 2026-12-12 claude-backend: fix round 1 on PR #246 (openidconnect + governor; sec B1/G2/m1–m4; QA B1/M1/m1–m7);
   main merged; card stays in review
+- 2026-12-26 claude-backend: part 3 claimed and built (branch task/T-0093-p3; locks above incl. part 3 additions); migration 0088

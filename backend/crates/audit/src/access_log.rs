@@ -30,6 +30,11 @@ const ROLE_DELETE: Action = Action::new(AccessAction::RoleDelete.code());
 const ALERT_SENSITIVE_GRANT: Action = Action::new(AccessAction::SensitiveGrant.code());
 const LOOKUP_EXPORT: Action = Action::new(AccessAction::LookupExport.code());
 const ALERT_ROLE_DENIED: Action = Action::new(ROLE_DENIAL_ALERT_CODE);
+// T-0093 part 3: membership deactivate / reactivate.
+const MEMBERSHIP_DEACTIVATE: Action = Action::new(AccessAction::MembershipDeactivate.code());
+const MEMBERSHIP_REACTIVATE: Action = Action::new(AccessAction::MembershipReactivate.code());
+const ALERT_MEMBERSHIP_DEACTIVATE: Action = Action::new("security_alert.membership.deactivate");
+const ALERT_MEMBERSHIP_REACTIVATE: Action = Action::new("security_alert.membership.reactivate");
 /// Entity of a denial alert: the membership whose roles the caller tried to change.
 const DENIAL_ENTITY: &str = "user_membership";
 
@@ -100,6 +105,12 @@ fn actions(action: AccessAction) -> (Action, Option<Action>) {
         AccessAction::RoleDelete => (ROLE_DELETE, None),
         AccessAction::SensitiveGrant => (ALERT_SENSITIVE_GRANT, None),
         AccessAction::LookupExport => (LOOKUP_EXPORT, None),
+        AccessAction::MembershipDeactivate => {
+            (MEMBERSHIP_DEACTIVATE, Some(ALERT_MEMBERSHIP_DEACTIVATE))
+        }
+        AccessAction::MembershipReactivate => {
+            (MEMBERSHIP_REACTIVATE, Some(ALERT_MEMBERSHIP_REACTIVATE))
+        }
     }
 }
 
