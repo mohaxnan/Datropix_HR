@@ -395,6 +395,8 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::TimeDevice => tenant.time_device.to_string(),
         FkTarget::LeaveEntitlement => tenant.leave_entitlement.to_string(),
         FkTarget::LeaveRequest => tenant.leave_request.to_string(),
+        FkTarget::BusinessUnit => tenant.business_unit.to_string(),
+        FkTarget::Grade => tenant.grade.to_string(),
     }
 }
 

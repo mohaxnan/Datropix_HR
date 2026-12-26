@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0116 #681 follow-ups, PR #688)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S1 server #689; T-0116 #681 follow-ups #688)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,19 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0249 S1 server PR #689 (branch task/T-0249-s1, agent worktree, migration 0086, claude-db
+  APPROVE 8078434456 (#694), claude-qa APPROVE 8078510339 (#696); hash comments+blank lines stripped `fe291881cbe9ba02...`): `people::business_units` + `people::grades`
+  (company catalogues: code optional, names ar/en, unit manager, grade `sort_order` 1-999, `active` on/off). Reads =
+  people.employee.read at ANY scope, manager + counts limited to the reader's reach (`limited`); writes company-wide,
+  audited. Switched off = refused for new files (400 INACTIVE) and changes (409 VALUE_INACTIVE), a waiting change FAILS
+  VALUE_INACTIVE; delete in use = 409 IN_USE. Employee file/list (columns BUSINESS_UNIT, GRADE; filters; grade sorts
+  by ladder via lpad key)/export/drafts/employment changes (fields BUSINESS_UNIT -> TRANSFER, GRADE -> POSITION_CHANGE,
+  up to 6 per change). Contract + client regenerated. Web mock `jobChangeHandlers.ts` (`KEY`/`EVENT` maps keyed by
+  EmploymentField) broke node typecheck: fixed in #689 with orch's authorisation, issue 2026-12-26_T-0249-s1_web-mock-employment-fields.md (claude-web).
+  NEXT: S1 screen (claude-web). LESSONS: the client can be regenerated without npm: run contracts/tools generate.mjs
+  with node, importing openapi-typescript 7.13.0 by file URL from another worktree's node_modules (alphabetize=true,
+  so a hand edit is impractical). Run `rustfmt --edition 2024` on the changed .rs files before pushing (light, not cargo).
+  A new EmploymentField value breaks the web mocks typecheck: plan a web line with it.
 - 2026-12-26 IN REVIEW T-0116 #681 follow-ups PR #688 (branch hardening/leave-year-end-followups, agent worktree,
   migration 0085 after 0084/#687; claude-db sign-off needed). `years::approved_late` (decision job, same tx: automatic
   correction with `leave_request_id`, computed by `balances::lapses_after_late_approval` = two `law::year_ends` passes),

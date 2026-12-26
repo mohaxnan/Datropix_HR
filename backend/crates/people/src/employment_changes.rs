@@ -1,4 +1,5 @@
-//! Changes of unit, position, manager or work location with an effective date and a reason (T-0200).
+//! Changes of unit, position, manager, work location, business unit or grade with an effective date
+//! and a reason (T-0200; business unit and grade T-0249).
 //!
 //! A date up to today is applied at once; a later one waits (SCHEDULED) and the per-company job
 //! ([`apply_due`], every hour at :10) applies it on its day, Riyadh time. The same checks run when
@@ -58,6 +59,10 @@ pub enum EmploymentField {
     Position,
     Manager,
     WorkLocation,
+    /// One of the company's business units (T-0249).
+    BusinessUnit,
+    /// One of the company's grades (T-0249).
+    Grade,
 }
 
 db_text!(EmploymentField {
@@ -65,6 +70,8 @@ db_text!(EmploymentField {
     Position => "POSITION",
     Manager => "MANAGER",
     WorkLocation => "WORK_LOCATION",
+    BusinessUnit => "BUSINESS_UNIT",
+    Grade => "GRADE",
 });
 
 impl EmploymentField {
@@ -75,15 +82,19 @@ impl EmploymentField {
             EmploymentField::Position => "position_id",
             EmploymentField::Manager => "manager_id",
             EmploymentField::WorkLocation => "work_location_id",
+            EmploymentField::BusinessUnit => "business_unit_id",
+            EmploymentField::Grade => "grade_id",
         }
     }
 
     fn event_type(self) -> EmploymentEventType {
         match self {
-            EmploymentField::OrgUnit | EmploymentField::WorkLocation => {
-                EmploymentEventType::Transfer
+            EmploymentField::OrgUnit
+            | EmploymentField::WorkLocation
+            | EmploymentField::BusinessUnit => EmploymentEventType::Transfer,
+            EmploymentField::Position | EmploymentField::Grade => {
+                EmploymentEventType::PositionChange
             }
-            EmploymentField::Position => EmploymentEventType::PositionChange,
             EmploymentField::Manager => EmploymentEventType::ManagerChange,
         }
     }
@@ -119,6 +130,8 @@ pub enum EmploymentChangeFailure {
     ManagerCycle,
     WorkLocationArchived,
     LaterChange,
+    /// The business unit or grade was switched off (T-0249).
+    ValueInactive,
 }
 
 db_text!(EmploymentChangeFailure {
@@ -128,6 +141,7 @@ db_text!(EmploymentChangeFailure {
     ManagerCycle => "MANAGER_CYCLE",
     WorkLocationArchived => "WORK_LOCATION_ARCHIVED",
     LaterChange => "LATER_CHANGE",
+    ValueInactive => "VALUE_INACTIVE",
 });
 
 /// One field to change and its new value.
@@ -136,7 +150,8 @@ db_text!(EmploymentChangeFailure {
 #[serde(deny_unknown_fields)]
 pub struct EmploymentFieldRequest {
     pub field: EmploymentField,
-    /// The id of the unit, position, manager (employee) or work location; null = none.
+    /// The id of the unit, position, manager (employee), work location, business unit or grade;
+    /// null = none.
     #[serde(deserialize_with = "required_nullable")]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub value: Option<Uuid>,
@@ -151,7 +166,8 @@ pub struct EmploymentChangeInput {
     pub effective_date: CivilDate,
     /// 3–500 characters; shown in the employee's history.
     pub reason: String,
-    /// 1–4 different fields, each with a value that differs from the present one.
+    /// 1–6 different fields, each with a value that differs from the present one. A business unit
+    /// or grade that is switched off is refused (409 VALUE_INACTIVE) unless the employee has it.
     pub changes: Vec<EmploymentFieldRequest>,
 }
 
@@ -167,6 +183,12 @@ pub struct EmploymentPlacement {
     pub manager_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub work_location_id: Option<Uuid>,
+    /// T-0249. Always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249. Always sent (see `business_unit_id`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub grade_id: Option<Uuid>,
 }
 
 impl EmploymentPlacement {
@@ -176,6 +198,8 @@ impl EmploymentPlacement {
             EmploymentField::Position => self.position_id,
             EmploymentField::Manager => self.manager_id,
             EmploymentField::WorkLocation => self.work_location_id,
+            EmploymentField::BusinessUnit => self.business_unit_id,
+            EmploymentField::Grade => self.grade_id,
         }
     }
 
@@ -185,11 +209,13 @@ impl EmploymentPlacement {
             EmploymentField::Position => self.position_id = value,
             EmploymentField::Manager => self.manager_id = value,
             EmploymentField::WorkLocation => self.work_location_id = value,
+            EmploymentField::BusinessUnit => self.business_unit_id = value,
+            EmploymentField::Grade => self.grade_id = value,
         }
     }
 }
 
-/// The present name of a unit, position, manager or work location.
+/// The present name of a unit, position, manager, work location, business unit or grade.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EmploymentValueName {
@@ -272,10 +298,11 @@ pub struct EmploymentChangePage {
 macro_rules! select_changes {
     () => {
         "SELECT c.id, c.employee_id, c.effective_date, c.reason, c.fields, c.org_unit_id, c.position_id, \
-           c.manager_id, c.work_location_id, c.status, c.requested_by_membership_id, c.applied_at, \
-           c.applied_changes, c.cancelled_at, c.failure_code, c.created_at, \
-           e.org_unit_id AS now_org_unit_id, e.position_id AS now_position_id, \
-           e.manager_id AS now_manager_id, e.work_location_id AS now_work_location_id \
+           c.manager_id, c.work_location_id, c.business_unit_id, c.grade_id, c.status, \
+           c.requested_by_membership_id, c.applied_at, c.applied_changes, c.cancelled_at, c.failure_code, \
+           c.created_at, e.org_unit_id AS now_org_unit_id, e.position_id AS now_position_id, \
+           e.manager_id AS now_manager_id, e.work_location_id AS now_work_location_id, \
+           e.business_unit_id AS now_business_unit_id, e.grade_id AS now_grade_id \
          FROM employment_changes c \
          JOIN employees e ON e.tenant_id = c.tenant_id AND e.id = c.employee_id \
          WHERE c.tenant_id = $1 AND "
@@ -665,6 +692,12 @@ pub(crate) async fn check_references(
             EmploymentField::WorkLocation => sqlx::query_scalar(
                 "SELECT EXISTS (SELECT 1 FROM work_locations WHERE tenant_id = $1 AND id = $2)",
             ),
+            EmploymentField::BusinessUnit => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM business_units WHERE tenant_id = $1 AND id = $2)",
+            ),
+            EmploymentField::Grade => sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM grades WHERE tenant_id = $1 AND id = $2)",
+            ),
         };
         let exists: bool = query
             .bind(tx.tenant().tenant_id.as_uuid())
@@ -794,6 +827,27 @@ async fn refusal(
                     return Ok(Some((field, EmploymentChangeFailure::WorkLocationArchived)));
                 }
             }
+            EmploymentField::BusinessUnit | EmploymentField::Grade => {
+                let query = if field == EmploymentField::BusinessUnit {
+                    sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM business_units \
+                         WHERE tenant_id = $1 AND id = $2 AND active)",
+                    )
+                } else {
+                    sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM grades WHERE tenant_id = $1 AND id = $2 AND active)",
+                    )
+                };
+                let active: bool = query
+                    .bind(tenant)
+                    .bind(value)
+                    .fetch_one(&mut **tx)
+                    .await
+                    .map_err(query_failed("check catalogue value"))?;
+                if !active {
+                    return Ok(Some((field, EmploymentChangeFailure::ValueInactive)));
+                }
+            }
             EmploymentField::OrgUnit | EmploymentField::Position => {}
         }
     }
@@ -808,7 +862,8 @@ async fn expected_placement(
     mut placement: EmploymentPlacement,
 ) -> Result<EmploymentPlacement, AppError> {
     let rows = sqlx::query(
-        "SELECT id, effective_date, reason, fields, org_unit_id, position_id, manager_id, work_location_id \
+        "SELECT id, effective_date, reason, fields, org_unit_id, position_id, manager_id, work_location_id, \
+           business_unit_id, grade_id \
          FROM employment_changes \
          WHERE tenant_id = $1 AND employee_id = $2 AND status = 'SCHEDULED' AND effective_date <= $3 \
          ORDER BY effective_date, created_at, id",
@@ -860,7 +915,8 @@ async fn lock_reporting_lines(tx: &mut TenantTx) -> Result<(), AppError> {
 
 async fn lock_state(tx: &mut TenantTx, employee_id: Uuid) -> Result<State, AppError> {
     let row = sqlx::query(
-        "SELECT status, hire_date, org_unit_id, position_id, manager_id, work_location_id \
+        "SELECT status, hire_date, org_unit_id, position_id, manager_id, work_location_id, business_unit_id, \
+           grade_id \
          FROM employees WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -886,8 +942,8 @@ pub(crate) async fn placement_of(
     employee_id: Uuid,
 ) -> Result<EmploymentPlacement, AppError> {
     let row = sqlx::query(
-        "SELECT org_unit_id, position_id, manager_id, work_location_id FROM employees \
-         WHERE tenant_id = $1 AND id = $2",
+        "SELECT org_unit_id, position_id, manager_id, work_location_id, business_unit_id, grade_id \
+         FROM employees WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -903,6 +959,8 @@ fn placement(row: &sqlx::postgres::PgRow) -> Result<EmploymentPlacement, sqlx::E
         position_id: row.try_get("position_id")?,
         manager_id: row.try_get("manager_id")?,
         work_location_id: row.try_get("work_location_id")?,
+        business_unit_id: row.try_get("business_unit_id")?,
+        grade_id: row.try_get("grade_id")?,
     })
 }
 
@@ -940,8 +998,9 @@ async fn insert(
         .collect();
     sqlx::query_scalar(
         "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, \
-           org_unit_id, position_id, manager_id, work_location_id, requested_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+           org_unit_id, position_id, manager_id, work_location_id, requested_by_membership_id, \
+           business_unit_id, grade_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
@@ -953,6 +1012,8 @@ async fn insert(
     .bind(values.manager_id)
     .bind(values.work_location_id)
     .bind(ctx.caller.principal.membership_id)
+    .bind(values.business_unit_id)
+    .bind(values.grade_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create employment change", &[]))
@@ -965,7 +1026,8 @@ async fn waiting(
     id: Uuid,
 ) -> Result<Option<Wanted>, AppError> {
     let row = sqlx::query(
-        "SELECT effective_date, reason, fields, org_unit_id, position_id, manager_id, work_location_id \
+        "SELECT effective_date, reason, fields, org_unit_id, position_id, manager_id, work_location_id, \
+           business_unit_id, grade_id \
          FROM employment_changes WHERE tenant_id = $1 AND id = $2 AND status = 'SCHEDULED' FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1009,7 +1071,8 @@ async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), 
     if !done.is_empty() {
         sqlx::query(
             "UPDATE employees SET org_unit_id = $3, position_id = $4, manager_id = $5, \
-               work_location_id = $6 WHERE tenant_id = $1 AND id = $2",
+               work_location_id = $6, business_unit_id = $7, grade_id = $8 \
+             WHERE tenant_id = $1 AND id = $2",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(wanted.employee_id)
@@ -1017,6 +1080,8 @@ async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), 
         .bind(after.position_id)
         .bind(after.manager_id)
         .bind(after.work_location_id)
+        .bind(after.business_unit_id)
+        .bind(after.grade_id)
         .execute(&mut **tx)
         .await
         .map_err(write_failed("apply employment change", &[]))?;
@@ -1064,7 +1129,8 @@ async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), 
 }
 
 /// Whether the caller may see the names behind the ids: entering a change needs the write right
-/// only, and the lists of units, positions, employees and work locations need the read right.
+/// only, and the lists of units, positions, employees, work locations, business units and grades
+/// need the read right.
 async fn may_read(tx: &mut TenantTx, ctx: &Ctx<'_>) -> Result<bool, AppError> {
     let caller = ctx.caller;
     let grants = caller
@@ -1184,7 +1250,11 @@ async fn value_names(
          UNION ALL \
          SELECT id, title_ar, title_en FROM positions WHERE tenant_id = $1 AND id = ANY($2) \
          UNION ALL \
-         SELECT id, name_ar, name_en FROM work_locations WHERE tenant_id = $1 AND id = ANY($2)",
+         SELECT id, name_ar, name_en FROM work_locations WHERE tenant_id = $1 AND id = ANY($2) \
+         UNION ALL \
+         SELECT id, name_ar, name_en FROM business_units WHERE tenant_id = $1 AND id = ANY($2) \
+         UNION ALL \
+         SELECT id, name_ar, name_en FROM grades WHERE tenant_id = $1 AND id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(places)
@@ -1211,6 +1281,8 @@ fn field_ids(row: &sqlx::postgres::PgRow) -> Result<Vec<FieldIds>, sqlx::Error> 
         position_id: row.try_get("now_position_id")?,
         manager_id: row.try_get("now_manager_id")?,
         work_location_id: row.try_get("now_work_location_id")?,
+        business_unit_id: row.try_get("now_business_unit_id")?,
+        grade_id: row.try_get("now_grade_id")?,
     };
     Ok(requested(row)?
         .into_iter()

@@ -122,7 +122,7 @@ pub struct EmployeeExportQuery {
     pub contract_end_from: Option<CivilDate>,
     #[param(value_type = Option<String>, format = Date)]
     pub contract_end_to: Option<CivilDate>,
-    /// Column codes separated by commas, in the order of the file (all 28 codes of the list's
+    /// Column codes separated by commas, in the order of the file (all 30 codes of the list's
     /// registry, `people::employee_list::EmployeeColumn`). MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
     /// `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
     /// for the whole company (403, `columns.<CODE>` NOT_ALLOWED per refused column).
@@ -153,6 +153,10 @@ pub struct EmployeeExportQuery {
     pub group_id: Option<Uuid>,
     #[param(inline)]
     pub user_account: Option<UserAccount>,
+    /// T-0249: only employees of this business unit.
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249: only employees of this grade.
+    pub grade_id: Option<Uuid>,
     /// The order of the rows, as `sort` of `listEmployees` (default: by employee code).
     pub sort: Option<String>,
     /// With `sort`: largest first.
@@ -440,6 +444,8 @@ pub async fn export_employees(
         user_account: query.user_account,
         custom_filters: query.custom_filters,
         custom_columns: query.custom_columns,
+        business_unit_id: query.business_unit_id,
+        grade_id: query.grade_id,
     }
     .into_filter(None)?;
     let filter = EmployeeFilter {

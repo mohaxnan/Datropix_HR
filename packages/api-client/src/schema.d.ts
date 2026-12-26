@@ -3988,6 +3988,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/business-units": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listBusinessUnits"];
+        put?: never;
+        post: operations["createBusinessUnit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/business-units/{business_unit_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateBusinessUnit"];
+        post?: never;
+        delete: operations["deleteBusinessUnit"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/chart": {
         parameters: {
             query?: never;
@@ -4612,6 +4644,38 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/grades": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listGrades"];
+        put?: never;
+        post: operations["createGrade"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/grades/{grade_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateGrade"];
+        post?: never;
+        delete: operations["deleteGrade"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8120,6 +8184,46 @@ export interface components {
             label: string;
             platform: components["schemas"]["DevicePlatform"];
         };
+        /** @description A business unit of the company. */
+        BusinessUnit: {
+            active: boolean;
+            /**
+             * Format: int64
+             * @description ACTIVE employees with it today, among those the reader may read.
+             */
+            active_employee_count: number;
+            code: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The manager; null when there is none or when the reader may not read that employee. */
+            manager: null | components["schemas"]["EmployeeRef"];
+            name_ar: string;
+            name_en: string;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The writable fields of a business unit (create and full replace). */
+        BusinessUnitInput: {
+            /** @description false = switched off: kept on the files that have it, not offered for new ones. */
+            active: boolean;
+            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
+            code?: string | null;
+            /**
+             * Format: uuid
+             * @description An ACTIVE employee of the company (when set or changed); null = none.
+             */
+            manager_employee_id?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+        };
+        /** @description Every business unit of the company: switched-on ones first, then by Arabic name. */
+        BusinessUnitList: {
+            items: components["schemas"]["BusinessUnit"][];
+            /** @description True when the reader may read only some employees: managers and counts cover only those. */
+            limited: boolean;
+        };
         /**
          * @description Which calendar the source document used.
          * @enum {string}
@@ -9645,6 +9749,11 @@ export interface components {
         /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            business_unit_id?: string | null;
             created_at: components["schemas"]["Timestamp"];
             employee_code: string;
             end_date: components["schemas"]["CivilDate"] | null;
@@ -9656,6 +9765,11 @@ export interface components {
             full_name_ar: string;
             full_name_en: string;
             gender: components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            grade_id?: string | null;
             hire_date: components["schemas"]["CivilDate"];
             iban: string | null;
             /** Format: uuid */
@@ -9836,6 +9950,11 @@ export interface components {
         /** @description What is entered so far: the fields of a new employee and his first contract, all optional. They are stored as typed and checked when the person is finished. */
         EmployeeDraftData: {
             birth_date?: null | components["schemas"]["RecordedDate"];
+            /**
+             * Format: uuid
+             * @description T-0249.
+             */
+            business_unit_id?: string | null;
             contract?: null | components["schemas"]["EmployeeDraftContract"];
             employee_code?: string | null;
             family_name_ar?: string | null;
@@ -9843,6 +9962,11 @@ export interface components {
             first_name_ar?: string | null;
             first_name_en?: string | null;
             gender?: null | components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description T-0249.
+             */
+            grade_id?: string | null;
             hire_date?: null | components["schemas"]["CivilDate"];
             iban?: string | null;
             iqama_number?: string | null;
@@ -9971,6 +10095,11 @@ export interface components {
          */
         EmployeeInput: {
             birth_date?: components["schemas"]["RecordedDate"] | null;
+            /**
+             * Format: uuid
+             * @description One of the company's business units that is switched on (T-0249).
+             */
+            business_unit_id?: string | null;
             /** @description Display code, unique within the company: letters, digits, `_`, `-` (1–30). */
             employee_code: string;
             /** @description 1–100 characters. */
@@ -9982,6 +10111,11 @@ export interface components {
             /** @description 1–100 characters. */
             first_name_en: string;
             gender: components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description One of the company's grades that is switched on (T-0249).
+             */
+            grade_id?: string | null;
             hire_date: components["schemas"]["CivilDate"];
             /** @description Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. */
             iban?: string | null;
@@ -10024,6 +10158,11 @@ export interface components {
          *     every one optional, all combined with AND. The same names as the list's query parameters.
          */
         EmployeeListParams: {
+            /**
+             * Format: uuid
+             * @description T-0249: employees of this business unit.
+             */
+            business_unit_id?: string | null;
             /** Format: date */
             contract_end_from?: string | null;
             /** Format: date */
@@ -10041,6 +10180,11 @@ export interface components {
              * @description 1–365, default 30.
              */
             expiry_within_days?: number | null;
+            /**
+             * Format: uuid
+             * @description T-0249: employees of this grade.
+             */
+            grade_id?: string | null;
             /** Format: uuid */
             group_id?: string | null;
             /** Format: date */
@@ -10157,6 +10301,13 @@ export interface components {
          */
         EmployeeSummary: {
             birth_date?: components["schemas"]["RecordedDate"] | null;
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            business_unit_id?: string | null;
+            business_unit_name_ar?: string | null;
+            business_unit_name_en?: string | null;
             contract_end_date?: components["schemas"]["CivilDate"] | null;
             contract_type?: components["schemas"]["ContractType"] | null;
             /**
@@ -10174,6 +10325,13 @@ export interface components {
             full_name_ar: string;
             full_name_en: string;
             gender: components["schemas"]["Gender"];
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            grade_id?: string | null;
+            grade_name_ar?: string | null;
+            grade_name_en?: string | null;
             /** @description An IBAN is on file. */
             has_iban?: boolean;
             /** @description Linked to a user of the system (has signed in at least once). */
@@ -10302,10 +10460,10 @@ export interface components {
          * @description Why a waiting change could not be done on its date.
          * @enum {string}
          */
-        EmploymentChangeFailure: "EMPLOYEE_INACTIVE" | "BEFORE_HIRE_DATE" | "MANAGER_INACTIVE" | "MANAGER_CYCLE" | "WORK_LOCATION_ARCHIVED" | "LATER_CHANGE";
+        EmploymentChangeFailure: "EMPLOYEE_INACTIVE" | "BEFORE_HIRE_DATE" | "MANAGER_INACTIVE" | "MANAGER_CYCLE" | "WORK_LOCATION_ARCHIVED" | "LATER_CHANGE" | "VALUE_INACTIVE";
         /** @description A change of one or more fields from a date, with a reason. */
         EmploymentChangeInput: {
-            /** @description 1–4 different fields, each with a value that differs from the present one. */
+            /** @description 1–6 different fields, each with a value that differs from the present one. */
             changes: components["schemas"]["EmploymentFieldRequest"][];
             /** @description From the hire date to 366 days ahead. Up to today = done at once. */
             effective_date: components["schemas"]["CivilDate"];
@@ -10359,7 +10517,7 @@ export interface components {
         /** @enum {string} */
         EmploymentEventType: "HIRE" | "TRANSFER" | "POSITION_CHANGE" | "MANAGER_CHANGE" | "SALARY_CHANGE" | "CONTRACT_CHANGE" | "TERMINATION";
         /** @enum {string} */
-        EmploymentField: "ORG_UNIT" | "POSITION" | "MANAGER" | "WORK_LOCATION";
+        EmploymentField: "ORG_UNIT" | "POSITION" | "MANAGER" | "WORK_LOCATION" | "BUSINESS_UNIT" | "GRADE";
         /**
          * @description One field of a change. `before` = the value it replaced (APPLIED) or today's value. A name is
          *     null when there is no value, when the record was deleted since, or when the caller may not view
@@ -10379,12 +10537,22 @@ export interface components {
             field: components["schemas"]["EmploymentField"];
             /**
              * Format: uuid
-             * @description The id of the unit, position, manager (employee) or work location; null = none.
+             * @description The id of the unit, position, manager (employee), work location, business unit or grade; null = none.
              */
             value: string | null;
         };
         /** @description Where an employee is placed today. */
         EmploymentPlacement: {
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            business_unit_id?: string | null;
+            /**
+             * Format: uuid
+             * @description T-0249. Always sent.
+             */
+            grade_id?: string | null;
             /** Format: uuid */
             manager_id: string | null;
             /** Format: uuid */
@@ -11279,6 +11447,46 @@ export interface components {
         };
         /** @enum {string} */
         GosiRegime: "SAUDI_LEGACY" | "SAUDI_NEW" | "NON_SAUDI";
+        /** @description A grade of the company (its own ladder, by `sort_order`). */
+        Grade: {
+            active: boolean;
+            /**
+             * Format: int64
+             * @description ACTIVE employees with it today, among those the reader may read.
+             */
+            active_employee_count: number;
+            code: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
+            /** Format: int32 */
+            sort_order: number;
+            updated_at: components["schemas"]["Timestamp"];
+        };
+        /** @description The writable fields of a grade (create and full replace). */
+        GradeInput: {
+            /** @description false = switched off: kept on the files that have it, not offered for new ones. */
+            active: boolean;
+            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
+            code?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+            /**
+             * Format: int32
+             * @description The place on the company's ladder, 1–999 (lower first); ties by Arabic name.
+             */
+            sort_order: number;
+        };
+        /** @description Every grade of the company, in the company's order (`sort_order`, then Arabic name). */
+        GradeList: {
+            items: components["schemas"]["Grade"][];
+            /** @description True when the reader may read only some employees: counts cover only those. */
+            limited: boolean;
+        };
         /**
          * @description Reach of one grant: SELF = only the holder himself · TEAM = the holder's reports (manager chain) ·
          *     ASSIGNED = whatever scope the role was assigned with. The effective reach is the overlap of the
@@ -29819,6 +30027,132 @@ export interface operations {
             };
         };
     };
+    listBusinessUnits: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every business unit, switched-on ones first. Needs people.employee.read at any scope: the manager is shown and the employees are counted only within the reader's reach (`limited`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessUnitList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createBusinessUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BusinessUnitInput"];
+            };
+        };
+        responses: {
+            /** @description The created business unit. Needs people.employee.write for the whole company; 409 `code` DUPLICATE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateBusinessUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BusinessUnitInput"];
+            };
+        };
+        responses: {
+            /** @description The updated business unit (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BusinessUnit"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteBusinessUnit: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                business_unit_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. 409 `id` IN_USE while an employee or an employment change names it: switch it off instead. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listChartTop: {
         parameters: {
             query?: {
@@ -30460,6 +30794,8 @@ export interface operations {
     listEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees of this business unit (T-0249). */
+                business_unit_id?: string;
                 /**
                  * @description Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
                  *     `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
@@ -30500,6 +30836,8 @@ export interface operations {
                 expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
                 /** @description The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30). */
                 expiry_within_days?: number;
+                /** @description Only employees of this grade (T-0249). */
+                grade_id?: string;
                 /** @description Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one). */
                 group_id?: string;
                 /** @description Only employees hired on or after this day (`YYYY-MM-DD`). */
@@ -31792,6 +32130,8 @@ export interface operations {
     countEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees of this business unit (T-0249). */
+                business_unit_id?: string;
                 /**
                  * @description Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
                  *     `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
@@ -31830,6 +32170,8 @@ export interface operations {
                 expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
                 /** @description The window of `document_expiry` EXPIRING and of the documents count, 1–365 (default 30). */
                 expiry_within_days?: number;
+                /** @description Only employees of this grade (T-0249). */
+                grade_id?: string;
                 /** @description Only today's members of this employee group (400 `group_id` NOT_FOUND for an unknown one). */
                 group_id?: string;
                 /** @description Only employees hired on or after this day (`YYYY-MM-DD`). */
@@ -31899,6 +32241,8 @@ export interface operations {
     exportEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees of this business unit (T-0249). */
+                business_unit_id?: string;
                 /**
                  * @description Column codes separated by commas, in the order of the file. Codes: `EMPLOYEE_CODE`, `NAME_AR`, `NAME_EN`, `STATUS`, `EMPLOYMENT_STATES`, `LEGAL_ENTITY`, `ORG_UNIT`, `POSITION`, `MANAGER`, `WORK_LOCATION`, `NATIONALITY`, `GENDER`, `HIRE_DATE`, `END_DATE`, `CONTRACT_TYPE`, `CONTRACT_END`, `PROBATION_END`, `WORK_EMAIL`, `ID_EXPIRY`, `PASSPORT_EXPIRY`, `PAYMENT_DETAILS`, `USER_ACCOUNT`, `ID_NUMBER`, `PASSPORT_NUMBER`, `LEAVING_REASON`, `MOBILE`, `PERSONAL_EMAIL`, `BIRTH_DATE`.
                  *     MOBILE, PERSONAL_EMAIL and BIRTH_DATE need `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER and
@@ -31930,6 +32274,8 @@ export interface operations {
                 employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
                 expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
                 expiry_within_days?: number;
+                /** @description Only employees of this grade (T-0249). */
+                grade_id?: string;
                 group_id?: string;
                 hire_date_from?: string;
                 hire_date_to?: string;
@@ -32002,6 +32348,132 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EmploymentChangePage"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listGrades: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every grade, in the company's order. Needs people.employee.read at any scope: the employees are counted only within the reader's reach (`limited`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GradeList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createGrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GradeInput"];
+            };
+        };
+        responses: {
+            /** @description The created grade. Needs people.employee.write for the whole company; 409 `code` DUPLICATE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grade"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateGrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grade_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GradeInput"];
+            };
+        };
+        responses: {
+            /** @description The updated grade (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Grade"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteGrade: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                grade_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. 409 `id` IN_USE while an employee or an employment change names it: switch it off instead. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

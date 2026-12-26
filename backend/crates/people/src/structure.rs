@@ -125,7 +125,7 @@ pub struct StructureGapPage {
 #[serde(deny_unknown_fields)]
 pub struct StructureAssignInput {
     pub field: EmploymentField,
-    /// The id of the unit, position, manager (employee) or work location.
+    /// The id of the unit, position, manager (employee), work location, business unit or grade.
     pub value: Uuid,
     /// From each employee's hire date to 366 days ahead. Up to today = done at once.
     pub effective_date: CivilDate,

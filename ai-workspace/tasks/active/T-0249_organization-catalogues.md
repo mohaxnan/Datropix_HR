@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | The company defines its own organization catalogues; each is an employee field, a list column and a filter |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 server (task/T-0249-s1, migration 0086); S1 screen = later dispatch (claude-web) |
 | Priority | P1 (S5 is P2) |
 | Size | L (6 slices) |
 | Depends on | T-0200 (employee file), T-0240 (groups slice 2), T-0242 (work locations and fences); S3 after T-0211 (contract type); S5 after T-0244 S8 |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration |
 | Branch | task/T-0249-<slice>, for example task/T-0249-s1-units-grades |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 (S1 server) / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -64,6 +64,12 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
   accounting dimensions (T-0267); settings that differ per legal entity.
 
 ## Files / areas locked
+S1 server (claude-backend, 2026-12-26) holds: `backend/migrations/0086_organization_catalogues.sql` + `backend/migrations/AREA.md`
+(one row); `backend/crates/people/**`; `backend/bins/api/src/routes.rs`, `routes/people.rs`, `routes/people_catalogues.rs`
+(new), `routes/reports.rs` (export filters only); `backend/bins/api/tests/permission_matrix.rs`; registries
+`backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/{registry,fixture}.rs`, `tests/isolation/tests/sql_layer.rs`,
+`infra/monitoring/restore-drill/synthetic-seed-tenant.sql`; `backend/crates/{attendance,reports}/tests/*` (struct literals
+only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
 - `backend/migrations/` (one new migration per slice; number reserved by claude-orch)
 - `backend/crates/people/**`, the people / company routes under `backend/bins/api/src/routes/`
 - `backend/crates/payroll/**` (S5 only)
@@ -83,8 +89,22 @@ on an employee file, shown as a list column, filtered on, and (after T-0260) use
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
-- Screenshots / logs:
+  - S1 server: CI on PR #689 (task/T-0249-s1).
+  - Passing: isolation, contract, restore-drill, guards.
+  - Rust: `cargo test --workspace` stops at the db guard `versions_are_a_gapless_sequence_from_one` (0084 and 0085 are still open in #687 and #688).
+  - Full suite on the throwaway branch verify/T-0249-s1-gapless (migration as 0084, workflow_dispatch run 51856127223): `rust` green, all 195 test binaries OK (incl. catalogues_db and permission_matrix).
+  - `keycloak-live` on that run failed on a Keycloak blacklisted password (KC-7). That is unrelated to this card and green on main.
+  - `node` typecheck: red because of the web mock. See issue 2026-12-26_T-0249-s1_web-mock-employment-fields.md.
+- Screenshots / logs: none (server only).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-09). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S6 (probation policies; cost types as P2) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-26 claude-backend: S1 server built in PR #689, migration 0086.
+  - Tables: `business_units` and `grades`.
+  - Employee fields: `business_unit_id` and `grade_id`.
+  - Employment change fields: BUSINESS_UNIT and GRADE.
+  - Routes: `/v1/people/business-units` and `/v1/people/grades`.
+  - Reads follow the reader's reach; writes are company-wide and audited.
+  - Merge order: 0086 merges after 0084 (#687) and 0085 (#688), because the db gapless guard requires it.
+  - The web mock fix is still open (issue filed). The S1 screen is the next dispatch.

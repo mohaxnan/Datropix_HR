@@ -186,6 +186,8 @@ columns! {
     Position = "POSITION", "المسمى الوظيفي", 26.0, List;
     Manager = "MANAGER", "المدير المباشر", 32.0, List;
     WorkLocation = "WORK_LOCATION", "مكان العمل", 24.0, List;
+    BusinessUnit = "BUSINESS_UNIT", "وحدة العمل", 24.0, List;
+    Grade = "GRADE", "الدرجة", 16.0, List;
     Nationality = "NATIONALITY", "الجنسية", 10.0, List;
     Gender = "GENDER", "الجنس", 10.0, List;
     HireDate = "HIRE_DATE", "تاريخ المباشرة", 14.0, List;
@@ -253,6 +255,8 @@ impl EmployeeColumn {
             EmployeeColumn::Position => text(&person.position_title_ar),
             EmployeeColumn::Manager => text(&person.manager_name_ar),
             EmployeeColumn::WorkLocation => text(&person.work_location_name_ar),
+            EmployeeColumn::BusinessUnit => text(&person.business_unit_name_ar),
+            EmployeeColumn::Grade => text(&person.grade_name_ar),
             EmployeeColumn::Nationality => word(&person.nationality),
             EmployeeColumn::Gender => word(match person.gender {
                 Gender::Male => "ذكر",
@@ -313,6 +317,8 @@ impl EmployeeColumn {
             | EmployeeColumn::Position
             | EmployeeColumn::Manager
             | EmployeeColumn::WorkLocation
+            | EmployeeColumn::BusinessUnit
+            | EmployeeColumn::Grade
             | EmployeeColumn::Nationality
             | EmployeeColumn::Gender
             | EmployeeColumn::ContractType
@@ -473,6 +479,12 @@ pub struct EmployeeListParams {
     /// Comma-separated ids of the company's own fields (T-0238).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub custom_columns: Option<String>,
+    /// T-0249.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub business_unit_id: Option<Uuid>,
+    /// T-0249.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade_id: Option<Uuid>,
 }
 
 impl EmployeeListParams {
@@ -507,6 +519,8 @@ impl EmployeeListParams {
             custom,
             columns: parse_columns("columns", columns)?,
             sort: None,
+            business_unit_id: self.business_unit_id,
+            grade_id: self.grade_id,
         })
     }
 }
