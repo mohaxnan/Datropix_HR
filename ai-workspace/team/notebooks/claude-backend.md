@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S2 server #709)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0264 S1 server PR #720 (branch task/T-0264-s1, agent worktree, migration 0090, claude-db sign-off
+  pending; stripped hash `444b307f5707d794...`): pre-hire space. `user_memberships.kind` member/prehire (prehire has no
+  role: DB trigger; only prehire -> member). `people::prehire` (form = company catalogue codes + papers, built-in
+  default; space per draft snapshots fields + papers at invite; own get / privacy / save / submit; papers = files owner
+  `prehire_paper`; hire_in on draft finish; drafts stay live under a live space). identity: `InviteKind::Prehire`,
+  `MembershipKind` on CurrentSession / SessionView, `prehire_invite_in` / `prehire_resend_in` / `prehire_revoke_in` in the
+  people tx (api composes ONE TenantTx). Session layer: `PREHIRE_ALLOWED` + 403 `session` PREHIRE_ONLY (router walk test).
+  s707-1 = DB triggers on memberships / membership_roles. Also: invite `client_id` from config (`datropix-invite`), the
+  fake Keycloak checks it. NEXT: S1 screen (claude-web): invite dialog on the draft (sections, e-mail, status / resend /
+  cancel), the company form page, the new hire's space (notice, sections, papers upload, save / send). S2 = HR review /
+  publish into the employee file. OPEN: retention of closed / unhired submissions; privacy notice texts (ux/web; server
+  only holds `PRIVACY_NOTICE_VERSION`); users list shows prehire memberships without a kind; open invites after hire are
+  not revoked (the door refuses them). LESSONS: a column only a definer door writes cannot carry a tenant FK (I-SQL-7
+  needs a runtime-write probe) — drop the FK and say why; an UPDATE probe works on A's fixture row. A new required
+  field on SessionView breaks 8 web/e2e session mocks.
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location

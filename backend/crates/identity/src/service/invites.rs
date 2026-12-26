@@ -806,18 +806,20 @@ async fn latest_of_space(
     space_id: Uuid,
     lock: bool,
 ) -> Result<Option<InviteView>, AppError> {
-    let sql = if lock {
-        "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
+    const LATEST: &str = "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
                 invited_by_membership_id, clock_timestamp() AS now \
          FROM user_invites WHERE tenant_id = $1 AND prehire_space_id = $2 \
-         ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE"
+         ORDER BY created_at DESC, id DESC LIMIT 1";
+    const LATEST_LOCKED: &str = "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
+                invited_by_membership_id, clock_timestamp() AS now \
+         FROM user_invites WHERE tenant_id = $1 AND prehire_space_id = $2 \
+         ORDER BY created_at DESC, id DESC LIMIT 1 FOR UPDATE";
+    let query = if lock {
+        sqlx::query(LATEST_LOCKED)
     } else {
-        "SELECT id, kind, email, role_codes, created_at, expires_at, accepted_at, revoked_at, \
-                invited_by_membership_id, clock_timestamp() AS now \
-         FROM user_invites WHERE tenant_id = $1 AND prehire_space_id = $2 \
-         ORDER BY created_at DESC, id DESC LIMIT 1"
+        sqlx::query(LATEST)
     };
-    let row = sqlx::query(sql)
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(space_id)
         .fetch_optional(&mut **tx)

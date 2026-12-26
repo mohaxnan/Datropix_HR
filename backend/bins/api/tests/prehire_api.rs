@@ -683,19 +683,32 @@ async fn used_revoked_expired_and_replayed_invitations_open_nothing() {
     let (response, _) = env.finish(&started, &login, None).await;
     assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
 
-    // Expired: past its 48 hours (moved back as the owner); a resend sends a new link.
+    // Expired: the invitation of the space is closed and a newer one whose 48 hours are over takes its place
+    // (written as the owner: the API never back-dates, and an invitation row is never edited but closed once).
     let response = env
         .invite(&owner, &third, "expired@example.test", json!(["PERSONAL"]))
         .await;
     assert_eq!(response.status(), StatusCode::CREATED);
-    let expired = env.mailed_token(3);
+    let space_id =
+        Uuid::parse_str(json_body(response).await["space"]["id"].as_str().unwrap()).unwrap();
+    let expired = crypto::random_token().unwrap();
     let mut tx = db::testing::owner_tenant_tx(env.db.migrator(), &tenant)
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE user_invites SET created_at = now() - interval '3 days', expires_at = now() - interval '1 day' \
-         WHERE token_hash = $1",
+        "UPDATE user_invites SET revoked_at = clock_timestamp() WHERE prehire_space_id = $1",
     )
+    .bind(space_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, created_at, expires_at, \
+         invited_by_membership_id, kind, prehire_space_id) \
+         SELECT tenant_id, email, '{}', $2, created_at + interval '1 millisecond', created_at + interval '2 milliseconds', \
+         invited_by_membership_id, 'prehire', prehire_space_id FROM user_invites WHERE prehire_space_id = $1",
+    )
+    .bind(space_id)
     .bind(crypto::sha256(expired.as_bytes()).as_slice())
     .execute(&mut *tx)
     .await

@@ -685,19 +685,21 @@ pub(crate) async fn lock_live(tx: &mut TenantTx, id: Uuid) -> Result<(), AppErro
 }
 
 async fn live_id(tx: &mut TenantTx, id: Uuid, lock: bool) -> Result<(), AppError> {
-    let sql = if lock {
-        concat!(
-            "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
-            live!(),
-            " FOR UPDATE OF employee_drafts"
-        )
+    const LIVE: &str = concat!(
+        "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
+        live!()
+    );
+    const LIVE_LOCKED: &str = concat!(
+        "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
+        live!(),
+        " FOR UPDATE OF employee_drafts"
+    );
+    let query = if lock {
+        sqlx::query_scalar::<_, Uuid>(LIVE_LOCKED)
     } else {
-        concat!(
-            "SELECT id FROM employee_drafts WHERE tenant_id = $1 AND id = $2 AND ",
-            live!()
-        )
+        sqlx::query_scalar::<_, Uuid>(LIVE)
     };
-    sqlx::query_scalar::<_, Uuid>(sql)
+    query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(id)
         .fetch_optional(&mut **tx)

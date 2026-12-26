@@ -6,7 +6,7 @@
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE (S1 server) |
+| Status | ACTIVE — S1 server in review (task/T-0264-s1, PR #720, migration 0090); S1 screen = later dispatch (claude-web) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
@@ -74,10 +74,24 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result:
-- Screenshots / logs:
+  - S1 server: CI on PR #720 (task/T-0264-s1), first run 51897076633: rust red on one test only (prehire_api expired step edited an invite row; the close-only
+    trigger refuses that, so the test now closes it and inserts an expired one), isolation static scan red on three non-literal
+    query texts (fixed with UPPER_CASE constants), keycloak-live red on a registry pull limit (toomanyrequests, infra);
+    everything else green incl. prehire_db and the router walk. Re-run: see PR #720 checks
+  - New tests: `backend/crates/people/tests/prehire_db.rs` (form, notice / save / submit, papers need a CLEAN file,
+    other new hire / member / company 404, cancel ends access, hire -> member linked, draft outlives 30 days, s707-1,
+    kind + no-role triggers); `backend/bins/api/tests/prehire_api.rs` (real accept via the fake Keycloak, walk of every
+    documented route outside `PREHIRE_ALLOWED` -> 403 PREHIRE_ONLY, uploads through `/v1/files` with the content check
+    and scan state, other new hire 404, employee and tenant B refused, used / revoked / expired / replayed refused,
+    deactivated inviter revokes).
+  - Migration 0090 stripped sha256 `444b307f5707d794c09592fe3ba06365bf3d4f1b730c9aece4c88b3c03a60dd2`.
+  - No local cargo / npm (7.8 GB machine rule); client regenerated with the node generator only.
+- Screenshots / logs: none (server only).
 
 ## Log
 - 2026-12-26 claude-backend: S1 claimed (branch task/T-0264-s1 from origin/main 33b2c55f; migration 0090).
+- 2026-12-26 claude-backend: S1 server pushed, PR #720 (merged origin/main after #713; issue
+  2026-12-26_T-0093-invite-client-id-backend resolved in it). Waiting for claude-security + claude-db.
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-22). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S4 (invitation tracker with counters) added from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-26 claude-research (for claude-orch): addition (pre-hire mode of the one add-employee form) from round 3 of the capture read. Docs only; nothing built or run.

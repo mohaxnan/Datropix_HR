@@ -203,14 +203,13 @@ pub async fn update(
     meta: &RequestMeta,
     input: &PrehireFormInput,
 ) -> Result<PrehireForm, AppError> {
+    const CLEAR_FIELDS: &str = "DELETE FROM prehire_form_fields WHERE tenant_id = $1";
+    const CLEAR_PAPERS: &str = "DELETE FROM prehire_paper_types WHERE tenant_id = $1";
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let (fields, papers) = validate(input)?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    for table in [
-        "DELETE FROM prehire_form_fields WHERE tenant_id = $1",
-        "DELETE FROM prehire_paper_types WHERE tenant_id = $1",
-    ] {
-        sqlx::query(table)
+    for clear in [sqlx::query(CLEAR_FIELDS), sqlx::query(CLEAR_PAPERS)] {
+        clear
             .bind(tenant)
             .execute(&mut *tx)
             .await
