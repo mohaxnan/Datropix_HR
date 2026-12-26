@@ -117,7 +117,7 @@ contract block in `contracts/openapi.yaml`).
   al-Fitr, Eid al-Adha, National Day, Founding Day, sick leave; a sick day on a holiday moves it once). The days come
   through the port `ProbationCalendar` (implemented by `leave::probation::LeaveProbationDays`, wired in the api).
 - `contract_reviews`: ONE list of the decisions due (latest contract of every ACTIVE employee): probation ends 30 days
-  ahead (D2) and up to 90 days late, contract ends 90 days ahead (D1) and late until decided; late rows on top with the
+  ahead (D2), contract ends 90 days ahead (D1), and every late row of either until decided (D5); late rows on top with the
   legal effect (R-PR-10, R-CT-04 / 05 / 06) and the "may become open-ended" mark (R-CT-06, never for a non-Saudi). The
   opinion heard (replaceable until the decision), then one decision with a reason: CONFIRM / EXTEND (only into the next
   period the contract names, `probation_periods`, total <= 180: R-PR-08, D6) / END (only during probation) / RENEW (next

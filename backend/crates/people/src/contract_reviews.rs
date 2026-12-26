@@ -46,10 +46,6 @@ const ENTITY_TYPE: &str = "contract_review";
 pub const PROBATION_WINDOW_DAYS: i64 = 30;
 /// D1: a contract end is listed this many days before it.
 pub const CONTRACT_WINDOW_DAYS: i64 = 90;
-/// A probation end that passed is listed (late) this many days after it. Afterwards the probation
-/// is over by law anyway (R-PR-10), and the list would fill with every person hired before the
-/// system. A contract end stays listed until somebody decides (D5).
-pub const PROBATION_LATE_DAYS: i64 = 90;
 /// R-CT-06: three renewals in a row, or the first term with its renewals reaching four years.
 pub const OPEN_ENDED_RENEWALS: i32 = 3;
 pub const OPEN_ENDED_MONTHS: u32 = 48;
@@ -516,8 +512,8 @@ fn open_dues(
     dues
 }
 
-/// The window of the list: within `within_days` (default D1 / D2) ahead; late contract ends always,
-/// late probation ends for [`PROBATION_LATE_DAYS`].
+/// The window of the list: within `within_days` (default D1 / D2) ahead; a late row of either
+/// subject stays listed until somebody decides (D5).
 fn in_window(due: &Due, today: NaiveDate, within_days: Option<i64>) -> bool {
     let ahead = within_days.unwrap_or(match due.subject {
         ReviewSubject::ProbationEnd => PROBATION_WINDOW_DAYS,
@@ -527,10 +523,7 @@ fn in_window(due: &Due, today: NaiveDate, within_days: Option<i64>) -> bool {
     if days_left > ahead {
         return false;
     }
-    match due.subject {
-        ReviewSubject::ProbationEnd => days_left >= -PROBATION_LATE_DAYS,
-        ReviewSubject::ContractEnd => true,
-    }
+    true
 }
 
 /// Late rows on top (the oldest first), then the soonest date, then the code and the subject.
@@ -721,6 +714,7 @@ pub async fn decide(
             Some(due.due.to_string()),
             Some(new_end.to_string()),
         ));
+        move_probation_end(&mut tx, ctx, meta, input.contract_id, new_end).await?;
     }
     if let Some((_, last_day)) = checked.end {
         changes.push(change("last_working_day", None, Some(last_day.to_string())));
@@ -865,8 +859,18 @@ pub async fn set_end_terms(
         load_terms(&mut tx, employee_id, contract_id, true)
             .await?
             .ok_or_else(AppError::not_found)?;
+    let periods_change = before.probation_periods != input.probation_periods;
+    // After a probation decision the periods are fixed, and `probation_end_date` may already be the
+    // end of a later period (EXTEND): refuse first, before checking them against it.
+    if periods_change && decided {
+        return Err(conflict(
+            "probation_periods",
+            "DECIDED",
+            "A probation decision is recorded on this contract.",
+        ));
+    }
     let mut check = Check::default();
-    if let Some(periods) = &input.probation_periods {
+    if let Some(periods) = input.probation_periods.as_ref().filter(|_| periods_change) {
         match probation_end {
             None => check.fail("probation_periods", "NO_PROBATION"),
             Some(probation_end) => {
@@ -887,13 +891,6 @@ pub async fn set_end_terms(
     if before == *input {
         tx.commit().await?;
         return Ok(before);
-    }
-    if before.probation_periods != input.probation_periods && decided {
-        return Err(conflict(
-            "probation_periods",
-            "DECIDED",
-            "A probation decision is recorded on this contract.",
-        ));
     }
     sqlx::query(
         "UPDATE contracts SET probation_periods = $3, renewal_clause_months = $4 WHERE tenant_id = $1 AND id = $2",
@@ -917,6 +914,43 @@ pub async fn set_end_terms(
     .await?;
     tx.commit().await?;
     Ok(input.clone())
+}
+
+/// EXTEND (R1 of the review): the contract's own `probation_end_date` becomes the end of the next
+/// period, so every other reader (employee list, alerts, groups, summaries) sees the probation go
+/// on. A direct UPDATE: `contracts::update` would forget the named periods. Audited before / after.
+async fn move_probation_end(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    contract_id: Uuid,
+    new_end: NaiveDate,
+) -> Result<(), AppError> {
+    let before: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT probation_end_date FROM contracts WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(contract_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read probation end"))?;
+    sqlx::query("UPDATE contracts SET probation_end_date = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(contract_id)
+        .bind(new_end)
+        .execute(&mut **tx)
+        .await
+        .map_err(write_failed("move probation end", &[]))?;
+    contracts::record(
+        tx,
+        ctx,
+        meta,
+        contracts::CONTRACT_UPDATE,
+        contract_id,
+        Some(json!({ "probation_end_date": before })),
+        Some(json!({ "probation_end_date": new_end })),
+    )
+    .await
 }
 
 // --- checks --------------------------------------------------------------------------------------
@@ -1223,15 +1257,9 @@ async fn pauses_of(
     candidates: &[Candidate],
     today: NaiveDate,
 ) -> Result<PauseDays, AppError> {
-    let horizon = today.checked_sub_days(Days::new(
-        u64::try_from(PROBATION_LATE_DAYS).unwrap_or(0) + 3 * 366,
-    ));
     let with_probation: Vec<&Candidate> = candidates
         .iter()
-        .filter(|c| {
-            c.probation_end
-                .is_some_and(|end| horizon.is_none_or(|horizon| end >= horizon))
-        })
+        .filter(|c| c.probation_end.is_some())
         .collect();
     let Some(from) = with_probation.iter().map(|c| c.start).min() else {
         return Ok(PauseDays::default());
@@ -1511,7 +1539,7 @@ mod tests {
     }
 
     #[test]
-    fn the_window_keeps_late_contract_ends_and_recent_late_probation_ends() {
+    fn the_window_keeps_every_late_row_until_decided() {
         let today = day(2026, 6, 1);
         let due = |subject, date| Due {
             subject,
@@ -1528,7 +1556,8 @@ mod tests {
         assert!(in_window(&due(c, day(2020, 1, 1)), today, None));
         assert!(in_window(&due(p, day(2026, 7, 1)), today, None));
         assert!(!in_window(&due(p, day(2026, 7, 2)), today, None));
-        assert!(!in_window(&due(p, day(2026, 3, 1)), today, None));
+        assert!(in_window(&due(p, day(2026, 3, 1)), today, None));
+        assert!(in_window(&due(p, day(2020, 1, 1)), today, None));
         assert!(in_window(&due(p, day(2026, 7, 2)), today, Some(60)));
     }
 }

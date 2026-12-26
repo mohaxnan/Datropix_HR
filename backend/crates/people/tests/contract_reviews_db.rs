@@ -12,12 +12,13 @@ use audit::RequestMeta;
 use chrono::{Days, NaiveDate};
 use db::TenantTx;
 use db::testing::TestDb;
-use kernel::{AppError, CivilDate, ErrorCode, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, Money, TenantContext};
 use people::Ctx;
 use people::contract_reviews::{
     self, ContractDecisionInput, ContractEndTerms, LegalEffect, RenewalInput, ReviewDecision,
     ReviewOpinionInput, ReviewSubject,
 };
+use people::contracts::{self, ContractInput, ContractType};
 use people::probation::{PauseDays, PauseFuture, ProbationCalendar, ProbationPause};
 use uuid::Uuid;
 
@@ -234,13 +235,15 @@ async fn one_list_late_rows_on_top_moved_days_and_the_window() {
     let (l1, _) = w
         .person("L1", "SAU", w.day(-375), Some(w.day(-10)), None)
         .await;
-    // C1: ends in 40 days. C2: ends in 200 days (outside D1). P2: probation ended 200 days ago.
+    // C1: ends in 40 days. C2: ends in 200 days (outside D1). P2: probation ended 200 days ago and
+    // nobody decided: it stays on the list, the oldest late row on top (D5).
     let (c1, _) = w
         .person("C1", "IND", w.day(-325), Some(w.day(40)), None)
         .await;
     w.person("C2", "SAU", w.day(-100), Some(w.day(200)), None)
         .await;
-    w.person("P2", "SAU", w.day(-289), None, Some(w.day(-200)))
+    let (p2, _) = w
+        .person("P2", "SAU", w.day(-289), None, Some(w.day(-200)))
         .await;
 
     let list = w.list().await;
@@ -253,16 +256,19 @@ async fn one_list_late_rows_on_top_moved_days_and_the_window() {
     assert_eq!(
         order,
         [
+            (p2, ReviewSubject::ProbationEnd),
             (l1, ReviewSubject::ContractEnd),
             (p1, ReviewSubject::ProbationEnd),
             (c1, ReviewSubject::ContractEnd),
         ]
     );
-    let late = &list.items[0];
+    let oldest = &list.items[0];
+    assert!(oldest.late && oldest.days_left == -200);
+    let late = &list.items[1];
     assert!(late.late && late.days_left == -10);
     assert_eq!(late.legal_effect, Some(LegalEffect::OpenEndedIfWorkGoesOn));
     assert_eq!(late.legal_rule.as_deref(), Some("R-CT-04"));
-    let probation = &list.items[1];
+    let probation = &list.items[2];
     assert_eq!(probation.plain_due_date.as_naive(), w.day(3));
     assert_eq!(probation.due_date.as_naive(), w.day(5));
     assert_eq!(probation.days_left, 5);
@@ -279,7 +285,7 @@ async fn one_list_late_rows_on_top_moved_days_and_the_window() {
         "one period named: no EXTEND (D6)"
     );
     // A non-Saudi contract is never marked (R-CT-05).
-    assert!(!list.items[2].may_become_open_ended && !list.items[2].saudi);
+    assert!(!list.items[3].may_become_open_ended && !list.items[3].saudi);
     w.db.drop_database().await;
 }
 
@@ -431,6 +437,34 @@ async fn extend_only_into_a_named_period() {
     assert_eq!(
         extended.new_probation_end_date.map(|d| d.as_naive()),
         Some(plus(start, 149))
+    );
+    // R1: the contract itself carries the new end, keeps its named periods, one audit line.
+    assert_eq!(
+        w.scalar_i64(
+            "SELECT (probation_end_date - DATE '2000-01-01')::bigint FROM contracts \
+             WHERE tenant_id = $1 AND id = $2",
+            contract
+        )
+        .await,
+        (plus(start, 149) - NaiveDate::from_ymd_opt(2000, 1, 1).unwrap()).num_days()
+    );
+    assert_eq!(
+        w.scalar_i64(
+            "SELECT count(*) FROM contracts WHERE tenant_id = $1 AND id = $2 \
+             AND probation_periods = '{90,60}'::integer[]",
+            contract
+        )
+        .await,
+        1
+    );
+    assert_eq!(
+        w.scalar_i64(
+            "SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND entity_id = $2 \
+             AND action = 'people.contract.update'",
+            contract
+        )
+        .await,
+        1
     );
     let list = w.list().await;
     assert!(
@@ -590,6 +624,46 @@ async fn renew_continues_the_service_and_not_renew_records_the_last_day() {
         field_code(&refused),
         [(
             "renewal.contract_type".to_owned(),
+            "NON_SAUDI_FIXED_ONLY".to_owned()
+        )]
+    );
+    w.db.drop_database().await;
+}
+
+/// R-CT-05 (q747-9): a non-Saudi's contract is never open-ended, neither created nor changed so.
+#[tokio::test]
+async fn a_non_saudi_contract_is_never_open_ended() {
+    let w = World::new().await;
+    let start = w.day(-30);
+    let (worker, contract) = w.person("N1", "IND", start, Some(w.day(335)), None).await;
+    let caller = caller(w.hr);
+    let open_ended = ContractInput {
+        contract_type: ContractType::Indefinite,
+        start_date: CivilDate::from_naive(start),
+        end_date: None,
+        probation_end_date: None,
+        weekly_hours: 48,
+        basic_salary: Money::from_halalas(500_000),
+        housing_allowance: Money::from_halalas(0),
+        other_allowances: Money::from_halalas(0),
+    };
+    let created = contracts::create(&ctx(&w.db, &caller), &meta(), worker, &open_ended)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&created),
+        [(
+            "contract_type".to_owned(),
+            "NON_SAUDI_FIXED_ONLY".to_owned()
+        )]
+    );
+    let changed = contracts::update(&ctx(&w.db, &caller), &meta(), worker, contract, &open_ended)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&changed),
+        [(
+            "contract_type".to_owned(),
             "NON_SAUDI_FIXED_ONLY".to_owned()
         )]
     );

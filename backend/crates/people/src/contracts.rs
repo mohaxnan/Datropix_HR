@@ -163,6 +163,7 @@ pub(crate) async fn create_in(
 ) -> Result<Contract, AppError> {
     validate(input)?;
     ensure_exists(tx, employee_id).await?;
+    refuse_open_ended_for_non_saudi(tx, employee_id, input).await?;
     let contract = insert(tx, employee_id, input).await?;
     record(
         tx,
@@ -258,6 +259,7 @@ pub async fn update(
     let before = find(&mut tx, employee_id, id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    refuse_open_ended_for_non_saudi(&mut tx, employee_id, input).await?;
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
            weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10, \
@@ -328,6 +330,32 @@ async fn find(
         .map(to_contract)
         .transpose()
         .map_err(query_failed("read contract"))
+}
+
+/// R-CT-05: a non-Saudi's contract is always for a fixed term (400 `contract_type`
+/// `NON_SAUDI_FIXED_ONLY`). Read from the employee row, so the rule holds for every caller.
+async fn refuse_open_ended_for_non_saudi(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    input: &ContractInput,
+) -> Result<(), AppError> {
+    if input.contract_type != ContractType::Indefinite {
+        return Ok(());
+    }
+    let nationality: Option<String> = sqlx::query_scalar::<_, String>(
+        "SELECT nationality FROM employees WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read nationality"))?;
+    if nationality.as_deref().is_some_and(|code| code != "SAU") {
+        let mut check = Check::default();
+        check.fail("contract_type", "NON_SAUDI_FIXED_ONLY");
+        check.finish()?;
+    }
+    Ok(())
 }
 
 pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
