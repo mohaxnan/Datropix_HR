@@ -1492,3 +1492,7 @@
   embeddings/macroEnabled). The rejected rows = same file sent again, same judge fn (payroll T-0170 pattern). Out-of-reach
   employee = same code as unknown. Never run `cli.mjs check` locally: it builds the server with cargo.
 
+- 2026-12-26 hardening/roster-scope-filters (PR #756, T-0116 u737-9, no migration): an action on "the roster I see" must take
+  the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
+  A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
+  publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.
