@@ -219,6 +219,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
     },
     // T-0117 people tables: every fixture creates its own parents first (CTE), so with B's id (or no
     // tenant context) the FIRST insert is already refused by RLS.
+    // T-0249 S2 (0089): the company's own areas.
+    TenantTable {
+        name: "public.areas",
+        insert: with_params!(
+            "INSERT INTO areas (tenant_id, code, name_ar, name_en, country) \
+             SELECT tenant_id, 'qa_' || tag, 'منطقة', marker, 'SAU' FROM p"
+        ),
+    },
     // T-0249 S1 (0086): the company's own business units and grades.
     TenantTable {
         name: "public.business_units",
@@ -1523,6 +1531,8 @@ pub enum FkTarget {
     /// T-0249 S1: a business unit and a grade of B.
     BusinessUnit,
     Grade,
+    /// T-0249 S2: an area of B.
+    Area,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2532,6 +2542,19 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO employment_changes (tenant_id, employee_id, effective_date, reason, fields, grade_id, \
                     requested_by_membership_id) SELECT $2, e.id, DATE '2027-01-01', 'probe', '{GRADE}', $1::uuid, $3 \
                     FROM employees e WHERE e.tenant_id = $2 LIMIT 1",
+    },
+    // T-0249 S2 (0089): an area's manager; a work location's area.
+    FkProbe {
+        constraint: "public.areas.areas_manager_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO areas (tenant_id, name_ar, name_en, country, manager_employee_id) \
+                    VALUES ($2, 'منطقة', 'probe', 'SAU', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.work_locations.work_locations_area_fk",
+        target: FkTarget::Area,
+        statement: "UPDATE work_locations SET area_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM work_locations WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     // T-0238 (0069): the value of a company field belongs to an employee and a field of the same company.
     FkProbe {

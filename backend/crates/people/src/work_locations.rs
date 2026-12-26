@@ -7,6 +7,10 @@
 //! with the version the person saw.
 //!
 //! A location may have a geofence for self check-in / check-out (T-0242, [`crate::fences`]).
+//!
+//! A location may belong to one of the company's areas (T-0249 S2, [`crate::areas`]) and may
+//! have its own time zone (IANA id; none = the company's): attendance reads the day borders and
+//! shift times of the people who work there in it ([`time_zones`]).
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
@@ -15,7 +19,10 @@ use serde::{Deserialize, Serialize};
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::common::{Check, db_text, field_error, is_code, query_failed, trimmed, write_failed};
+use crate::areas;
+use crate::common::{
+    Check, db_text, field_error, is_code, present, query_failed, trimmed, write_failed,
+};
 use crate::fences::{self, WorkLocationFence};
 use crate::heads::{self, Headed, OrgUnitHead};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
@@ -24,7 +31,7 @@ pub const WORK_LOCATION_CREATE: Action = Action::new("people.work_location.creat
 pub const WORK_LOCATION_UPDATE: Action = Action::new("people.work_location.update");
 pub const WORK_LOCATION_SET_HEAD: Action = Action::new("people.work_location.set_head");
 /// Constraint-name fragment → API field.
-const FIELDS: &[(&str, &str)] = &[("code", "code")];
+const FIELDS: &[(&str, &str)] = &[("code", "code"), ("area", "area_id")];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -54,6 +61,28 @@ pub struct WorkLocationInput {
     pub city: Option<String>,
     /// ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation.
     pub status: WorkLocationStatus,
+    /// One of the company's areas (switched on when it is set or changed); null = none. Left out =
+    /// unchanged (none on creation), so that older clients keep the area (T-0249 S2).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<Uuid>))]
+    #[serde(default, deserialize_with = "present")]
+    pub area_id: Option<Option<Uuid>>,
+    /// IANA time zone id (for example `Asia/Dubai`); null = the company's. Left out = unchanged
+    /// (the company's on creation). Attendance day borders of the people who work there use it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, example = "Asia/Dubai"))]
+    #[serde(default, deserialize_with = "present")]
+    pub time_zone: Option<Option<String>>,
+}
+
+/// The area of a work location, as its list shows it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct WorkLocationArea {
+    pub id: Uuid,
+    pub name_ar: String,
+    pub name_en: String,
+    /// ISO 3166-1 alpha-3.
+    pub country: String,
+    pub active: bool,
 }
 
 /// A place of work of the company.
@@ -81,6 +110,13 @@ pub struct WorkLocation {
     /// Always sent (not required in the contract, see `head`).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub fence: Option<WorkLocationFence>,
+    /// The area of the location (T-0249 S2); null = none. Always sent (not required in the
+    /// contract, see `head`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub area: Option<WorkLocationArea>,
+    /// IANA time zone of the location; null = the company's. Always sent (see `area`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub time_zone: Option<String>,
 }
 
 /// Set (or with a null `employee_id`, clear) the manager of a work location.
@@ -128,15 +164,19 @@ pub async fn create(
         check.fail("status", "INVALID_VALUE");
         check.finish()?;
     }
+    let area_id = input.area_id.flatten();
+    areas::check_area(&mut tx, None, area_id).await?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO work_locations (tenant_id, code, name_ar, name_en, city) \
-         VALUES ($1, $2, $3, $4, $5) RETURNING id",
+        "INSERT INTO work_locations (tenant_id, code, name_ar, name_en, city, area_id, time_zone) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(&input.code)
     .bind(&input.name_ar)
     .bind(&input.name_en)
     .bind(&input.city)
+    .bind(area_id)
+    .bind(input.time_zone.clone().flatten())
     .fetch_one(&mut *tx)
     .await
     .map_err(write_failed("create work location", FIELDS))?;
@@ -158,9 +198,15 @@ pub async fn update(
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
     let before = find(&mut tx, id).await?;
+    let before_area = before.area.as_ref().map(|area| area.id);
+    let area_id = input.area_id.unwrap_or(before_area);
+    let time_zone = input.time_zone.unwrap_or_else(|| before.time_zone.clone());
+    areas::check_area(&mut tx, before_area, area_id).await?;
     sqlx::query(
-        "UPDATE work_locations SET code = $3, name_ar = $4, name_en = $5, city = $6, status = $7, \
-           version = CASE WHEN (code, name_ar, name_en, city, status) IS DISTINCT FROM ($3, $4, $5, $6, $7) \
+        "UPDATE work_locations SET code = $3, name_ar = $4, name_en = $5, city = $6, status = $7, area_id = $8, \
+           time_zone = $9, \
+           version = CASE WHEN (code, name_ar, name_en, city, status, area_id, time_zone) \
+                               IS DISTINCT FROM ($3, $4, $5, $6, $7, $8, $9) \
                           THEN version + 1 ELSE version END \
          WHERE tenant_id = $1 AND id = $2",
     )
@@ -171,6 +217,8 @@ pub async fn update(
     .bind(&input.name_en)
     .bind(&input.city)
     .bind(input.status.db_value())
+    .bind(area_id)
+    .bind(time_zone)
     .execute(&mut *tx)
     .await
     .map_err(write_failed("update work location", FIELDS))?;
@@ -274,9 +322,48 @@ fn validate(input: &WorkLocationInput) -> Result<WorkLocationInput, AppError> {
         name_en: check.text("name_en", &input.name_en, 200),
         city: check.opt_text("city", &input.city, 100),
         status: input.status,
+        area_id: input.area_id,
+        time_zone: input.time_zone.as_ref().map(|zone| {
+            zone.as_deref()
+                .map(|zone| check.format("time_zone", zone, trimmed, is_time_zone))
+        }),
     };
     check.finish()?;
     Ok(validated)
+}
+
+/// An IANA time zone id that the bundled zone database knows (`jiff`, the same database as the
+/// company clock of the tasks), at most 64 characters (the column's CHECK).
+fn is_time_zone(value: &str) -> bool {
+    value.len() <= 64
+        && value
+            .bytes()
+            .next()
+            .is_some_and(|b| b.is_ascii_alphabetic())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'+' | b'/' | b'-'))
+        && jiff::tz::TimeZone::get(value).is_ok()
+}
+
+/// The own time zone of the work location of each of `employees` that has one (T-0249 S2), for
+/// attendance: an employee left out works at no location or at one without its own zone (the
+/// company's). Inside the caller's transaction; no permission check (the caller checks its own).
+pub async fn time_zones(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<std::collections::HashMap<Uuid, String>, AppError> {
+    let rows: Vec<(Uuid, String)> = sqlx::query_as(
+        "SELECT e.id, l.time_zone FROM employees e \
+         JOIN work_locations l ON l.tenant_id = e.tenant_id AND l.id = e.work_location_id \
+         WHERE e.tenant_id = $1 AND e.id = ANY ($2) AND l.time_zone IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read work location time zones"))?;
+    Ok(rows.into_iter().collect())
 }
 
 pub(crate) async fn find(tx: &mut TenantTx, id: Uuid) -> Result<WorkLocation, AppError> {
@@ -291,8 +378,11 @@ async fn read(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Vec<WorkLocation>, 
         "SELECT l.id, l.code, l.name_ar, l.name_en, l.city, l.status, l.version, l.fence_radius_m, \
            (l.latitude * 1000000)::int AS latitude_e6, (l.longitude * 1000000)::int AS longitude_e6, \
            (SELECT count(*) FROM employees e WHERE e.tenant_id = l.tenant_id \
-              AND e.work_location_id = l.id AND e.status = 'ACTIVE') AS active_employee_count \
-         FROM work_locations l WHERE l.tenant_id = $1 AND ($2::uuid IS NULL OR l.id = $2) \
+              AND e.work_location_id = l.id AND e.status = 'ACTIVE') AS active_employee_count, \
+           l.time_zone, a.id AS area_id, a.name_ar AS area_name_ar, a.name_en AS area_name_en, \
+           a.country AS area_country, a.active AS area_active \
+         FROM work_locations l LEFT JOIN areas a ON a.tenant_id = l.tenant_id AND a.id = l.area_id \
+         WHERE l.tenant_id = $1 AND ($2::uuid IS NULL OR l.id = $2) \
          ORDER BY l.status, l.name_ar, l.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -315,6 +405,18 @@ async fn read(tx: &mut TenantTx, id: Option<Uuid>) -> Result<Vec<WorkLocation>, 
 
 fn to_location(row: &sqlx::postgres::PgRow) -> Result<WorkLocation, sqlx::Error> {
     let status: String = row.try_get("status")?;
+    let area_id: Option<Uuid> = row.try_get("area_id")?;
+    let area = area_id
+        .map(|id| -> Result<WorkLocationArea, sqlx::Error> {
+            Ok(WorkLocationArea {
+                id,
+                name_ar: row.try_get("area_name_ar")?,
+                name_en: row.try_get("area_name_en")?,
+                country: row.try_get("area_country")?,
+                active: row.try_get("area_active")?,
+            })
+        })
+        .transpose()?;
     Ok(WorkLocation {
         id: row.try_get("id")?,
         code: row.try_get("code")?,
@@ -326,6 +428,8 @@ fn to_location(row: &sqlx::postgres::PgRow) -> Result<WorkLocation, sqlx::Error>
         head: None,
         version: row.try_get("version")?,
         fence: fences::fence_of(row)?,
+        area,
+        time_zone: row.try_get("time_zone")?,
     })
 }
 
@@ -336,6 +440,8 @@ fn snapshot(location: &WorkLocation) -> serde_json::Value {
         "name_en": location.name_en,
         "city": location.city,
         "status": location.status,
+        "area_id": location.area.as_ref().map(|area| area.id),
+        "time_zone": location.time_zone,
     })
 }
 

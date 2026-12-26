@@ -12,6 +12,7 @@
 //! ADR-0013). A process without a keyring can still serve everything that does not touch them;
 //! a request that needs one answers 500 and logs `field encryption is not configured`.
 
+pub mod areas;
 pub mod business_units;
 pub mod chart;
 mod common;

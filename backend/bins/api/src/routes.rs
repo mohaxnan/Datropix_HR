@@ -332,6 +332,15 @@ fn people_field_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppStat
             people_catalogues::update_grade,
             people_catalogues::delete_grade
         ))
+        // T-0249 S2: the company's areas above its work locations.
+        .routes(routes!(
+            people_catalogues::list_areas,
+            people_catalogues::create_area
+        ))
+        .routes(routes!(
+            people_catalogues::update_area,
+            people_catalogues::delete_area
+        ))
 }
 
 fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

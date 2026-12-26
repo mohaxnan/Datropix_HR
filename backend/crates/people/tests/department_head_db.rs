@@ -1012,6 +1012,8 @@ async fn branch(w: &World, name: &str) -> WorkLocation {
             name_en: name.into(),
             city: None,
             status: WorkLocationStatus::Active,
+            area_id: None,
+            time_zone: None,
         },
     )
     .await
@@ -1266,6 +1268,8 @@ async fn a_branch_manager_is_set_with_the_version_read_and_stays_inside_the_comp
             name_en: "Jeddah 2".into(),
             city: None,
             status: WorkLocationStatus::Active,
+            area_id: None,
+            time_zone: None,
         },
     )
     .await

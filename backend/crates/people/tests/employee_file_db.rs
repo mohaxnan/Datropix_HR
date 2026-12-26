@@ -223,6 +223,8 @@ fn location(code: &str) -> WorkLocationInput {
         name_en: "Synthetic branch".to_owned(),
         city: Some("Jeddah".to_owned()),
         status: WorkLocationStatus::Active,
+        area_id: None,
+        time_zone: None,
     }
 }
 

@@ -188,6 +188,7 @@ columns! {
     WorkLocation = "WORK_LOCATION", "مكان العمل", 24.0, List;
     BusinessUnit = "BUSINESS_UNIT", "وحدة العمل", 24.0, List;
     Grade = "GRADE", "الدرجة", 16.0, List;
+    Area = "AREA", "المنطقة", 20.0, List;
     Nationality = "NATIONALITY", "الجنسية", 10.0, List;
     Gender = "GENDER", "الجنس", 10.0, List;
     HireDate = "HIRE_DATE", "تاريخ المباشرة", 14.0, List;
@@ -257,6 +258,7 @@ impl EmployeeColumn {
             EmployeeColumn::WorkLocation => text(&person.work_location_name_ar),
             EmployeeColumn::BusinessUnit => text(&person.business_unit_name_ar),
             EmployeeColumn::Grade => text(&person.grade_name_ar),
+            EmployeeColumn::Area => text(&person.area_name_ar),
             EmployeeColumn::Nationality => word(&person.nationality),
             EmployeeColumn::Gender => word(match person.gender {
                 Gender::Male => "ذكر",
@@ -319,6 +321,7 @@ impl EmployeeColumn {
             | EmployeeColumn::WorkLocation
             | EmployeeColumn::BusinessUnit
             | EmployeeColumn::Grade
+            | EmployeeColumn::Area
             | EmployeeColumn::Nationality
             | EmployeeColumn::Gender
             | EmployeeColumn::ContractType
@@ -485,6 +488,9 @@ pub struct EmployeeListParams {
     /// T-0249.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grade_id: Option<Uuid>,
+    /// T-0249 S2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub area_id: Option<Uuid>,
 }
 
 impl EmployeeListParams {
@@ -521,6 +527,7 @@ impl EmployeeListParams {
             sort: None,
             business_unit_id: self.business_unit_id,
             grade_id: self.grade_id,
+            area_id: self.area_id,
         })
     }
 }

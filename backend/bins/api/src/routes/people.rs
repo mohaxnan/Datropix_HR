@@ -126,13 +126,15 @@ pub struct EmployeeQuery {
     pub business_unit_id: Option<Uuid>,
     /// Only employees of this grade (T-0249).
     pub grade_id: Option<Uuid>,
+    /// Only employees whose work location is in this area (T-0249 S2).
+    pub area_id: Option<Uuid>,
     /// Column codes to fill beyond the list (comma-separated): MOBILE, PERSONAL_EMAIL, BIRTH_DATE need
     /// `people.personal.read`; ID_NUMBER, PASSPORT_NUMBER, LEAVING_REASON need `people.employee.read`
     /// for the whole company (403 otherwise). A page that shows them is audited. Other codes are
     /// accepted and always filled.
     pub columns: Option<String>,
     /// Order by this column code (T-0239): EMPLOYEE_CODE (default), NAME_AR, NAME_EN, STATUS,
-    /// ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, BUSINESS_UNIT, GRADE (the company's ladder),
+    /// ORG_UNIT, POSITION, MANAGER, WORK_LOCATION, BUSINESS_UNIT, GRADE (the company's ladder), AREA,
     /// NATIONALITY, GENDER, CONTRACT_TYPE, WORK_EMAIL,
     /// HIRE_DATE, END_DATE, CONTRACT_END, PROBATION_END, ID_EXPIRY, PASSPORT_EXPIRY (400 `sort`
     /// INVALID_VALUE otherwise). Empty values last; ties by employee code. A cursor belongs to its
@@ -176,6 +178,7 @@ impl EmployeeQuery {
             custom_columns: self.custom_columns,
             business_unit_id: self.business_unit_id,
             grade_id: self.grade_id,
+            area_id: self.area_id,
         };
         let mut filter = params.into_filter(self.columns.as_deref())?;
         filter.sort = EmployeeSort::parse(

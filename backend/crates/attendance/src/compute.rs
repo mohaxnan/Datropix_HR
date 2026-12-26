@@ -52,11 +52,33 @@ pub fn saudi() -> FixedOffset {
 
 /// The instant of a local Saudi date and time.
 pub fn local_instant(date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
+    local_instant_at(saudi(), date, time)
+}
+
+/// The instant of a local date and time at `offset` (the day's offset of a work location's time
+/// zone, T-0249 S2; [`saudi`] for everybody else).
+pub fn local_instant_at(offset: FixedOffset, date: NaiveDate, time: NaiveTime) -> DateTime<Utc> {
     let local = date.and_time(time);
-    match saudi().from_local_datetime(&local).single() {
+    match offset.from_local_datetime(&local).single() {
         Some(instant) => instant.with_timezone(&Utc),
         None => Utc.from_utc_datetime(&local),
     }
+}
+
+/// The UTC offset of `zone` on `date`, read at local noon: one offset for the whole day, so that a
+/// day that changes its clock (daylight saving) keeps one border at each end (T-0249 S2).
+pub fn zone_offset(zone: &jiff::tz::TimeZone, date: NaiveDate) -> FixedOffset {
+    let noon = i16::try_from(date.year()).ok().and_then(|year| {
+        let month = i8::try_from(date.month()).ok()?;
+        let day = i8::try_from(date.day()).ok()?;
+        jiff::civil::Date::new(year, month, day)
+            .ok()?
+            .at(12, 0, 0, 0)
+            .to_zoned(zone.clone())
+            .ok()
+    });
+    noon.and_then(|zoned| FixedOffset::east_opt(zoned.offset().seconds()))
+        .unwrap_or_else(saudi)
 }
 
 /// The Saudi civil date of an instant.
@@ -240,15 +262,24 @@ impl PeriodRule {
         self.end <= self.start
     }
 
-    /// Start and end of the period on `date`.
+    /// Start and end of the period on `date`, Saudi time.
     pub fn bounds(&self, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
-        let start = local_instant(date, self.start);
+        self.bounds_at(date, saudi())
+    }
+
+    /// Start and end of the period on `date`, its times read at `offset`.
+    pub fn bounds_at(
+        &self,
+        date: NaiveDate,
+        offset: FixedOffset,
+    ) -> (DateTime<Utc>, DateTime<Utc>) {
+        let start = local_instant_at(offset, date, self.start);
         let end_date = if self.ends_next_day() {
             date.succ_opt().unwrap_or(date)
         } else {
             date
         };
-        (start, local_instant(end_date, self.end))
+        (start, local_instant_at(offset, end_date, self.end))
     }
 
     /// Length minus the unpaid break.
@@ -393,6 +424,7 @@ impl ShiftRule {
             reference: self.reference_periods(),
             tolerance: self.tolerance,
             overtime: self.overtime,
+            offset: saudi(),
         }
     }
 
@@ -413,7 +445,7 @@ impl ShiftRule {
     pub fn bounds(&self, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
         let plan = self.plan(date, false);
         plan.bounds(date).unwrap_or_else(|| {
-            let start = local_instant(date, NaiveTime::MIN);
+            let start = local_instant_at(plan.offset, date, NaiveTime::MIN);
             (start, start + Duration::days(1))
         })
     }
@@ -436,6 +468,9 @@ pub struct DayPlan {
     pub reference: Vec<PeriodRule>,
     pub tolerance: Tolerance,
     pub overtime: OvertimeRule,
+    /// The UTC offset the plan's local times are read at: Saudi time, or the day's offset of the
+    /// employee's work location time zone (T-0249 S2, [`DayPlan::at_offset`]).
+    pub offset: FixedOffset,
 }
 
 impl DayPlan {
@@ -447,7 +482,13 @@ impl DayPlan {
             reference: Vec::new(),
             tolerance: Tolerance::legacy(0),
             overtime: OvertimeRule::default(),
+            offset: saudi(),
         }
+    }
+
+    /// The same plan with its local times read at `offset`.
+    pub fn at_offset(self, offset: FixedOffset) -> Self {
+        DayPlan { offset, ..self }
     }
 
     /// Scheduled start and end of `date`; none for an OPEN pattern.
@@ -459,8 +500,11 @@ impl DayPlan {
                 } else {
                     periods
                 };
-                let first = periods.first()?.bounds(date).0;
-                let last = periods.iter().map(|p| p.bounds(date).1).max()?;
+                let first = periods.first()?.bounds_at(date, self.offset).0;
+                let last = periods
+                    .iter()
+                    .map(|p| p.bounds_at(date, self.offset).1)
+                    .max()?;
                 Some((first, last))
             }
             PlanKind::Open(_) => None,
@@ -477,15 +521,27 @@ impl DayPlan {
     }
 }
 
-/// The punch window of `date` (start inclusive, end exclusive).
+/// The punch window of `date` (start inclusive, end exclusive), Saudi time without a plan.
 pub fn day_window(plan: Option<&DayPlan>, date: NaiveDate) -> (DateTime<Utc>, DateTime<Utc>) {
-    let midnight = local_instant(date, NaiveTime::MIN);
+    day_window_at(plan, date, plan.map_or_else(saudi, |plan| plan.offset))
+}
+
+/// The punch window of `date`: the calendar day at `offset` without a plan, else the plan's window
+/// read at the plan's own offset (T-0249 S2: the caller gives both the same one).
+pub fn day_window_at(
+    plan: Option<&DayPlan>,
+    date: NaiveDate,
+    offset: FixedOffset,
+) -> (DateTime<Utc>, DateTime<Utc>) {
     let Some(plan) = plan else {
+        let midnight = local_instant_at(offset, date, NaiveTime::MIN);
         return (midnight, midnight + Duration::days(1));
     };
+    let midnight = local_instant_at(plan.offset, date, NaiveTime::MIN);
     match &plan.kind {
         PlanKind::Open(open) => {
-            let start = local_instant(date, open.earliest.unwrap_or(NaiveTime::MIN));
+            let start =
+                local_instant_at(plan.offset, date, open.earliest.unwrap_or(NaiveTime::MIN));
             (start, start + Duration::days(1))
         }
         PlanKind::Fixed(periods) if periods.is_empty() && plan.reference.is_empty() => {
@@ -745,7 +801,7 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
             (PlanKind::Fixed(periods), OvertimeMode::AfterEnd) => periods
                 .last()
                 .and_then(|last| {
-                    let end = last.bounds(facts.date).1;
+                    let end = last.bounds_at(facts.date, plan.offset).1;
                     result.check_out.map(|out| (out - end).num_minutes().max(0))
                 })
                 .unwrap_or(0),
@@ -816,7 +872,10 @@ fn fixed_day(
 ) -> DayResult {
     let date = facts.date;
     let tolerance = plan.tolerance;
-    let bounds: Vec<_> = periods.iter().map(|p| p.bounds(date)).collect();
+    let bounds: Vec<_> = periods
+        .iter()
+        .map(|p| p.bounds_at(date, plan.offset))
+        .collect();
     // Split points: the middle of each gap between consecutive periods.
     let splits: Vec<DateTime<Utc>> = bounds
         .windows(2)
@@ -1653,5 +1712,64 @@ mod tests {
         let d = sunday();
         assert_eq!(rule.plan(d, false).target_minutes(), 540);
         assert_eq!(rule.plan(d, true).target_minutes(), 360);
+    }
+
+    /// T-0249 S2: a work location in another time zone shifts the day border and the shift times;
+    /// without one nothing moves.
+    #[test]
+    fn a_location_zone_moves_the_day_border_and_the_shift() {
+        let zone = |name: &str| jiff::tz::TimeZone::get(name).unwrap();
+        let d = sunday();
+        let utc = |h: u32, m: u32| Utc.from_utc_datetime(&d.and_time(time(h, m)));
+        let dubai = zone_offset(&zone("Asia/Dubai"), d);
+        assert_eq!(dubai.local_minus_utc(), 4 * 3600);
+        assert_eq!(zone_offset(&zone("Asia/Riyadh"), d), saudi());
+        // Europe/London: UTC+1 in summer, UTC+0 after the clocks go back (25 Oct 2026).
+        let london = zone("Europe/London");
+        let july = NaiveDate::from_ymd_opt(2026, 7, 1).unwrap();
+        assert_eq!(zone_offset(&london, july).local_minus_utc(), 3600);
+        assert_eq!(zone_offset(&london, d).local_minus_utc(), 0);
+
+        // Without a plan: the calendar day at its own midnight.
+        let (from, to) = day_window_at(None, d, dubai);
+        let previous = d.pred_opt().unwrap();
+        assert_eq!(from, Utc.from_utc_datetime(&previous.and_time(time(20, 0))));
+        assert_eq!(to - from, Duration::days(1));
+        assert_eq!(day_window_at(None, d, saudi()), day_window(None, d));
+        // 20:30 UTC is 23:30 in Riyadh (still Sunday) but 00:30 Monday in Dubai.
+        let late_evening = utc(20, 30);
+        assert!(late_evening < day_window(None, d).1);
+        assert!(late_evening >= to);
+
+        // The 08:00 shift (15 minutes' grace) starts at 04:00 UTC in Dubai, 05:00 UTC in Riyadh.
+        let shift = day_shift();
+        let local = shift.plan(d, false);
+        let away = shift.plan(d, false).at_offset(dubai);
+        assert_eq!(local.bounds(d).map(|b| b.0), Some(utc(5, 0)));
+        assert_eq!(away.bounds(d).map(|b| b.0), Some(utc(4, 0)));
+        let punches = [
+            Punch {
+                at: utc(4, 20),
+                direction: PunchDirection::In,
+            },
+            Punch {
+                at: utc(13, 0),
+                direction: PunchDirection::Out,
+            },
+        ];
+        let judged = |plan: &DayPlan| {
+            let (w0, w1) = day_window_at(Some(plan), d, plan.offset);
+            let inside: Vec<Punch> = punches
+                .iter()
+                .filter(|p| p.at >= w0 && p.at < w1)
+                .copied()
+                .collect();
+            compute_day(&facts(plan, &inside))
+        };
+        // Dubai: in 08:20 (late 20), out 17:00. Riyadh: in 07:20, out 16:00 (early 60).
+        let there = judged(&away);
+        assert_eq!((there.late_minutes, there.early_leave_minutes), (20, 0));
+        let here = judged(&local);
+        assert_eq!((here.late_minutes, here.early_leave_minutes), (0, 60));
     }
 }

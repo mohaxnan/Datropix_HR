@@ -2318,6 +2318,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: area_id
+          in: query
+          description: Only employees whose work location is in this area (T-0249 S2).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: nationality
           in: query
           description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
@@ -2610,6 +2617,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: area_id
+          in: query
+          description: Only employees whose work location is in this area (T-0249 S2).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: nationality
           in: query
           description: Only employees of this nationality (ISO 3166-1 alpha-3, e.g. `SAU`).
@@ -2872,6 +2886,13 @@ paths:
         - name: grade_id
           in: query
           description: Only employees of this grade (T-0249).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: area_id
+          in: query
+          description: Only employees whose work location is in this area (T-0249 S2).
           required: false
           schema:
             type: string
@@ -5541,6 +5562,99 @@ paths:
       responses:
         "204":
           description: "Deleted. 409 `id` IN_USE while an employee or an employment change names it: switch it off instead. Audited."
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- organization catalogues (T-0249 S2): areas above the work locations ---
+  /v1/people/areas:
+    get:
+      tags:
+        - people
+      operationId: listAreas
+      responses:
+        "200":
+          description: "Every area, switched-on ones first. Needs people.employee.read at any scope: the area manager is shown and the employees are counted only within the reader's reach (`limited`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AreaList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - people
+      operationId: createArea
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AreaInput"
+        required: true
+      responses:
+        "201":
+          description: "The created area. Needs people.employee.write for the whole company; 400 `country` INVALID_VALUE (not a known ISO 3166-1 alpha-3 code); 409 `code` DUPLICATE; 400 `manager_employee_id` INVALID_REFERENCE / INACTIVE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Area"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/areas/{area_id}:
+    put:
+      tags:
+        - people
+      operationId: updateArea
+      parameters:
+        - name: area_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AreaInput"
+        required: true
+      responses:
+        "200":
+          description: "The updated area (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Area"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags:
+        - people
+      operationId: deleteArea
+      parameters:
+        - name: area_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: "Deleted. 409 `id` IN_USE while a work location (also an archived one) is in the area: switch it off instead. Audited."
         default:
           description: Any error, in the standard error format.
           content:
@@ -18189,6 +18303,12 @@ components:
             - "null"
           format: uuid
           description: "T-0249: employees of this grade."
+        area_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249 S2: employees whose work location is in this area."
         contract_end_from:
           type:
             - string
@@ -21907,6 +22027,20 @@ components:
           type:
             - string
             - "null"
+        area_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "T-0249 S2: the area of his work location. Always sent."
+        area_name_ar:
+          type:
+            - string
+            - "null"
+        area_name_en:
+          type:
+            - string
+            - "null"
         birth_date:
           oneOf:
             - $ref: "#/components/schemas/RecordedDate"
@@ -22501,6 +22635,38 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/WorkLocationFence"
           description: The geofence for self check-in / check-out (T-0242); null = none, so self-punches never match it. Always sent.
+        area:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WorkLocationArea"
+          description: The area of the location (T-0249 S2); null = none. Always sent.
+        time_zone:
+          type:
+            - string
+            - "null"
+          description: "IANA time zone of the location (T-0249 S2); null = the company's. Attendance day borders of its people use it. Always sent."
+    WorkLocationArea:
+      type: object
+      description: The area of a work location, as its list shows it (T-0249 S2).
+      required:
+        - id
+        - name_ar
+        - name_en
+        - country
+        - active
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        country:
+          type: string
+          description: ISO 3166-1 alpha-3.
+        active:
+          type: boolean
     WorkLocationFence:
       type: object
       description: The geofence of a work location (T-0242).
@@ -22588,6 +22754,22 @@ components:
         status:
           $ref: "#/components/schemas/WorkLocationStatus"
           description: ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation.
+        area_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: |-
+            One of the company's areas (switched on when it is set or changed); null = none. Left out =
+            unchanged (none on creation), so that older clients keep the area (T-0249 S2).
+        time_zone:
+          type:
+            - string
+            - "null"
+          description: |-
+            IANA time zone id (for example `Asia/Dubai`); null = the company's. Left out = unchanged
+            (the company's on creation). Attendance day borders of the people who work there use it.
+          example: Asia/Dubai
       additionalProperties: false
     WorkLocationList:
       type: object
@@ -24655,6 +24837,105 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/BusinessUnit"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: managers and counts cover only those."
+    Area:
+      type: object
+      description: An area of the company, above its work locations (T-0249 S2).
+      required:
+        - id
+        - code
+        - name_ar
+        - name_en
+        - country
+        - manager
+        - active
+        - work_location_count
+        - active_employee_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        code:
+          type:
+            - string
+            - "null"
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        country:
+          type: string
+          description: ISO 3166-1 alpha-3.
+        manager:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: The area manager; null when there is none or when the reader may not read that employee.
+        active:
+          type: boolean
+        work_location_count:
+          type: integer
+          format: int64
+          description: Work locations in the area (also archived ones).
+        active_employee_count:
+          type: integer
+          format: int64
+          description: ACTIVE employees who work in the area today, among those the reader may read.
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+    AreaInput:
+      type: object
+      description: The writable fields of an area (create and full replace).
+      required:
+        - name_ar
+        - name_en
+        - country
+        - active
+      properties:
+        code:
+          type:
+            - string
+            - "null"
+          description: 1–30 letters, digits, `_` or `-`; unique in the company.
+          pattern: ^[A-Za-z0-9_-]{1,30}$
+        name_ar:
+          type: string
+          description: 1–200 characters.
+        name_en:
+          type: string
+          description: 1–200 characters.
+        country:
+          type: string
+          description: ISO 3166-1 alpha-3 code of a known country (for example SAU, ARE), as nationality.
+          pattern: ^[A-Z]{3}$
+          example: SAU
+        manager_employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: An ACTIVE employee of the company (when set or changed); null = none.
+        active:
+          type: boolean
+          description: "false = switched off: kept on the locations that have it, not offered for new ones."
+      additionalProperties: false
+    AreaList:
+      type: object
+      description: "Every area of the company: switched-on ones first, then by Arabic name."
+      required:
+        - items
+        - limited
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/Area"
         limited:
           type: boolean
           description: "True when the reader may read only some employees: managers and counts cover only those."

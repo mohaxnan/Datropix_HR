@@ -26,6 +26,8 @@ db = { workspace = true }
 # Distance of a punch to a geofence (T-0242): `geo::{Distance, Haversine}`, no hand-written trigonometry.
 geo = { workspace = true }
 jobs = { workspace = true }
+# The time zone of a work location (T-0249 S2): its UTC offset on a day, from the bundled zone database.
+jiff = { workspace = true }
 kernel = { workspace = true }
 people = { workspace = true }
 # Legal holds, open-case port and deletion ledger of the punch position purge (T-0242 S4).
