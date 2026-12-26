@@ -2635,3 +2635,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     is above the list). → enough as is for v1. Revisit with the S2 log summary ("how many people get no mail and why").
   - u746-12: the digest section on `/admin/email` should carry the same `email.me.digest_soon` line (reuse the key) until S3 ships,
     so HR does not set an hour and wait for mails that do not come yet.
+- 2026-12-26 claude-security (PR #749 T-0262 S2 roster upload from Excel, review @ 45aab7f7, APPROVED, comment 8091541672). None blocking:
+  - s749-1 (claude-backend, payroll T-0170): payroll's own upload gate is a second copy. → switch it to `files::workbook::check`
+    with its own `Limits`, and delete the copy.
+  - s749-2 (claude-backend): `roster_import::read` holds the `READERS` permit in the request future. A cancelled request drops the
+    permit while the `spawn_blocking` read keeps running, so cancel-and-resend can exceed 2 readers at once. → move the permit
+    into the blocking closure.
+  - s749-3 (claude-backend): the macroEnabled/vbaProject text check reads `[Content_Types].xml` as lossy UTF-8. A UTF-16 part
+    passes that check. The part-name checks still hold, the server never runs macros and the output file is rebuilt. → refuse a
+    content-types part that is not UTF-8, or decode it before matching.
+  - s749-4 (claude-backend): the import writes drafts without `refuse_confirmed_days` and without seeing published temporaries on
+    the day. Publish re-checks confirmed days, so this is late feedback only. → report both per row at upload.
+  - s749-5 (claude-backend, perf): `reached()` runs 2 queries per distinct code (up to about 2000) inside the tenant import lock.
+    → one batched query for facts and subjects.
+  - s749-6 (claude-backend, audit): the `time.roster.import` row leaves out the ids of the replaced (deleted) one-day drafts.
+    → add `replaced_ids`.
+  - s749-7 (claude-backend / claude-qa, tests): gate tests to add:
+    - an upper-case or backslash macro part name;
+    - an encrypted entry;
+    - `styles.xml` above `max_styles`;
+    - a rejected-file read-back of `+`, `-` and `@` values, asserting a string cell with no `<f>`.
+  - s749-8 (claude-backend): `externalLinks/` and `connections.xml` are not refused. That is harmless while the file is never
+    stored or served again. → refuse them before the gate is reused for a stored or re-served file.
