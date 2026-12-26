@@ -198,7 +198,7 @@ describe('company email settings page (S4)', () => {
     expect(screen.getByText('احفظ التغييرات أولاً؛ رسالة التجربة تستخدم الإعدادات المحفوظة.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'حفظ الإعدادات' }));
-    expect(await screen.findByText(/أدخل كلمة المرور من جديد: تغيّر الخادم/)).toBeInTheDocument();
+    expect(await screen.findByText(/أدخل كلمة المرور من جديد: تغيّرت بيانات الاتصال/)).toBeInTheDocument();
     expect(seen.filter((line) => line === 'PUT /v1/alerts/email/settings')).toHaveLength(0);
 
     await user.type(box, MARKER_PASSWORD);
@@ -242,7 +242,7 @@ describe('company email settings page (S4)', () => {
     ]);
     const { user } = renderScreen(<EmailSettingsPage />, { client, permissions: HR, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Save settings' }));
-    expect(await screen.findByText(/Enter the password again: the server or user name changed/)).toBeInTheDocument();
+    expect(await screen.findByText(/Enter the password again: the connection details changed/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^Password/)).toBeInTheDocument();
   });
 
@@ -260,7 +260,7 @@ describe('company email settings page (S4)', () => {
     const { client, db } = mockApi(configuredEmailDb());
     const { user } = renderScreen(<EmailSettingsPage />, { client, permissions: HR });
     const approvals = await screen.findByRole('checkbox', { name: 'طلب موافقة جديد' });
-    expect(approvals).toHaveAccessibleDescription(/لا يمكن للمعتمِد إيقاف رسائل طلبات الموافقة/);
+    expect(approvals).toHaveAccessibleDescription(/لا يستطيع المعتمِد إيقافها من اختياراته/);
     expect(screen.getAllByText('إلزامي للمستلم')).toHaveLength(2);
     await user.click(screen.getByRole('checkbox', { name: 'قرب انتهاء مستند' }));
     await user.selectOptions(screen.getByLabelText('ساعة الملخص (بتوقيت السعودية)'), '9');
@@ -279,7 +279,7 @@ describe('company email settings page (S4)', () => {
     const { client, db } = mockApi(configuredEmailDb({ smtp: { ...MOCK_SMTP, transport_state: 'UNTESTED', verified_at: null } }));
     const { user } = renderScreen(<EmailSettingsPage />, { client, permissions: HR });
     await user.click(await screen.findByRole('button', { name: 'أرسل لي رسالة تجربة' }));
-    expect(await screen.findByText(/جارٍ إرسال رسالة التجربة إلى بريد تسجيل الدخول الخاص بك/)).toBeInTheDocument();
+    expect(await screen.findByText(/طُلبت رسالة التجربة، وستصل إلى البريد الذي تسجّل الدخول به/)).toBeInTheDocument();
     expect(db.tests).toBe(1);
     await user.click(screen.getByRole('button', { name: 'تحديث الحالة' }));
     expect(await screen.findByText(/وصلت رسالة التجربة إلى خادم البريد/)).toBeInTheDocument();
@@ -329,6 +329,11 @@ describe('my email choices page (S5)', () => {
     expect(screen.queryByRole('switch', { name: 'تذكير بطلب موافقة' })).toBeNull();
     expect(screen.getByRole('radio', { name: /^فوراً/ })).toBeChecked();
     expect(screen.getByRole('radio', { name: 'لغة الشركة' })).toBeChecked();
+    // Digests are not sent yet: DAILY and WEEKLY say so, INSTANT and OFF do not.
+    expect(screen.getAllByText('تبدأ رسائل الملخص بالوصول قريباً.')).toHaveLength(2);
+    expect(screen.getByRole('radio', { name: /^ملخص يومي/ })).toHaveAccessibleDescription('تبدأ رسائل الملخص بالوصول قريباً.');
+    expect(screen.getByRole('radio', { name: /^ملخص أسبوعي/ })).toHaveAccessibleDescription('تبدأ رسائل الملخص بالوصول قريباً.');
+    expect(screen.getByRole('radio', { name: /^فوراً/ })).not.toHaveAccessibleDescription();
 
     await user.click(screen.getByRole('switch', { name: 'قرب انتهاء مستند' }));
     await user.click(screen.getByRole('radio', { name: /^ملخص يومي/ }));

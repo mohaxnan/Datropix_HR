@@ -206,7 +206,7 @@
       "TASK_OVERDUE": "Overdue task",
       "DOCUMENT_EXPIRING": "Document about to expire",
       "mandatory": "Mandatory for the recipient",
-      "mandatory_hint": "Approvers cannot turn off approval mails, so that no decision is delayed."
+      "mandatory_hint": "When approval mails are on here, approvers cannot turn them off in their own choices, so that no decision is delayed."
     },
     "settings": {
       "title": "Email",
@@ -221,7 +221,7 @@
       "host_hint": "The public address of the sending server, e.g. smtp.example.com",
       "port": "Port",
       "port_recommended": "{{port}} (recommended)",
-      "port_plain": "Port {{port}}",
+      "port_plain": "{{port}}",
       "security": "Secure connection",
       "security_STARTTLS": "STARTTLS (usually with port 587)",
       "security_TLS": "Direct TLS (usually with port 465)",
@@ -234,8 +234,8 @@
       "password_change": "Change password",
       "password_keep": "Keep the saved password",
       "password_keep_hint": "Leave empty to keep the saved password. A saved password is never shown.",
-      "password_again": "You changed the server address, port, secure connection or user name, so enter the password again before you save. A saved password never moves to another server.",
-      "password_dropped": "There is no user name, so the saved password is removed when you save.",
+      "password_again": "You changed the connection details (server address, port, secure connection or user name), so enter the password again before you save. For safety, a saved password is never used with different connection details.",
+      "password_dropped": "The user name is empty, so the saved password will be removed when you save.",
       "from_address": "Sender address",
       "from_address_hint": "Your server must allow sending from this address, e.g. hr-notices@example.com",
       "from_name_ar": "Sender name in Arabic",
@@ -262,10 +262,10 @@
       "saved_untested": "Saved. The server changed, so send a test message to make sure.",
       "reset": "Undo changes",
       "test": "Send me a test message",
-      "testing": "Requesting…",
+      "testing": "Sending the request…",
       "test_save_first": "Save your changes first; the test uses the saved settings.",
       "test_need_server": "Save the mail server first, then send a test message.",
-      "test_queued": "Sending a test message to your sign-in e-mail. The result shows in the status above within a minute; press \"Refresh status\".",
+      "test_queued": "The test message is on its way to the e-mail you sign in with. In about a minute, press \"Refresh status\" to see the result.",
       "test_ok": "The test message was accepted by the mail server. Check your inbox (and junk folder).",
       "test_failed": "The test message was not sent: {{reason}}",
       "test_waiting": "The test result has not arrived yet. Try refreshing in a moment.",
@@ -276,12 +276,12 @@
       "host_required": "Enter the server address.",
       "host_invalid": "The server address is not valid. Example: smtp.example.com",
       "host_forbidden": "This address is not allowed because it points to an internal or private network. Enter the public address of your company's mail server, e.g. smtp.example.com.",
-      "host_unresolvable": "This server was not found. Check the address, or try again in a moment.",
+      "host_unresolvable": "No server was found at this address. Check the spelling, or try again in a moment.",
       "port": "Choose an allowed port: 587, 465, 25 or 2525.",
       "security": "Choose a secure connection type: STARTTLS or direct TLS.",
-      "username_required": "Enter the user name; a password needs a user name.",
+      "username_required": "A password needs a user name. Enter the user name, or clear the password.",
       "username_invalid": "The user name is not valid (longer than 254 characters or with characters that are not allowed).",
-      "password_required": "Enter the password again: the server or user name changed, and a saved password never moves to another server.",
+      "password_required": "Enter the password again: the connection details changed, and for safety a saved password is never used with different connection details.",
       "password_invalid": "The password is not valid (1 to 512 characters, no control characters).",
       "from_address": "The sender address is not valid. Example: hr-notices@example.com",
       "reply_to": "The reply-to address is not valid.",
@@ -315,7 +315,8 @@
       "saving": "Saving…",
       "saved": "E-mail choices saved.",
       "company_off": "Your company does not send notifications by e-mail now, so you get them in the app only.",
-      "company_off_title": "E-mail is not on in your company"
+      "company_off_title": "E-mail is not on in your company",
+      "digest_soon": "Summary e-mails start arriving soon."
     }
   }
 }

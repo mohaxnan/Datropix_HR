@@ -123,6 +123,8 @@ describe('resources', () => {
     'sheet:chip',
     'sheet:row.date',
     'sheet:act.for',
+    // The port number alone (T-0173 S4): the field label says «المنفذ».
+    'notifications:email.settings.port_plain',
     'sheet:bulk.title',
   ]);
 

@@ -112,6 +112,8 @@ function MyEmailForm({ prefs, onSaved }: { prefs: MyEmailPreferences; onSaved: (
         <legend className="mb-1 text-base font-semibold">{t('email.me.mode')}</legend>
         {EMAIL_MODES.map((mode) => {
           const id = `my-email-mode-${mode}`;
+          // Digests (S3) are not sent yet: the two digest choices say so (orch decision, claude-ux #746 fix 10).
+          const soonId = mode === 'DAILY' || mode === 'WEEKLY' ? `${id}-soon` : undefined;
           return (
             <div key={mode} className="flex items-start gap-3">
               <input
@@ -121,11 +123,19 @@ function MyEmailForm({ prefs, onSaved }: { prefs: MyEmailPreferences; onSaved: (
                 checked={draft.mode === mode}
                 disabled={saving}
                 onChange={() => change({ mode })}
+                aria-describedby={soonId}
                 className="mt-0.5 size-5 shrink-0 accent-primary"
               />
-              <label htmlFor={id} className="text-sm">
-                {t(`email.me.mode_${mode}`)}
-              </label>
+              <div className="flex flex-col gap-0.5">
+                <label htmlFor={id} className="text-sm">
+                  {t(`email.me.mode_${mode}`)}
+                </label>
+                {soonId ? (
+                  <p id={soonId} className="text-xs text-muted-foreground">
+                    {t('email.me.digest_soon')}
+                  </p>
+                ) : null}
+              </div>
             </div>
           );
         })}
