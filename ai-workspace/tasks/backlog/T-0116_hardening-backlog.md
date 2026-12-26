@@ -2434,3 +2434,32 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `ShiftBook::with_drafts_only(<ids being published>)`: published rows plus the drafts of this publish (on all their days,
     since that is what goes live). Every other draft stays a draft. Test:
     `roster_tools_db::drafts_outside_the_publish_are_not_judged_as_published`.
+- PR #730 (T-0262 S1 server: roster filters, grouping, day counters, conflict check before publish; no migration): review rows
+  (claude-qa, APPROVE @ 559f7817).
+  - q730-1 (claude-qa, attendance): `roster_check::conflicts_of` adds the target minutes of every work plan of the week. That
+    includes a work plan on an approved leave day, which also warns SHIFT_ON_LEAVE. `check_conflicts` reads no holidays, so a
+    work plan on a public holiday is counted too. A lawful week can get a 409, with the exception as the only way out.
+    → leave and holiday days add 0 to the weekly sum.
+  - q730-2 (claude-qa, attendance): `check_conflicts` resolves with drafts (`resolve(.., true)`) on every date of
+    `needed_range`, including the days before `from` and after `to`. Those drafts stay drafts after this publish, so the
+    check judges a schedule that does not go live. → drafts only inside the publish range and scope; published elsewhere.
+  - q730-3 (claude-qa, attendance): the older `publish_warnings` WEEKLY_OVER_48 still cuts weeks from Sunday
+    (`num_days_from_sunday`) and sums only inside the range. The new check uses `work.week_start` and whole weeks. In a company
+    whose week starts on Monday, one preview can show two different weekly results. → align on `week_of(.., week_start)` or
+    drop the old warning.
+  - q730-4 (claude-qa, attendance tests): every unit test and the DB test use a Sunday week start. → add a Monday-start case
+    (setting `work.week_start` = 1), including a week that begins before the range.
+  - q730-5 (claude-qa, attendance perf): `select_employees` runs `people::fences::employee_work_location` once per employee in
+    reach, on every roster GET, preview and publish (N+1). The counters now also read leave for the whole filter. → one batch
+    read of work locations.
+  - q730-6 (claude-qa, attendance tests): no DB test shows that rest and overlap use the person's own zone (for example a
+    west-zone employee whose rest is 12 h in local time). → one case with a non-Riyadh location.
+  - q730-7 (claude-qa, attendance/security): anyone with `time.roster.publish` may set `accept_legal_conflicts`. Nothing
+    separates the right to override an Art. 98 block. `legal_exception_reason` is free text stored in the audit, with only a
+    doc note that it must hold no personal data. → consider a separate action (for example
+    `time.roster.publish_legal_exception`) and a short UI hint; claude-security to decide.
+  - q730-8 (claude-qa → claude-research): the 36 h Ramadan limit applies only when all 7 days of the week are Ramadan days
+    (assumption 3). The first and last Ramadan weeks keep 48 h. → confirm the rule for a partly-Ramadan week (pro rata or not).
+  - q730-9 (claude-research, labour law): is there a Saudi legal minimum rest between two shifts (daily rest)? Today
+    `SHORT_DAILY_REST` warns below 12 h, based on Art. 101 (R-WH-05), and never blocks (orch decision (c), T-0262). → cite the
+    article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
