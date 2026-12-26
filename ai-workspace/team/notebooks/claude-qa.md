@@ -1620,3 +1620,10 @@
   versions and the host/port are unchanged. q727-1..9 go to T-0116 (q727-1: the render matrix does not prove each kind ×
   language has its own text; lenient undefined plus a template fallback "New notification"). Lesson: a CANCELLED rust job is
   not a red test. Read the log to the last `Doc-tests` and the steps after Test, and name what did not run.
+- 2026-12-26 PR #736 (T-0254 S4 server: holidays as scoped ranges, PROPOSED seeds, `holidays_of`, recount of PENDING, 0093) @
+  9cd92165: one round **APPROVE** (comment 8090270934), not merged. Evidence came from verification run 51926258703 (merge
+  5952018a = #727 ed13daee + 5e5b3a53; the head adds only card lines): `holiday_ranges_db` 4/4 ok and the leave_db calendar
+  test ok. q736-1..10 and q-S4-1..4 → T-0116 (q736-1: a recount that RAISES the days skips the balance / R10 check, then the
+  approval overdraws; q736-7: PUT is a full replacement, so a one-day "confirm" body shrinks a 4-day Eid). Records branch
+  records/qa-pr736. Lesson: when a background step rewrites a figure that a submit-time check guarded (here PENDING `days`),
+  ask whether the check runs again on the new figure, and which direction (up or down) can break it.
