@@ -904,7 +904,7 @@ pub async fn set_end_terms(
     .bind(input.renewal_clause_months)
     .execute(&mut *tx)
     .await
-    .map_err(write_failed("set contract end terms", &[]))?;
+    .map_err(write_failed("store contract end terms", &[]))?;
     contracts::record(
         &mut tx,
         ctx,
@@ -1247,23 +1247,26 @@ async fn pauses_of(
 /// recorded on it.
 type StoredTerms = (ContractEndTerms, NaiveDate, Option<NaiveDate>, bool);
 
+const TERMS_FOR_UPDATE: &str = "SELECT c.probation_periods, c.renewal_clause_months, c.start_date, c.probation_end_date, \
+        EXISTS (SELECT 1 FROM contract_reviews r WHERE r.tenant_id = c.tenant_id AND r.contract_id = c.id \
+                AND r.subject = 'PROBATION_END' AND r.decision IS NOT NULL) AS decided \
+     FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.id = $3 FOR UPDATE";
+const TERMS: &str = "SELECT c.probation_periods, c.renewal_clause_months, c.start_date, c.probation_end_date, \
+        false AS decided \
+     FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.id = $3";
+
 async fn load_terms(
     tx: &mut TenantTx,
     employee_id: Uuid,
     contract_id: Uuid,
     for_update: bool,
 ) -> Result<Option<StoredTerms>, AppError> {
-    let sql = if for_update {
-        "SELECT c.probation_periods, c.renewal_clause_months, c.start_date, c.probation_end_date, \
-                EXISTS (SELECT 1 FROM contract_reviews r WHERE r.tenant_id = c.tenant_id AND r.contract_id = c.id \
-                        AND r.subject = 'PROBATION_END' AND r.decision IS NOT NULL) AS decided \
-         FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.id = $3 FOR UPDATE"
+    let query = if for_update {
+        sqlx::query(TERMS_FOR_UPDATE)
     } else {
-        "SELECT c.probation_periods, c.renewal_clause_months, c.start_date, c.probation_end_date, \
-                false AS decided \
-         FROM contracts c WHERE c.tenant_id = $1 AND c.employee_id = $2 AND c.id = $3"
+        sqlx::query(TERMS)
     };
-    let row = sqlx::query(sql)
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee_id)
         .bind(contract_id)
