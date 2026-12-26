@@ -1179,6 +1179,12 @@
   the fields. A port between two layer-3 crates goes in the crate that is depended ON (time), the impl in the
   dependent one (leave). Scratchpad `merge-contract.mjs` (session scratchpad) splices new paths before
   `components:` and new schemas at EOF from the `dump-openapi` JSON.
+- 2026-12-26 T-0173 S3 (PR #766, no migration): a period job that must be "once per period" and survive missed runs =
+  a short fixed beat (every 15 min) + "last period time <= now" computed in the company zone (jiff) + "no row created
+  after that time" as the idempotence check; the content cut is "created before the period time", so the late
+  notices fall into the next period. Rows whose `created_at` is DB-set cannot be faked in tests: backdate the INPUT
+  rows (notifications) through `db::testing::owner_tenant_tx` and keep the run's `now` real; for the next period pass
+  `now + 1 day`. Changing a schema doc comment changes the contract: leave it and note it when the yaml is not locked.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
