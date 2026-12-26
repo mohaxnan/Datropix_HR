@@ -109,6 +109,9 @@ const OvertimeRequestsPage = lazy(() =>
 );
 const PunchesPage = lazy(() => import('@/modules/time/PunchesPage').then((module) => ({ default: module.PunchesPage })));
 const SheetPage = lazy(() => import('@/modules/time/sheet/SheetPage').then((module) => ({ default: module.SheetPage })));
+const IssuesBoardPage = lazy(() =>
+  import('@/modules/time/sheet/board/IssuesBoardPage').then((module) => ({ default: module.IssuesBoardPage })),
+);
 const PatternsPage = lazy(() => import('@/modules/time/PatternsPage').then((module) => ({ default: module.PatternsPage })));
 const PatternEditorRoutePage = lazy(() =>
   import('@/modules/time/PatternEditorPage').then((module) => ({ default: module.PatternEditorRoutePage })),
@@ -294,6 +297,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/time/short-absences': ShortAbsencesPage,
   '/time/overtime-requests': OvertimeRequestsPage,
   '/time/sheet': SheetPage,
+  '/time/issues': IssuesBoardPage,
   '/time/summary': SummaryAlias,
   '/time/roster': RosterPage,
   '/admin/time': PatternsPage,

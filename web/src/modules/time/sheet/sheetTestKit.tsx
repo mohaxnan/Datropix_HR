@@ -6,6 +6,7 @@ import { createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { MOCK_LEGAL_ENTITIES, createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
+import { createSheetBoardHandlers } from '@/mocks/sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from '@/mocks/sheetHandlers';
 import { createTimeDb, createTimeHandlers, notChecked } from '@/mocks/timeHandlers';
 import { SessionProvider } from '@/modules/auth/session';
@@ -81,6 +82,7 @@ export function setUp({ count = 5, punches = true, owner = false, extra = [] }: 
     ...extra,
     http.get('*/v1/auth/session', () => HttpResponse.json(testSession())),
     ...createSheetHandlers(sheet),
+    ...createSheetBoardHandlers(sheet),
     ...createPeopleHandlers(people),
     ...createTimeHandlers(time),
     ...createLeaveHandlers(createLeaveDb({ employees: people.employees })),

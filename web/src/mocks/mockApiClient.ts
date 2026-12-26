@@ -36,6 +36,7 @@ import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
 import { createAttendanceMock } from './runAttendanceMock';
 import { createSettingsHandlers } from './settingsHandlers';
 import { createSickReviewHandlers } from './sickReviewMock';
+import { createSheetBoardHandlers } from './sheetBoardHandlers';
 import { createSheetDb, createSheetHandlers } from './sheetHandlers';
 import { createTaskRulesDb, createTaskRulesHandlers } from './taskRulesMock';
 import { linkTaskRules } from './taskRunsMock';
@@ -160,6 +161,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),
     ...createTimeHandlers(time),
     ...createSheetHandlers(sheet),
+    ...createSheetBoardHandlers(sheet),
     ...createTodayHandlers(),
     ...createSickReviewHandlers(payroll),
     ...createPayrollHandlers(payroll),
