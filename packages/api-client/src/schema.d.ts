@@ -12853,6 +12853,12 @@ export interface components {
             approval_request_id: string | null;
             /** @description Only when HR took the leave back after it was approved. Left out otherwise. */
             cancellation?: null | components["schemas"]["LeaveCancellation"];
+            /**
+             * @description The dates `days` was counted from at submit, in order (T-0254 S2): for a type counted in working days the work
+             *     days of the employee's own schedule (else the company weekend), without holidays. Stored with the request and
+             *     never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
+             */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32

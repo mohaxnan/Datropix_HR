@@ -21,8 +21,9 @@ use people::directory::EmployeeFacts;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::counting::counted_days;
 use crate::law::PayTier;
-use crate::requests::{LeaveRequestInput, counted_days};
+use crate::requests::LeaveRequestInput;
 use crate::types::version_at;
 use crate::{Leave, ensure_setup, query_failed};
 
@@ -218,9 +219,8 @@ async fn past_leave(
     if start < employee.hire_date {
         return Ok(None);
     }
-    let days = counted_days(tx, leave_type.day_count, start, end)
-        .await?
-        .days;
+    let counted = counted_days(tx, leave_type.day_count, start, end, Some(employee)).await?;
+    let days = counted.days;
     if days == 0 {
         return Ok(None);
     }
@@ -231,7 +231,8 @@ async fn past_leave(
     }];
     sqlx::query(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, status, decided_at) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'APPROVED', now())",
+         days, pay_breakdown, status, decided_at, counted_dates) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'APPROVED', now(), $9)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -241,6 +242,7 @@ async fn past_leave(
     .bind(end)
     .bind(i32::try_from(days).map_err(|_| AppError::internal())?)
     .bind(json!(breakdown))
+    .bind(counted.dates.as_slice())
     .execute(&mut **tx)
     .await
     .map_err(query_failed("seed past leave"))?;

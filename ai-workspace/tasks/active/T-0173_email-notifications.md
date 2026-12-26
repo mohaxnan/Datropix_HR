@@ -91,6 +91,11 @@ nothing private away.
   retried automatically; a write whose outcome is unknown is never retried automatically". E10 follows that reading.
   Until orch decides, S2 ships with retries OFF (first failure = `FAILED`, HR "send again"), and turning them on is
   one constant.
+  **DECIDED by orch 2026-12-26:** the recommended reading. A write the external system refused before receiving the
+  content did not happen and may be retried automatically; a write whose outcome is unknown is never retried
+  automatically. Applies to S2 (E10 retries ON per this reading); ADR-0010 is updated by orch in a separate change.
+  **Q1 (orch, 2026-12-26):** for now sending uses the company's own server only; `transport = PLATFORM` answers
+  NOT_AVAILABLE (as built in S1).
 - **Q1 (Owner, external account) — who sends in production.** Recommended: **the company's own mail server**
   (Microsoft 365 / Google Workspace / its host's SMTP submission on 587, a mailbox such as
   `hr-notices@<company domain>`), entered in the S4 settings page. Costs us nothing, mail comes from the company's own

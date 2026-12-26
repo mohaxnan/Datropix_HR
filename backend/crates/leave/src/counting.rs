@@ -1,0 +1,132 @@
+//! How many days a leave counts, and which (T-0254 S2).
+//!
+//! A type counted in working days counts the employee's own work days: each date is looked up in his published
+//! schedule as the attendance module resolves it ([`attendance::book::ShiftBook::resolve`]: temporary › standing ›
+//! org unit › company default pattern; drafts never count). A date no schedule covers follows the company weekend
+//! (`work.weekend_days`). A public holiday never counts. Without an employee (a preview by a caller linked to none)
+//! every date follows the company weekend.
+//!
+//! The counted dates are stored on the request at submit (`leave_requests.counted_dates`, migration 0091), beside
+//! its `days`: a later roster or pattern change never changes a sent request. A change of an approved leave goes
+//! through T-0153.
+
+use std::collections::BTreeSet;
+
+use attendance::book::{ScheduleSource, ShiftBook};
+use chrono::NaiveDate;
+use db::TenantTx;
+use kernel::AppError;
+use people::directory::EmployeeFacts;
+use uuid::Uuid;
+
+use crate::law::{self, DayCount};
+
+/// The counted days of a span.
+pub(crate) struct CountedDays {
+    pub calendar: i64,
+    pub working: i64,
+    /// The days this type counts (calendar or working days).
+    pub days: i64,
+    /// The dates behind `days`, in order.
+    pub dates: Vec<NaiveDate>,
+}
+
+/// The published schedule of one employee, loaded once.
+struct WorkSchedule {
+    book: ShiftBook,
+    employee: Uuid,
+    /// His org-unit chain, nearest first.
+    units: Vec<Uuid>,
+}
+
+impl WorkSchedule {
+    async fn of(tx: &mut TenantTx, employee: &EmployeeFacts) -> Result<Self, AppError> {
+        let book = attendance::book::load_book(tx).await?;
+        let units = attendance::book::unit_chains(tx, std::slice::from_ref(employee))
+            .await?
+            .remove(&employee.id)
+            .unwrap_or_default();
+        Ok(WorkSchedule {
+            book,
+            employee: employee.id,
+            units,
+        })
+    }
+
+    /// Is `date` a work day of his schedule? `None` = no schedule covers it.
+    fn works_on(&self, date: NaiveDate) -> Option<bool> {
+        let resolved = self.book.resolve(self.employee, &self.units, date, false);
+        if resolved.source == ScheduleSource::None {
+            return None;
+        }
+        if resolved.rest_day {
+            return Some(false);
+        }
+        resolved.pattern.map(|pattern| pattern.rule.works_on(date))
+    }
+}
+
+/// Counts the days of leaves of one employee (or of none): the company weekend and his schedule, read once.
+pub(crate) struct DayCounter {
+    weekend: Vec<u8>,
+    schedule: Option<WorkSchedule>,
+}
+
+impl DayCounter {
+    pub async fn new(
+        tx: &mut TenantTx,
+        employee: Option<&EmployeeFacts>,
+    ) -> Result<Self, AppError> {
+        let weekend = tenancy::current_settings(tx).await?.weekend_days;
+        let schedule = match employee {
+            Some(employee) => Some(WorkSchedule::of(tx, employee).await?),
+            None => None,
+        };
+        Ok(DayCounter { weekend, schedule })
+    }
+
+    /// Counted days of `start..=end` (holidays from the table).
+    pub async fn count(
+        &self,
+        tx: &mut TenantTx,
+        day_count: DayCount,
+        start: NaiveDate,
+        end: NaiveDate,
+    ) -> Result<CountedDays, AppError> {
+        let holidays: BTreeSet<NaiveDate> = crate::holidays::dates_between(tx, start, end).await?;
+        let working_dates = law::working_dates(start, end, &self.weekend, &holidays, |date| {
+            self.schedule
+                .as_ref()
+                .and_then(|schedule| schedule.works_on(date))
+        });
+        let calendar = law::calendar_days(start, end);
+        let working = i64::try_from(working_dates.len()).map_err(|_| AppError::internal())?;
+        let (days, dates) = match day_count {
+            DayCount::Calendar => (
+                calendar,
+                start.iter_days().take_while(|day| *day <= end).collect(),
+            ),
+            DayCount::Working => (working, working_dates),
+        };
+        Ok(CountedDays {
+            calendar,
+            working,
+            days,
+            dates,
+        })
+    }
+}
+
+/// Counted days of `start..=end` for `employee` (his schedule) or for nobody (the company weekend).
+pub(crate) async fn counted_days(
+    tx: &mut TenantTx,
+    day_count: DayCount,
+    start: NaiveDate,
+    end: NaiveDate,
+    employee: Option<&EmployeeFacts>,
+) -> Result<CountedDays, AppError> {
+    DayCounter::new(tx, employee)
+        .await?
+        .count(tx, day_count, start, end)
+        .await
+}

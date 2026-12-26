@@ -22,6 +22,10 @@
 //! T-0254 S1: the start date lies inside the request window of the type ([`crate::window`]); outside it only a holder
 //! of `leave.request.outside_window` with the employee in scope passes, with a reason written in the audit entry.
 //!
+//! T-0254 S2: a type counted in working days counts the employee's own work days (`counting`: his published
+//! schedule, else the company weekend); the counted dates are stored on the request (`counted_dates`) and never
+//! counted again, also not while it is PENDING: a roster change after the submit does not move a sent request.
+//!
 //! T-0248: a type with `max_days_per_year` refuses a request above it (`end_date` ABOVE_YEARLY_LIMIT, per calendar year);
 //! a private type on behalf of an employee needs the circle of her paper (403 before any rule that reads her leaves).
 
@@ -40,6 +44,7 @@ use uuid::Uuid;
 
 use crate::balances::{LeaveBalance, balance_projected};
 use crate::cancel::LeaveCancellation;
+use crate::counting::{DayCounter, counted_days};
 use crate::events;
 use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
 use crate::paper::{self, LeavePaper};
@@ -67,7 +72,7 @@ macro_rules! request_columns {
     () => {
         "r.id, r.employee_id, r.leave_type_id, r.leave_type_code, r.start_date, r.end_date, r.days, r.pay_breakdown, \
          r.status, r.approval_request_id, r.requested_by_membership_id, r.note, r.decided_at, r.created_at, \
-         r.cancelled_at, r.cancelled_by_membership_id, r.cancel_reason, r.event_date, \
+         r.cancelled_at, r.cancelled_by_membership_id, r.cancel_reason, r.event_date, r.counted_dates, \
          t.private AS type_private, t.min_notice_days AS type_notice_days \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id"
     };
@@ -181,6 +186,11 @@ pub struct LeaveRequest {
     /// `LATE_EXAM_REQUEST`: HR sent it later than the notice of the type (exam: 15 days before). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub warnings: Vec<String>,
+    /// The dates `days` was counted from at submit, in order (T-0254 S2): for a type counted in working days the work
+    /// days of the employee's own schedule (else the company weekend), without holidays. Stored with the request and
+    /// never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counted_dates: Option<Vec<CivilDate>>,
     /// Its type version is private (T-0178 R8): read by the masking, never sent.
     #[serde(skip)]
     pub(crate) private_type: bool,
@@ -378,9 +388,11 @@ pub async fn submit(
         end,
     )
     .map_err(|(field, code)| invalid(field, code))?;
-    let days = counted_days(&mut tx, leave_type.day_count, start, end)
-        .await?
-        .days;
+    let counter = DayCounter::new(&mut tx, Some(&employee)).await?;
+    let counted = counter
+        .count(&mut tx, leave_type.day_count, start, end)
+        .await?;
+    let days = counted.days;
     if days == 0 {
         return Err(invalid("end_date", "NO_LEAVE_DAYS"));
     }
@@ -391,7 +403,15 @@ pub async fn submit(
         return Err(invalid("end_date", "ABOVE_MAX_DAYS"));
     }
     if let Some(limit) = leave_type.max_days_per_year {
-        check_yearly_limit(&mut tx, employee.id, &leave_type, start, end, limit).await?;
+        check_yearly_limit(
+            &mut tx,
+            &counter,
+            employee.id,
+            &leave_type,
+            &counted.dates,
+            limit,
+        )
+        .await?;
     }
     if let Some(event) = event_date {
         events::check_related(
@@ -426,8 +446,8 @@ pub async fn submit(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, requested_by_membership_id, note, event_date) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
+         days, pay_breakdown, requested_by_membership_id, note, event_date, counted_dates) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -440,6 +460,7 @@ pub async fn submit(
     .bind(caller.principal.membership_id)
     .bind(note)
     .bind(event_date)
+    .bind(counted.dates.as_slice())
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert leave request"))?;
@@ -591,51 +612,30 @@ fn check_employment(
     Ok(())
 }
 
-/// Counted days of `start..=end` (weekend from the company settings, holidays from the table).
-pub(crate) async fn counted_days(
-    tx: &mut TenantTx,
-    day_count: DayCount,
-    start: NaiveDate,
-    end: NaiveDate,
-) -> Result<CountedDays, AppError> {
-    let settings = tenancy::current_settings(tx).await?;
-    let holidays = crate::holidays::dates_between(tx, start, end).await?;
-    let calendar = law::calendar_days(start, end);
-    let working = law::working_days(start, end, &settings.weekend_days, &holidays);
-    let days = match day_count {
-        DayCount::Calendar => calendar,
-        DayCount::Working => working,
-    };
-    Ok(CountedDays {
-        calendar,
-        working,
-        days,
-    })
-}
-
-pub(crate) struct CountedDays {
-    pub calendar: i64,
-    pub working: i64,
-    pub days: i64,
-}
-
 /// R10 (T-0248): at most `limit` counted days of the type per calendar year, the employee's PENDING and APPROVED
-/// requests of the code with this one. A request that crosses 31 December counts the days of each year in that year
-/// (such a part is counted again with the day count of the version the new request reads). 400 `end_date`
-/// ABOVE_YEARLY_LIMIT; the message tells the days left in that year (no personal data).
+/// requests of the code with this one (`wanted`: its counted dates). A request that crosses 31 December counts the days
+/// of each year in that year: its stored counted dates (T-0254 S2); an older one without them is counted again with
+/// the day count of the version the new request reads. 400 `end_date` ABOVE_YEARLY_LIMIT; the message tells the days
+/// left in that year (no personal data).
 async fn check_yearly_limit(
     tx: &mut TenantTx,
+    counter: &DayCounter,
     employee_id: Uuid,
     leave_type: &LeaveType,
-    start: NaiveDate,
-    end: NaiveDate,
+    wanted: &[NaiveDate],
     limit: i32,
 ) -> Result<(), AppError> {
+    let (Some(start), Some(end)) = (wanted.first(), wanted.last()) else {
+        return Ok(());
+    };
     for year in start.year()..=end.year() {
         let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
         let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
-        let rows: Vec<(NaiveDate, NaiveDate, i32)> = sqlx::query_as(
-            "SELECT start_date, end_date, days FROM leave_requests \
+        let in_year = |dates: &[NaiveDate]| {
+            i64::try_from(dates.iter().filter(|day| day.year() == year).count()).unwrap_or(i64::MAX)
+        };
+        let rows: Vec<(NaiveDate, NaiveDate, i32, Option<Vec<NaiveDate>>)> = sqlx::query_as(
+            "SELECT start_date, end_date, days, counted_dates FROM leave_requests \
              WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 \
                AND status IN ('PENDING', 'APPROVED') AND start_date <= $5 AND end_date >= $4",
         )
@@ -648,19 +648,19 @@ async fn check_yearly_limit(
         .await
         .map_err(query_failed("read the leaves of one year"))?;
         let mut held = 0_i64;
-        for (from, to, days) in rows {
+        for (from, to, days, counted_dates) in rows {
             held += if from >= first && to <= last {
                 i64::from(days)
+            } else if let Some(dates) = counted_dates {
+                in_year(&dates)
             } else {
-                counted_days(tx, leave_type.day_count, from.max(first), to.min(last))
+                counter
+                    .count(tx, leave_type.day_count, from.max(first), to.min(last))
                     .await?
                     .days
             };
         }
-        let wanted = counted_days(tx, leave_type.day_count, start.max(first), end.min(last))
-            .await?
-            .days;
-        if held + wanted > i64::from(limit) {
+        if held + in_year(wanted) > i64::from(limit) {
             let left = (i64::from(limit) - held).max(0);
             return Err(AppError {
                 code: ErrorCode::ValidationFailed,
@@ -929,7 +929,8 @@ pub async fn day_count(
 /// Needs `leave.read` (any scope). The days a leave of the type counts between two dates. With `event_date`, the rules
 /// of the event date of a request alone are checked too ([`events::check_dates`]), with the same errors as a submit.
 /// For an ACCRUAL type, also the balance a request for these dates is checked against ([`request_balance`]): of
-/// `employee_id` (`leave.read` on him, as his balances) or, without it, of the caller's own employee.
+/// `employee_id` (`leave.read` on him, as his balances) or, without it, of the caller's own employee. Working days are
+/// that employee's own work days (T-0254 S2); without an employee, the company weekend.
 pub async fn day_count_for(
     leave: &Leave,
     caller: &Caller<'_>,
@@ -969,7 +970,6 @@ pub async fn day_count_for(
         )
         .map_err(|(field, code)| invalid(field, code))?;
     }
-    let counted = counted_days(&mut tx, leave_type.day_count, start, end).await?;
     let employee = match employee_id {
         Some(id) => Some(require_on_employee(&mut tx, caller, LEAVE_READ, id).await?),
         None => {
@@ -981,6 +981,9 @@ pub async fn day_count_for(
             }
         }
     };
+    // T-0254 S2: the employee's own schedule; without an employee, the company weekend.
+    let counted =
+        counted_days(&mut tx, leave_type.day_count, start, end, employee.as_ref()).await?;
     let mut balance = None;
     if let Some(employee) = employee
         && leave_type.balance_rule == BalanceRule::Accrual
@@ -1136,6 +1139,7 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
     let cancelled_at: Option<DateTime<Utc>> = row.try_get("cancelled_at")?;
     let event_date: Option<NaiveDate> = row.try_get("event_date")?;
+    let counted_dates: Option<Vec<NaiveDate>> = row.try_get("counted_dates")?;
     let notice_days: i32 = row.try_get("type_notice_days")?;
     let sent_on = approvals::saudi_date(created_at);
     let late = notice_days > 0 && (start - sent_on).num_days() < i64::from(notice_days);
@@ -1165,6 +1169,8 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         cancellation,
         paper: None,
         event_date: event_date.map(CivilDate::from_naive),
+        counted_dates: counted_dates
+            .map(|dates| dates.into_iter().map(CivilDate::from_naive).collect()),
         warnings: if late {
             vec![LATE_EXAM_REQUEST.to_owned()]
         } else {
