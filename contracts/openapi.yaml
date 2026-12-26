@@ -19572,6 +19572,14 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/LeaveCancellation"
           description: Only when HR took the leave back after it was approved. Left out otherwise.
+        counted_dates:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The dates `days` was counted from at submit, in order (T-0254 S2): for a type counted in working days the work
+            days of the employee's own schedule (else the company weekend), without holidays. Stored with the request and
+            never counted again, so a later roster change does not move it. Left out for requests sent before it was kept.
         created_at:
           $ref: "#/components/schemas/Timestamp"
         days:
