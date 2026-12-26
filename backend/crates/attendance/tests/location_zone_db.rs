@@ -253,19 +253,26 @@ impl Site {
             ),
             None => None,
         };
-        let id = sqlx::query_scalar(
+        let id: Uuid = sqlx::query_scalar(
             "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
-             family_name_en, nationality, gender, hire_date, legal_entity_id, work_location_id) \
-             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3, $4) \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) \
              RETURNING id",
         )
         .bind(t)
         .bind(code)
         .bind(self.entity)
-        .bind(location)
         .fetch_one(&mut *tx)
         .await
         .unwrap();
+        // The work location is not an insertable column (it moves with an employment change).
+        sqlx::query("UPDATE employees SET work_location_id = $3 WHERE tenant_id = $1 AND id = $2")
+            .bind(t)
+            .bind(id)
+            .bind(location)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
         tx.commit().await.unwrap();
         id
     }
