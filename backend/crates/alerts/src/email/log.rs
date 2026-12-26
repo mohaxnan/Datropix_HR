@@ -307,8 +307,13 @@ pub async fn list(
         tracing::error!("email_outbox row with an unknown code");
         AppError::internal()
     };
+    // The cursor before the rows are consumed (tuples this long have no `Clone`).
+    let next_cursor = rows
+        .last()
+        .filter(|_| has_more)
+        .map(|last| encode_cursor(last.9, last.0));
     let mut items = Vec::with_capacity(rows.len());
-    for row in &rows {
+    for row in rows {
         let (
             id,
             member,
@@ -323,7 +328,7 @@ pub async fn list(
             sent,
             original,
             resent,
-        ) = row.clone();
+        ) = row;
         let purpose = EmailPurpose::from_db(&purpose).ok_or_else(corrupt)?;
         let status = EmailStatus::from_db(&status).ok_or_else(corrupt)?;
         items.push(EmailLogEntry {
@@ -351,11 +356,9 @@ pub async fn list(
             resendable: status.resendable() && purpose != EmailPurpose::Test && !resent,
         });
     }
-    let page = match rows.last() {
-        Some(last) if has_more => {
-            PageInfo::more(encode_cursor(last.9, last.0)).map_err(|_| AppError::internal())?
-        }
-        _ => PageInfo::last(),
+    let page = match next_cursor {
+        Some(cursor) => PageInfo::more(cursor).map_err(|_| AppError::internal())?,
+        None => PageInfo::last(),
     };
     Ok(EmailLogPage { items, page })
 }

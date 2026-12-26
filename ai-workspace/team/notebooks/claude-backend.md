@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
@@ -15,6 +16,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0173 S2 server PR #752 (branch task/T-0173-s2-outbox, agent worktree, migration 0096 reserved by orch;
+  0093-0095 may be open PRs, gapless test red until they merge; stripped hash `c64dda2e59145226...`; claude-db sign-off +
+  claude-security asked). `alerts::email` + outbox (states, D1 waits, ensure_setup of the per-minute collector schedule) /
+  collect (one mail per person, 24 h window, `since` = enable time in the schedule payload, stale SENDING -> OUTCOME_UNKNOWN
+  after 15 min, lost QUEUED job re-queued after 10 min, skips while paused) / deliver (ALL mails incl. the test mail; claim
+  QUEUED -> SENDING once; suppression hash computed in SQL `sha256(convert_to(lower(email),'UTF8'))` so no Rust sha2 dep and
+  no Cargo.lock edit) / log (HR list, resend once, summary, suppressions; names via the `MemberNames` port, api side
+  `PeopleMemberNames`). S1 job kind `alerts.email.test` removed. NOT built: `EMAIL_DELIVERY_FAILING` in-app notice (new kind
+  ripples into web model/i18n) -> open question to orch. NEXT: CI green, reviews; S3 digests.
+  LESSONS: runtime roles may not write `id` (catalog rule) -> `RETURNING id`, never a client uuid; a unique index for
+  suppressions must include the hash or the per-role db fixtures collide; an isolation FK probe must not hit a NOT NULL
+  or unique key first (pick an own row without an item); `contracts/tools/node_modules` can be a junction to another
+  worktree's copy (gitignored) to run `node src/cli.mjs generate` without npm install; standalone `rustfmt --edition 2024`
+  formats without cargo.
 - 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
   #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
   review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
