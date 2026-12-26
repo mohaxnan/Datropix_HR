@@ -31,8 +31,8 @@ describe('Holidays as ranges', () => {
     const table = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
     const row = within(table).getByRole('row', { name: /عيد الفطر/ });
     expect(within(row).getByText('مقترحة، لم تُعتمد')).toBeInTheDocument();
-    // A range of four days, Hijri shown beside the Gregorian date (هـ).
-    expect(within(row).getByText(/^من .+ إلى .+ \(4 أيام\)$/)).toHaveTextContent('هـ');
+    // A range of four days, the Hijri date beside the Gregorian one.
+    expect(within(row).getByText('من 1 شوال 1448 · 09 مارس 2027 إلى 4 شوال 1448 · 12 مارس 2027 (4 أيام)')).toBeInTheDocument();
     expect(within(row).getByText('الشركة كلها')).toBeInTheDocument();
     expect(screen.getByText(/^عطلة واحدة مقترحة لم تُعتمد بعد/)).toBeInTheDocument();
 
