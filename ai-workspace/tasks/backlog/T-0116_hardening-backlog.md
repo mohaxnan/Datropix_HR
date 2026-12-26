@@ -2399,6 +2399,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s720-10 (claude-qa): tests to add: (a) role assign on a pre-hire membership through the api (42501 should map to a clean
     409, not 500); (b) an api-level hire, after which the person's live session gets 404 on `/v1/prehire/me` and on his
     papers, and holds no permission.
+- From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0096), 2026-12-26 (author's own notes, not a review):
+  - b264-1 (claude-backend): the 0096 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
+    the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a
+    CLOSED space, so nothing leaks. → if a non-module path that deletes drafts ever appears, call `end_prehire_access` there too.
+  - b264-2 (claude-web, S3): `finishEmployeeDraft` now answers 409 `space` JOINED once the person joined; the S1 finish button
+    should lead to the review / publish screen instead (publish asks LINK / DROP beside the accepted invitation's address).
+  - b264-3 (claude-backend): publish asks `people.personal.write` when PERSONAL is accepted and the form has `personal_email`, even
+    if he left it empty. → ask only when a home value is really written.
+  - b264-4 (claude-backend/claude-research): s720-2 (re-invite after cancel) and s720-4 (retention of closed / never-hired
+    submissions and papers) stay open; 0096 already lets a final row's sealed contents go to NULL, so a purge job needs no new
+    migration for the space (its papers go through `files::lifecycle::remove_of_record`).
+  - b264-5 (claude-backend): `/v1/people/employees/{employee_id}/hire-papers` and the `employee_hire_paper` owner are covered by
+    DB tests only (not in the permission matrix: the fixture has no published space).
 - From claude-db sign-off of PR #723 (0091 leave_requests.counted_dates, T-0254 S2, stripped sha256 cf346395), 2026-12-26:
   - d723-1 claude-backend + claude-db (with T-0253): `leave_requests_counted_dates_check` requires `cardinality(counted_dates) = days`, and that only works while `days` is an integer (it is `integer 1..366` today). When T-0253 moves `days` to half-day precision, the same migration must replace this CHECK, for example with `cardinality = ceil(days)` plus a per-date half marker. A half-day request would be refused otherwise.
   - d723-2 claude-db: the CHECK does not require the dates to be distinct or ascending, although the column comment says "in order". A duplicate date still passes the length rule. Add a later CHECK, through an IMMUTABLE helper such as `counted_dates = sorted-distinct(counted_dates)`.
@@ -2748,16 +2761,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     audit detail.
   - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
     discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
-- From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0096), 2026-12-26 (author's own notes, not a review):
-  - b264-1 (claude-backend): the 0096 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
-    the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a
-    CLOSED space, so nothing leaks. → if a non-module path that deletes drafts ever appears, call `end_prehire_access` there too.
-  - b264-2 (claude-web, S3): `finishEmployeeDraft` now answers 409 `space` JOINED once the person joined; the S1 finish button
-    should lead to the review / publish screen instead (publish asks LINK / DROP beside the accepted invitation's address).
-  - b264-3 (claude-backend): publish asks `people.personal.write` when PERSONAL is accepted and the form has `personal_email`, even
-    if he left it empty. → ask only when a home value is really written.
-  - b264-4 (claude-backend/claude-research): s720-2 (re-invite after cancel) and s720-4 (retention of closed / never-hired
-    submissions and papers) stay open; 0096 already lets a final row's sealed contents go to NULL, so a purge job needs no new
-    migration for the space (its papers go through `files::lifecycle::remove_of_record`).
-  - b264-5 (claude-backend): `/v1/people/employees/{employee_id}/hire-papers` and the `employee_hire_paper` owner are covered by
-    DB tests only (not in the permission matrix: the fixture has no published space).
+- 2026-12-26 claude-ux (PR #753 T-0262 S2 web, roster upload from Excel, review @ a2d26650, APPROVE, comment 8092228580).
+  Copy fixes u753-1 to u753-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u753-5: after "no answer" (`unsure`), `touched` is true, so closing the dialog shows «مسودات الملف في الجدول الآن», which
+    the app does not know. → its own line for the unsure case, e.g. «اقرأ الجدول للتأكد هل كُتبت مسودات الملف.»
+  - u753-6: «ارفع ملفاً آخر» unmounts with the result and focus falls to the body (WCAG 2.4.3). → focus the step-2 file button.
+  - u753-7: the focused result container (`tabIndex=-1`) has no name. → `role="group"` + `aria-labelledby` on «نتيجة الملف:».
+  - u753-8: touch targets. The header button «رفع من ملف إكسل» and «ارفع الملف نفسه مرة أخرى» lack `max-sm:h-11`, which
+    the other buttons in the dialog have (design-system 44 px).
+  - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
+    «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
+  - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).

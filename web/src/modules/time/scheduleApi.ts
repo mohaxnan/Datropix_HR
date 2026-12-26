@@ -26,6 +26,13 @@ export type RosterGroupBy = 'ORG_UNIT' | 'WORK_LOCATION';
 
 export const ROSTER_PAGE_SIZE = 50;
 
+/** The contract types binary content as `string`; the browser sends the bytes themselves. */
+const excelBody = (content: ArrayBuffer) => ({
+  headers: { 'Content-Type': 'application/octet-stream' },
+  body: content as unknown as string,
+  bodySerializer: (body: unknown) => body as BodyInit,
+});
+
 function compact<T extends object>(query: T): T {
   return Object.fromEntries(Object.entries(query).filter(([, value]) => value !== undefined && value !== '')) as T;
 }
@@ -58,6 +65,11 @@ export const scheduleApi = {
   publish: (client: ApiClient, body: RosterPublishInput) => client.POST('/v1/time/roster/publish', { body }),
   unpublish: (client: ApiClient, assignmentIds: string[]) =>
     client.POST('/v1/time/roster/unpublish', { body: { assignment_ids: assignmentIds } }),
+  /** The roster from one Excel file (T-0262 S2): the template, then the same file for the drafts and for its rejected rows. */
+  rosterImportTemplate: (client: ApiClient) => client.GET('/v1/time/roster/import/template', { parseAs: 'blob' }),
+  importRoster: (client: ApiClient, content: ArrayBuffer) => client.POST('/v1/time/roster/import', excelBody(content)),
+  rejectedRosterRows: (client: ApiClient, content: ArrayBuffer) =>
+    client.POST('/v1/time/roster/import/rejected', { parseAs: 'blob', ...excelBody(content) }),
 
   listRules: (client: ApiClient, employeeId?: string) =>
     client.GET('/v1/time/employee-rules', { params: { query: compact({ employee_id: employeeId }) } }),
