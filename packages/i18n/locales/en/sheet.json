@@ -752,8 +752,8 @@
       "clearConfirm": "Remove the mark"
     },
     "place": {
-      "label": "Work location",
-      "all": "All locations",
+      "label": "Place of work",
+      "all": "All places of work",
       "closed": "{{name}} (closed)"
     }
   }

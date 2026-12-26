@@ -287,7 +287,9 @@ describe('section page (spec 08 §2.2)', () => {
     expect(within(past).getByRole('radio', { name: 'No limit' })).toBeChecked();
     expect(within(past).queryByRole('textbox')).toBeNull();
     // Nobody passes the window without the right, said where the window is set.
-    expect(within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave outside the allowed date window”/)).toBeInTheDocument();
+    expect(
+      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave outside the allowed date window”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
+    ).toBeInTheDocument();
 
     await user.click(within(past).getByRole('radio', { name: 'A number of days' }));
     const days = within(past).getByRole('textbox', { name: 'Number of days' });

@@ -106,7 +106,7 @@ describe('the board', () => {
     const { user } = await openBoard(setup);
     const kinds = screen.getByRole('group', { name: 'Kinds of issues' });
     expect(within(kinds).getByRole('button', { name: 'All (3)' })).toBeInTheDocument();
-    const place = screen.getByLabelText('Work location');
+    const place = screen.getByLabelText('Place of work');
     // A closed place stays in the list: people may still carry it.
     expect(within(place).getByRole('option', { name: 'Example warehouse (closed)' })).toBeInTheDocument();
     await user.selectOptions(place, 'Head office');

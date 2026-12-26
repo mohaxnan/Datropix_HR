@@ -560,7 +560,7 @@
     "controlled_by": "Changed by people with: {{permission}}",
     "readonly_by": "View only. Changing needs the \"{{permission}}\" permission.",
     "used_by": "Affects: {{list}}",
-    "request_window_override": "Nobody can pass this window unless their role holds “{{permission}}”, and then only with a reason. By default the HR manager and HR specialist roles hold it; your company can change that in Roles and permissions. If you narrow the window, make sure someone holds it before back-dated leave needs recording.",
+    "request_window_override": "Nobody can pass this window unless their role holds “{{permission}}”. By default the HR manager and HR specialist roles hold it; your company can change that in Roles and permissions. When narrowing the window, the company makes sure at least one role holds this right before leave outside it needs recording.",
     "last_change": "Last changed: {{date}} · {{name}}",
     "someone": "a user",
     "links": "Related lists",
