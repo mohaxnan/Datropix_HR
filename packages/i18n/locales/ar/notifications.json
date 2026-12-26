@@ -229,7 +229,7 @@
       "host_hint": "العنوان العام لخادم الإرسال، مثل smtp.example.com",
       "port": "المنفذ",
       "port_recommended": "{{port}} (الموصى به)",
-      "port_other": "المنفذ {{port}}",
+      "port_plain": "المنفذ {{port}}",
       "security": "نوع الاتصال الآمن",
       "security_STARTTLS": "STARTTLS (يُستخدم عادةً مع المنفذ 587)",
       "security_TLS": "TLS مباشر (يُستخدم عادةً مع المنفذ 465)",

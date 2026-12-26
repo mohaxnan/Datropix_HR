@@ -221,7 +221,7 @@
       "host_hint": "The public address of the sending server, e.g. smtp.example.com",
       "port": "Port",
       "port_recommended": "{{port}} (recommended)",
-      "port_other": "Port {{port}}",
+      "port_plain": "Port {{port}}",
       "security": "Secure connection",
       "security_STARTTLS": "STARTTLS (usually with port 587)",
       "security_TLS": "Direct TLS (usually with port 465)",

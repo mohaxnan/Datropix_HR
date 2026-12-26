@@ -69,7 +69,7 @@ function EmailSettingsForm({ settings, onSettings }: { settings: EmailSettings; 
   const [errors, setErrors] = useState<EmailErrors>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
-  const [saved, setSaved] = useState<'saved' | 'savedServeruntested' | null>(null);
+  const [saved, setSaved] = useState<'saved' | 'saved_untested' | null>(null);
   const [test, setTest] = useState<TestNote | null>(null);
   const [busy, setBusy] = useState<'test' | 'refresh' | null>(null);
   const savedServer = settings.smtp;
@@ -112,7 +112,7 @@ function EmailSettingsForm({ settings, onSettings }: { settings: EmailSettings; 
     const serverTouched = JSON.stringify({ ...draft.server, password: '' }) !== JSON.stringify(draftFromSettings(settings).server) || draft.server.password !== '';
     setDraft(draftFromSettings(outcome.data));
     onSettings(outcome.data);
-    setSaved(outcome.data.smtp && serverTouched ? 'savedServeruntested' : 'saved');
+    setSaved(outcome.data.smtp && serverTouched ? 'saved_untested' : 'saved');
   }
 
   async function sendTest() {
@@ -205,7 +205,7 @@ function EmailSettingsForm({ settings, onSettings }: { settings: EmailSettings; 
               <Select {...control} value={draft.server.port} disabled={disabled} onChange={(event) => changeServer({ port: event.target.value })}>
                 {EMAIL_PORTS.map((port) => (
                   <option key={port} value={String(port)}>
-                    {port === 587 ? t('email.settings.port_recommended', { port }) : t('email.settings.port_other', { port })}
+                    {port === 587 ? t('email.settings.port_recommended', { port }) : t('email.settings.port_plain', { port })}
                   </option>
                 ))}
               </Select>
