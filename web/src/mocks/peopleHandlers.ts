@@ -16,6 +16,7 @@ import type {
   Position,
   PositionInput,
 } from '@/modules/people/peopleTypes';
+import { createAreaHandlers } from './areaHandlers';
 import { createCatalogueHandlers, gradeOrderText, isSwitchedOff } from './catalogueHandlers';
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
@@ -43,6 +44,7 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
   const contract = (db.contracts.get(e.id) ?? []).at(-1);
   const businessUnit = db.catalogues.units.find((u) => u.id === e.business_unit_id);
   const grade = db.catalogues.grades.find((g) => g.id === e.grade_id);
+  const area = db.catalogues.areas.find((a) => place && a.id === db.catalogues.placeAreas.get(place.id));
   return {
     id: e.id,
     employee_code: e.employee_code,
@@ -72,6 +74,9 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
     grade_id: e.grade_id ?? null,
     grade_name_ar: grade?.name_ar ?? null,
     grade_name_en: grade?.name_en ?? null,
+    area_id: area?.id ?? null,
+    area_name_ar: area?.name_ar ?? null,
+    area_name_en: area?.name_en ?? null,
     work_email: db.file.contacts.get(e.id)?.work_email ?? null,
     contract_type: contract?.contract_type ?? null,
     contract_end_date: contract?.end_date ?? null,
@@ -103,6 +108,7 @@ function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
         is('work_location_id', db.job.places.get(e.id)) &&
         is('business_unit_id', e.business_unit_id) &&
         is('grade_id', e.grade_id) &&
+        is('area_id', db.catalogues.placeAreas.get(db.job.places.get(e.id) ?? '')) &&
         is('nationality', e.nationality) &&
         (!from || (end !== null && end >= from)) &&
         (!to || (end !== null && end <= to)) &&
@@ -314,6 +320,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createStructureHandlers(db),
     ...createChartHandlers(db),
     ...createCatalogueHandlers(db),
+    ...createAreaHandlers(db),
     ...createGroupsHandlers(db),
     ...createDraftHandlers(db, (input, contract) => {
       const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));

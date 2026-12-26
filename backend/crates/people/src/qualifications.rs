@@ -49,7 +49,7 @@ db_text!(QualificationLevel {
 });
 
 /// The writable fields of a qualification (create and full replace).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct QualificationInput {
@@ -206,7 +206,7 @@ pub async fn delete(
     Ok(())
 }
 
-async fn validate(
+pub(crate) async fn validate(
     tx: &mut TenantTx,
     input: &QualificationInput,
 ) -> Result<QualificationInput, AppError> {

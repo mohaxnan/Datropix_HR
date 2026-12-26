@@ -128,6 +128,7 @@ impl World {
                 reason: "Synthetic structure fix".into(),
                 employee_ids,
             },
+            &people::service_dates::NothingFollows,
         )
         .await
     }

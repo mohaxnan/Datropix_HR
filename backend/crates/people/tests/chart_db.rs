@@ -348,6 +348,7 @@ async fn a_reporting_loop_is_refused_when_assigning_a_manager() {
             reason: "Synthetic loop".into(),
             employee_ids: vec![w.boss],
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
@@ -390,6 +391,7 @@ async fn the_top_of_the_company_completes_the_without_manager_gap() {
             reason: "Synthetic structure fix".into(),
             employee_ids: vec![w.a2],
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();

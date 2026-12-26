@@ -71,7 +71,7 @@ db_text!(DependantPurpose {
 });
 
 /// The writable fields of a dependant (create and full replace).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct DependantInput {
@@ -244,7 +244,10 @@ fn purpose_texts(purposes: &[DependantPurpose]) -> Vec<&'static str> {
     purposes.iter().map(|purpose| purpose.db_value()).collect()
 }
 
-async fn validate(tx: &mut TenantTx, input: &DependantInput) -> Result<DependantInput, AppError> {
+pub(crate) async fn validate(
+    tx: &mut TenantTx,
+    input: &DependantInput,
+) -> Result<DependantInput, AppError> {
     let today = today(tx).await?;
     let mut check = Check::default();
     let mut purposes = input.purposes.clone();

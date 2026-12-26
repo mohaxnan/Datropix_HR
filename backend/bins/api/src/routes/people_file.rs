@@ -31,7 +31,7 @@ use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
-use crate::routes::people::{EmployeePath, caller, ctx};
+use crate::routes::people::{EmployeePath, caller, ctx, sheet_dates};
 
 #[derive(Debug, Deserialize, IntoParams)]
 #[into_params(parameter_in = Path)]
@@ -570,8 +570,14 @@ pub async fn update_work_location(
 ) -> Result<ApiJson<WorkLocation>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        people::work_locations::update(&ctx(&state, &caller), &meta, path.work_location_id, &input)
-            .await?,
+        people::work_locations::update(
+            &ctx(&state, &caller),
+            &meta,
+            path.work_location_id,
+            &input,
+            &sheet_dates(),
+        )
+        .await?,
     ))
 }
 
@@ -707,9 +713,14 @@ pub async fn create_employment_change(
     ApiJson(input): ApiJson<EmploymentChangeInput>,
 ) -> Result<(StatusCode, ApiJson<EmploymentChange>), ApiError> {
     let caller = caller(&state, principal);
-    let created =
-        people::employment_changes::create(&ctx(&state, &caller), &meta, path.employee_id, &input)
-            .await?;
+    let created = people::employment_changes::create(
+        &ctx(&state, &caller),
+        &meta,
+        path.employee_id,
+        &input,
+        &sheet_dates(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 

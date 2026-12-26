@@ -156,6 +156,9 @@ struct Scope {
     closes_on: NaiveDate,
     /// The last judged day; before `from` when no day is over.
     last: NaiveDate,
+    /// The moment an open sheet is read at: the days of a person read in his own time zone stop at
+    /// the last one over in it (q709-2). None on a confirmed sheet.
+    now: Option<DateTime<Utc>>,
     policy: SheetPolicy,
     stored: Option<Stored>,
 }
@@ -331,7 +334,7 @@ async fn open_scope(
     }
     ensure_setup(tx).await?;
     month_end::ensure_schedule(tx, module.now()).await?;
-    scope_of(tx, entity, (from, to), today).await
+    scope_of(tx, entity, (from, to), module.now()).await
 }
 
 /// The legal entity whose sheet judges the day `date` of `employee`, and whether it is confirmed.
@@ -353,14 +356,15 @@ pub(crate) async fn sheet_of_day(
     Ok((entity, confirmed))
 }
 
-/// The scope of a known legal entity and month. A confirmed sheet keeps the policy and the closing
-/// day it was confirmed with.
+/// The scope of a known legal entity and month at `now`. A confirmed sheet keeps the policy and the
+/// closing day it was confirmed with.
 async fn scope_of(
     tx: &mut TenantTx,
     entity: Uuid,
     (from, to): (NaiveDate, NaiveDate),
-    today: NaiveDate,
+    now: DateTime<Utc>,
 ) -> Result<Scope, AppError> {
+    let today = approvals::saudi_date(now);
     let stored = stored_sheet(tx, entity, from).await?;
     if let Some(version) = stored.and_then(|stored| stored.version) {
         return Ok(Scope {
@@ -369,6 +373,7 @@ async fn scope_of(
             to,
             closes_on: version.closed_through,
             last: version.closed_through,
+            now: None,
             policy: version.policy,
             stored,
         });
@@ -384,6 +389,7 @@ async fn scope_of(
         to,
         closes_on,
         last: closes_on.min(today.pred_opt().unwrap_or(today)),
+        now: Some(now),
         policy,
         stored,
     })
@@ -625,7 +631,9 @@ async fn records_with(
     if let Some((stored, version)) = scope.stored.and_then(|s| Some((s, s.version?))) {
         return confirmed_records(tx, scope, &ids, &stored, &version).await;
     }
-    let computed = crate::report::compute_days(calendar, tx, facts, scope.from, scope.last).await?;
+    let computed =
+        crate::report::compute_days(calendar, tx, facts, (scope.from, scope.last), scope.now)
+            .await?;
     let histories = entity_histories(tx, facts).await?;
     let here = |employee: &Uuid, date: NaiveDate| {
         histories

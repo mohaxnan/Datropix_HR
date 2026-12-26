@@ -366,7 +366,7 @@ async fn owner_sends_lists_resends_and_revokes_invitations() {
         emails[0].actions,
         vec!["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"]
     );
-    assert_eq!(emails[0].client_id, identity::testing::LOGIN_CLIENT);
+    assert_eq!(emails[0].client_id, identity::testing::INVITE_CLIENT);
     assert!(
         emails[0]
             .redirect_uri

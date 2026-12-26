@@ -82,6 +82,7 @@
       "WORK_LOCATION": "Work location",
       "BUSINESS_UNIT": "Business unit",
       "GRADE": "Grade",
+      "AREA": "Area",
       "NATIONALITY": "Nationality",
       "GENDER": "Gender",
       "HIRE_DATE": "Start date",
@@ -1086,6 +1087,62 @@
       "order": "Type a number from 1 to 999.",
       "codeTaken": "Another value already has this code.",
       "managerInactive": "This employee is no longer active. Choose someone else."
+    }
+  },
+  "area": {
+    "title": "Areas",
+    "subtitle": "The company's areas above its work locations: each area has its country and, if you want, a manager.",
+    "add": "Add area",
+    "edit": "Edit {{name}}",
+    "formHelp": "Use the name employees know, e.g. Western region.",
+    "country": "Country",
+    "countryCommon": "Nearby countries",
+    "countryAll": "All countries",
+    "manager": "Area manager",
+    "noManager": "No manager",
+    "managerUnknown": "No manager, or one outside your reach",
+    "places": "Work locations: {{n}}",
+    "placesHow": "To put a work location in an area, edit the work location and choose its area.",
+    "placesLink": "Work locations",
+    "saved": "Area saved.",
+    "emptyTitle": "No areas yet",
+    "empty": "Add the first area, then choose the area of each work location.",
+    "switchOffKeep": "The work locations in it ({{n}}) stay as they are, and the area is not offered when choosing the area of another work location.",
+    "switchOnGives": "It can be chosen again when editing a work location.",
+    "switchOffDone": "Switched off. The work locations in it stay as they are.",
+    "deleteDescription": "It is deleted for good. An area with a work location, also a closed one, is not deleted: switch it off instead.",
+    "IN_USE": "It cannot be deleted: work locations, also closed ones, are in it. Switch it off instead: its work locations stay in it and the area is not offered when choosing the area of another work location.",
+    "IN_USE_OFF": "It cannot be deleted: work locations, also closed ones, are in it. It is already switched off: its work locations stay in it and the area is not offered when choosing the area of another work location.",
+    "field": {
+      "label": "Area",
+      "empty": "No area",
+      "hint": "Only switched-on areas are listed.",
+      "none": "There are no areas yet.",
+      "addLink": "Add an area",
+      "unreadable": "The areas could not be loaded. This place keeps its area unless you change it."
+    },
+    "zone": {
+      "label": "Time zone",
+      "company": "Saudi time (default)",
+      "hint": "The time zone decides when the attendance day starts and ends for the people who work here (at midnight in that zone), and their work hours are read in it. Keep the company time unless the place is in a country with another time."
+    },
+    "tz": {
+      "Asia_Riyadh": "Riyadh",
+      "Asia_Dubai": "Dubai",
+      "Asia_Kuwait": "Kuwait",
+      "Asia_Bahrain": "Bahrain",
+      "Asia_Qatar": "Doha",
+      "Asia_Muscat": "Muscat",
+      "Asia_Amman": "Amman",
+      "Africa_Cairo": "Cairo",
+      "Europe_London": "London",
+      "UTC": "Coordinated Universal Time"
+    },
+    "error": {
+      "country": "Choose a country from the list.",
+      "inactive": "This area is switched off, so it cannot be chosen for a work location. Choose a switched-on area, or switch it on first on the Areas page.",
+      "gone": "This area no longer exists. Choose another one.",
+      "timeZone": "This time zone is not known. Choose one from the list."
     }
   },
   "decision": {

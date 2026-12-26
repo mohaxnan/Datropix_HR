@@ -988,3 +988,8 @@
 - APPROVED @ 5fa8c94d (comment 8082635778). Token 256-bit, SHA-256 only, never returned. Accept: non-brokered + email_verified + equal to invite + door never links by e-mail + existing membership refuses. Realm: registration off, e-mail admin-only. Session lookup/create/switch already join m.status='active' (0075), so 0088 revoke is belt and braces.
 - Backlog s707-1..9: pending invite outlives the inviter's rights; revoke lacks grant ≤ own; no mail rate limit; 503/timing existence signals; token in query string (logs/Referer); no server auth_time check; lower() locale folding; deactivate scope; tests.
 - Lesson: for an invitation, grant ≤ own is checked at send time but takes effect at accept time. Ask what happens to pending grants when the granter loses the right in between.
+
+## 7l. 2026-12-26 — PR #720 T-0264 S1 pre-hire server (0090)
+- APPROVED @ 9cf1733f (comment 8086655843). Kind read per request from the membership row; allow-list on MatchedPath + method, with a router walk test; `/v1/files` is safe because every FileOwner needs a permission or an employee link; cancel = suspend + revoke sessions in one tx; hire = kind flip once, roleless; invite client_id from config, and the fake refuses others.
+- Backlog s720-1..10: reactivating a suspended pre-hire, re-invite after cancel, no space end date, no retention purge, hire links whoever accepted, hire doesn't revoke pending invites, invite client id validation, invite list leaks candidate address, invoker triggers, tests.
+- Lesson: when a restricted session kind is let into a shared generic route (files), audit every plug-in behind that route (each FileOwner), not just the new one; the allow-list is only as narrow as the weakest owner.

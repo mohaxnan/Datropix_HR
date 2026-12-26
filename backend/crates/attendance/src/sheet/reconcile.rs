@@ -36,7 +36,6 @@ use super::{
     SheetDayValue, SheetDifferenceCause, Stored, Version, last_day, members_of, refusal,
     stored_columns, to_stored,
 };
-use crate::compute::local_date;
 use crate::report::{compute_days, week_start};
 use crate::{AbsenceCalendar, query_failed};
 
@@ -339,7 +338,8 @@ async fn judge(
     if to < from || judged.people.is_empty() {
         return Ok(0);
     }
-    let computed = compute_days(calendar, tx, judged.people, from, to).await?;
+    // Confirmed days only, all of them over: no clock.
+    let computed = compute_days(calendar, tx, judged.people, (from, to), None).await?;
     let histories = entity_histories(tx, judged.people).await?;
     let ids: Vec<Uuid> = judged.people.iter().map(|p| p.id).collect();
     let known = known_days(tx, version.id, &ids, (from, to)).await?;
@@ -437,9 +437,10 @@ pub struct FactDays {
 }
 
 impl FactDays {
-    /// A punch belongs to the day of its shift, which may begin the day before or after.
-    pub fn of_punch(employee_id: Uuid, at: DateTime<Utc>) -> Self {
-        let day = local_date(at);
+    /// A punch belongs to the day of its shift, which may begin the day before or after. `day` is
+    /// the punch's local date for the employee (his work location's zone, else Saudi time:
+    /// `crate::zones::LocationZones::local_date`).
+    pub fn of_punch(employee_id: Uuid, day: NaiveDate) -> Self {
         FactDays {
             employee_id,
             from: day - Duration::days(1),

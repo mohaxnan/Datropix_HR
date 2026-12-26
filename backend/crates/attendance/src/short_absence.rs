@@ -30,9 +30,10 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{Away, OpenMode, PlanKind, day_window, saudi};
-use crate::corrections::{decode_cursor, on_work_date, resolve_employee};
+use crate::compute::{Away, OpenMode, PlanKind};
+use crate::corrections::{decode_cursor, resolve_employee};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_changed};
+use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, Attendance, CORRECTION_SUBMIT, MODULE, SHEET_MANAGE,
     ensure_setup, field_error, invalid, query_failed, require_on_employee,
@@ -334,10 +335,10 @@ async fn schedule_of(
     let units = unit_chains(tx, std::slice::from_ref(employee)).await?;
     let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let resolved = book.resolve(employee.id, chain, date, false);
-    let Some(plan) = book
-        .plan(&resolved, date, book.ramadan(employee.id, date))
-        .filter(|plan| plan.work_day)
-    else {
+    let zones = LocationZones::of(tx, &[employee.id]).await?;
+    let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+    let (plan, window) = zones.day(employee.id, plan, date);
+    let Some(plan) = plan.filter(|plan| plan.work_day) else {
         return Ok(None);
     };
     Ok(Some(match &plan.kind {
@@ -345,7 +346,7 @@ async fn schedule_of(
             let spans: Vec<Away> = periods
                 .iter()
                 .map(|period| {
-                    let (from, to) = period.bounds(date);
+                    let (from, to) = period.bounds_at(date, plan.offset);
                     Away { from, to }
                 })
                 .collect();
@@ -353,7 +354,7 @@ async fn schedule_of(
             Day { spans, whole }
         }
         PlanKind::Open(open) => {
-            let (from, to) = day_window(Some(&plan), date);
+            let (from, to) = window;
             let whole = match open.mode {
                 OpenMode::Daily => open.required_minutes,
                 // The week has the hours, not the day: one day cannot take all of them.
@@ -478,7 +479,8 @@ fn hours_of(
             problems.push(field_error("ends_at", "BEFORE_START"));
         }
         for (field, at) in [("starts_at", hours.from), ("ends_at", hours.to)] {
-            if !on_work_date(at, date) {
+            // In no time zone on the work date; the employee's own zone: [`own_work_date`].
+            if !may_be_on_work_date(at, date) {
                 problems.push(field_error(field, "OUTSIDE_WORK_DATE"));
             }
         }
@@ -487,6 +489,28 @@ fn hours_of(
         Ok(hours)
     } else {
         Err(problems)
+    }
+}
+
+/// The hours on the work date (or the night after it) in the employee's own local dates.
+fn own_work_date(
+    zones: &LocationZones,
+    employee: Uuid,
+    date: NaiveDate,
+    hours: Option<&Away>,
+) -> Result<(), AppError> {
+    let Some(hours) = hours else {
+        return Ok(());
+    };
+    let problems: Vec<FieldError> = [("starts_at", hours.from), ("ends_at", hours.to)]
+        .into_iter()
+        .filter(|(_, at)| !zones.on_work_date(employee, *at, date))
+        .map(|(field, _)| field_error(field, "OUTSIDE_WORK_DATE"))
+        .collect();
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(AppError::validation(problems))
     }
 }
 
@@ -534,6 +558,8 @@ pub async fn preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, query.employee_id).await?;
+    let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
+    own_work_date(&zones, employee.id, date, hours.as_ref())?;
     ensure_setup(&mut tx).await?;
     let checked = check(module, &mut tx, &employee, date, hours).await?;
     let (entity, confirmed) = crate::sheet::sheet_of_day(&mut tx, &employee, date).await?;
@@ -589,6 +615,8 @@ pub async fn submit(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = resolve_employee(&mut tx, caller, input.employee_id).await?;
+    let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
+    own_work_date(&zones, employee.id, date, Some(&hours))?;
     ensure_setup(&mut tx).await?;
     // Two requests about one employee are counted one after the other.
     sqlx::query(
@@ -623,7 +651,9 @@ pub async fn submit(
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert short absence"))?;
-    let clock = |at: DateTime<Utc>| at.with_timezone(&saudi()).format("%H:%M").to_string();
+    // The hours as the employee reads them: in his own zone.
+    let offset = zones.offset(employee.id, date);
+    let clock = |at: DateTime<Utc>| at.with_timezone(&offset).format("%H:%M").to_string();
     let mut facts = json!({
         "work_date": input.work_date.to_string(), "from_time": clock(hours.from), "to_time": clock(hours.to),
         "minutes": minutes, "month_minutes": month_minutes,

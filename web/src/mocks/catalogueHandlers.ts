@@ -1,6 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type { BusinessUnit, BusinessUnitInput, Grade, GradeInput } from '@/modules/people/catalogues/cataloguesApi';
 import type { Employee } from '@/modules/people/peopleTypes';
+import type { AreaDb } from './areaHandlers';
 import { errorBody } from './employeeFileHandlers';
 import type { PeopleDb } from './peopleData';
 
@@ -22,7 +23,7 @@ export interface StoredUnit {
 }
 export type StoredGrade = Omit<Grade, 'active_employee_count'>;
 
-export interface CatalogueDb {
+export interface CatalogueDb extends AreaDb {
   units: StoredUnit[];
   grades: StoredGrade[];
 }
@@ -31,8 +32,8 @@ const CREATED = '2026-01-01T09:00:00Z';
 const unitId = (n: number) => `0e700000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const gradeId = (n: number) => `0e800000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
-/** Two units that are on and one switched off; three grades on and one switched off. */
-export function createCatalogueDb(managerId: string | null): CatalogueDb {
+/** Two units that are on and one switched off; three grades on and one switched off; areas: `createAreaDb`. */
+export function createCatalogueDb(managerId: string | null, areas: AreaDb): CatalogueDb {
   const unit = (n: number, code: string, name_ar: string, name_en: string, active: boolean, manager: string | null): StoredUnit => ({
     id: unitId(n),
     code,
@@ -54,6 +55,7 @@ export function createCatalogueDb(managerId: string | null): CatalogueDb {
     updated_at: CREATED,
   });
   return {
+    ...areas,
     units: [
       unit(1, 'RET', 'قطاع التجزئة', 'Retail sector', true, managerId),
       unit(2, 'WHS', 'قطاع الجملة', 'Wholesale sector', true, null),
@@ -88,6 +90,28 @@ export function gradeOrderText(people: PeopleDb, id: string | null | undefined):
   return grade ? String(grade.sort_order).padStart(3, '0') : null;
 }
 
+/**
+ * The shared checks of a catalogue value (`people::catalogue_values`): both names 1–200, the code's form,
+ * then a code another value has (409 DUPLICATE). null = fine.
+ */
+export function namesRefusal(
+  input: { code?: string | null; name_ar: string; name_en: string },
+  taken: ReadonlyArray<{ id: string; code: string | null }>,
+  self?: string,
+): Response | null {
+  const problems: Array<{ field: string; code: string }> = [];
+  for (const field of ['name_ar', 'name_en'] as const) {
+    const length = input[field].trim().length;
+    if (length === 0) problems.push({ field, code: 'REQUIRED' });
+    else if (length > 200) problems.push({ field, code: 'TOO_LONG' });
+  }
+  const code = input.code?.trim() || null;
+  if (code && !/^[0-9A-Za-z_-]{1,30}$/.test(code)) problems.push({ field: 'code', code: 'INVALID_FORMAT' });
+  if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
+  if (code && taken.some((value) => value.code === code && value.id !== self)) return errorBody(409, 'CONFLICT', [{ field: 'code', code: 'DUPLICATE' }]);
+  return null;
+}
+
 let sequence = 0;
 
 export function createCatalogueHandlers(people: PeopleDb): RequestHandler[] {
@@ -105,20 +129,6 @@ export function createCatalogueHandlers(people: PeopleDb): RequestHandler[] {
   const inUse = (key: 'business_unit_id' | 'grade_id', field: 'BUSINESS_UNIT' | 'GRADE', id: string) =>
     people.employees.some((e) => e[key] === id) ||
     people.job.changes.some((change) => change.changes.some((moved) => moved.field === field && (moved.after === id || moved.before === id)));
-
-  function names(input: { code?: string | null; name_ar: string; name_en: string }, taken: ReadonlyArray<{ id: string; code: string | null }>, self?: string) {
-    const problems: Array<{ field: string; code: string }> = [];
-    for (const field of ['name_ar', 'name_en'] as const) {
-      const length = input[field].trim().length;
-      if (length === 0) problems.push({ field, code: 'REQUIRED' });
-      else if (length > 200) problems.push({ field, code: 'TOO_LONG' });
-    }
-    const code = input.code?.trim() || null;
-    if (code && !/^[0-9A-Za-z_-]{1,30}$/.test(code)) problems.push({ field: 'code', code: 'INVALID_FORMAT' });
-    if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
-    if (code && taken.some((value) => value.code === code && value.id !== self)) return conflict('code', 'DUPLICATE');
-    return null;
-  }
 
   function presentUnit(unit: StoredUnit): BusinessUnit {
     const reach = inReach();
@@ -139,7 +149,7 @@ export function createCatalogueHandlers(people: PeopleDb): RequestHandler[] {
   const presentGrade = (grade: StoredGrade): Grade => ({ ...grade, active_employee_count: inReach().filter((e) => e.grade_id === grade.id).length });
 
   function saveUnit(input: BusinessUnitInput, base: StoredUnit | null): Response {
-    const refused = forbidden() ?? names(input, db().units, base?.id);
+    const refused = forbidden() ?? namesRefusal(input, db().units, base?.id);
     if (refused) return refused;
     const wanted = input.manager_employee_id ?? null;
     if (wanted && wanted !== base?.manager_employee_id) {
@@ -164,7 +174,7 @@ export function createCatalogueHandlers(people: PeopleDb): RequestHandler[] {
 
   function saveGrade(input: GradeInput, base: StoredGrade | null): Response {
     const order = !Number.isInteger(input.sort_order) || input.sort_order < 1 || input.sort_order > 999;
-    const refused = forbidden() ?? (order ? invalid('sort_order', 'INVALID_VALUE') : names(input, db().grades, base?.id));
+    const refused = forbidden() ?? (order ? invalid('sort_order', 'INVALID_VALUE') : namesRefusal(input, db().grades, base?.id));
     if (refused) return refused;
     const now = new Date().toISOString();
     const saved: StoredGrade = {

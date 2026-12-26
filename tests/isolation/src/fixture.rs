@@ -104,6 +104,9 @@ pub struct Tenant {
     pub grade: Uuid,
     /// T-0249 S2: an area (managed by the tenant's employee) above the work location (area FK probes).
     pub area: Uuid,
+    /// T-0264 S1: a draft of this tenant and its open pre-hire space (pre-hire FK probes).
+    pub employee_draft: Uuid,
+    pub prehire_space: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -569,6 +572,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         business_unit: Uuid::nil(),
         grade: Uuid::nil(),
         area: Uuid::nil(),
+        employee_draft: Uuid::nil(),
+        prehire_space: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1012,6 +1017,25 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("punch location group item");
+    // T-0264 S1: a draft and its open pre-hire space.
+    tenant.employee_draft = sqlx::query_scalar(
+        "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $2) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("employee draft");
+    tenant.prehire_space = sqlx::query_scalar(
+        "INSERT INTO prehire_spaces (tenant_id, draft_id, sections, created_by_membership_id) \
+         VALUES ($1, $2, '{PERSONAL}', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee_draft)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("pre-hire space");
     tx.commit().await.expect("commit approval request");
     tenant
 }

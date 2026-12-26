@@ -82,6 +82,31 @@ pub const PRE_SESSION_ROUTES: [&str; 3] =
 /// routes (same limiter): the check of a printed HR letter (T-0123).
 pub const THROTTLED_PUBLIC_ROUTES: [&str; 1] = ["/v1/letters/verify/{code}"];
 
+/// The only routes a PRE-HIRE session reaches (card T-0264 S1): his own space, the files of his
+/// papers (the files module asks `people::prehire::papers::PrehirePapers` per file), the session,
+/// sign-in / sign-out and the public routes. Every other route, including one added later, answers
+/// 403 `session` PREHIRE_ONLY; `tests/prehire_api.rs` walks the whole router to prove it.
+pub const PREHIRE_ALLOWED: [(&str, &str); 18] = [
+    ("GET", "/v1/prehire/me"),
+    ("POST", "/v1/prehire/me/privacy"),
+    ("PUT", "/v1/prehire/me/submission"),
+    ("POST", "/v1/prehire/me/submit"),
+    ("GET", "/v1/files"),
+    ("POST", "/v1/files"),
+    ("GET", "/v1/files/{file_id}"),
+    ("DELETE", "/v1/files/{file_id}"),
+    ("PUT", "/v1/files/{file_id}/content"),
+    ("GET", "/v1/auth/session"),
+    ("POST", "/v1/auth/logout"),
+    ("POST", "/v1/auth/switch"),
+    ("POST", "/v1/auth/login"),
+    ("POST", "/v1/auth/callback"),
+    ("POST", "/v1/auth/invite"),
+    ("GET", "/health"),
+    ("GET", "/openapi.json"),
+    ("GET", "/v1/letters/verify/{code}"),
+];
+
 /// Session layer (ADR-0017 D2.6; T-0040 AC-C1–C3, AC-S4/S5), on every documented route:
 /// 1. a state-changing request (not GET/HEAD/OPTIONS) that carries one of our cookies, or that
 ///    targets a pre-session route, must send `Origin` equal to the configured web origin;
@@ -89,7 +114,8 @@ pub const THROTTLED_PUBLIC_ROUTES: [&str; 1] = ["/v1/letters/verify/{code}"];
 ///    `X-CSRF-Token` (except the pre-session routes, which check their own);
 /// 3. a live session cookie becomes the request's [`access::Principal`] and
 ///    [`identity::CurrentSession`] (idle timeout extended); anything else adds nothing, and the
-///    `Authenticated` extractor answers 401.
+///    `Authenticated` extractor answers 401;
+/// 4. a pre-hire session (T-0264) reaches only [`PREHIRE_ALLOWED`]: anything else is 403.
 ///
 /// A request without our cookies cannot be a cross-site forgery of a signed-in user, so it passes
 /// unchanged (and is unauthenticated). Without sign-in configured the layer does nothing.
@@ -173,6 +199,21 @@ async fn guarded(
     if let Some(token) = session_token {
         match identity.authenticate(&token).await {
             Ok(Some(session)) => {
+                if session.membership_kind == identity::MembershipKind::Prehire
+                    && !prehire_allowed(request.method(), route)
+                {
+                    tracing::warn!(route = %route, "pre-hire session refused outside its space");
+                    return ApiError(AppError {
+                        code: ErrorCode::Forbidden,
+                        message: "A new hire's sign-in opens only his own pre-hire space."
+                            .to_owned(),
+                        details: vec![kernel::FieldError {
+                            field: "session".to_owned(),
+                            code: "PREHIRE_ONLY".to_owned(),
+                        }],
+                    })
+                    .into_response();
+                }
                 request.extensions_mut().insert(session.principal());
                 request.extensions_mut().insert(session);
             }
@@ -248,6 +289,18 @@ pub async fn device_gate(
     }
     request.extensions_mut().insert(check);
     next.run(request).await
+}
+
+/// Whether a pre-hire session may call `method` `route` (HEAD counts as GET).
+pub fn prehire_allowed(method: &Method, route: &str) -> bool {
+    let method = if *method == Method::HEAD {
+        "GET"
+    } else {
+        method.as_str()
+    };
+    PREHIRE_ALLOWED
+        .iter()
+        .any(|(allowed, path)| *allowed == method && *path == route)
 }
 
 fn refused() -> Response {

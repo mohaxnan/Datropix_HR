@@ -594,7 +594,7 @@
     "deactivate": {
       "action": "Deactivate user",
       "title": "Deactivate {{user}}?",
-      "body": "Their access to {{company}} ends at once, and so do their sessions there. Their data and history stay as they are, their account and other companies aren't affected, and you can reactivate them later.",
+      "body": "Their access to {{company}} ends at once, and so do their sessions there. Their data and history stay as they are, their account and their access to other companies aren't affected, and you can reactivate them later.",
       "submit": "Deactivate user",
       "done": "{{user}} deactivated."
     },
@@ -608,7 +608,7 @@
     "refusal": {
       "OWN_MEMBERSHIP": "You can't deactivate or reactivate your own account. Ask another administrator.",
       "LAST_OWNER": "The last active account owner can't be deactivated. At least one active owner must stay; make someone else owner first.",
-      "FORBIDDEN": "You may not do this: it needs \"Assign roles to users\" over the whole company, and you must be able to give every role involved yourself.",
+      "FORBIDDEN": "You may not do this: it needs \"Assign roles to users\" over the whole company, and you must be able to give every role this user holds or the invitation gives yourself.",
       "IDENTITY_UNAVAILABLE": "The sign-in service is unavailable right now, so the invitation wasn't sent and nothing was saved. Try again shortly.",
       "INVITE_ACCEPTED": "This invitation was already accepted, so it can't be sent again or cancelled. Refresh the page.",
       "INVITE_REVOKED": "This invitation was cancelled. Send a new one instead.",

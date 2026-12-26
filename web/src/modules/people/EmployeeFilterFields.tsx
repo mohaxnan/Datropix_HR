@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { useAreas } from './catalogues/useAreas';
 import { useCatalogues } from './catalogues/useCatalogues';
 import type { GroupSummary } from './groups/groupsApi';
 import { jobApi } from './job/jobApi';
@@ -48,6 +49,7 @@ export function MoreEmployeeFilters({
   const offLabel = (name: string, active: boolean) => (active ? name : t('catalogue.offOption', { name }));
   const locations = places.status === 'ready' ? places.data.items : [];
   const catalogues = useCatalogues();
+  const areas = useAreas();
   return (
     <div className="grid grid-cols-1 gap-3 rounded-card border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
       <Field label={t('list.col.POSITION')}>
@@ -92,6 +94,11 @@ export function MoreEmployeeFilters({
       {catalogues.grades.length > 0 || filters.grade_id ? (
         <Choice label={t('list.col.GRADE')} value={filters.grade_id} onChange={(grade_id) => onChange({ grade_id })}>
           {catalogues.grades.map((grade) => [grade.id, offLabel(pick(grade.name_ar, grade.name_en), grade.active)])}
+        </Choice>
+      ) : null}
+      {areas.items.length > 0 || filters.area_id ? (
+        <Choice label={t('list.col.AREA')} value={filters.area_id} onChange={(area_id) => onChange({ area_id })}>
+          {areas.items.map((area) => [area.id, offLabel(pick(area.name_ar, area.name_en), area.active)])}
         </Choice>
       ) : null}
       <Field label={t('list.col.NATIONALITY')}>

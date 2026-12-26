@@ -1593,3 +1593,9 @@
   moves to a per-place zone, list EVERY function that turns an instant into a date or a date into an instant (grep
   `local_date(`, `local_instant(`, `day_window(`) and sort them into "pay reads it" vs "screen / validation"; only the first
   group can block.
+- 2026-12-26 PR #722 (T-0116 hardening of #709: `attendance::zones::LocationZones` everywhere, per-person "yesterday", port
+  hears zone changes / moves) @ 642fe0b0: one round **CHANGES REQUESTED** (comment 8085546944) only for B1: rust CI red (new fixture inserts `employees.work_location_id` as app_user → 42501; cargo stops at that binary so areas_db never ran); code itself approvable, not merged. q722-1..8 → T-0116 (q722-2 first: a move tells
+  `every_day`, so confirmed past days are re-judged in the NEW zone → false differences; q722-1: confirm with a west zone fails
+  SHEET_CHANGED rather than judging a running day). Review `reports/reviews/2026-12-26_1700_claude-qa_PR722_T-0116-zones.md`,
+  branch records/qa-pr722. Lesson: when one path computes with a clock and the confirming path without, compare the hash /
+  `facts_key` the client sends: a different day set makes the confirm fail safe but forever-retrying. And never write the verdict before the rust job ends: here node/contract were green and rust was red on a fixture grant (column-level INSERT grants on `employees`).

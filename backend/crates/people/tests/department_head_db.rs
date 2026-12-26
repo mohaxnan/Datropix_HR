@@ -1271,6 +1271,7 @@ async fn a_branch_manager_is_set_with_the_version_read_and_stays_inside_the_comp
             area_id: None,
             time_zone: None,
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap();
