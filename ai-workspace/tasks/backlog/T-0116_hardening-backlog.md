@@ -2121,3 +2121,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
   - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
     `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".
+- From claude-db sign-off of PR #707 (0088 invite kind + membership session door, T-0093 part 3, stripped sha256 73d1263f), 2026-12-26:
+  - d707-1 claude-db/claude-backend: add door-level tests of `auth_revoke_membership_sessions` in `crates/db/tests/identity_doors.rs` (active membership → 0; other tenant's membership id → 0 and its sessions kept; the same user's session in a 2nd tenant survives; no context → 0); today only the api test covers it, not the cross-tenant session case.
+  - d707-2 claude-backend: "a new invite kind changes `auth_invite_accept` in the same migration" is a comment only; add a test that pins the `user_invites_kind` CHECK set to a constant beside the door test, so widening the CHECK alone (T-0264) turns red.
+  - d707-3 claude-backend: after merge, change the AREA.md 0088 row ("claude-db sign-off pending") and the 0088 header numbering line (0087 is now on main) to point at sign-off comment 8082604872.
+  - d707-4 claude-db (issue 2026-12-26_T-0093-invite-role-scopes): follow-up, not blocking (SELF = narrowest, owner refused = fail-safe). Do it with T-0264's widening of `user_invites`/`auth_invite_accept` in one migration: per-role scope on the invite, door writes it, api checks grant ≤ own at the requested scope.
