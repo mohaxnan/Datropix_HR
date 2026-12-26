@@ -43,6 +43,8 @@ pub struct BoardFilter {
     pub kind: Option<SheetBoardKind>,
     pub state: Option<SheetBoardState>,
     pub org_unit_id: Option<Uuid>,
+    /// People whose work location on their record (now) is this one (issue 2026-12-26 T-0256 S2).
+    pub work_location_id: Option<Uuid>,
     pub employee_id: Option<Uuid>,
     pub q: Option<String>,
 }
@@ -236,6 +238,17 @@ pub async fn board(
     let mut people = in_reach(&mut tx, caller, &scope, &grants, only.as_ref()).await?;
     if let Some(unit) = filter.org_unit_id {
         people.retain(|p| p.subject.org_units.contains(&unit));
+    }
+    if let Some(location) = filter.work_location_id {
+        let mut placed = Vec::with_capacity(people.len());
+        for person in people {
+            if ::people::fences::employee_work_location(&mut tx, person.facts.id).await?
+                == Some(location)
+            {
+                placed.push(person);
+            }
+        }
+        people = placed;
     }
     let after = page
         .cursor

@@ -112,6 +112,13 @@ pub const METADATA: &[PermissionMeta] = &[
         false,
         &["leave.request.read"],
     ),
+    // T-0254 S1: a start date outside the request window, checked per employee.
+    m(
+        "leave.request.outside_window",
+        true,
+        false,
+        &["leave.request.submit_on_behalf"],
+    ),
     m("leave.type.manage", false, true, &["leave.request.read"]),
     // T-0208: the paper can be a medical one; checked per employee.
     m("leave.paper.open", true, true, &["leave.request.read"]),

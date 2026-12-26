@@ -31,7 +31,7 @@ macro_rules! type_columns {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref, max_days_per_year, audience"
+         min_notice_days, law_ref, max_days_per_year, audience, request_max_past_days, request_max_future_days"
     };
 }
 
@@ -114,6 +114,14 @@ pub struct LeaveType {
     /// ask for in `GET /v1/leave/me`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub audience_hidden: bool,
+    /// A request starts at most this many days before today (T-0254 S1); `-1` = no limit for this type; null = the
+    /// company setting `leave.request_max_past_days`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub request_max_past_days: Option<i32>,
+    /// A request starts at most this many days after today; `-1` = no limit for this type; null = the company setting
+    /// `leave.request_max_future_days`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub request_max_future_days: Option<i32>,
     /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
     /// field. Null for a company type.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -258,6 +266,15 @@ pub struct LeaveTypeVersionInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<Audience>))]
     #[serde(default, deserialize_with = "present")]
     pub audience: Option<Option<Audience>>,
+    /// -1 to 3650: a request starts at most this many days before today; -1 = no limit for this type; null = the
+    /// company setting. Omit = as the version before (T-0254 S1).
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    #[serde(default, deserialize_with = "present")]
+    pub request_max_past_days: Option<Option<i32>>,
+    /// -1 to 3650: a request starts at most this many days after today; -1 / null / omit as above.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
+    #[serde(default, deserialize_with = "present")]
+    pub request_max_future_days: Option<Option<i32>>,
 }
 
 /// A company's own leave type (T-0248 R10): version 1 from `effective_from`, origin COMPANY, no balance (per request
@@ -294,6 +311,13 @@ pub struct LeaveTypeCreateInput {
     /// Who may ask for it; null = every active employee.
     #[serde(default)]
     pub audience: Option<Audience>,
+    /// -1 to 3650: a request starts at most this many days before today; -1 = no limit; null = the company setting
+    /// (T-0254 S1).
+    #[serde(default)]
+    pub request_max_past_days: Option<i32>,
+    /// -1 to 3650: a request starts at most this many days after today; -1 = no limit; null = the company setting.
+    #[serde(default)]
+    pub request_max_future_days: Option<i32>,
 }
 
 /// A field that is present (`Some`), with its value or null.
@@ -314,6 +338,8 @@ struct Kept {
     law_ref: Option<String>,
     max_days_per_year: Option<i32>,
     audience: Option<Audience>,
+    request_max_past_days: Option<i32>,
+    request_max_future_days: Option<i32>,
 }
 
 /// An audience that admits everyone is stored as none.
@@ -339,6 +365,12 @@ impl Kept {
                 Some(sent) => narrowing(sent.as_ref()),
                 None => before.audience.clone(),
             },
+            request_max_past_days: input
+                .request_max_past_days
+                .unwrap_or(before.request_max_past_days),
+            request_max_future_days: input
+                .request_max_future_days
+                .unwrap_or(before.request_max_future_days),
         }
     }
 }
@@ -502,6 +534,8 @@ pub async fn create_type(
         law_ref: Some(None),
         max_days_per_year: Some(input.max_days_per_year),
         audience: Some(input.audience.clone()),
+        request_max_past_days: Some(input.request_max_past_days),
+        request_max_future_days: Some(input.request_max_future_days),
     };
     let kept = Kept {
         origin: LeaveOrigin::Company,
@@ -513,6 +547,8 @@ pub async fn create_type(
         law_ref: None,
         max_days_per_year: input.max_days_per_year,
         audience: narrowing(input.audience.as_ref()),
+        request_max_past_days: input.request_max_past_days,
+        request_max_future_days: input.request_max_future_days,
     };
     validate(&version, &kept)?;
     if let Some(audience) = &kept.audience {
@@ -585,9 +621,10 @@ async fn insert_version(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, \
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
          once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
-         self_service, private, min_notice_days, law_ref, max_days_per_year, audience) \
+         self_service, private, min_notice_days, law_ref, max_days_per_year, audience, request_max_past_days, \
+         request_max_future_days) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-         $23, $24, $25, $26, $27, $28) \
+         $23, $24, $25, $26, $27, $28, $29, $30) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -619,6 +656,8 @@ async fn insert_version(
     .bind(&kept.law_ref)
     .bind(kept.max_days_per_year)
     .bind(audience_value)
+    .bind(kept.request_max_past_days)
+    .bind(kept.request_max_future_days)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
@@ -658,6 +697,8 @@ async fn record(
                 "event_window_days": created.event_window_days, "self_service": created.self_service,
                 "private": created.private, "min_notice_days": created.min_notice_days, "law_ref": created.law_ref,
                 "max_days_per_year": created.max_days_per_year, "audience": created.audience,
+                "request_max_past_days": created.request_max_past_days,
+                "request_max_future_days": created.request_max_future_days,
             })),
         },
     )
@@ -783,6 +824,17 @@ fn validate(input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> 
     }
     if !in_range(kept.max_days_per_year, 1, 366) {
         fail("max_days_per_year", "OUT_OF_RANGE");
+    }
+    let (window_min, window_max) = tenancy::settings::REQUEST_WINDOW_DAYS_RANGE;
+    let window_range =
+        i32::try_from(window_min).unwrap_or(-1)..=i32::try_from(window_max).unwrap_or(0);
+    for (field, value) in [
+        ("request_max_past_days", kept.request_max_past_days),
+        ("request_max_future_days", kept.request_max_future_days),
+    ] {
+        if value.is_some_and(|days| !window_range.contains(&days)) {
+            fail(field, "OUT_OF_RANGE");
+        }
     }
     if !(0..=90).contains(&kept.min_notice_days) {
         fail("min_notice_days", "OUT_OF_RANGE");
@@ -919,6 +971,8 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
             .map(serde_json::from_value)
             .transpose()
             .map_err(|_| decode("audience"))?,
+        request_max_past_days: row.try_get("request_max_past_days")?,
+        request_max_future_days: row.try_get("request_max_future_days")?,
         floor,
     })
 }

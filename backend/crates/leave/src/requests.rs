@@ -19,6 +19,9 @@
 //! `leave.annual_availability` `ACCRUED` (default) what is accrued by then, with `FULL_YEAR` the whole service year of
 //! the last day. The carry-over cap applies up to the start (a request counts in the service year it starts in).
 //!
+//! T-0254 S1: the start date lies inside the request window of the type ([`crate::window`]); outside it only a holder
+//! of `leave.request.outside_window` with the employee in scope passes, with a reason written in the audit entry.
+//!
 //! T-0248: a type with `max_days_per_year` refuses a request above it (`end_date` ABOVE_YEARLY_LIMIT, per calendar year);
 //! a private type on behalf of an employee needs the circle of her paper (403 before any rule that reads her leaves).
 
@@ -43,9 +46,11 @@ use crate::paper::{self, LeavePaper};
 use crate::privacy::PrivateLeave;
 use crate::tiers::{self, DaysOff};
 use crate::types::{LeaveType, current_versions, version_at};
+use crate::window;
 use crate::{
-    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_SUBMIT, REQUEST_SUBMIT_ON_BEHALF, ensure_setup,
-    field_error, holds_on, invalid, is_type_code, query_failed, require_on_employee,
+    APPROVAL_TYPE_CODE, LEAVE_READ, Leave, REQUEST_OUTSIDE_WINDOW, REQUEST_SUBMIT,
+    REQUEST_SUBMIT_ON_BEHALF, ensure_setup, field_error, holds_on, invalid, is_type_code,
+    query_failed, require_on_employee,
 };
 
 pub const REQUEST_SUBMITTED: Action = Action::new("leave.request.submit");
@@ -126,6 +131,12 @@ pub struct LeaveRequestInput {
     /// `event_date` NO_MATERNITY, NO_PREVIOUS_LEAVE.
     #[serde(default)]
     pub event_date: Option<CivilDate>,
+    /// Why the start date lies outside the request window of the type (T-0254 S1), up to 500 characters. Only read
+    /// when it does: then 400 `outside_window_reason` REQUIRED for a sender who holds `leave.request.outside_window`
+    /// with the employee in scope; for anyone else 400 `start_date` BEFORE_REQUEST_WINDOW / AFTER_REQUEST_WINDOW (the
+    /// allowed range in the message). Written in the audit entry of the request.
+    #[serde(default)]
+    pub outside_window_reason: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -246,6 +257,13 @@ pub struct RequestableLeaveType {
     pub day_count: DayCount,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub law_ref: Option<String>,
+    /// The first day a request of this type may start, from today (T-0254 S1: the company's request window or the
+    /// type's own); null = no limit. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub earliest_start_date: Option<CivilDate>,
+    /// The last day a request of this type may start; null = no limit. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub latest_start_date: Option<CivilDate>,
 }
 
 // --- submit ---------------------------------------------------------------------------------------
@@ -272,6 +290,14 @@ pub async fn submit(
         .filter(|n| !n.is_empty());
     if note.is_some_and(|n| n.chars().count() > MAX_NOTE) {
         problems.push(field_error("note", "TOO_LONG"));
+    }
+    let window_reason = input
+        .outside_window_reason
+        .as_deref()
+        .map(str::trim)
+        .filter(|reason| !reason.is_empty());
+    if window_reason.is_some_and(|reason| reason.chars().count() > MAX_NOTE) {
+        problems.push(field_error("outside_window_reason", "TOO_LONG"));
     }
     if !is_type_code(&input.leave_type_code) {
         problems.push(field_error("leave_type_code", "NOT_FOUND"));
@@ -332,6 +358,16 @@ pub async fn submit(
     if !on_behalf && starts_too_soon(&leave_type, leave.today(), start) {
         return Err(invalid("start_date", "NOTICE_TOO_SHORT"));
     }
+    let outside_window_reason = check_window(
+        &mut tx,
+        caller,
+        &leave_type,
+        employee.id,
+        leave.today(),
+        start,
+        window_reason,
+    )
+    .await?;
     let event_date = input.event_date.map(|day| day.as_naive());
     events::check_dates(
         &leave_type.code,
@@ -444,6 +480,7 @@ pub async fn submit(
                 "employee_id": employee.id, "leave_type_code": leave_type.code,
                 "start_date": input.start_date, "end_date": input.end_date, "days": days,
                 "approval_request_id": approval.id, "event_date": input.event_date,
+                "outside_window_reason": outside_window_reason,
             })),
         },
     )
@@ -475,6 +512,31 @@ async fn resolve_employee(
                 .ok_or_else(AppError::internal)?;
             Ok((facts, false))
         }
+    }
+}
+
+/// T-0254 S1: `Ok(None)` when `start` lies inside the type's request window; `Ok(Some(reason))` when it does not and the
+/// caller holds `leave.request.outside_window` with the employee in scope and gave a reason; otherwise 400.
+async fn check_window(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    leave_type: &LeaveType,
+    employee_id: Uuid,
+    today: NaiveDate,
+    start: NaiveDate,
+    reason: Option<&str>,
+) -> Result<Option<String>, AppError> {
+    let company = tenancy::settings::leave_request_window(tx).await?;
+    let window = window::of(company, leave_type, today);
+    let Some(miss) = window.miss(start) else {
+        return Ok(None);
+    };
+    if !holds_on(tx, caller, REQUEST_OUTSIDE_WINDOW, employee_id).await? {
+        return Err(window.refusal(miss));
+    }
+    match reason {
+        Some(reason) => Ok(Some(reason.to_owned())),
+        None => Err(invalid("outside_window_reason", "REQUIRED")),
     }
 }
 
@@ -963,6 +1025,7 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
     if let Some(employee) = employee {
         ensure_setup(&mut tx).await?;
         let today = leave.today();
+        let company_window = tenancy::settings::leave_request_window(&mut tx).await?;
         for one in current_versions(&mut tx, today).await? {
             if !requestable(&employee, &one, today) {
                 continue;
@@ -972,7 +1035,10 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
             {
                 continue;
             }
+            let window = window::of(company_window, &one, today);
             requestable_types.push(RequestableLeaveType {
+                earliest_start_date: window.earliest.map(CivilDate::from_naive),
+                latest_start_date: window.latest.map(CivilDate::from_naive),
                 code: one.code,
                 name_ar: one.name_ar,
                 name_en: one.name_en,

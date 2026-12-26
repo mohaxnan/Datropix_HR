@@ -63,6 +63,7 @@
     "leave_request_read": "View leave, balances and holidays",
     "leave_request_submit": "Request leave for oneself",
     "leave_request_submit_on_behalf": "Request leave for an employee",
+    "leave_request_outside_window": "Request leave for an employee outside the allowed date window, with a reason",
     "leave_type_manage": "Manage leave types, public holidays and balance adjustments",
     "leave_paper_open": "Open the papers of leave requests (may be medical)",
     "payroll_run_read": "View payroll runs, payslips and pay components",

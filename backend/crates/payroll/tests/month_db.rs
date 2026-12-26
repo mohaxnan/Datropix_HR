@@ -460,6 +460,7 @@ async fn leave_waits(w: &World) -> leave::requests::LeaveRequest {
         &caller(&w.hr),
         &RequestMeta::default(),
         &leave::requests::LeaveRequestInput {
+            outside_window_reason: None,
             employee_id: Some(w.people["E5"]),
             leave_type_code: "unpaid".into(),
             start_date: day(11, 22).unwrap(),
