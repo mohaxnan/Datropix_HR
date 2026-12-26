@@ -459,6 +459,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/alerts/email/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The company's notice e-mail settings (T-0173): on / off, the sender, its own SMTP server (never the password), the kinds sent by e-mail, the digest hour and day. Needs `alerts.email.manage`. */
+        get: operations["getEmailSettings"];
+        /** @description Replaces the company's e-mail settings. `smtp.password` is write-only (absent = keep the stored one). The server's host is resolved and every address must be public (E9). Saving the server resets `transport_state` to UNTESTED. Audited (`alerts.email.settings`, never the password). Needs `alerts.email.manage`. 400 with field codes: `transport` NOT_AVAILABLE; `smtp` REQUIRED; `smtp.host` REQUIRED / INVALID / FORBIDDEN_ADDRESS / UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes); `smtp.from_address`, `smtp.reply_to`, `smtp.from_name_ar`, `smtp.from_name_en` INVALID; `kinds[i].kind` UNKNOWN_KIND / DUPLICATE; `digest_hour`, `weekly_day` OUT_OF_RANGE. */
+        put: operations["updateEmailSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/email/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends one test mail through the saved server to the CALLER's own login address, by the worker; its result sets `transport_state` (OK / AUTH_FAILED / UNREACHABLE). Never retried. At most 5 an hour per company (429). 409 `smtp` NOT_CONFIGURED when no server is saved. Needs `alerts.email.manage`. */
+        post: operations["sendEmailTest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alerts/settings": {
         parameters: {
             query?: never;
@@ -2863,6 +2898,24 @@ export interface paths {
         put?: never;
         post?: never;
         delete: operations["withdrawMyDeviceBindingRequest"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/email-preferences": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The caller's own e-mail choices (language, mode, muted kinds) and every kind with whether it is mandatory and whether the company sends it. Defaults when nothing was saved. Needs `alerts.notification.read_own`. */
+        get: operations["getMyEmailPreferences"];
+        /** @description Replaces the caller's own e-mail choices (not audited). 400 with field codes `muted_kinds[i]` MANDATORY_KIND (an approval kind cannot be muted) / UNKNOWN_KIND / DUPLICATE. Needs `alerts.notification.read_own`. */
+        put: operations["updateMyEmailPreferences"];
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -6882,7 +6935,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are listed. The resolved published schedule of each date, plus the draft change of each date when `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order). */
+        /** @description Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are listed. The resolved published schedule of each date, plus the draft change of each date when `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order; with `group_by` by group, then code). `day_counts` and `groups` cover every employee of the filter, not only the page (T-0262 S1). */
         get: operations["getRoster"];
         put?: never;
         post?: never;
@@ -6969,7 +7022,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -6986,7 +7039,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, and the labour-law warnings of the resulting schedule (never blocking). */
+        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. */
         post: operations["previewRosterPublish"];
         delete?: never;
         options?: never;
@@ -7889,7 +7942,7 @@ export interface components {
             items: components["schemas"]["Alert"][];
             page: components["schemas"]["PageInfo"];
         };
-        /** @description Proactive alerts of the daily scan (05:00 Saudi time). In-app only (no e-mail, no SMS). */
+        /** @description Proactive alerts of the daily scan (05:00 Saudi time). In the app; also by e-mail when the company turns notice e-mails on (T-0173). No SMS. */
         AlertSettings: {
             /**
              * Format: int32
@@ -10104,6 +10157,73 @@ export interface components {
          * @enum {string}
          */
         EligibilityCode: "SERVICE_MONTHS" | "ONE_ACTIVE" | "MIN_AMOUNT" | "MAX_AMOUNT" | "MAX_WAGE_MULTIPLE" | "MAX_INSTALLMENTS" | "INSTALLMENT_SHARE" | "EXIT_DATE" | "PROBATION" | "ADVANCE_DISABLED" | "WAGE_UNKNOWN";
+        /** @description A kind and whether the company sends it by e-mail. `mandatory` is read-only, ignored. */
+        EmailKindChoice: {
+            enabled: boolean;
+            /** @description A kind code of the e-mail list; another code → `kinds[i].kind` UNKNOWN_KIND. */
+            kind: string;
+            mandatory?: boolean | null;
+        };
+        /** @description One kind of notice and whether it goes by e-mail. */
+        EmailKindSetting: {
+            enabled: boolean;
+            kind: components["schemas"]["NotificationKind"];
+            /** @description The person cannot mute it (the approver's own queue). */
+            mandatory: boolean;
+        };
+        /**
+         * @description How a person gets notice e-mails: INSTANT (one mail a minute at most, grouping what is new), DAILY / WEEKLY (one digest), OFF (none, except the mandatory kinds).
+         * @enum {string}
+         */
+        EmailMode: "INSTANT" | "DAILY" | "WEEKLY" | "OFF";
+        /** @description The company's notice e-mail settings (T-0173). */
+        EmailSettings: {
+            /**
+             * Format: int32
+             * @description Hour of the daily and weekly digest, Asia/Riyadh (0–23).
+             */
+            digest_hour: number;
+            enabled: boolean;
+            /** @description Every kind that can go by e-mail, in a fixed order (approvals first). */
+            kinds: components["schemas"]["EmailKindSetting"][];
+            /** @description The deployment has a platform sender (none is planned; always false). */
+            platform_sender_available: boolean;
+            /** @description The company's own server; null = none saved. */
+            smtp: null | components["schemas"]["SmtpServer"];
+            transport: components["schemas"]["EmailTransportKind"];
+            /**
+             * Format: int32
+             * @description Day of the weekly digest, 0 = Sunday … 6 = Saturday.
+             */
+            weekly_day: number;
+        };
+        /** @description `PUT /v1/alerts/email/settings`: the same shape as the answer of `GET`. */
+        EmailSettingsUpdate: {
+            /** Format: int32 */
+            digest_hour: number;
+            enabled: boolean;
+            /** @description Kinds not listed are off. */
+            kinds: components["schemas"]["EmailKindChoice"][];
+            /** @description Read-only, ignored. */
+            platform_sender_available?: boolean | null;
+            /** @description null = no company server (the saved one and its password are removed). */
+            smtp?: null | components["schemas"]["SmtpServerInput"];
+            transport: components["schemas"]["EmailTransportKind"];
+            /** Format: int32 */
+            weekly_day: number;
+        };
+        EmailTestQueued: {
+            /**
+             * Format: uuid
+             * @description The id of this send. It is the mail's `Message-ID`; from slice 2 on, its row in the e-mail log.
+             */
+            outbox_id: string;
+        };
+        /**
+         * @description COMPANY = the company's own SMTP account; PLATFORM = a platform sender (refused NOT_AVAILABLE, none exists).
+         * @enum {string}
+         */
+        EmailTransportKind: "COMPANY" | "PLATFORM";
         /** @description An emergency contact (decrypted for the reader). */
         EmergencyContact: {
             /** Format: int32 */
@@ -14047,6 +14167,11 @@ export interface components {
             /** @description Send it as `X-CSRF-Token` with the callback POST. */
             csrf_token: string;
         };
+        /**
+         * @description The language of a mail.
+         * @enum {string}
+         */
+        MailLanguage: "AR" | "EN";
         /** @description One user of the company. */
         Member: {
             created_at: components["schemas"]["Timestamp"];
@@ -14193,6 +14318,30 @@ export interface components {
              * @description The row of the phone this request came from (its key), when there is one.
              */
             this_device_id: string | null;
+        };
+        /** @description One kind as the person's page shows it. */
+        MyEmailKind: {
+            /** @description The company sends this kind by e-mail. */
+            company_enabled: boolean;
+            kind: components["schemas"]["NotificationKind"];
+            /** @description Cannot be muted (the approver's own queue). */
+            mandatory: boolean;
+        };
+        /** @description `GET /v1/me/email-preferences`. */
+        MyEmailPreferences: {
+            kinds: components["schemas"]["MyEmailKind"][];
+            /** @description null = the company's default language. */
+            language: null | components["schemas"]["MailLanguage"];
+            mode: components["schemas"]["EmailMode"];
+            muted_kinds: components["schemas"]["NotificationKind"][];
+        };
+        /** @description `PUT /v1/me/email-preferences`. */
+        MyEmailPreferencesUpdate: {
+            /** @description null = the company's default language. */
+            language?: null | components["schemas"]["MailLanguage"];
+            mode: components["schemas"]["EmailMode"];
+            /** @description Codes of optional e-mail kinds (a mandatory one → `muted_kinds[i]` MANDATORY_KIND, another code → UNKNOWN_KIND). */
+            muted_kinds: string[];
         };
         /** @description The caller's own employee record, if his user is linked to one. */
         MyLeave: {
@@ -17402,6 +17551,8 @@ export interface components {
             version: number;
         };
         Roster: {
+            /** @description The counters of each date over every employee of the filter (all pages; published schedule). */
+            day_counts: components["schemas"]["RosterDayCount"][];
             /**
              * Format: int64
              * @description Draft changes in the range and filter (all pages; 0 without include_drafts).
@@ -17410,6 +17561,8 @@ export interface components {
             /** Format: int64 */
             draft_employees: number;
             from: components["schemas"]["CivilDate"];
+            /** @description The groups in row order when `group_by` is set (all pages); empty otherwise. */
+            groups: components["schemas"]["RosterGroup"][];
             items: components["schemas"]["RosterRow"][];
             page: components["schemas"]["PageInfo"];
             to: components["schemas"]["CivilDate"];
@@ -17480,6 +17633,60 @@ export interface components {
         RosterChangeResult: {
             items: components["schemas"]["RosterAssignment"][];
         };
+        /** @description One conflict of the schedule of one employee. */
+        RosterConflict: {
+            /** @description True - breaks the law and blocks publishing unless an approved exception is recorded. */
+            blocking: boolean;
+            code: components["schemas"]["RosterConflictCode"];
+            /** @description The day of the later shift; for weekly hours the first day of the week inside the range. */
+            date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: int32
+             * @description The Saudi Labor Law article of a legal conflict; null for a warning.
+             */
+            law_article: number | null;
+            /**
+             * Format: int64
+             * @description The limit the minutes are measured against; null for an overlap or a leave day.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The measured minutes - the week's hours, the rest, or the overlap; null for a leave day.
+             */
+            minutes: number | null;
+        };
+        /**
+         * @description WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with reduced hours) and blocks publishing; SHORT_DAILY_REST (under 12 h between two shifts, after Art. 101), OVERLAPPING_SHIFTS and SHIFT_ON_LEAVE (a work day on approved leave) warn.
+         * @enum {string}
+         */
+        RosterConflictCode: "OVERLAPPING_SHIFTS" | "SHORT_DAILY_REST" | "WEEKLY_HOURS_OVER_LEGAL" | "SHIFT_ON_LEAVE";
+        /** @description The counters of one date over every employee of the filter (all pages). Each employed person counts once a day, in the first bucket that fits - on leave, unassigned, off, planned. */
+        RosterDayCount: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description A rest day or a public holiday.
+             */
+            off: number;
+            /**
+             * Format: int64
+             * @description Approved leave.
+             */
+            on_leave: number;
+            /**
+             * Format: int64
+             * @description A work day of a pattern.
+             */
+            planned: number;
+            /**
+             * Format: int64
+             * @description No pattern at all (no own, org unit or company default schedule).
+             */
+            unassigned: number;
+        };
         RosterDiscardResult: {
             /** Format: int64 */
             discarded: number;
@@ -17502,11 +17709,28 @@ export interface components {
             /** Format: int64 */
             row_count: number;
         };
+        /** @description One group of the roster, in the order of the rows. */
+        RosterGroup: {
+            /**
+             * Format: int64
+             * @description Employees of the group in the filter (all pages).
+             */
+            employees: number;
+            /**
+             * Format: uuid
+             * @description The org unit or work location; null = employees without one.
+             */
+            id: string | null;
+        };
         RosterPublishInput: {
+            /** @description Publish although legal conflicts are listed - the company holds an exception the system cannot see (Labor Law Arts. 99, 100, 106, 108). Needs `legal_exception_reason`; audited. */
+            accept_legal_conflicts?: boolean | null;
             employee_ids?: string[] | null;
             from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id?: string | null;
+            /** @description 1–300 characters, only with `accept_legal_conflicts`. No personal data. */
+            legal_exception_reason?: string | null;
             /** @description Default true (and only when the setting `time.notify_on_publish` is on). */
             notify?: boolean | null;
             /** Format: uuid */
@@ -17516,7 +17740,11 @@ export interface components {
             to: components["schemas"]["CivilDate"];
         };
         RosterPublishPreview: {
+            /** @description A legal conflict is listed - publish is refused unless an exception is recorded. */
+            blocked: boolean;
             changes: components["schemas"]["RosterAssignment"][];
+            /** @description The conflicts across days of the affected employees (T-0262) - legal ones block publishing. */
+            conflicts: components["schemas"]["RosterConflict"][];
             /**
              * Format: int64
              * @description Distinct employees affected (an org-unit change counts its unit's employees in reach).
@@ -17546,6 +17774,16 @@ export interface components {
             employee_id: string;
             full_name_ar: string;
             full_name_en: string;
+            /**
+             * Format: uuid
+             * @description The employee's own org unit (the `ORG_UNIT` group). Always sent.
+             */
+            org_unit_id: string | null;
+            /**
+             * Format: uuid
+             * @description The work location on the employee's record (the `WORK_LOCATION` group). Always sent.
+             */
+            work_location_id: string | null;
         };
         /** @description The draft changes that overlap `from..=to` (at most 62 days) of the employees in the filter and the caller's reach. */
         RosterScopeInput: {
@@ -19760,6 +19998,52 @@ export interface components {
          * @enum {string}
          */
         SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY";
+        /**
+         * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
+         * @enum {string}
+         */
+        SmtpSecurity: "STARTTLS" | "TLS";
+        /** @description The company's SMTP server as `GET` shows it; never the password. */
+        SmtpServer: {
+            from_address: string;
+            from_name_ar: string | null;
+            from_name_en: string | null;
+            host: string;
+            /** @description A password is stored. The password itself is never returned. */
+            password_set: boolean;
+            /**
+             * Format: int32
+             * @description 25, 465, 587 or 2525.
+             */
+            port: number;
+            reply_to: string | null;
+            security: components["schemas"]["SmtpSecurity"];
+            transport_state: components["schemas"]["TransportState"];
+            /** @description Sign-in name; null = the server takes mail without AUTH. */
+            username: string | null;
+            /** @description When the last test mail was accepted. */
+            verified_at: null | components["schemas"]["Timestamp"];
+        };
+        /** @description The server as `PUT` takes it. `password`: absent = keep the stored one, a value = replace it; `username` null = no AUTH (the stored password is removed). The read-only fields of the `GET` shape may be sent back; they are ignored. */
+        SmtpServerInput: {
+            from_address: string;
+            from_name_ar?: string | null;
+            from_name_en?: string | null;
+            host: string;
+            /** @description Write-only, 1–512 characters; absent = keep the stored password, allowed only while host, port, security and username stay the same (else 400 `smtp.password` REQUIRED: a stored password never follows the server elsewhere). */
+            password?: string | null;
+            /** @description Read-only, ignored. */
+            password_set?: boolean | null;
+            /** Format: int32 */
+            port: number;
+            reply_to?: string | null;
+            security: components["schemas"]["SmtpSecurity"];
+            /** @description Read-only, ignored. */
+            transport_state?: null | components["schemas"]["TransportState"];
+            username?: string | null;
+            /** @description Read-only, ignored. */
+            verified_at?: string | null;
+        };
         /** @description The employee's written statement on a recorded violation. */
         StatementInput: {
             /** @description 1–4000 characters. */
@@ -20838,6 +21122,11 @@ export interface components {
             week_end: components["schemas"]["CivilDate"];
             week_start: components["schemas"]["CivilDate"];
         };
+        /**
+         * @description The result of the last test mail, reset to UNTESTED when the server is saved.
+         * @enum {string}
+         */
+        TransportState: "UNTESTED" | "OK" | "AUTH_FAILED" | "UNREACHABLE";
         /**
          * @description DRAFT (admins only) → PUBLISHED. A stopped type is `enabled = false`.
          * @enum {string}
@@ -22245,6 +22534,97 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AssignmentPreview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The e-mail settings (defaults filled in). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmailSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSettingsUpdate"];
+            };
+        };
+        responses: {
+            /** @description The e-mail settings after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendEmailTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The test mail is queued. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailTestQueued"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -28342,6 +28722,68 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getMyEmailPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's e-mail choices. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyEmailPreferences"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMyEmailPreferences: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MyEmailPreferencesUpdate"];
+            };
+        };
+        responses: {
+            /** @description The caller's e-mail choices after the change. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyEmailPreferences"];
+                };
             };
             /** @description Any error, in the standard error format. */
             default: {
@@ -38676,6 +39118,8 @@ export interface operations {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 from: string;
+                /** @description Rows ordered by group, then employee code; the response lists the groups. */
+                group_by?: "ORG_UNIT" | "WORK_LOCATION";
                 include_drafts?: boolean;
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
@@ -38688,6 +39132,10 @@ export interface operations {
                 shift_id?: string;
                 /** @description Inclusive; at most 62 days after `from`. */
                 to: string;
+                /** @description Only employees with no schedule at all on at least one employed date of the range. */
+                unassigned?: boolean;
+                /** @description The work location on the employee's record. */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;

@@ -433,8 +433,44 @@ fn alerts_cases() -> Vec<Case> {
             ),
             allowed: OWNER,
         },
+        // T-0173: the company's e-mail settings (`alerts.email.manage`: hr_admin, and the owner).
+        // The body switches e-mail off without a server, so no DNS look-up runs here.
+        Case {
+            method: "GET",
+            template: "/v1/alerts/email/settings",
+            uri: "/v1/alerts/email/settings".to_owned(),
+            body: None,
+            allowed: ADMINS,
+        },
+        Case {
+            method: "PUT",
+            template: "/v1/alerts/email/settings",
+            uri: "/v1/alerts/email/settings".to_owned(),
+            body: Some(
+                json!({"enabled": false, "transport": "COMPANY", "smtp": null, "kinds": [],
+                "digest_hour": 7, "weekly_day": 0}),
+            ),
+            allowed: ADMINS,
+        },
+        own(
+            "GET",
+            "/v1/me/email-preferences",
+            "/v1/me/email-preferences",
+        ),
+        Case {
+            method: "PUT",
+            template: "/v1/me/email-preferences",
+            uri: "/v1/me/email-preferences".to_owned(),
+            body: Some(json!({"language": "AR", "mode": "DAILY", "muted_kinds": ["LETTER_READY"]})),
+            allowed: EVERYONE,
+        },
     ]
 }
+
+/// T-0173: a test mail needs a saved server (409 without one), and saving one resolves its host
+/// (E9), which the matrix cannot do offline. Permission, 409, 429 and the send are tested in
+/// crates/alerts tests/email_db.rs.
+const EMAIL_TEST_NEEDS_SERVER: [(&str, &str); 1] = [("POST", "/v1/alerts/email/test")];
 
 /// T-0130: marking ONE notification read needs a notification of the caller himself (any other id
 /// is a 404 for everyone); its own-only rule, the 404 and the refused callers are tested in
@@ -5696,6 +5732,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
+        .chain(EMAIL_TEST_NEEDS_SERVER.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())

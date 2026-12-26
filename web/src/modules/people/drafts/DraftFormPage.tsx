@@ -10,6 +10,7 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
+import { PrehirePanel } from '@/modules/prehire/PrehirePanel';
 import { useMoney } from '../ContractDialog';
 import { contractTotal } from '../contractForm';
 import {
@@ -268,6 +269,8 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
       />
       <div className="flex max-w-4xl flex-col gap-6">
         <p className="text-sm text-muted-foreground">{t('draft.rules')}</p>
+        {/* T-0264 S1: a saved draft can be sent to the new hire, who fills the chosen parts himself. */}
+        {draft && !gone ? <PrehirePanel draftId={draft.id} /> : null}
         <Steps step={step} problems={{ ...problems, ...refused }} values={values} disabled={busy !== null || gone} onGo={(to) => void go(to)} />
 
         {gone ? (

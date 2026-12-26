@@ -1605,3 +1605,18 @@
   on the company weekend; q723-2 leave `works_on` vs attendance `plan` on a weekday with no periods). Records branch
   records/qa-pr723. Lesson: for a "snapshot" column, list every INSERT path (grep `INSERT INTO <table>` outside tests) and
   the UPDATE grants. Then list every reader that recounts instead of reading the snapshot (here sick tiers, R10 for NULL rows).
+- 2026-12-26 PR #730 (T-0262 S1 server: roster filters, grouping, day counters, conflict check before publish, no migration)
+  @ 559f7817: one round **APPROVE** (comment 8088129674), not merged. CI run 51915228779 green (roster_tools_db 2,
+  roster_check 9, roster_view 2 `ok`). q730-1..9 → T-0116 (q730-1: leave and holiday days still add to the Art. 98 weekly sum;
+  q730-9 research: legal minimum rest between shifts). PR is CONFLICTING only on the claude-backend notebook. Records
+  branch records/qa-pr730. Lesson: when a check reads 'as if the drafts were published' over a window wider than the
+  publish range, ask which drafts in the window this publish really makes live. Also compare the new weekly rule with any
+  older warning that measures the same thing (here a Sunday week versus `work.week_start`).
+- 2026-12-26 PR #727 (T-0173 S1 server: notice e-mail settings, own choices, test mail, 0092) @ ed13daee: one round
+  **APPROVE**, not merged. No blocker in function or tests. Merge gate: re-run `rust` + `ci-gate` green. Run 51921374668 job
+  `rust` was CANCELLED at the 40-min job limit right after the last doc-test (`today`): 1 843 ok, 0 failed, email_db 5/5,
+  render matrix + address table + worker tests `ok`. But the RLS catalog and smoke steps did not run. Issue
+  `reports/issues/2026-12-26_rust-job-hits-40-min-timeout.md` (claude-devops). s727-1 test present: it asserts the secret
+  versions and the host/port are unchanged. q727-1..9 go to T-0116 (q727-1: the render matrix does not prove each kind ×
+  language has its own text; lenient undefined plus a template fallback "New notification"). Lesson: a CANCELLED rust job is
+  not a red test. Read the log to the last `Doc-tests` and the steps after Test, and name what did not run.

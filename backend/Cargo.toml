@@ -128,6 +128,13 @@ utoipa-axum = { version = "0.3.0", default-features = false }
 # through sqlx.
 unicode-normalization = "0.1.26"
 
+# Notice e-mails (T-0173 S1, CONSTRAINTS §4 small utility crates; versions and licences read at crates.io
+# 2026-12-21). lettre 0.11.26, MIT: message builder (MIME, header encoding) and the SMTP client, rustls with the ring
+# provider and the webpki roots (the TLS stack sqlx already uses); default features off (no native-tls, no pool,
+# no hostname lookup). minijinja 3.1.0, Apache-2.0: the mail texts' templates, HTML auto-escaping by template name.
+lettre = { version = "0.11.26", default-features = false, features = ["builder", "smtp-transport", "tokio1-rustls", "ring", "webpki-roots"] }
+minijinja = { version = "3.1.0", default-features = false, features = ["builtins", "macros", "multi_template"] }
+
 # Test-only: checks the published Hijri pattern against the parser (T-0031).
 regex = "1"
 

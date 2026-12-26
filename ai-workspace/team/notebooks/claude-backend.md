@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S4 server)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S4 server; T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
@@ -23,6 +23,16 @@
   days get new days / counted_dates / one-rate pay share, audited; APPROVED listed only). Attendance port
   `AbsenceCalendar::holidays_of` -> `HolidayDates::on(employee, date)`; `holidays()` = company only (roster until #730 merges).
   `people::places` (read only). NEXT: S4 screen (claude-web); roster -> `holidays_of` after #730. OPEN q-S4-1..4 (card log).
+- 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
+  #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
+  review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
+  `git diff M..B -- . ':!ai-workspace' | git apply --3way` (conflicts only in counts, AREA.md, openapi.yaml), then renumbered.
+  `alerts::email` = settings / preferences / address (E9, + 6to4) / render (S0 templates) / smtp (lettre steps, `MailTransport`) /
+  test_mail (job `alerts.email.test`, Retry::Never, 5/hour). `alerts.email.*` keys = hidden COMPANY group of tenancy
+  (`own_endpoint_values` now accepts ONLY OWN_ENDPOINT_KEYS; mail names via `company_display_names`). NOT carried over from the WIP:
+  its ADR-0010 note. D1 DECIDED by orch 2026-12-26 (recorded in the card; ADR-0010 by orch separately); Q1 = company server only. NEXT: CI green, reviews; S2.
+  LESSONS: check `git branch -a | grep <card>` before starting — an older session may have left a full unpushed WIP branch;
+  openapi-typescript's entry is `dist/index.mjs` (not index.js) when importing it by file URL.
 - 2026-12-26 IN PR T-0254 S2 server (branch task/T-0254-s2, agent worktree, migration 0091 reserved by orch (0090 = #720,
   gapless test red until it merges), claude-db sign-off pending; stripped hash `cf346395e4fe8024...`): `leave::counting`
   (`DayCounter`: weekend + the employee's published schedule via `attendance::book` resolve, read once; `counted_days`
@@ -1482,3 +1492,10 @@
   (`load_book`, `unit_chains`, `ShiftBook::resolve`); no new attendance reader was needed. A snapshot column with a
   CHECK tying it to `days` is safe only because nothing updates `days`. `x <= ALL(arr)` is NULL for a NULL element: add
   `array_position(arr, NULL) IS NULL`. Raw `time_shifts` inserts need an `^[A-Z][A-Z0-9_]*$` code.
+- 2026-12-26 T-0262 S1 (PR #730, no migration): a check "as if published" = `book.resolve(.., true)` + `book.plan`
+  + `LocationZones::day` per date. Judge whole weeks (`week_of` with the company `week_start`) and the day before the
+  range, but report only days in it. A grouped, paged list needs the group in the cursor: a fixed-length key
+  (32 hex, or 32 `z` for none) + `_` + code keeps the string order equal to the tuple order. A legal "block" that
+  overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
+  No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
+  `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.

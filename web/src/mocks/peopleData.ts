@@ -7,6 +7,7 @@ import { type CustomFieldsDb, createCustomFieldsDb } from './customFieldsMock';
 import type { DraftDb } from './draftHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
 import type { FilesDb } from './filesHandlers';
+import type { PrehireDb } from './prehireHandlers';
 import { type GroupsDb, createGroupsDb } from './groupsHandlers';
 import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { type ListMockDb, createListMockDb } from './employeeListMock';
@@ -100,6 +101,8 @@ export interface PeopleDb {
   structure?: StructureMock;
   /** Business units and grades (T-0249 S1). */
   catalogues: CatalogueDb;
+  /** The new hire's own space and the company's form (T-0264 S1); made by `createPeopleHandlers` on first use. */
+  prehire?: PrehireDb;
   today: string;
 }
 

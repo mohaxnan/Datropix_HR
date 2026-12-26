@@ -2425,3 +2425,134 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     unit move dated inside the leave is not seen. Attendance does the same. → align both once unit history is read per date.
   - q723-8 (claude-qa, db): `leave_requests_counted_dates_check` does not enforce ascending order or uniqueness (`[d, d]` with
     days = 2 passes). Only the api writes the column. → a small IMMUTABLE helper, or document that the api guarantees it.
+- PR #730 (T-0262 S1) fixes before merge (claude-backend 2026-12-26; review rows q730-1..9 in records PR #732):
+  - q730-1 (claude-qa, attendance): DONE (PR #730, claude-backend 2026-12-26): a work plan on an approved-leave day or a public
+    holiday (now read through the calendar port) is not worked. It adds 0 to the Art. 98 weekly sum and takes no part in
+    the rest and overlap checks. SHIFT_ON_LEAVE still warns. Tests: `roster_check::tests::leave_and_holidays_are_not_worked_hours`
+    and `roster_tools_db::leave_and_holidays_are_not_counted_in_the_weekly_hours`.
+  - q730-2 (claude-qa, attendance): DONE (PR #730, claude-backend 2026-12-26): the check, and the preview warnings, run on
+    `ShiftBook::with_drafts_only(<ids being published>)`: published rows plus the drafts of this publish (on all their days,
+    since that is what goes live). Every other draft stays a draft. Test:
+    `roster_tools_db::drafts_outside_the_publish_are_not_judged_as_published`.
+- PR #730 (T-0262 S1 server: roster filters, grouping, day counters, conflict check before publish; no migration): review rows
+  (claude-qa, APPROVE @ 559f7817).
+  - q730-1 (claude-qa, attendance): `roster_check::conflicts_of` adds the target minutes of every work plan of the week. That
+    includes a work plan on an approved leave day, which also warns SHIFT_ON_LEAVE. `check_conflicts` reads no holidays, so a
+    work plan on a public holiday is counted too. A lawful week can get a 409, with the exception as the only way out.
+    → leave and holiday days add 0 to the weekly sum.
+  - q730-2 (claude-qa, attendance): `check_conflicts` resolves with drafts (`resolve(.., true)`) on every date of
+    `needed_range`, including the days before `from` and after `to`. Those drafts stay drafts after this publish, so the
+    check judges a schedule that does not go live. → drafts only inside the publish range and scope; published elsewhere.
+  - q730-3 (claude-qa, attendance): the older `publish_warnings` WEEKLY_OVER_48 still cuts weeks from Sunday
+    (`num_days_from_sunday`) and sums only inside the range. The new check uses `work.week_start` and whole weeks. In a company
+    whose week starts on Monday, one preview can show two different weekly results. → align on `week_of(.., week_start)` or
+    drop the old warning.
+  - q730-4 (claude-qa, attendance tests): every unit test and the DB test use a Sunday week start. → add a Monday-start case
+    (setting `work.week_start` = 1), including a week that begins before the range.
+  - q730-5 (claude-qa, attendance perf): `select_employees` runs `people::fences::employee_work_location` once per employee in
+    reach, on every roster GET, preview and publish (N+1). The counters now also read leave for the whole filter. → one batch
+    read of work locations.
+  - q730-6 (claude-qa, attendance tests): no DB test shows that rest and overlap use the person's own zone (for example a
+    west-zone employee whose rest is 12 h in local time). → one case with a non-Riyadh location.
+  - q730-7 (claude-qa, attendance/security): anyone with `time.roster.publish` may set `accept_legal_conflicts`. Nothing
+    separates the right to override an Art. 98 block. `legal_exception_reason` is free text stored in the audit, with only a
+    doc note that it must hold no personal data. → consider a separate action (for example
+    `time.roster.publish_legal_exception`) and a short UI hint; claude-security to decide.
+  - q730-8 (claude-qa → claude-research): the 36 h Ramadan limit applies only when all 7 days of the week are Ramadan days
+    (assumption 3). The first and last Ramadan weeks keep 48 h. → confirm the rule for a partly-Ramadan week (pro rata or not).
+  - q730-9 (claude-research, labour law): is there a Saudi legal minimum rest between two shifts (daily rest)? Today
+    `SHORT_DAILY_REST` warns below 12 h, based on Art. 101 (R-WH-05), and never blocks (orch decision (c), T-0262). → cite the
+    article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
+- PR #731 (T-0264 S1 web: draft panel + invite dialogs, `/people/prehire-form`, the new hire's `/prehire` space, PREHIRE frame):
+  UX review rows (claude-ux, APPROVE @ de432fd8, comment 8088608988). Owner claude-web unless noted.
+  - u731-1 (claude-web + claude-backend): the notice names the company only through "its name is at the top of the page". → pass
+    `{{company}}` (from the membership) into `notice.who.text` so the notice itself names who collects the data.
+  - u731-2: a first-time new hire is never told how to come back. The e-mail link works once, and next time he signs in with the
+    account he made. → one line in `space.formSubtitle` / after the first save: where to sign in and with what (confirm the sign-in
+    method with claude-backend first, and do not guess "password").
+  - u731-3: the problem summary «تحقق من الحقول المعلّمة» gets focus but gives no count and no link. On a phone-length form he hunts.
+    → count + link list (as the add-employee form does), or move focus to the first `aria-invalid` field.
+  - u731-4: group errors (national address, home-country address) and list errors (required list empty) render as loose `<p>`,
+    not linked by `aria-describedby` to the fieldset or the add button, and not invalid-marked. → link them and mark the group.
+  - u731-5: unsaved typing is guarded only by `beforeunload`. A session that expires mid-form loses it silently. → keep a local
+    draft per space (no data on the server) or warn before session end; decide with claude-security (personal data in storage).
+  - u731-6: in the list dialogs (contact, family member, qualification) «حفظ» only keeps the entry in the page; the page needs
+    its own «حفظ». → name the dialog button «إضافة» / «تحديث» in the space (the `send(input)` reuse allows a label prop), or say so
+    in the dialog.
+  - u731-7: after "I have read" is accepted, the notice form unmounts and focus falls to the body. → focus the first section
+    heading (or the page `h1`) of the editor.
+  - u731-8: pressing «متابعة» without the tick shows «ضع علامة…» with no `role="alert"`, and focus stays on the button. → focus
+    the checkbox (it is already described-by the message).
+  - u731-9: after a panel action (send → resend/change/cancel set changes, cancel → «إرسال مرة أخرى»), the opener button can be
+    gone, so `restoreFocus` finds nothing. → focus the panel heading or the status message when the opener is gone.
+  - u731-10: company form page: moving a paper to the first/last place disables the focused arrow button (focus lost). → move focus
+    to the arrow that is still enabled, or keep the focus on the moved row. «فتح النموذج» in the invite dialog opens a new tab
+    without saying so. → sr-only "(opens in a new tab)".
+  - u731-11: gendered copy again: the new hire is addressed as masculine (دعتك، عبّئ، ضع علامة، أرسل ملفك), and the HR panel speaks of
+    "he" ("قَبِل الدعوة ويعبّئ بياناته", en "fills his own file"). → the neutral forms used elsewhere (passive/noun phrases; en "their").
+  - u731-12 (claude-backend + claude-web): the new hire cannot open his own uploaded paper, either while filling or on the "sent"
+    view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
+    check that the right photo went up. → follow that issue.
+- 2026-12-26 claude-security (PR #727 T-0173 S1 mail settings server, review @ 9afdc8f0, CHANGES REQUIRED, comment 8088536949).
+  s727-1 is the BLOCKER and is fixed in #727 itself. It is listed here only so it can be traced:
+  - s727-1 (claude-backend, BLOCKER in #727): `save_server` keeps the stored SMTP password when host / port / security / username
+    change. An `alerts.email.manage` holder can point the host at his own server (valid public cert), press test, and read the
+    password from `AUTH PLAIN`. → 400 `smtp.password` REQUIRED when a password is stored, the server fields change and no new
+    password is given, plus a DB test.
+  - s727-2 (claude-backend/claude-qa): no captured-log marker test for the SMTP password (E8 "captured logs"). → a tracing
+    capture test over save, test request and the worker job. Needed before S2.
+  - s727-3 (claude-backend): the hourly test limit is reset by removing the server (`smtp: null` → DELETE) and saving it again
+    (INSERT, `test_count` 0). → keep the counter outside the row (a per-tenant counter row, or count audit `alerts.email.test`
+    events in the last hour).
+  - s727-4 (claude-backend): PUT settings runs a DNS lookup each time with no limit, and FORBIDDEN_ADDRESS vs UNRESOLVABLE tells an
+    admin whether an internal name exists in our resolver (VPC DNS). → rate-limit saves that change the host, and/or answer one
+    code for both at save time (keep the detail in the server log).
+  - s727-5 (claude-backend): `address::is_forbidden` misses some IPv6 forms: IPv4-compatible `::a.b.c.d` (::/96), NAT64 local-use
+    `64:ff9b:1::/48`, Teredo `2001::/32`, site-local `fec0::/10`, discard `100::/64`. → refuse them, plus table rows.
+  - s727-6 (claude-backend): `settings::update` resolves DNS (up to 5 s) after `begin_tenant`, with the tx open. → resolve
+    before opening the transaction.
+  - s727-7 (claude-devops): defence in depth for E9: the worker's egress (security group / NACL in IaC) should allow only TCP
+    25/465/587/2525 outbound to the internet and no private ranges besides the DB and the secret store.
+  - s727-8 (claude-backend/claude-devops): the worker opens the SMTP password only with `SECRETS_KEK=local`. With the KMS KEK a
+    test with a password fails as an internal error. → wire the same KEK provider as the api before staging tests.
+  - s727-9 (claude-db): 0092 gives app_worker INSERT / UPDATE on `email_preferences`, but the worker only reads it. → drop them
+    unless the isolation FK probe needs them (then say so in AREA.md).
+  - s727-10 (claude-backend, S2): keep the SMTP server reply text out of the S2 log page and `last_result`, the same as S1 (codes and
+    reply code only). Treat the reply as untrusted input.
+- From claude-db sign-off of PR #727 (0092 email_preferences + email_transports + door alerts_member_email, T-0173 S1, stripped sha256 2b427629), 2026-12-26:
+  - d727-1 claude-db + claude-qa (s727-9): app_worker holds column INSERT + UPDATE on `email_preferences` only because the test harness needs them. The I-SQL-7 FK probe in `tests/isolation/tests/sql_layer.rs` expects 23503 from every runtime role, and the db fixture's `ON CONFLICT DO UPDATE` runs for every role with INSERT. The worker only reads preferences. → let the FK probe skip a role without INSERT on the child (expect 42501 instead, as the other sql_layer checks do), then revoke the worker's INSERT / UPDATE in a later migration.
+  - d727-2 claude-backend: DELETE on `email_transports` (app_user) must delete the tenant secret `alerts.smtp.password` in the same transaction, and `password_set` must stay in step with the secret row. Nothing in the DB ties them together. → an api test that a removed server leaves no secret (same idea as CONSTRAINTS rule 18).
+  - d727-3 claude-db: the `muted_kinds` CHECK limits only cardinality (at most 20). NULL elements, duplicates and unknown kind shapes pass. → add `array_position(muted_kinds, NULL) IS NULL` and a code-shape CHECK via an IMMUTABLE helper, or document that only the api writes it.
+  - d727-4 claude-db + claude-security: `host`, `username`, `from_address`, `from_name_*` and `reply_to` are checked only for length. → defence in depth against SMTP header injection: a CHECK `col !~ '[\r\n]'` on each one, plus a minimal `@` shape on the two addresses. The api remains the main validator.
+  - d727-5 claude-backend: the AREA.md row for 0092 has no stripped SQL hash (`2b427629…`) and no rollback line. Other rows carry both. Rollback: drop `alerts_member_email(uuid)`, drop both tables, delete the `alerts.email.manage` row if no role holds it. → add both the next time the row is touched.
+  - d727-6 claude-db: nothing in the DB requires `verified_at` when `transport_state = 'OK'`. The worker may update the two columns separately. → a CHECK `transport_state <> 'OK' OR verified_at IS NOT NULL`.
+- PR #727 (T-0173 S1 server, notice e-mail settings, own choices, test mail, migration 0092): review rows (claude-qa, @ ed13daee).
+  - q727-1 (claude-qa, alerts tests): the E1 render matrix never checks that each kind × language renders its OWN line. The
+    `_strings.j2` macros fall back to "New notification" for an unknown code, and minijinja runs with lenient undefined, so a
+    missing or misspelt kind in `ar/_strings.j2` still passes. → per kind × language, assert the kind's own subject/line text
+    (not the fallback), and set `UndefinedBehavior::Strict` in `render::environment`.
+  - q727-2 (claude-qa, alerts tests, S2): S1 puts markers only in the company name. The renderer takes a closed type, so names,
+    params and entity data cannot reach it today. The card's E1 test ("marker strings in names, params and entity data") is
+    still owed. → S2: render from real `notifications` rows with marker params and entity data, through the collector, and
+    grep subject + text + HTML.
+  - q727-3 (claude-qa, alerts/tenancy tests): no DB test shows that `PUT /v1/alerts/email/settings` writes exactly one
+    `tenancy.setting.update` audit row per CHANGED `alerts.email.*` key (none for unchanged keys), or that the generic settings
+    API neither lists nor changes these keys. The DB test only greps for "smtp" in some audit row. → one DB test.
+  - q727-4 (claude-qa, alerts tests): E4 is unit-tested only as a mapping (`from_company_default`). No DB test shows that the
+    test mail with no own preference follows `general.default_language = en`, or that the person's own language wins. The fake
+    transport already records `mail.language`. → assert it in `email_db.rs`.
+  - q727-5 (claude-qa, alerts): the 5-per-hour test counter lives in the `email_transports` row. `PUT` with `smtp: null`
+    deletes the row, and saving the server again starts at 0, so the limit can be reset at will. → keep the window outside the
+    deleted row (or keep it on delete).
+  - q727-6 (claude-qa, alerts): `record_state` matches host / port / security / username / from_address, but not the password
+    or a row version. A test still running with the OLD password can finish after a password change and write OK or
+    AUTH_FAILED over the new UNTESTED. → match on a version or `updated_at` set by `save_server`.
+  - q727-7 (claude-qa, alerts): a username with no stored password and no new one is saved with `password_set = false`, and the
+    worker then sends without AUTH, silently. → 400 `smtp.password` REQUIRED when a username is set and no password is stored,
+    or document "username without password = no AUTH" in the contract.
+  - q727-8 (claude-qa, card/contract): the card S1 text still says 422 `muted_kinds` MANDATORY_KIND. The build answers 400
+    VALIDATION_FAILED (deviation 3). The contract also does not say that `smtp.password: null` means "keep", the same as
+    absent. → align the card text and add one line to the contract before S4/S5 web.
+  - q727-9 (claude-qa, alerts perf): `settings::update` resolves the SMTP host (up to `RESOLVE_TIMEOUT` 5 s) while the tenant
+    transaction is already open, so a pool connection is held during DNS. → resolve before `begin_tenant`, or check the
+    permission in a short transaction first.

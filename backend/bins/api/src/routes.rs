@@ -821,6 +821,15 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
             alerts::get_alert_settings,
             alerts::update_alert_settings
         ))
+        .routes(routes!(
+            alerts::get_email_settings,
+            alerts::update_email_settings
+        ))
+        .routes(routes!(alerts::send_email_test))
+        .routes(routes!(
+            alerts::get_my_email_preferences,
+            alerts::update_my_email_preferences
+        ))
         .routes(routes!(me::get_my_attendance_month))
         .routes(routes!(me::get_my_schedule))
         .routes(routes!(me::get_my_summary))

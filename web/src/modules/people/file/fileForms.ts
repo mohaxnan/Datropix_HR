@@ -3,7 +3,6 @@ import { toLatinDigits } from '@/lib/digits';
 import { type Calendar, DOCUMENT_NUMBER, dateError, normalizeDocumentNumber, toRecordedDate } from '../documentForm';
 import { MOBILE_PATTERN } from '../employeeForm';
 import type {
-  Dependant,
   DependantInput,
   DependantPurpose,
   DependantRelationship,
@@ -13,7 +12,6 @@ import type {
   EmployeeContact,
   HomeCountryAddress,
   NationalAddress,
-  Qualification,
   QualificationInput,
   QualificationLevel,
 } from './fileApi';
@@ -165,7 +163,7 @@ export interface EmergencyValues {
   call_order: string;
 }
 /** `existing` null = a new one, called after those already there. */
-export function emergencyValues(existing: EmergencyContact | null, others: readonly EmergencyContact[]): EmergencyValues {
+export function emergencyValues(existing: EmergencyContactInput | null, others: ReadonlyArray<Pick<EmergencyContact, 'call_order'>>): EmergencyValues {
   const last = Math.max(0, ...others.map((contact) => contact.call_order));
   return {
     name: existing?.name ?? '',
@@ -205,7 +203,7 @@ export interface DependantValues {
   birth_date: string;
   identity_number: string;
 }
-export const dependantValues = (existing: Dependant | null): DependantValues => {
+export const dependantValues = (existing: DependantInput | null): DependantValues => {
   const hijri = existing?.birth_date?.calendar_source === 'HIJRI';
   return {
     name: existing?.name ?? '',
@@ -247,7 +245,7 @@ export interface QualificationValues {
   obtained_on: string;
   expires_on: string;
 }
-export const qualificationValues = (existing: Qualification | null): QualificationValues => ({
+export const qualificationValues = (existing: QualificationInput | null): QualificationValues => ({
   level: existing?.level ?? '',
   subject: existing?.subject ?? '',
   institution: existing?.institution ?? '',

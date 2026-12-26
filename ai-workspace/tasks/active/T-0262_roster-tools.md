@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 server in review (PR #730); S1 screen, S2–S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
 | Reviewer | claude-qa (each slice) · claude-security on S2 (file upload) |
 | Branch | task/T-0262-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-26 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -59,8 +59,27 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - [ ] Reach respected in every list; contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (PR #730, no migration): CI on 2b736674 had rust (fmt, clippy -D warnings, `cargo test --workspace`)
+  green, plus contract drift + lint, isolation and e2e. The node typecheck was red only on the web test fixture's new required
+  fields; that is fixed in the records commit. Tests: `attendance::roster_check::tests` (one per conflict kind, the 48 h
+  and 12 h edges, a week partly before the range, the Ramadan 36 h limit, OPEN weekly, out of range);
+  `roster_view::tests` (buckets, group order); `tests/roster_tools_db.rs` `filters_groups_and_day_counters_follow_the_grid`
+  (counters equal a count of the grid's cells; filters; grouping paged one row at a time) and
+  `a_legal_conflict_blocks_publish_warnings_do_not` (409 names Art. 98, drafts kept, warnings publish, the exception
+  is audited).
+- Legal values: 48 h a week (Art. 98, R-WH-01) and 36 h in a full Ramadan week (R-WH-02) block. The rest between shifts
+  has no source in law, so 12 h (after Art. 101, R-WH-05) is a warning only. See issue
+  `reports/issues/2026-12-26_T-0262-s1_legal-block-vs-spec-d7.md`.
+- Screenshots / logs: n/a (server slice).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.
+- 2026-12-26 claude-backend: claimed; S1 server in PR #730. Changes:
+  - roster filters `work_location_id` and `unassigned`; `group_by` ORG_UNIT / WORK_LOCATION; `day_counts` and `groups`;
+  - preview `conflicts[]` and `blocked`; publish 409 on a legal conflict unless an audited exception is recorded.
+  - Web test fixture and mocks carry the new fields (empty); the screen is for claude-web.
+- 2026-12-26 claude-backend: claude-qa approved #730 (records #732). Fixed before merge:
+  - main merged;
+  - q730-1: leave and holiday days are not worked hours;
+  - q730-2: only the drafts being published are judged.
+  - Two DB tests added for these.
