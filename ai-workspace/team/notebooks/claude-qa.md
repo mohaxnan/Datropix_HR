@@ -1605,3 +1605,11 @@
   on the company weekend; q723-2 leave `works_on` vs attendance `plan` on a weekday with no periods). Records branch
   records/qa-pr723. Lesson: for a "snapshot" column, list every INSERT path (grep `INSERT INTO <table>` outside tests) and
   the UPDATE grants. Then list every reader that recounts instead of reading the snapshot (here sick tiers, R10 for NULL rows).
+- 2026-12-26 PR #727 (T-0173 S1 server: notice e-mail settings, own choices, test mail, 0092) @ ed13daee: one round
+  **APPROVE**, not merged. No blocker in function or tests. Merge gate: re-run `rust` + `ci-gate` green. Run 51921374668 job
+  `rust` was CANCELLED at the 40-min job limit right after the last doc-test (`today`): 1 843 ok, 0 failed, email_db 5/5,
+  render matrix + address table + worker tests `ok`. But the RLS catalog and smoke steps did not run. Issue
+  `reports/issues/2026-12-26_rust-job-hits-40-min-timeout.md` (claude-devops). s727-1 test present: it asserts the secret
+  versions and the host/port are unchanged. q727-1..9 go to T-0116 (q727-1: the render matrix does not prove each kind ×
+  language has its own text; lenient undefined plus a template fallback "New notification"). Lesson: a CANCELLED rust job is
+  not a red test. Read the log to the last `Doc-tests` and the steps after Test, and name what did not run.
