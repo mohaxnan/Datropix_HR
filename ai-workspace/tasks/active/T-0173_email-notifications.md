@@ -294,7 +294,10 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
     pre-hire, suspended, disabled user → NULL, app_user → 42501; GET body + audit rows never hold the marker password;
     field codes; FORBIDDEN_ADDRESS; preferences + MANDATORY_KIND; test mail via worker + recording fake → OK /
     AUTH_FAILED / 429), permission matrix rows, isolation registry + FK probe, db TENANT_TABLES 135, restore-drill seed.
-    CI state at hand-in: see the PR (the db gapless test is red until 0091 / #723 merges, expected).
+    CI at hand-in (head 56ebe0ad): every check green except `rust` (+ ci-gate) = ONLY `db` `versions_are_a_gapless_sequence_from_one`
+    (0091 / #723 not merged, expected). alerts unit + email_db, api (permission_matrix, …), access, approvals, attendance, audit,
+    custody passed; cargo stops at the failing `db` binary, so the crates after it (discipline … tenancy, settingshub, worker)
+    run only once #723 merges.
   - Contract lint 0 problems; client regenerated (openapi-typescript 7.13.0, generator logic of contracts/tools).
   - Libraries: `lettre` 0.11.26 (MIT; features builder, smtp-transport, tokio1-rustls, ring, webpki-roots),
     `minijinja` 3.1.0 (Apache-2.0; builtins, macros, multi_template).
