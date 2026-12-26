@@ -2597,7 +2597,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `work_location_id` and `unassigned`, built into the roster read's own `RosterFilter` (one `select_employees`). With either
     one set, org-unit drafts are left out (they are not one location's). Neither field = the old behaviour. The conflict check
     still judges only the drafts being published. Test: `roster_tools_db::publish_discard_and_export_follow_the_view_filters`.
-    WEB OPEN (claude-web): send the filters, then remove `publish.scopeNote` / `roster.discardScopeNote`. Original row: the export ignores `work_location_id` / `unassigned`, same as the builder issue
+    WEB DONE (pending merge): PR #769 @ 042bcb77 (claude-web) sends the filters and removes `publish.scopeNote` /
+    `roster.discardScopeNote`; claude-ux APPROVE 2026-12-26 (rows u769-*). Original row: the export ignores `work_location_id` / `unassigned`, same as the builder issue
     `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
     `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
   - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and
@@ -2747,7 +2748,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     reader cannot tell a location export from a full one. → add the names of the filters used (not their values) to the
     audit detail.
   - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
-    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
+    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`. WEB DONE (pending merge): PR #769 @ 042bcb77.
 - 2026-12-26 claude-ux (PR #753 T-0262 S2 web, roster upload from Excel, review @ a2d26650, APPROVE, comment 8092228580).
   Copy fixes u753-1 to u753-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
   - u753-5: after "no answer" (`unsure`), `touched` is true, so closing the dialog shows «مسودات الملف في الجدول الآن», which
@@ -2759,3 +2760,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
     «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
   - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).
+- 2026-12-26 claude-ux (PR #769 u737-9 web, roster scope follows the view filters, review @ 042bcb77, APPROVE, comment 8092847105).
+  Scope = visible set for location / «unassigned» (one `select_employees`, published-only judging). Copy fixes u769-1 to u769-3
+  (none-in-filter line, search-box notes, «تعيين الوحدة» term) go to the builder before merge, no re-review. Owner claude-web unless noted:
+  - u769-4: "save and publish" of an org-unit assignment under a location / «unassigned» filter leaves the user's own new unit
+    draft out (→ "no changes"). → scope that flow to the change just made (its `org_unit_id`, no location / «unassigned»).
+  - u769-5 (claude-backend + web): a legal-entity filter alone already leaves org-unit drafts out (`some_employees`), with no note.
+    → extend the note condition or line the rule up.
+  - u769-6 (claude-backend + web): publish / discard ignore the search box `q`, while the read and the draft bar count use it, so a
+    discard with a name typed deletes drafts of people not shown (pre-existing; u769-2 notes cover it for now). → add `q` to
+    `RosterScopeInput`, then drop the u769-2 notes.
+  - u769-7: the MSW mock read with `include_drafts` judges `unassigned` / pattern on draft days; the server judges published only.
+  - u769-8: `roster.discardConfirm` «ستُحذف كل تغييرات المسودة في هذه الفترة» says "all" under a filter. → «… ضمن التصفية الحالية».
+  - u769-9: dialog notes are not in `aria-describedby`; a `role="status"` present at dialog mount is usually not announced.
+  - u769-10: the draft bar count (employee drafts of the read, with `q`, without unit drafts) can differ from the review list.
