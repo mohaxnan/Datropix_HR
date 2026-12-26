@@ -149,6 +149,10 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    # packages: read only: the base images are this repo's GHCR copies (T-0275, .github/image-mirror.txt).
+    permissions:
+      contents: read
+      packages: read
     outputs:
       image_ids: ${{ steps.save.outputs.image_ids }}
     steps:
@@ -159,6 +163,14 @@ jobs:
 
       - name: Deploy + build script tests (stub AWS / docker)
         run: bash infra/deploy/test-deploy.sh
+
+      # T-0275: BuildKit pulls the base images (and the # syntax= frontend) from GHCR with this read-only token.
+      # The image builds run their code inside build containers, which never see the host's docker config; the
+      # login is removed again before npm ci (the next third-party code on the host).
+      - name: Log in to GHCR (read-only, for the base images)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build api + worker + bootstrap-migrate images (linux/amd64, user 65532, APP_VERSION=<sha>) and check them
         run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
@@ -183,6 +195,10 @@ jobs:
           done
           echo "image_ids=${ids% }" >> "$GITHUB_OUTPUT"
           echo "images: ${ids% }"
+
+      - name: Log out of GHCR (before npm ci)
+        if: always()
+        run: docker logout ghcr.io
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

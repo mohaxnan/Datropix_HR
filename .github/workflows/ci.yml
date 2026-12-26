@@ -209,14 +209,21 @@ jobs:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # pull the Postgres service image from the GHCR copy (T-0275)
     # 15 until 2026-12-16, 25 until 2026-12-19: runs that passed every step were cut at the limit (CI.md "Time budget").
     timeout-minutes: 40
     services:
       # Throwaway database for the db crate's real-Postgres tests (T-0009, harness: backend/crates/db/src/testing.rs).
       # Same server version as local dev (infra/docker/docker-compose.yml: postgres:17.6-alpine), pinned by the
-      # multi-arch index digest, from the mirror that needs no login (T-0224, CI.md "Images"). Credentials are CI-only, for a container that lives as long as this job: not a secret.
+      # multi-arch index digest, from this repo's GHCR copy (T-0275, CI.md "Images"). Credentials are CI-only, for a container that lives as long as this job: not a secret.
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        image: ghcr.io/mohaxnan/ci-mirror/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        # Private GHCR copy (T-0275): the job's own token pulls it (job permissions: packages: read).
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-throwaway
@@ -393,11 +400,18 @@ jobs:
     needs: changes
     if: needs.changes.outputs.heavy == 'true'
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: read # pull the Postgres service image from the GHCR copy (T-0275)
     timeout-minutes: 20
     services:
       # Same image + digest as the rust job (the restore-drill image check requires ONE distinct Postgres image).
       postgres:
-        image: public.ecr.aws/docker/library/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        image: ghcr.io/mohaxnan/ci-mirror/postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+        # Private GHCR copy (T-0275): the job's own token pulls it (job permissions: packages: read).
+        credentials:
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-throwaway
@@ -621,8 +635,9 @@ jobs:
           npm ci
           npm run contract:check
 
-  # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no secrets.*, no state, no
-  # backend (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/.
+  # IaC checks (T-0042, infra/AREA.md §5). Fully OFFLINE: no cloud credentials, no state, no backend
+  # (init -backend=false); `terraform test` plans with the mock providers in envs/<env>/tests/. The one secret is
+  # the job's own GITHUB_TOKEN (packages: read), in the single step that pulls the Alpine test image (T-0275).
   # Same checks as infra/scripts/validate.sh, with a native Terraform binary instead of Docker; the guardrail tests
   # (test-guardrails.sh) run in the parallel job iac-guardrails (T-0081). Runs only when infra/ or this file changed.
   iac:
@@ -631,6 +646,9 @@ jobs:
     if: needs.changes.outputs.infra == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read # the Alpine test image from the GHCR copy (T-0275)
     env:
       TF_IN_AUTOMATION: "1"
       TF_INPUT: "0"
@@ -712,6 +730,14 @@ jobs:
       # T-0103: Keycloak local dev stack (infra/docker/keycloak), offline: realm + compose rules (pinned digests,
       # loopback ports, admin-cli password grant off in the tenant realm, mail catcher only, no default password),
       # then up.sh against a stub docker in a throwaway Alpine container (never prints or keeps a password).
+      # The Alpine image was pulled in the step before (docker run finds it locally and pulls nothing).
+      # T-0275: the Alpine image of the next step from the GHCR copy, with retries; the token lives in this step only
+      # (throwaway docker config, removed at the end of the script).
+      - name: Pull the Alpine test image (GHCR copy, retries)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/scripts/pull-images.sh ghcr.io/mohaxnan/ci-mirror/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
+
       - name: Keycloak dev stack checks (static + up.sh, offline)
         run: |
           node --test infra/docker/keycloak/tests/static.test.mjs
@@ -725,7 +751,7 @@ jobs:
           node --test infra/docker/storage/tests/static.test.mjs
           # Network only for `apk add bash git` inside the throwaway container; the repo is mounted read-only.
           docker run --rm -v "$PWD/infra/docker/keycloak:/src:ro" -v "$PWD/infra/docker/keycloak/tests:/t:ro" \
-            public.ecr.aws/docker/library/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
+            ghcr.io/mohaxnan/ci-mirror/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             sh -c 'apk add -q bash git && bash /t/up-script.test.sh'
 
   # T-0139: the live Keycloak config suite (tests/keycloak-config: KC-7 / KC-8 + level checks) against the pinned
@@ -755,6 +781,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version-file: .nvmrc
+
+      # T-0275: these compose files are also the local dev / demo stacks, so they keep their public sources; the
+      # pinned images are pulled here first, with retries ("toomanyrequests"), and compose then finds them locally.
+      - name: Pull the stack images (pinned, retries)
+        run: |
+          mapfile -t imgs < <(grep -hE '^[[:space:]]+image:[[:space:]]+[^[:space:]]+@sha256:' \
+            tests/keycloak-config/compose.yml infra/docker/demo/compose.yml infra/docker/storage/service.yml \
+            | sed -E 's/^[[:space:]]+image:[[:space:]]+//; s/[[:space:]].*$//' | sort -u)
+          [ "${#imgs[@]}" -ge 4 ] || { echo "::error::expected at least 4 pinned images, found ${#imgs[@]}"; exit 1; }
+          bash .github/scripts/pull-images.sh "${imgs[@]}"
 
       - name: Live Keycloak config suite (static + live, pinned Keycloak)
         run: |
@@ -930,6 +966,9 @@ jobs:
     if: needs.changes.outputs.drill == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read # the Postgres image from the GHCR copy (T-0275)
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -949,15 +988,25 @@ jobs:
           mapfile -t ci_images < <(grep -E '^[[:space:]]+image:[[:space:]]+([^[:space:]]*/)?postgres:' .github/workflows/ci.yml \
             | sed -E 's/^[[:space:]]+image:[[:space:]]+//; s/[[:space:]].*$//' | sort -u)
           echo "run.sh: ${drill_image:-<none>}"; echo "ci.yml: ${ci_images[*]:-<none>}"
-          [ -n "$drill_image" ] || { echo "::error::no 'image=public.ecr.aws/docker/library/postgres:…' line in infra/monitoring/restore-drill/run.sh"; exit 1; }
+          [ -n "$drill_image" ] || { echo "::error::no 'image=<public source>/postgres:<tag>@sha256:<digest>' line in infra/monitoring/restore-drill/run.sh"; exit 1; }
           [ "${#ci_images[@]}" -eq 1 ] || { echo "::error::expected exactly one Postgres service image in ci.yml, found ${#ci_images[@]}"; exit 1; }
-          [ "$drill_image" = "${ci_images[0]}" ] \
+          # T-0275: run.sh keeps the public source (local use), CI uses the GHCR copy: same <name>:<tag>@sha256:<digest>.
+          [ "${drill_image##*/}" = "${ci_images[0]##*/}" ] \
             || { echo "::error title=drill image drift::run.sh uses $drill_image, the CI Postgres service uses ${ci_images[0]} — change both in one PR (AREA.md: Change the Postgres version)"; exit 1; }
           case "$drill_image" in *@sha256:*) ;; *) echo "::error::drill image is not pinned by digest"; exit 1 ;; esac
-          echo "image=$drill_image" >> "$GITHUB_OUTPUT"
-          docker pull -q "$drill_image"
+          echo "image=${ci_images[0]}" >> "$GITHUB_OUTPUT"
+
+      # The token lives in this step only (throwaway docker config, removed at the end of the script).
+      - name: Pull the drill image (GHCR copy, retries)
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.image.outputs.image }}
+        run: bash .github/scripts/pull-images.sh "$IMAGE"
 
       - name: Restore drill (run.sh) — must PASS
+        env:
+          # The GHCR copy pulled above; run.sh refuses it unless it ends in its own <name>:<tag>@sha256:<digest>.
+          DRILL_IMAGE: ${{ steps.image.outputs.image }}
         run: |
           start=$(date +%s)
           set +e
@@ -1111,6 +1160,11 @@ jobs:
       # T-0043 text layer; allow-list = workflow-level env CLIPPY_ALLOW_LIST (top of this file).
       - name: No new allow(clippy::disallowed_*) in backend/ (text layer)
         run: node .github/scripts/clippy-allow-guard.mjs --root backend --repo .
+
+      # T-0275: the merge gate and the image builds pull third-party images only from this repo's GHCR copies, each
+      # pinned by tag + digest and equal to its line in .github/image-mirror.txt.
+      - name: Images come from the GHCR copies (image-mirror list)
+        run: node --test .github/scripts/image-mirror.test.mjs
 
       - name: Guard script tests (npm scope guard)
         run: node --test .github/scripts/npm-scope-guard.test.mjs
