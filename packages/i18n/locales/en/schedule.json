@@ -405,6 +405,7 @@
       "unpublished": "Change returned to the draft.",
       "reason": "Reason for changing a past day",
       "page": "Roster options",
+      "import": "Upload from Excel",
       "export": "Export roster (CSV)",
       "print": "Print",
       "exported": "Downloaded {{name}}."
@@ -463,6 +464,91 @@
       "note": "Counts come from the published roster (drafts not included) and cover every employee of the filter, not only the page shown."
     },
     "discardScopeNote": "The work location and \"only people without a schedule\" filters do not narrow this: every draft of the period in the chosen entity, unit and pattern is deleted, including drafts not shown now."
+  },
+  "rosterImport": {
+    "title": "Upload the roster from Excel",
+    "about": "Upload many days for many employees from one file. Every valid row becomes a one-day draft; nothing is published from here.",
+    "step1": "Download the template",
+    "step1Text": "It has the columns employee code, date and pattern. Its second sheet lists the company's active patterns and the word for a rest day (راحة).",
+    "template": "Download the template",
+    "step2": "Choose the filled file and upload it",
+    "step2Text": "Each row: the employee code, the Gregorian date like 2027-01-31, and the pattern code or name, or \"rest\". Up to {{max}} rows and 2 MB, as .xlsx without macros. A row replaces an existing one-day draft of the same employee and day.",
+    "pastRejected": "Past days are rejected: the file is for today onwards only, up to one year ahead. To change a past day, edit it on the roster itself with its permission and a written reason.",
+    "choose": "Choose the file",
+    "chooseOther": "Choose another file",
+    "chosen": "Chosen file:",
+    "step3": "Review the drafts, then publish",
+    "step3Text": "After the upload the valid rows show on the roster as unpublished drafts. Review and publish them from \"Review and publish\" like any draft.",
+    "upload": "Upload the file",
+    "uploading": "Uploading the file and checking its rows…",
+    "preparing": "Preparing the file…",
+    "templateDone": "The template was downloaded. Fill it in, then choose it here.",
+    "rejectedDone": "The rejected rows were downloaded. Correct them in that file, then upload it again.",
+    "again": "Upload the same file again",
+    "unsure": "No answer came from the server, so we don't know whether the drafts were written. Upload the same file again: each row replaces the draft of its day and doesn't repeat it.",
+    "denied": "You don't have permission to upload the roster from a file. It needs the permission to assign schedules.",
+    "column": {
+      "employee_code": "Employee code",
+      "date": "Date",
+      "pattern": "Pattern"
+    },
+    "file": {
+      "NOT_XLSX": "This file isn't an Excel workbook (.xlsx), whatever its name. Save it from Excel as \"Excel Workbook (.xlsx)\" and choose it again.",
+      "MACROS_NOT_ALLOWED": "The file has macros or embedded objects, so it isn't accepted. Save it as a plain .xlsx (not .xlsm) without objects, then choose it again.",
+      "TOO_LARGE": "The file is larger than allowed (2 MB). Split it into two or more files.",
+      "EMPTY_FILE": "The file has no filled rows.",
+      "TOO_MANY_ROWS": "The file has more than {{max}} rows. Split it into two or more files.",
+      "MISSING_COLUMNS": "The file is missing columns: {{columns}}. Use the template.",
+      "REPEATED_COLUMNS": "Repeated columns in the file: {{columns}}. Keep one column for each.",
+      "UNREADABLE": "The file couldn't be read from your device. Choose it again."
+    },
+    "resultOf": "Result of the file:",
+    "drafted_one": "1 draft was written to the roster.",
+    "drafted_other": "{{count}} drafts were written to the roster.",
+    "draftedRange": "Its days: {{range}}.",
+    "replaced_one": "1 of them replaced an earlier draft of the same day.",
+    "replaced_other": "{{count}} of them replaced earlier drafts of the same day.",
+    "noneDrafted": "No draft was written from this file.",
+    "notPublished": "Nothing was published.",
+    "nextPublish": "The uploaded rows are drafts; they don't apply to employees until published. Review them on the roster, then publish from \"Review and publish\".",
+    "nextAsk": "The uploaded rows are drafts; they don't apply to employees until someone with the publish permission publishes them.",
+    "goToDrafts": "Show the drafts on the roster",
+    "another": "Upload another file",
+    "rejected_one": "1 rejected row",
+    "rejected_other": "{{count}} rejected rows",
+    "rejectedHint": "Nothing was written for these rows. Download them as a file with each row's reason, correct them, then upload it.",
+    "rejectedDownload": "Download rejected rows",
+    "showAll": "Show all rows ({{n}})",
+    "row": "Row {{n}}",
+    "code": "Employee code",
+    "noCode": "No employee code",
+    "inRoster": "The file's drafts are on the roster now. They don't apply until published.",
+    "problem": {
+      "employee_code": {
+        "REQUIRED": "The employee code is required.",
+        "NOT_FOUND": "No employee with this code within your access.",
+        "NOT_EMPLOYED": "The employee isn't employed on this date.",
+        "other": "The employee code isn't valid."
+      },
+      "date": {
+        "REQUIRED": "The date is required.",
+        "INVALID_DATE": "The date can't be read. Write it as a Gregorian date like 2027-01-31.",
+        "PAST_DATE": "The date has passed. The file is for today onwards only.",
+        "OUT_OF_RANGE": "The date is more than a year from today.",
+        "other": "The date isn't valid."
+      },
+      "pattern": {
+        "REQUIRED": "The pattern is required, or write \"rest\".",
+        "NOT_FOUND": "No active pattern with this code or name.",
+        "AMBIGUOUS": "More than one pattern has this name. Write the pattern code.",
+        "other": "The pattern isn't valid."
+      },
+      "row": {
+        "REPEATED_IN_FILE": "The employee and date are repeated in the file.",
+        "DRAFT_EXISTS": "A multi-day temporary draft covers this day. Delete or edit it on the roster.",
+        "other": "The row isn't valid."
+      }
+    }
   },
   "assign": {
     "title": "Set schedule",
