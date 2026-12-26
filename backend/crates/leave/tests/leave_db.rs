@@ -69,6 +69,7 @@ fn input(
     end: CivilDate,
 ) -> LeaveRequestInput {
     LeaveRequestInput {
+        outside_window_reason: None,
         employee_id: employee,
         leave_type_code: code.into(),
         start_date: start,
@@ -780,6 +781,7 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
         &caller(&w.staff),
         &RequestMeta::default(),
         &leave::requests::LeaveRequestInput {
+            outside_window_reason: None,
             paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
             event_date: None,
             ..input(None, "sick", date(2026, 12, 13), date(2026, 12, 22))
@@ -1345,6 +1347,8 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
     assert_eq!(sick.paper_after_days, Some(0));
     assert!(!sick.paper_choice_open);
     let version = |paper_after_days| leave::types::LeaveTypeVersionInput {
+        request_max_past_days: None,
+        request_max_future_days: None,
         effective_from: date(2026, 12, 1),
         name_ar: sick.name_ar.clone(),
         name_en: sick.name_en.clone(),
@@ -1579,6 +1583,7 @@ async fn sick_days_count_in_the_year_of_the_first_sick_leave() {
         &caller(&w.staff),
         &RequestMeta::default(),
         &LeaveRequestInput {
+            outside_window_reason: None,
             paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
             event_date: None,
             ..input(None, "sick", date(2027, 1, 5), date(2027, 1, 14))
@@ -1811,6 +1816,8 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         .find(|one| one.code == "bereavement_sibling")
         .unwrap();
     let version = |max_days| leave::types::LeaveTypeVersionInput {
+        request_max_past_days: None,
+        request_max_future_days: None,
         effective_from: date(2027, 1, 1),
         name_ar: sibling.name_ar.clone(),
         name_en: sibling.name_en.clone(),
@@ -2179,6 +2186,8 @@ async fn version_input(
         .find(|one| one.code == code)
         .unwrap();
     leave::types::LeaveTypeVersionInput {
+        request_max_past_days: None,
+        request_max_future_days: None,
         effective_from: from,
         name_ar: current.name_ar,
         name_en: current.name_en,
@@ -2434,6 +2443,8 @@ fn company_type(
     audience: Option<approvals::audience::Audience>,
 ) -> leave::types::LeaveTypeCreateInput {
     leave::types::LeaveTypeCreateInput {
+        request_max_past_days: None,
+        request_max_future_days: None,
         code: code.into(),
         name_ar: "يوم المنشأة".into(),
         name_en: "Company day off".into(),
@@ -3015,5 +3026,330 @@ async fn the_annual_balance_is_checked_on_the_last_day_accrued_or_for_the_full_y
         .await
         .unwrap_err();
     assert_eq!(field_codes(&error), insufficient());
+    w.db.drop_database().await;
+}
+
+// --- T-0254 S1: the request date window ---------------------------------------------------------------
+
+/// The default roles without `leave.request.outside_window`: an HR administrator who may send on behalf of anyone,
+/// but not outside the window.
+struct WithoutWindowRight;
+
+impl access::AccessControl for WithoutWindowRight {
+    fn grants<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        principal: &'a Principal,
+        permission: access::Permission,
+    ) -> access::GrantsFuture<'a> {
+        if permission == leave::REQUEST_OUTSIDE_WINDOW {
+            return Box::pin(async { Ok(access::Grants::none()) });
+        }
+        access::AccessControl::grants(&ACCESS, tx, principal, permission)
+    }
+}
+
+async fn set_window(w: &World, past: i64, future: i64) {
+    tenancy::settings::update_settings(
+        w.db.app_user(),
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &[
+            tenancy::settings::SettingChange {
+                key: "leave.request_max_past_days".into(),
+                value: Some(json!(past)),
+            },
+            tenancy::settings::SettingChange {
+                key: "leave.request_max_future_days".into(),
+                value: Some(json!(future)),
+            },
+        ],
+    )
+    .await
+    .unwrap();
+}
+
+async fn requestable(
+    w: &World,
+    who: &Principal,
+    code: &str,
+) -> leave::requests::RequestableLeaveType {
+    leave::requests::me(&w.leave, &caller(who))
+        .await
+        .unwrap()
+        .requestable_types
+        .into_iter()
+        .find(|one| one.code == code)
+        .unwrap()
+}
+
+/// T-0254 S1: no window by default; with the company window an employee's start outside it is refused with the range
+/// in the message, on both sides; inside it passes; `GET /v1/leave/me` names the range per type.
+#[tokio::test]
+async fn the_company_window_holds_for_the_employee_and_is_shown_per_type() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let staff = caller(&w.staff);
+    // Default: no limit, nothing shown.
+    let annual = requestable(&w, &w.staff, "annual").await;
+    assert_eq!(
+        (annual.earliest_start_date, annual.latest_start_date),
+        (None, None)
+    );
+
+    // Today is 2026-12-11: from 2026-12-06 to 2027-02-09.
+    set_window(&w, 5, 60).await;
+    let annual = requestable(&w, &w.staff, "annual").await;
+    assert_eq!(
+        (annual.earliest_start_date, annual.latest_start_date),
+        (Some(date(2026, 12, 6)), Some(date(2027, 2, 9)))
+    );
+    let early = input(None, "annual", date(2026, 12, 3), date(2026, 12, 3));
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &early)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        field_codes(&error),
+        [coded("start_date", "BEFORE_REQUEST_WINDOW")]
+    );
+    assert_eq!(
+        error.message,
+        "The start date must be from 2026-12-06 to 2027-02-09."
+    );
+    let late = input(None, "annual", date(2027, 2, 10), date(2027, 2, 10));
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &late)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("start_date", "AFTER_REQUEST_WINDOW")]
+    );
+    // A reason changes nothing for one without the right.
+    let mut with_reason = early.clone();
+    with_reason.outside_window_reason = Some("synthetic reason".into());
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &with_reason)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("start_date", "BEFORE_REQUEST_WINDOW")]
+    );
+    // Both ends are inside.
+    for day in [date(2026, 12, 6), date(2027, 2, 9)] {
+        let edge = input(None, "annual", day, day);
+        leave::requests::submit(&w.leave, &staff, &meta, &edge)
+            .await
+            .unwrap();
+    }
+    // 0 days in the past: today is the first day.
+    set_window(&w, 0, -1).await;
+    let annual = requestable(&w, &w.staff, "annual").await;
+    assert_eq!(
+        (annual.earliest_start_date, annual.latest_start_date),
+        (Some(date(2026, 12, 11)), None)
+    );
+    let yesterday = input(None, "annual", date(2026, 12, 10), date(2026, 12, 10));
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &yesterday)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        error.message,
+        "The start date must be from 2026-12-11 to any later day."
+    );
+    w.db.drop_database().await;
+}
+
+/// T-0254 S1: HR on behalf passes the window only with `leave.request.outside_window` on the employee AND a reason,
+/// and the reason is in the audit entry; an on-behalf sender without the right is held like the employee; another
+/// company never reaches the employee.
+#[tokio::test]
+async fn hr_passes_the_window_only_with_the_right_and_a_reason_audited() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    set_window(&w, 5, 60).await;
+    let early = input(
+        Some(w.staff_employee),
+        "annual",
+        date(2026, 11, 30),
+        date(2026, 11, 30),
+    );
+    let error = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &early)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("outside_window_reason", "REQUIRED")]
+    );
+    let mut blank = early.clone();
+    blank.outside_window_reason = Some("   ".into());
+    let error = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &blank)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("outside_window_reason", "REQUIRED")]
+    );
+    let mut long = early.clone();
+    long.outside_window_reason = Some("x".repeat(501));
+    let error = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &long)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("outside_window_reason", "TOO_LONG")]
+    );
+
+    // Without the right: the same refusal as the employee's, reason or not.
+    let without = WithoutWindowRight;
+    let held = Caller {
+        principal: w.hr,
+        access: &without,
+    };
+    let mut reasoned = early.clone();
+    reasoned.outside_window_reason = Some("  Synthetic: the paper came late.  ".into());
+    let error = leave::requests::submit(&w.leave, &held, &meta, &reasoned)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("start_date", "BEFORE_REQUEST_WINDOW")]
+    );
+
+    // Another company's owner holds every right, but not on this employee.
+    let other = stranger(&w).await;
+    let error = leave::requests::submit(&w.leave, &caller(&other), &meta, &reasoned)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error.code, ErrorCode::NotFound | ErrorCode::Forbidden),
+        "{error:?}"
+    );
+
+    // With the right and the reason: sent, the reason (trimmed) in the audit entry only.
+    let sent = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &reasoned)
+        .await
+        .unwrap();
+    assert_eq!(sent.start_date, date(2026, 11, 30));
+    assert_eq!(sent.status, LeaveStatus::Pending);
+    let admin = w.db.admin_pool().await;
+    let audited: Vec<serde_json::Value> = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'leave.request.submit' \
+         AND entity_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(sent.id)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 1);
+    assert_eq!(
+        audited[0]["outside_window_reason"],
+        json!("Synthetic: the paper came late.")
+    );
+    // Inside the window nothing is asked and nothing is written.
+    let inside = input(
+        Some(w.staff_employee),
+        "annual",
+        date(2026, 12, 7),
+        date(2026, 12, 7),
+    );
+    let sent = leave::requests::submit(&w.leave, &caller(&w.hr), &meta, &inside)
+        .await
+        .unwrap();
+    let audited: serde_json::Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE tenant_id = $1 AND action = 'leave.request.submit' \
+         AND entity_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(sent.id)
+    .fetch_one(&admin)
+    .await
+    .unwrap();
+    assert_eq!(audited["outside_window_reason"], serde_json::Value::Null);
+    drop(admin);
+    w.db.drop_database().await;
+}
+
+/// T-0254 S1: a type's own window replaces the company's (-1 = no limit for the type, 0 = today), is kept by a later
+/// version that leaves it out, is checked for its range, and shows on the type and in `GET /v1/leave/me`.
+#[tokio::test]
+async fn a_type_window_replaces_the_company_window() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let hr = caller(&w.hr);
+    set_window(&w, 5, 60).await;
+    let mut own = company_type("co_window", None);
+    own.request_max_past_days = Some(-1);
+    own.request_max_future_days = Some(0);
+    let made = leave::types::create_type(&w.leave, &hr, &meta, &own)
+        .await
+        .unwrap();
+    assert_eq!(
+        (made.request_max_past_days, made.request_max_future_days),
+        (Some(-1), Some(0))
+    );
+    let shown = requestable(&w, &w.staff, "co_window").await;
+    assert_eq!(
+        (shown.earliest_start_date, shown.latest_start_date),
+        (None, Some(date(2026, 12, 11)))
+    );
+    let staff = caller(&w.staff);
+    // Far in the past: no limit for this type, although the company says 5 days.
+    let long_ago = input(None, "co_window", date(2026, 10, 5), date(2026, 10, 5));
+    leave::requests::submit(&w.leave, &staff, &meta, &long_ago)
+        .await
+        .unwrap();
+    let tomorrow = input(None, "co_window", date(2026, 12, 12), date(2026, 12, 12));
+    let error = leave::requests::submit(&w.leave, &staff, &meta, &tomorrow)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_codes(&error),
+        [coded("start_date", "AFTER_REQUEST_WINDOW")]
+    );
+
+    // A statutory type takes its own window in a version; a later version that leaves it out keeps it.
+    let mut version = version_input(&w, "annual", date(2026, 12, 2)).await;
+    version.request_max_future_days = Some(Some(-1));
+    let annual = leave::types::create_version(&w.leave, &hr, &meta, "annual", &version)
+        .await
+        .unwrap();
+    assert_eq!(
+        (annual.request_max_past_days, annual.request_max_future_days),
+        (None, Some(-1))
+    );
+    let next_year = input(None, "annual", date(2027, 6, 1), date(2027, 6, 1));
+    leave::requests::submit(&w.leave, &staff, &meta, &next_year)
+        .await
+        .unwrap();
+    let later = version_input(&w, "annual", date(2026, 12, 3)).await;
+    let kept = leave::types::create_version(&w.leave, &hr, &meta, "annual", &later)
+        .await
+        .unwrap();
+    assert_eq!(kept.request_max_future_days, Some(-1));
+    // Back to the company's value with null.
+    let mut back = version_input(&w, "annual", date(2026, 12, 4)).await;
+    back.request_max_future_days = Some(None);
+    let back = leave::types::create_version(&w.leave, &hr, &meta, "annual", &back)
+        .await
+        .unwrap();
+    assert_eq!(back.request_max_future_days, None);
+    let shown = requestable(&w, &w.staff, "annual").await;
+    assert_eq!(shown.latest_start_date, Some(date(2027, 2, 9)));
+
+    // Out of range.
+    for (past, future, field) in [
+        (Some(-2), None, "request_max_past_days"),
+        (None, Some(3651), "request_max_future_days"),
+    ] {
+        let mut bad = version_input(&w, "annual", date(2027, 1, 1)).await;
+        bad.request_max_past_days = Some(past);
+        bad.request_max_future_days = Some(future);
+        let error = leave::types::create_version(&w.leave, &hr, &meta, "annual", &bad)
+            .await
+            .unwrap_err();
+        assert_eq!(field_codes(&error), [coded(field, "OUT_OF_RANGE")]);
+    }
     w.db.drop_database().await;
 }

@@ -30,6 +30,9 @@ export const PEOPLE_PATHS = {
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */
   jobChanges: '/people/job-changes',
   workLocations: '/people/work-locations',
+  /** The company's own business units and grade ladder (T-0249 S1). */
+  businessUnits: '/people/business-units',
+  grades: '/people/grades',
   /** The company's own employee fields (T-0238). */
   fields: '/people/fields',
   /** Employee groups (T-0172): the list, one group, a new one. */

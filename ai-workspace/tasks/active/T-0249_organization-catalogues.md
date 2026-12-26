@@ -96,6 +96,7 @@ only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
   - `keycloak-live` on that run failed on a Keycloak blacklisted password (KC-7). That is unrelated to this card and green on main.
   - `node` typecheck: red because of the web mock. See issue 2026-12-26_T-0249-s1_web-mock-employment-fields.md.
 - Screenshots / logs: none (server only).
+  - S1 screen: PR #699 (task/T-0249-s1-web). Tests run in CI only (RAM limit): `cataloguesModel.test.ts`, `catalogues.test.tsx`, `catalogueFields.test.tsx`, plus additions to jobForm, structureModel and employeeForm tests. Results are on the PR.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-09). Nothing built or run.
@@ -108,3 +109,10 @@ only); `contracts/openapi.yaml`, `packages/api-client/src/**`.
   - Reads follow the reader's reach; writes are company-wide and audited.
   - Merge order: 0086 merges after 0084 (#687) and 0085 (#688), because the db gapless guard requires it.
   - The web mock fix is still open (issue filed). The S1 screen is the next dispatch.
+- 2026-12-26 claude-web: S1 screen built in PR #699 (branch task/T-0249-s1-web from 700c3850).
+  - Pages `/people/business-units` and `/people/grades`: list, add, edit, delete (IN_USE leads to "switch off instead"), on/off switch, a note for limited readers. Settings links only for company-wide writers.
+  - q689-6: the switch-off dialog counts the waiting dated changes that move people to this value and links to them.
+  - BUSINESS_UNIT and GRADE in the job-change dialog, structure assignment, new employee form, drafts and the job tab. Only switched-on values are offered.
+  - List columns, filters, chips and the grade-ladder sort. ar + en sentences for INACTIVE, VALUE_INACTIVE and IN_USE.
+  - Mocks behave like the server. Issue web-mock-employment-fields is marked resolved.
+  - Left for T-0116: no structure gap page for these two fields; audit-log labels; the export header says «الدرجة».

@@ -16,6 +16,7 @@ import type {
   Position,
   PositionInput,
 } from '@/modules/people/peopleTypes';
+import { createCatalogueHandlers, gradeOrderText, isSwitchedOff } from './catalogueHandlers';
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
 import { createDraftHandlers } from './draftHandlers';
@@ -40,6 +41,8 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
   const manager = db.employees.find((person) => person.id === e.manager_id);
   const place = db.job.locations.find((l) => l.id === db.job.places.get(e.id));
   const contract = (db.contracts.get(e.id) ?? []).at(-1);
+  const businessUnit = db.catalogues.units.find((u) => u.id === e.business_unit_id);
+  const grade = db.catalogues.grades.find((g) => g.id === e.grade_id);
   return {
     id: e.id,
     employee_code: e.employee_code,
@@ -63,6 +66,12 @@ function summary(db: PeopleDb, e: Employee): EmployeeSummary {
     work_location_id: place?.id ?? null,
     work_location_name_ar: place?.name_ar ?? null,
     work_location_name_en: place?.name_en ?? null,
+    business_unit_id: e.business_unit_id ?? null,
+    business_unit_name_ar: businessUnit?.name_ar ?? null,
+    business_unit_name_en: businessUnit?.name_en ?? null,
+    grade_id: e.grade_id ?? null,
+    grade_name_ar: grade?.name_ar ?? null,
+    grade_name_en: grade?.name_en ?? null,
     work_email: db.file.contacts.get(e.id)?.work_email ?? null,
     contract_type: contract?.contract_type ?? null,
     contract_end_date: contract?.end_date ?? null,
@@ -92,6 +101,8 @@ function matching(db: PeopleDb, params: URLSearchParams): Employee[] {
         is('position_id', e.position_id) &&
         is('manager_id', e.manager_id) &&
         is('work_location_id', db.job.places.get(e.id)) &&
+        is('business_unit_id', e.business_unit_id) &&
+        is('grade_id', e.grade_id) &&
         is('nationality', e.nationality) &&
         (!from || (end !== null && end >= from)) &&
         (!to || (end !== null && end <= to)) &&
@@ -134,6 +145,18 @@ function applyInput(db: PeopleDb, input: EmployeeInput, base: Employee | null, i
   if (!MOCK_LEGAL_ENTITIES.some((l) => l.id === input.legal_entity_id)) {
     return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_entity_id', code: 'INVALID_VALUE' }]);
   }
+  // T-0249 S1: a business unit and a grade are given at creation and then move only by a dated change.
+  const catalogue = [
+    ['business_unit_id', 'BUSINESS_UNIT'],
+    ['grade_id', 'GRADE'],
+  ] as const;
+  if (base) {
+    const moved = catalogue.filter(([key]) => input[key] !== undefined && (input[key] ?? null) !== (base[key] ?? null));
+    if (moved.length > 0) return errorBody(409, 'CONFLICT', moved.map(([key]) => ({ field: key, code: 'USE_EMPLOYMENT_CHANGE' })));
+  } else {
+    const off = catalogue.filter(([key, field]) => isSwitchedOff(db, field, input[key]));
+    if (off.length > 0) return errorBody(400, 'VALIDATION_FAILED', off.map(([key]) => ({ field: key, code: 'INACTIVE' })));
+  }
   const join = (...parts: Array<string | null | undefined>) => parts.filter(Boolean).join(' ');
   const now = new Date().toISOString();
   return {
@@ -164,6 +187,8 @@ function applyInput(db: PeopleDb, input: EmployeeInput, base: Employee | null, i
     org_unit_id: input.org_unit_id ?? null,
     position_id: input.position_id ?? null,
     manager_id: input.manager_id ?? null,
+    business_unit_id: base ? (base.business_unit_id ?? null) : (input.business_unit_id ?? null),
+    grade_id: base ? (base.grade_id ?? null) : (input.grade_id ?? null),
     created_at: base?.created_at ?? now,
     updated_at: now,
   };
@@ -288,6 +313,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createJobHandlers(db),
     ...createStructureHandlers(db),
     ...createChartHandlers(db),
+    ...createCatalogueHandlers(db),
     ...createGroupsHandlers(db),
     ...createDraftHandlers(db, (input, contract) => {
       const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
@@ -317,7 +343,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       const columns = (url.searchParams.get('columns') ?? '').split(',');
       const found = matching(db, url.searchParams).filter((e) => meetsConditions(db.customFields, e.id, asked.conditions));
       const rows = found.map((e) => ({ ...summary(db, e), ...listCells(db, e, columns), custom_values: customValues(db.customFields, e.id, asked.columns) }));
-      return HttpResponse.json({ ...page(sorted(rows, url.searchParams), url), limited: !!db.list.limited });
+      return HttpResponse.json({ ...page(sorted(rows, url.searchParams, (id) => gradeOrderText(db, id)), url), limited: !!db.list.limited });
     }),
     http.get('*/v1/people/employees/counts', ({ request }) => {
       const query = new URL(request.url).searchParams;
@@ -337,7 +363,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       const rows = matching(db, query)
         .filter((e) => meetsConditions(db.customFields, e.id, asked.conditions))
         .map((e) => ({ ...summary(db, e), ...listCells(db, e, []) }));
-      const codes = sorted(rows, query).map((row) => row.employee_code);
+      const codes = sorted(rows, query, (id) => gradeOrderText(db, id)).map((row) => row.employee_code);
       return new HttpResponse(new Blob([[query.get('columns'), ...codes].join('\n')], { type: 'text/plain' }));
     }),
     ...employeeViewsHandlers(db),

@@ -5348,6 +5348,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
         &as_owner,
         &meta,
         &leave::requests::LeaveRequestInput {
+            outside_window_reason: None,
             employee_id: Some(employee_id),
             leave_type_code: "exam".into(),
             start_date: kernel::CivilDate::from_ymd(2027, 2, 1).unwrap(),

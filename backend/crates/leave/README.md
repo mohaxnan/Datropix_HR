@@ -12,6 +12,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `balances` | accrued / adjustments / used / pending / available, hundredths of a day; opening-balance adjustments |
 | `entitlements` | the company's annual entitlements (days a year, upgrade by service for all or an audience, one default) and the one each employee holds from a date on; recalculate with a preview (T-0252 S1, migration 0081) |
 | `requests` | submit (leave row + approvals request in ONE transaction), get, list, day count, `me` |
+| `window` | the date window of a request: days before / after today its start may lie (settings `leave.request_max_past_days` / `leave.request_max_future_days`, default no limit; a type version may have its own, -1 = none); outside it only `leave.request.outside_window` with a reason, audited (T-0254 S1, migration 0087) |
 | `tiers` | the leaves with pay tiers as stored, and the sick year of a day; the only reader of them (T-0228) |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
 | `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |
@@ -61,5 +62,5 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
   and taken over with it, or added later while the request is PENDING or APPROVED. Everyone who sees the request sees
   ATTACHED / BEING_CHECKED / UNUSABLE; name and content are for the employee and for `leave.paper.open` (HR). Only HR removes one.
 - Permissions: `leave.request.read` (everyone, scoped on the employee), `leave.request.submit` (everyone, self),
-  `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin), `leave.paper.open` (HR; the paper of a request, T-0208). Approvals permissions apply as well.
+  `leave.request.submit_on_behalf` (HR), `leave.type.manage` (hr_admin), `leave.paper.open` (HR; the paper of a request, T-0208), `leave.request.outside_window` (HR; a start outside the request window, with a reason, T-0254). Approvals permissions apply as well.
 - Tests: `cargo test -p leave` (unit + `tests/leave_db.rs` on a real PostgreSQL).

@@ -1163,6 +1163,8 @@ paths:
         January) | `CUSTOM` (from `leave.balance_year_start`, `MM-DD`, default `01-01`, February at most 28) ·
         `leave.annual_year_end` `CARRY_UP_TO` (default: up to `leave.annual_carry_over_max_days` is carried, the rest
         lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
+        `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
+        before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -7202,6 +7204,13 @@ paths:
         - name: org_unit_id
           in: query
           description: People of this org unit and the units below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: People whose work location on their record (today) is this one; the counts follow it too.
           required: false
           schema:
             type: string
@@ -19300,6 +19309,18 @@ components:
             NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
         start_date:
           $ref: "#/components/schemas/CivilDate"
+          description: |-
+            T-0254 S1: inside the request window of the type (the company's `leave.request_max_past_days` /
+            `leave.request_max_future_days`, or the type's own `request_max_past_days` / `request_max_future_days`), else
+            400 `start_date` BEFORE_REQUEST_WINDOW or AFTER_REQUEST_WINDOW with the allowed range in the message, unless the
+            sender holds `leave.request.outside_window` with the employee in scope and sends `outside_window_reason`.
+        outside_window_reason:
+          type: [ string, "null" ]
+          description: |-
+            Why the start date lies outside the request window of the type (T-0254 S1), up to 500 characters. Only read
+            when it does: then 400 `outside_window_reason` REQUIRED for a sender who holds `leave.request.outside_window`
+            with the employee in scope; for anyone else 400 `start_date` BEFORE_REQUEST_WINDOW / AFTER_REQUEST_WINDOW (the
+            allowed range in the message). Written in the audit entry of the request.
       additionalProperties: false
     LeaveRequestPage:
       type: object
@@ -19434,6 +19455,18 @@ components:
             true = the type has an audience this reader may not see: only a holder of `leave.type.manage` (whole company)
             gets it, the others read `audience` null with this flag (hardening s631-2). An employee finds the types she may
             ask for in `GET /v1/leave/me`. Always sent.
+        request_max_past_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            A request starts at most this many days before today (T-0254 S1); `-1` = no limit for this type; null = the
+            company setting `leave.request_max_past_days`. Always sent.
+        request_max_future_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            A request starts at most this many days after today; `-1` = no limit for this type; null = the company setting
+            `leave.request_max_future_days`. Always sent.
         floor:
           oneOf:
             - type: "null"
@@ -19599,6 +19632,16 @@ components:
           description: |-
             Who may ask for a company type; null = every active employee. Omit = as the version before. A statutory type:
             400 `audience` NOT_ALLOWED. 400 `audience.<field>` for a bad rule, NOT_FOUND for an unknown role or group (T-0248).
+        request_max_past_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            -1 to 3650: a request starts at most this many days before today; -1 = no limit for this type; null = the
+            company setting. Omit = as the version before (T-0254 S1). 400 OUT_OF_RANGE.
+        request_max_future_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: -1 to 3650 days after today; -1 / null / omit as above.
       additionalProperties: false
     LeaveTypeCreateInput:
       type: object
@@ -19631,6 +19674,16 @@ components:
           type: [ integer, "null" ]
           format: int32
           description: 1–366 counted days per calendar year; null = no limit.
+        request_max_past_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: |-
+            -1 to 3650: a request starts at most this many days before today; -1 = no limit; null = the company setting
+            (T-0254 S1).
+        request_max_future_days:
+          type: [ integer, "null" ]
+          format: int32
+          description: -1 to 3650 days after today; -1 = no limit; null = the company setting.
         once_per_employment:
           type: boolean
         min_service_days:
@@ -19691,6 +19744,18 @@ components:
           type: string
         name_en:
           type: string
+        earliest_start_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: |-
+            The first day a request of this type may start, from today (T-0254 S1: the company's request window or the
+            type's own); null = no limit. Always sent.
+        latest_start_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+          description: The last day a request of this type may start; null = no limit. Always sent.
     PayTier:
       type: object
       description: "`days` paid at `pay_bp` (10000 = full pay)."

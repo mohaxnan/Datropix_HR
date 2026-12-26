@@ -242,6 +242,8 @@ async fn version(w: &World, code: &str, from: CivilDate, private: bool) {
         .find(|one| one.code == code)
         .unwrap();
     let input = LeaveTypeVersionInput {
+        request_max_past_days: None,
+        request_max_future_days: None,
         effective_from: from,
         name_ar: current.name_ar.clone(),
         name_en: current.name_en.clone(),
@@ -626,6 +628,7 @@ async fn balances_and_cancellation_follow_the_circle() {
 /// Iddah for her from the day of the death, 130 days.
 fn iddah_input(w: &World, death: CivilDate) -> LeaveRequestInput {
     LeaveRequestInput {
+        outside_window_reason: None,
         employee_id: Some(w.her_employee),
         leave_type_code: "iddah".into(),
         start_date: death,
@@ -651,6 +654,7 @@ async fn a_private_type_on_behalf_needs_the_circle_and_tells_nothing() {
     let death = date(2026, 12, 1);
     let after_iddah = CivilDate::from_naive(death.as_naive() + chrono::Duration::days(130));
     let follow_up = |code: &str, start: CivilDate, event: CivilDate| LeaveRequestInput {
+        outside_window_reason: None,
         employee_id: Some(w.her_employee),
         leave_type_code: code.into(),
         start_date: start,

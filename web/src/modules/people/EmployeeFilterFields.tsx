@@ -2,6 +2,7 @@ import { type ReactNode, useState } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
+import { useCatalogues } from './catalogues/useCatalogues';
 import type { GroupSummary } from './groups/groupsApi';
 import { jobApi } from './job/jobApi';
 import {
@@ -44,7 +45,9 @@ export function MoreEmployeeFilters({
   const client = useApiClient();
   const { pick } = useBilingual();
   const { state: places } = useApiLoad(() => jobApi.listWorkLocations(client), [client]);
+  const offLabel = (name: string, active: boolean) => (active ? name : t('catalogue.offOption', { name }));
   const locations = places.status === 'ready' ? places.data.items : [];
+  const catalogues = useCatalogues();
   return (
     <div className="grid grid-cols-1 gap-3 rounded-card border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3">
       <Field label={t('list.col.POSITION')}>
@@ -79,6 +82,17 @@ export function MoreEmployeeFilters({
             </Select>
           )}
         </Field>
+      ) : null}
+      {/* Every value, switched off too: people keep a switched-off value on their files. */}
+      {catalogues.units.length > 0 || filters.business_unit_id ? (
+        <Choice label={t('list.col.BUSINESS_UNIT')} value={filters.business_unit_id} onChange={(business_unit_id) => onChange({ business_unit_id })}>
+          {catalogues.units.map((unit) => [unit.id, offLabel(pick(unit.name_ar, unit.name_en), unit.active)])}
+        </Choice>
+      ) : null}
+      {catalogues.grades.length > 0 || filters.grade_id ? (
+        <Choice label={t('list.col.GRADE')} value={filters.grade_id} onChange={(grade_id) => onChange({ grade_id })}>
+          {catalogues.grades.map((grade) => [grade.id, offLabel(pick(grade.name_ar, grade.name_en), grade.active)])}
+        </Choice>
       ) : null}
       <Field label={t('list.col.NATIONALITY')}>
         {(control) => (

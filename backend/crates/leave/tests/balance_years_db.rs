@@ -536,6 +536,7 @@ async fn a_year_end_waits_for_a_pending_request_and_private_lines_stay_in_their_
         &caller(&w.hr),
         &RequestMeta::default(),
         &LeaveRequestInput {
+            outside_window_reason: None,
             employee_id: Some(w.joiner),
             leave_type_code: "annual".into(),
             start_date: CivilDate::from_ymd(2026, 12, 28).unwrap(),
@@ -810,6 +811,7 @@ async fn stale_line_with_a_pending_request(w: &World) -> leave::requests::LeaveR
         &caller(&w.hr),
         &RequestMeta::default(),
         &LeaveRequestInput {
+            outside_window_reason: None,
             employee_id: Some(w.joiner),
             leave_type_code: "annual".into(),
             start_date: CivilDate::from_ymd(2026, 12, 28).unwrap(),

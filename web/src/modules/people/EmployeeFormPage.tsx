@@ -101,8 +101,8 @@ function EmployeeForm({ employee }: { employee: Employee | null }) {
   async function update(id: string, body: EmployeeInput) {
     const now = await callApi(() => peopleApi.getEmployee(client, id));
     if (!now.ok) return now;
-    const { org_unit_id, position_id, manager_id } = now.data;
-    return callApi(() => peopleApi.updateEmployee(client, id, { ...body, org_unit_id, position_id, manager_id }));
+    const { org_unit_id, position_id, manager_id, business_unit_id, grade_id } = now.data;
+    return callApi(() => peopleApi.updateEmployee(client, id, { ...body, org_unit_id, position_id, manager_id, business_unit_id, grade_id }));
   }
 
   async function onSubmit(event: FormEvent) {

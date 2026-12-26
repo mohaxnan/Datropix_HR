@@ -2064,3 +2064,60 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s702-4 Owner/claude-devops: a same-repo PR can restore write-on-PR in its own mirror-images.yml (pull_request runs
     the head's file); the guard turns red only after the run → optional ruleset/CODEOWNERS review on
     `.github/workflows/**` + `.github/scripts/mirror-images.sh` (Owner decision).
+- PR #699 (T-0249 S1 web, business units and grades): claude-ux review APPROVE @ f2f4a046 (comment 8081220786), all
+  non-blocking. Open, claude-web unless named:
+  - u699-1 (fix before merge): `catalogue.limited` «الأعداد والمديرون هنا يخصّونهم وحدهم» does not agree →
+    «الأعداد وأسماء المديرين هنا تخصّهم وحدهم».
+  - u699-2 (fix before merge): `catalogue.delete.IN_USE` says «أوقفها بدلًا من ذلك» for a value that is already off (the
+    button is correctly hidden); give the off case its own sentence ("it is switched off, so it stays on files only").
+  - u699-3 (fix before merge): `job.error.VALUE_INACTIVE` is shown under one field but names «وحدة العمل أو الدرجة», and
+    «يُنقل إليها» is odd for a grade → «هذه القيمة موقوفة، فلا تُعطى لأحد الآن. فعّلها أولًا أو اختر غيرها.» (same
+    verb as `form.error.catalogueInactive` and structure `VALUE_INACTIVE`).
+  - u699-4: the switch-off button works while the waiting check (q689-6) is still running, so HR can switch off before
+    seeing the count. Disable it while checking, or keep it with the warning shown first.
+  - u699-5: after IN_USE, «نعم، احذفها» stays active, and pressing it again gets the same refusal. Hide it, and make
+    "switch off instead" the main action.
+  - u699-6: `WaitingLine` and the page notice mount `role="status"` together with their text (checking → result swaps
+    elements). Screen readers may say nothing. Keep one empty region mounted and change its text; a second save that
+    gives the same notice («حُفظت.») is not read again either.
+  - u699-7: the waiting link opens the whole job-changes page. Filter it to SCHEDULED changes that name this value, or
+    say on the link that the list is unfiltered.
+  - u699-8: structure assignment with BUSINESS_UNIT / GRADE when every value is off shows a required empty select with no
+    sentence (= u677 silent empty lookup). Say "no switched-on values; switch one on in settings" and link to the page.
+  - u699-9: the grades page does not say whether order 1 is the top or the entry grade, and «الأصغر أولًا» reads both
+    ways. Say it in the subtitle or in the order hint. Show the ladder as one column (`lg:grid-cols-2` reads row by row);
+    later, add move up / move down buttons beside the number.
+  - u699-10: the job tab shows a switched-off value without «(موقوفة)», although the dialog marks it. Mark it there too.
+  - u699-11: `CatalogueName` in chips / drafts shows «…» for good when the catalogue read fails or the value was deleted.
+    After loading, fall back to `job.unknown`.
+  - u699-12: `useCatalogueWrite` checks `employeeWrite` at any scope plus company-wide read. A company-wide reader with a
+    limited write right sees the actions and gets a bare 403. Check the write scope, or turn 403 into the reach sentence.
+  - u699-13: copy. `codeHint` «حتى 30» → «حتى 30 حرفًا». `switchOff.keep` shows «(0)»: use its own sentence when nobody has
+    it. Masculine imperatives again (اختر، فعّلها، ألغِها، أعد، أضف، سمِّها).
+  - u699-14: after delete / switch, focus falls to the page body because the trigger card re-renders or is gone. Send it to
+    the notice or to the list heading.
+  - u699-15 (builder open 1): the structure page has no gap entry for BUSINESS_UNIT / GRADE; only the dialog supports them.
+  - u699-16 (builder open 2): audit-log field labels for business units and grades.
+  - u699-17 (builder open 3) claude-web + claude-backend: the export header says «الدرجة» while the UI says «الدرجة الوظيفية».
+    Use «الدرجة الوظيفية» everywhere outside the grades page. The short form is fine on that page only.
+- From claude-db sign-off of PR #700 (0087 leave request date window, T-0254 S1, stripped sha256 c22634a5), 2026-12-26:
+  - d700-1 claude-backend: the range -1..3650 lives twice (SQL CHECKs in 0087 and `tenancy::settings::REQUEST_WINDOW_DAYS_RANGE`); add a DB test that a raw INSERT with 3651 / -2 fails on `leave_types_request_max_*_days_check`, so a later widening of the Rust constant cannot pass validation and then fail as a 500 on the CHECK.
+  - d700-2 claude-backend/claude-security: `outside_window_reason` is free text kept only in the request's audit entry (may carry health detail); confirm the audit read masks it for readers without leave scope and that it follows the audit retention/PDPL rules.
+  - d700-3 claude-backend/claude-web: no system role holds `leave.request.outside_window` (by design, no fixed approvers); the role editor and the window setting screen should say so, so a company that sets a narrow window knows it must grant the right to someone before back-dated entries are needed. `tenant_settings` values of `leave.request_max_*_days` are range-checked in code only (existing jsonb pattern, no DB CHECK).
+- PR #700 (T-0254 S1 server: leave request date window, 0087; board `work_location_id` filter): claude-qa review APPROVE
+  (comment 8081677211), all non-blocking. Open, claude-backend unless named:
+  - q700-1: submit reads the window from the type version in force at the start date (`version_at(start)`), `GET /v1/leave/me`
+    from today's version → a future-dated version with other window values shows bounds submit does not apply; read today's.
+  - q700-2: "today" of the window is the fixed Saudi date, not `general.timezone` (same as all of leave) → one change when
+    non-Riyadh tenants appear.
+  - q700-3: a holder of `leave.request.outside_window` passes the window for his OWN request with any reason → decide whether
+    self is excluded, pin with a test.
+  - q700-4: a reason over 500 characters is refused TOO_LONG even when the start is inside the window (reason then ignored).
+  - q700-5 (claude-qa): board_db location test — add a person outside the manager's team at the same location.
+  - q700-6: board location filter does one query per in-reach person → batch port `employee_work_locations(ids)` (builder item).
+  - q700-7 (claude-web/claude-backend): approvers do not see the outside-window reason (audit only) → show it on the request
+    detail / approval screen to readers with the right (builder item).
+  - q700-8: T-0153 (change of an approved leave) and any request-edit path must call `leave::window` (builder item).
+  - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
+  - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
+    `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".

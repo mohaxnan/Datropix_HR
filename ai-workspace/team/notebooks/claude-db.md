@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0085)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0087)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0087 (#700, T-0254 S1 leave request date window, stripped hash c22634a5), APPROVE, no blocker; d700-1..3; record PR on `records/db-pr700`.
+  Lesson: on a versioned table a new column needs only a column INSERT grant, but check the code copies it into the next version (omit = as before), or a later version silently resets it to NULL.
 - 2026-12-26: SQL sign-off of 0086 (#689, T-0249 S1 business units + grades, stripped hash fe291881), APPROVE, no blocker; d689-1..5; record PR on `records/db-pr689`.
   Lesson: check the branch against main with `git merge-tree --write-tree` - a TENANT_TABLES count written before a sibling merged is wrong after it (here 127 -> 128).
 - 2026-12-26: SQL sign-off of 0084 (#687, T-0256 S1 attendance ready days, stripped hash 96ce70f9), APPROVE, no blocker; d687-1..5; record PR on `records/db-pr687`.

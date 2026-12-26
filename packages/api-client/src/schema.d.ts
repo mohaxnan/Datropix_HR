@@ -6173,6 +6173,8 @@ export interface paths {
          *     January) | `CUSTOM` (from `leave.balance_year_start`, `MM-DD`, default `01-01`, February at most 28) ·
          *     `leave.annual_year_end` `CARRY_UP_TO` (default: up to `leave.annual_carry_over_max_days` is carried, the rest
          *     lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
+         *     `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
+         *     before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -12551,11 +12553,24 @@ export interface components {
             /** @description Up to 500 characters. */
             note?: string | null;
             /**
+             * @description Why the start date lies outside the request window of the type (T-0254 S1), up to 500 characters. Only read
+             *     when it does: then 400 `outside_window_reason` REQUIRED for a sender who holds `leave.request.outside_window`
+             *     with the employee in scope; for anyone else 400 `start_date` BEFORE_REQUEST_WINDOW / AFTER_REQUEST_WINDOW (the
+             *     allowed range in the message). Written in the audit entry of the request.
+             */
+            outside_window_reason?: string | null;
+            /**
              * @description The paper of the leave, at most 10 files, sent before as `unsent` files (registerFile). 400 `paper_file_ids`
              *     REQUIRED when the type asks for it (`paper_after_days`), TOO_MANY; 400 `paper_file_ids[i]` NOT_FOUND,
              *     NOT_UPLOADED, HARMFUL or CHECK_FAILED. One still being checked may go along.
              */
             paper_file_ids?: string[];
+            /**
+             * @description T-0254 S1: inside the request window of the type (the company's `leave.request_max_past_days` /
+             *     `leave.request_max_future_days`, or the type's own `request_max_past_days` / `request_max_future_days`), else
+             *     400 `start_date` BEFORE_REQUEST_WINDOW or AFTER_REQUEST_WINDOW with the allowed range in the message, unless the
+             *     sender holds `leave.request.outside_window` with the employee in scope and sends `outside_window_reason`.
+             */
             start_date: components["schemas"]["CivilDate"];
         };
         LeaveRequestPage: {
@@ -12703,6 +12718,18 @@ export interface components {
             pay_tiers: components["schemas"]["PayTier"][] | null;
             /** @description The type tells a health or family reason; outside the employee and HR its requests show as code `private` ("Leave"). Always sent. */
             private?: boolean;
+            /**
+             * Format: int32
+             * @description A request starts at most this many days after today; `-1` = no limit for this type; null = the company setting
+             *     `leave.request_max_future_days`. Always sent.
+             */
+            request_max_future_days?: number | null;
+            /**
+             * Format: int32
+             * @description A request starts at most this many days before today (T-0254 S1); `-1` = no limit for this type; null = the
+             *     company setting `leave.request_max_past_days`. Always sent.
+             */
+            request_max_past_days?: number | null;
             /** @description false = only HR records it, on behalf of the employee (Iddah); not offered to the employee. Always sent. */
             self_service?: boolean;
             /** Format: int32 */
@@ -12750,6 +12777,17 @@ export interface components {
              */
             pay_bp: number;
             private: boolean;
+            /**
+             * Format: int32
+             * @description -1 to 3650 days after today; -1 = no limit; null = the company setting.
+             */
+            request_max_future_days?: number | null;
+            /**
+             * Format: int32
+             * @description -1 to 3650: a request starts at most this many days before today; -1 = no limit; null = the company setting
+             *     (T-0254 S1).
+             */
+            request_max_past_days?: number | null;
             /** @description false = only HR records it, on behalf of the employee. */
             self_service: boolean;
         };
@@ -12891,6 +12929,17 @@ export interface components {
             pay_bp: number;
             pay_tiers?: components["schemas"]["PayTier"][] | null;
             private?: boolean;
+            /**
+             * Format: int32
+             * @description -1 to 3650 days after today; -1 / null / omit as above.
+             */
+            request_max_future_days?: number | null;
+            /**
+             * Format: int32
+             * @description -1 to 3650: a request starts at most this many days before today; -1 = no limit for this type; null = the
+             *     company setting. Omit = as the version before (T-0254 S1). 400 OUT_OF_RANGE.
+             */
+            request_max_past_days?: number | null;
             self_service?: boolean;
             /** Format: int32 */
             threshold_years?: number | null;
@@ -16384,7 +16433,14 @@ export interface components {
         RequestableLeaveType: {
             code: string;
             day_count: components["schemas"]["DayCount"];
+            /**
+             * @description The first day a request of this type may start, from today (T-0254 S1: the company's request window or the
+             *     type's own); null = no limit. Always sent.
+             */
+            earliest_start_date?: null | components["schemas"]["CivilDate"];
             event_rule: components["schemas"]["EventRule"];
+            /** @description The last day a request of this type may start; null = no limit. Always sent. */
+            latest_start_date?: null | components["schemas"]["CivilDate"];
             law_ref: string | null;
             name_ar: string;
             name_en: string;
@@ -38072,6 +38128,8 @@ export interface operations {
                 state?: "OPEN" | "APPLIED" | "WAIVED";
                 /** @description Last day, inclusive, inside the month; default its last day. Send `from` = `to` for one day. */
                 to?: string;
+                /** @description People whose work location on their record (today) is this one; the counts follow it too. */
+                work_location_id?: string;
             };
             header?: never;
             path: {

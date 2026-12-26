@@ -285,3 +285,8 @@
   only over the cap, focus+status read twice again, "show this day" leaves focus at the bottom, «محسوبة» for undecided policy minutes,
   a day with two minute kinds counts under the first tab only). Lesson: when a bulk action trims by both rights and a cap, the
   sentence must name both reasons with their counts.
+- 2026-12-26 one-round review of PR #699 (T-0249 S1 screen, business units + grades, claude-web) @ f2f4a046 → **APPROVE (UX)**,
+  comment 8081220786; records branch `records/ux-pr699`. 14 + 3 builder items → T-0116 u699-1..17 (limited-note agreement,
+  IN_USE says "switch it off" for an off value, field-level VALUE_INACTIVE names both fields, switch-off pressable before
+  the waiting count arrives, live regions mounted with text again, ladder direction unstated, gendered copy again).
+  Lesson: when a warning is there to stop an action, the action must wait until the warning is known.

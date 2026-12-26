@@ -9,6 +9,7 @@ import type {
   WorkLocationInput,
 } from '@/modules/people/job/jobApi';
 import type { Employee } from '@/modules/people/peopleTypes';
+import { isSwitchedOff } from './catalogueHandlers';
 import { errorBody } from './employeeFileHandlers';
 import { fileCounts } from './filesHandlers';
 import type { PeopleDb } from './peopleData';
@@ -115,7 +116,7 @@ export function createJobEngine(people: PeopleDb) {
   const find = (id: unknown) => people.employees.find((e) => e.id === id);
   const conflict = (field: string, code: string) => errorBody(409, 'CONFLICT', [{ field, code }]);
   const valueOf = (employee: Employee, field: EmploymentField) =>
-    field === 'WORK_LOCATION' ? (db.places.get(employee.id) ?? null) : employee[KEY[field] as 'org_unit_id' | 'position_id' | 'manager_id'];
+    field === 'WORK_LOCATION' ? (db.places.get(employee.id) ?? null) : (employee[KEY[field] as Exclude<(typeof KEY)[EmploymentField], 'work_location_id'>] ?? null);
   function nameOf(field: EmploymentField, id: string | null): ValueName {
     if (field === 'WORK_LOCATION') return placeName(db.locations.find((l) => l.id === id));
     if (field === 'ORG_UNIT') {
@@ -125,6 +126,11 @@ export function createJobEngine(people: PeopleDb) {
     if (field === 'POSITION') {
       const position = people.positions.find((p) => p.id === id);
       return position ? { name_ar: position.title_ar, name_en: position.title_en } : null;
+    }
+    if (field === 'BUSINESS_UNIT' || field === 'GRADE') {
+      const list: ReadonlyArray<{ id: string; name_ar: string; name_en: string }> = field === 'BUSINESS_UNIT' ? people.catalogues.units : people.catalogues.grades;
+      const value = list.find((item) => item.id === id);
+      return value ? { name_ar: value.name_ar, name_en: value.name_en } : null;
     }
     const manager = find(id);
     return manager ? { name_ar: manager.full_name_ar, name_en: manager.full_name_en } : null;
@@ -173,6 +179,10 @@ export function createJobEngine(people: PeopleDb) {
       }
       if (field === 'WORK_LOCATION' && value && db.locations.find((l) => l.id === value)?.status !== 'ACTIVE') {
         return conflict(at(index), 'WORK_LOCATION_ARCHIVED');
+      }
+      // T-0249 S1: a switched-off business unit or grade takes nobody new (his own value is NO_CHANGE below).
+      if ((field === 'BUSINESS_UNIT' || field === 'GRADE') && value !== valueOf(employee, field) && isSwitchedOff(people, field, value)) {
+        return conflict(at(index), 'VALUE_INACTIVE');
       }
       if (valueOf(employee, field) === value) return errorBody(400, 'VALIDATION_FAILED', [{ field: at(index), code: 'NO_CHANGE' }]);
     }
@@ -236,6 +246,8 @@ export function createJobHandlers(people: PeopleDb): RequestHandler[] {
           position_id: employee.position_id,
           manager_id: employee.manager_id,
           work_location_id: valueOf(employee, 'WORK_LOCATION'),
+          business_unit_id: valueOf(employee, 'BUSINESS_UNIT'),
+          grade_id: valueOf(employee, 'GRADE'),
         },
         items: db.changes.filter((c) => c.employee.id === employee.id).sort((a, b) => b.effective_date.localeCompare(a.effective_date)).map(counted),
       });
