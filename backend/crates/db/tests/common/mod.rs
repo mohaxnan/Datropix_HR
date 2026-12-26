@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 135] = [
+pub const TENANT_TABLES: [TenantTable; 136] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -116,6 +116,17 @@ pub const TENANT_TABLES: [TenantTable; 135] = [
         name: "contracts",
         insert: "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary) \
                  SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM employees LIMIT 1",
+    },
+    // T-0211 S1: a probation end of a new contract of the attacker's seeded employee, with an opinion.
+    TenantTable {
+        name: "contract_reviews",
+        insert: "WITH c AS (INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, \
+                 weekly_hours, basic_salary) \
+                 SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', DATE '2026-03-31', 48, 100000 FROM employees LIMIT 1 \
+                 RETURNING tenant_id, employee_id, id) \
+                 INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, \
+                 opinion_at, opinion_by_membership_id) \
+                 SELECT tenant_id, employee_id, id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now(), $3 FROM c",
     },
     TenantTable {
         name: "demo_notes",
@@ -1227,6 +1238,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, id, 'INDEFINITE', DATE '2026-01-01', 48, 500000 FROM employees WHERE tenant_id = $1",
         "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
          SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees WHERE tenant_id = $1",
+        // T-0211 S1: a decided probation end of the seed contract (its history line), and the opinion heard.
+        "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, opinion_at, \
+         opinion_by_membership_id, decision, reason, decided_on, decided_by_membership_id, decided_at, history_event_id) \
+         SELECT $1, c.employee_id, c.id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', now(), $3, 'CONFIRM', \
+         'Synthetic reason', DATE '2026-03-30', $3, now(), \
+         (SELECT id FROM employment_events WHERE tenant_id = $1 ORDER BY id LIMIT 1) \
+         FROM contracts c WHERE c.tenant_id = $1",
         // T-0249 S1: a business unit managed by the seed employee, and a grade.
         "INSERT INTO business_units (tenant_id, code, name_ar, name_en, manager_employee_id) \
          SELECT $1, 'SEED', 'وحدة عمل تجريبية', 'Seed business unit', id FROM employees WHERE tenant_id = $1",

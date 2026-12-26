@@ -19,6 +19,7 @@
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
 //! - [`calendar`] — holidays and approved leave for the attendance module (its port, T-0120);
+//! - [`probation`] — the days that move the end of probation, for people (its port, T-0211);
 //! - [`approval_check`] — the last APPROVE of a request checks the balance again (its days may have grown since submit:
 //!   a holiday edit recounts PENDING requests; T-0116 q736-1);
 //! - [`decision`] — the worker job that applies an approval decision (status; the balance on
@@ -47,6 +48,7 @@ pub mod law;
 pub mod paper;
 pub mod payroll;
 pub mod privacy;
+pub mod probation;
 mod recount;
 pub mod reporting;
 pub mod requests;

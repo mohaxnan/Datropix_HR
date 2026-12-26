@@ -3783,6 +3783,149 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/contracts/{contract_id}/end-terms:
+    get:
+      tags:
+        - people
+      operationId: getContractEndTerms
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contract_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The probation periods the contract names and its renewal clause.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractEndTerms"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: setContractEndTerms
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: contract_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractEndTerms"
+        required: true
+      responses:
+        "200":
+          description: "The end terms stored (409 DECIDED: a probation decision is recorded on the contract)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractEndTerms"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/contract-reviews:
+    get:
+      tags:
+        - people
+      operationId: listContractReviews
+      parameters:
+        - name: within_days
+          in: query
+          description: "1–365. Default: 30 days ahead for a probation end, 90 for a contract end."
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+      responses:
+        "200":
+          description: "The probation ends and contract ends to decide: late ones on top, then the soonest."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractReviewList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/contract-reviews/opinion:
+    post:
+      tags:
+        - people
+      operationId: recordContractReviewOpinion
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ReviewOpinionInput"
+        required: true
+      responses:
+        "200":
+          description: The row with the opinion (409 NOT_DUE when nothing is open there).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractReviewRow"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/contract-reviews/decision:
+    post:
+      tags:
+        - people
+      operationId: decideContractReview
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ContractDecisionInput"
+        required: true
+      responses:
+        "201":
+          description: The decision; RENEW with the next contract, END / NOT_RENEW with the exit case opened (409 ALREADY_DECIDED, NOT_DUE).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ContractDecision"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/deactivate:
     post:
       tags:
@@ -22170,6 +22313,358 @@ components:
           maximum: 72
           minimum: 1
       additionalProperties: false
+    ContractDecision:
+      type: object
+      description: A recorded decision.
+      required:
+        - id
+        - employee_id
+        - contract_id
+        - subject
+        - stage
+        - due_date
+        - decision
+        - reason
+        - decided_on
+        - new_probation_end_date
+        - last_working_day
+        - next_contract
+        - exit_case_id
+        - history_event_id
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        decided_on:
+          $ref: "#/components/schemas/CivilDate"
+        decision:
+          $ref: "#/components/schemas/ReviewDecision"
+        due_date:
+          $ref: "#/components/schemas/CivilDate"
+        employee_id:
+          type: string
+          format: uuid
+        exit_case_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "END / NOT_RENEW: the exit case opened for it."
+        history_event_id:
+          type: string
+          format: uuid
+          description: "The line in the employment history; the paper of the decision is a file of it (`/v1/files`, owner type `employment_event_paper`)."
+        id:
+          type: string
+          format: uuid
+        last_working_day:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: END / NOT_RENEW.
+            - type: "null"
+        new_probation_end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "EXTEND: the end of the next period, with the days that move it as of today."
+            - type: "null"
+        next_contract:
+          oneOf:
+            - $ref: "#/components/schemas/Contract"
+              description: "RENEW: the contract made."
+            - type: "null"
+        reason:
+          type: string
+        stage:
+          type: integer
+          format: int32
+        subject:
+          $ref: "#/components/schemas/ReviewSubject"
+    ContractDecisionInput:
+      type: object
+      description: A decision.
+      required:
+        - employee_id
+        - contract_id
+        - subject
+        - decision
+        - reason
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        decision:
+          $ref: "#/components/schemas/ReviewDecision"
+          description: One of the row's `offered`.
+        employee_id:
+          type: string
+          format: uuid
+        last_working_day:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "END / NOT_RENEW only; not before today. END: within the probation (default today); NOT_RENEW: default the contract's end date (today when that passed)."
+            - type: "null"
+        reason:
+          type: string
+          description: 1–500 characters.
+        renewal:
+          oneOf:
+            - $ref: "#/components/schemas/RenewalInput"
+              description: RENEW only (required there).
+            - type: "null"
+        subject:
+          $ref: "#/components/schemas/ReviewSubject"
+      additionalProperties: false
+    ContractEndTerms:
+      type: object
+      description: The terms of a contract that decide what its end allows (R-PR-02, R-PR-08, R-CT-06).
+      required:
+        - probation_periods
+        - renewal_clause_months
+      properties:
+        probation_periods:
+          type:
+            - array
+            - "null"
+          items:
+            type: integer
+            format: int32
+          description: "The consecutive probation periods in days named at signing: 1–3 periods, the first one the period `probation_end_date` closes, together at most 180 days. Null = one period."
+        renewal_clause_months:
+          type:
+            - integer
+            - "null"
+          format: int32
+          description: The contract renews itself for this many months (1–120); null = no renewal clause.
+          maximum: 120
+          minimum: 1
+      additionalProperties: false
+    ContractReviewList:
+      type: object
+      description: The decisions due, late ones first, then by date.
+      required:
+        - as_of
+        - items
+      properties:
+        as_of:
+          $ref: "#/components/schemas/CivilDate"
+          description: Today in Saudi Arabia, the day `days_left` counts from.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ContractReviewRow"
+    ContractReviewRow:
+      type: object
+      description: One decision due.
+      required:
+        - employee_id
+        - employee_code
+        - full_name_ar
+        - full_name_en
+        - saudi
+        - contract_id
+        - contract_type
+        - contract_start_date
+        - subject
+        - stage
+        - due_date
+        - plain_due_date
+        - moved_days
+        - days_left
+        - late
+        - legal_effect
+        - legal_rule
+        - may_become_open_ended
+        - renewal_no
+        - offered
+        - opinion
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        contract_start_date:
+          $ref: "#/components/schemas/CivilDate"
+        contract_type:
+          $ref: "#/components/schemas/ContractType"
+        days_left:
+          type: integer
+          format: int64
+          description: "`due_date` minus today; negative when late."
+        due_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: The last day of probation (moved by `moved_days`) or of the contract.
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        full_name_ar:
+          type: string
+        full_name_en:
+          type: string
+        late:
+          type: boolean
+          description: The date passed without a decision.
+        legal_effect:
+          oneOf:
+            - $ref: "#/components/schemas/LegalEffect"
+              description: Set when late.
+            - type: "null"
+        legal_rule:
+          type:
+            - string
+            - "null"
+          description: The rule behind `legal_effect` (e.g. `R-CT-04`).
+        may_become_open_ended:
+          type: boolean
+          description: "R-CT-06: a Saudi contract with a renewal clause that reached three renewals or four years. Never for a non-Saudi (R-CT-05)."
+        moved_days:
+          type: array
+          items:
+            $ref: "#/components/schemas/MovedDay"
+          description: The days that moved the end of probation, and why (R-PR-09). Empty for a contract end.
+        offered:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReviewDecision"
+          description: The decisions that may be recorded now (D6).
+        opinion:
+          oneOf:
+            - $ref: "#/components/schemas/ReviewOpinion"
+            - type: "null"
+        plain_due_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: The end before any day moved it (equal to `due_date` for a contract end).
+        renewal_no:
+          type: integer
+          format: int32
+          description: How many renewals in a row this contract is (0 = the first term).
+        saudi:
+          type: boolean
+        stage:
+          type: integer
+          format: int32
+          description: "PROBATION_END: the period reached (0 = the first one); CONTRACT_END: 0."
+        subject:
+          $ref: "#/components/schemas/ReviewSubject"
+    LegalEffect:
+      type: string
+      description: What the law makes of a date that passed without a decision (D5). The system records nothing.
+      enum:
+        - PROBATION_OVER
+        - OPEN_ENDED_IF_WORK_GOES_ON
+        - RENEWED_BY_CLAUSE_IF_WORK_GOES_ON
+        - RENEWED_SAME_PERIOD_IF_WORK_GOES_ON
+    MovedDay:
+      type: object
+      description: One day that moved the end of probation, and why.
+      required:
+        - date
+        - reason
+      properties:
+        date:
+          $ref: "#/components/schemas/CivilDate"
+        reason:
+          $ref: "#/components/schemas/ProbationPause"
+    ProbationPause:
+      type: string
+      description: Why a day does not count in probation (R-PR-09, a closed list).
+      enum:
+        - EID_AL_FITR
+        - EID_AL_ADHA
+        - NATIONAL_DAY
+        - FOUNDING_DAY
+        - SICK_LEAVE
+    RenewalInput:
+      type: object
+      description: "The terms of the next contract. Unset values are taken from the contract renewed. There is no probation in a renewal (R-PR-12): a `probation_end_date` is refused."
+      properties:
+        basic_salary:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        contract_type:
+          oneOf:
+            - $ref: "#/components/schemas/ContractType"
+              description: Default FIXED. INDEFINITE only for a Saudi (R-CT-05).
+            - type: "null"
+        end_date:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+              description: "FIXED only, after the new start. Default: the renewal clause's months, else the same length as the contract renewed."
+            - type: "null"
+        housing_allowance:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        other_allowances:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+        weekly_hours:
+          type:
+            - integer
+            - "null"
+          format: int32
+          maximum: 72
+          minimum: 1
+      additionalProperties: false
+    ReviewDecision:
+      type: string
+      description: "A decision (and an opinion): CONFIRM / EXTEND / END for a probation end, RENEW / NOT_RENEW for a contract end."
+      enum:
+        - CONFIRM
+        - EXTEND
+        - END
+        - RENEW
+        - NOT_RENEW
+    ReviewOpinion:
+      type: object
+      description: The manager's opinion, as HR recorded it.
+      required:
+        - opinion
+        - note
+        - recorded_at
+      properties:
+        note:
+          type:
+            - string
+            - "null"
+        opinion:
+          $ref: "#/components/schemas/ReviewDecision"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+    ReviewOpinionInput:
+      type: object
+      description: The manager's opinion on a decision due. Replaces an earlier one until the decision.
+      required:
+        - employee_id
+        - contract_id
+        - subject
+        - opinion
+      properties:
+        contract_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        note:
+          type:
+            - string
+            - "null"
+          description: 1–500 characters.
+        opinion:
+          $ref: "#/components/schemas/ReviewDecision"
+          description: Must fit the subject.
+        subject:
+          $ref: "#/components/schemas/ReviewSubject"
+      additionalProperties: false
+    ReviewSubject:
+      type: string
+      description: What is decided.
+      enum:
+        - PROBATION_END
+        - CONTRACT_END
     ContractList:
       type: object
       description: An employee's contracts, newest start first.

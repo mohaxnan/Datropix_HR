@@ -6,13 +6,13 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Rows closed | E20, E21 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-research (law check) → claude-ux (short spec) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | S1 in progress: server in review (PR #747), screen next (claude-web) |
 | Priority | P1 |
 | Depends on | T-0200 slice 1. Ending opens an exit case only when T-0152 exists. Takes the probation key of T-0157 |
 | Reviewer | claude-qa |
-| Branch | task/T-0211-contract-and-probation-decisions |
-| Created / Started / Done | 2026-12-16 / — / — |
+| Branch | task/T-0211-s1 (S1 server) |
+| Created / Started / Done | 2026-12-16 / 2026-12-26 / — |
 
 ## Goal
 HR has one list of people on whom a decision is due, decides for each (renew, confirm, extend, end), prints the paper, and nobody passes a date unnoticed.
@@ -80,10 +80,28 @@ Read them before building; S1 can start.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (claude-backend, PR #747, branch task/T-0211-s1, migration 0094): no local cargo (machine rule); compile,
+  clippy and tests proven by CI on #747 only. Tests: `crates/people/src/probation.rs` + `contract_reviews.rs` unit
+  (TC-PR-01, 03, 04, 05, 06, 07; TC-CT-02, 03, 04; order; window), `crates/people/tests/contract_reviews_db.rs`
+  (order with late on top, window, moved days, opinion, CONFIRM / EXTEND / END / RENEW / NOT_RENEW, renewal continues the
+  service, non-Saudi renewal fixed only, another company 404), `bins/api/tests/permission_matrix.rs` (5 operations),
+  isolation registry row + 8 FK probes, db TENANT_TABLES 136. CI on b56bfc79: every job green except the two
+  version-list tests (`versions_are_a_gapless_sequence_from_one`, `migrate_runs_up_from_an_empty_database_and_is_idempotent`:
+  0093 missing until #736 merges) and ci-gate, which follows them.
+- Screenshots / logs: none (server slice; the screen is claude-web's S1 part).
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): slice 4 (contract history rows, reminder per contract) added from the deep read of 2026-12-25. evidence: private repo, indexed in its README.md. Docs only; nothing built or run.
 - 2026-12-26 claude-research (orch brief): law check for S1 done; section "Law check done" above. Docs only; nothing built or run.
+- 2026-12-26 claude-backend: S1 server built (PR #747). One list `GET /v1/people/contract-reviews`, opinion, decision
+  (CONFIRM / EXTEND into a named period / END during probation / RENEW making the next contract / NOT_RENEW), contract
+  end terms (probation periods named at signing, renewal clause). END / NOT_RENEW open the T-0152 exit case first.
+  Paper = the decision's employment history line (`employment_event_paper` file); letter templates for it left as a row.
+  Migration 0094. Status stays "S1 in progress" until the screen (claude-web) is done.
+- 2026-12-26 claude-backend: QA R1 on #747 fixed (9732c76f): EXTEND now moves the contract's own `probation_end_date`
+  in the same transaction (direct UPDATE, audited `people.contract.update` before / after; the named periods stay);
+  `set_end_terms` answers 409 DECIDED before any period check. q747-4 closed: a late probation row stays until decided
+  (no 90-day drop). q747-9 closed: `contracts::create` / `update` refuse INDEFINITE for a non-Saudi (400
+  `contract_type` `NON_SAUDI_FIXED_ONLY`). Tests: extend test asserts the new date, periods {90,60}, one audit row; new
+  `a_non_saudi_contract_is_never_open_ended`. Merge of main after #736 pending.

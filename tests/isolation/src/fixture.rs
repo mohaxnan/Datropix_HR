@@ -107,6 +107,10 @@ pub struct Tenant {
     /// T-0264 S1: a draft of this tenant and its open pre-hire space (pre-hire FK probes).
     pub employee_draft: Uuid,
     pub prehire_space: Uuid,
+    /// T-0211 S1: a contract of the tenant's employee (with a probation) and a line of his history; an
+    /// undecided review of that contract with an opinion (review FK probes update it).
+    pub contract: Uuid,
+    pub employment_event: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -574,6 +578,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         area: Uuid::nil(),
         employee_draft: Uuid::nil(),
         prehire_space: Uuid::nil(),
+        contract: Uuid::nil(),
+        employment_event: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1036,6 +1042,38 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("pre-hire space");
+    // T-0211 S1: a contract with a probation, a history line and an undecided review with an opinion.
+    tenant.contract = sqlx::query_scalar(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, weekly_hours, \
+         basic_salary) VALUES ($1, $2, 'INDEFINITE', DATE '2026-01-01', DATE '2026-03-31', 48, 100000) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("contract");
+    tenant.employment_event = sqlx::query_scalar(
+        "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
+         VALUES ($1, $2, 'CONTRACT_CHANGE', DATE '2026-01-01') RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("employment event");
+    sqlx::query(
+        "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, \
+         opinion_note, opinion_by_membership_id, opinion_at) \
+         VALUES ($1, $2, $3, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', $4, $5, now())",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(tenant.contract)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .execute(&mut *tx)
+    .await
+    .expect("contract review");
     tx.commit().await.expect("commit approval request");
     tenant
 }
