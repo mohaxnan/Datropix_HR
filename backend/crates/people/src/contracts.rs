@@ -240,6 +240,8 @@ pub(crate) async fn insert_with(
 }
 
 /// Replaces every writable field. Needs `people.employee.write`. Audited when something changes.
+/// A new start or probation end forgets the probation periods the contract named (T-0211): they
+/// were counted from the old ones; HR names them again on the end terms.
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
@@ -258,7 +260,9 @@ pub async fn update(
         .ok_or_else(AppError::not_found)?;
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
-           weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10 \
+           weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10, \
+           probation_periods = CASE WHEN start_date = $4 AND probation_end_date IS NOT DISTINCT FROM $6 \
+                                    THEN probation_periods END \
          WHERE tenant_id = $1 AND id = $2 RETURNING ",
         columns!()
     ))
