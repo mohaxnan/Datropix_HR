@@ -1164,6 +1164,24 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              ON CONFLICT (tenant_id, letter_type, language) DO UPDATE SET title = EXCLUDED.title"
         ),
     },
+    // T-0173 e-mail: one preference row per member and one sending server per company, so both
+    // fixtures are upserts (as letter_templates above).
+    TenantTable {
+        name: "public.email_preferences",
+        insert: with_params!(
+            " INSERT INTO email_preferences (tenant_id, membership_id, language, mode) \
+             SELECT tenant_id, membership_id, 'EN', 'DAILY' FROM p \
+             ON CONFLICT (tenant_id, membership_id) DO UPDATE SET mode = EXCLUDED.mode"
+        ),
+    },
+    TenantTable {
+        name: "public.email_transports",
+        insert: with_params!(
+            " INSERT INTO email_transports (tenant_id, host, port, security, username, from_address) \
+             SELECT tenant_id, 'smtp-' || tag || '.example.test', 587, 'STARTTLS', 'qa', 'qa@example.test' FROM p \
+             ON CONFLICT (tenant_id) DO UPDATE SET host = EXCLUDED.host"
+        ),
+    },
     // T-0124 custody + discipline: parents created in the same statement (legal entity + employee
     // via `employee_cte!`, an asset next to them).
     TenantTable {
@@ -1597,6 +1615,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
                     dedupe_key) VALUES ($2, $1::uuid, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'probe')",
+    },
+    // T-0173: e-mail preferences for another tenant's member.
+    FkProbe {
+        constraint: "public.email_preferences.email_preferences_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO email_preferences (tenant_id, membership_id) VALUES ($2, $1::uuid)",
     },
     // T-0147 form versions: another tenant's type, creator or publisher.
     FkProbe {

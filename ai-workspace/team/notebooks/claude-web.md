@@ -1503,6 +1503,19 @@
 - Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
 
 
+## 2026-12-26 — T-0264 S1 screens: the new hire fills his own file (IN REVIEW, branch `task/T-0264-s1-web` from 378ee034)
+- Module `web/src/modules/prehire/`: `prehireApi.ts`, `prehireModel.ts` (catalogue, progress, refusals, `toPrehireData`
+  sends only the form's codes, empty → null), `PrehirePanel.tsx` (on `DraftFormPage`), `InviteDialogs.tsx`,
+  `PrehireFormPage.tsx` (`/people/prehire-form`, settings ORG link `prehire_form` after employee_fields), `PrehireShell.tsx`,
+  `SpaceParts.tsx`, `PrehireSpacePage.tsx` (`/prehire`), `paths.ts`.
+- App: `SignedInRoutes` sends a `membership_kind === 'PREHIRE'` session to `PrehireRoutes` (replace-navigate to `/prehire`,
+  no permissions provider, no notifications: only allow-listed routes are asked).
+- `people/file/recordDialogs.tsx` dialogs are generic now: `send(input)` instead of `employeeId` (the space reuses them).
+- Mock `mocks/prehireHandlers.ts`: registered first in `createPeopleHandlers` (`db.prehire ??=`), papers counted from the
+  files db, `files.modules.prehire_paper` decision. Demo: `localStorage['datropix.mock.prehire']='1'`.
+- Notice text is ours (i18n `people:prehire.notice.*`); server keeps the version only. Waiting for claude-ux.
+- Gap: open of own paper needs `POST /v1/files/{id}/links` in PREHIRE_ALLOWED (issue 2026-12-26_T-0264-s1_prehire-file-open).
+
 ## 2026-12-26 — T-0262 S1 screen: roster tools (IN REVIEW, PR #737, branch `task/T-0262-s1-web` from 0369d590)
 - `time/rosterToolsModel.ts` (pure): `rosterSections(rows, groups, groupBy)` (consecutive rows by `org_unit_id` /
   `work_location_id`, size = server `groups[].employees`), `dayCountsByDate`, `splitConflicts` (blocking vs warnings, by date,

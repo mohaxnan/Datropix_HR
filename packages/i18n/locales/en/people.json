@@ -1894,5 +1894,271 @@
     "fromHereOf": "Chart from here: {{name}}",
     "assignManager": "Assign manager",
     "assignManagerOf": "Assign manager: {{name}}"
+  },
+  "prehire": {
+    "state": {
+      "NOT_SENT": "Not sent",
+      "WAITING": "Link not used yet",
+      "LINK_ENDED": "Link ended",
+      "FILLING": "Filling in",
+      "SUBMITTED": "File sent",
+      "HIRED": "Hired",
+      "CLOSED": "Cancelled"
+    },
+    "section": {
+      "PERSONAL": "Personal details",
+      "ADDRESS": "Address",
+      "BANK": "Bank account",
+      "EMERGENCY_CONTACTS": "Emergency contacts",
+      "DEPENDANTS": "Family members",
+      "EDUCATION": "Qualifications",
+      "PAPERS": "Documents"
+    },
+    "sectionHint": {
+      "PERSONAL": "Names, nationality, date of birth, ID numbers, mobile and personal e-mail.",
+      "ADDRESS": "The national address in Saudi Arabia and the address in the home country.",
+      "BANK": "The IBAN of the account the salary is paid into.",
+      "EMERGENCY_CONTACTS": "Who to call in an emergency.",
+      "DEPENDANTS": "Family members whose data the company needs, with the reason it is kept.",
+      "EDUCATION": "Degrees, professional licences and courses.",
+      "PAPERS": "Uploading the documents on the company's list."
+    },
+    "panel": {
+      "title": "The new hire fills his own file",
+      "text": {
+        "NOT_SENT": "Not sent to the new hire yet.",
+        "WAITING": "The link was sent and has not been used yet.",
+        "LINK_ENDED": "The link ended or was stopped before it was used. Send a new one.",
+        "FILLING": "He accepted the invitation and is filling in his details.",
+        "SUBMITTED": "He sent his file. What he entered is kept beside the draft and is not in his file yet.",
+        "HIRED": "The draft was finished; he is an employee now.",
+        "CLOSED": "The invitation was cancelled and his access ended. What he entered stays for HR."
+      },
+      "sentTo": "Sent to",
+      "until": "The link works until",
+      "ended": "The link ended on",
+      "sections": "Parts asked",
+      "notice": "Read the privacy notice on",
+      "submittedAt": "Sent his file on",
+      "how": "Send him a link to a page where he fills the parts you choose himself. Nothing reaches his file before you review it.",
+      "invite": "Send to the new hire",
+      "inviteAgain": "Send again",
+      "change": "Change the e-mail or the parts",
+      "resend": "Send a new link",
+      "cancel": "Cancel the invitation",
+      "denied": "Sent by an HR user who may edit employee data for the whole company.",
+      "failed": "Could not read where the invitation stands.",
+      "retry": "Try again",
+      "sent": "Invitation sent to {{email}}.",
+      "resent": "A new link was sent; the earlier one no longer works.",
+      "cancelled": "The invitation was cancelled and his access ended."
+    },
+    "invite": {
+      "title": "Send to the new hire",
+      "changeTitle": "Change the invitation",
+      "description": "He gets an e-mail with a link that works for 48 hours. He signs in with it, reads the privacy notice, then fills the parts you choose.",
+      "changeDescription": "He has not accepted yet, so the e-mail or the parts can change. The earlier link stops and a new one is sent.",
+      "email": "His e-mail",
+      "emailHint": "Used only to send the invitation; it is not kept on the draft.",
+      "sections": "Parts he fills",
+      "sectionsHint": "The fields and documents of each part come from the company's new-hire form.",
+      "formLink": "Open the form",
+      "noFields": "The company's form has no field in this part.",
+      "noPapers": "The company's list of documents is empty.",
+      "send": "Send invitation",
+      "error": {
+        "email": "Enter a valid e-mail in English letters, like name@example.com.",
+        "sections": "Choose at least one part."
+      }
+    },
+    "resend": {
+      "title": "Send a new link",
+      "text": "The current link stops, and a new one that works for 48 hours goes to:",
+      "confirm": "Send"
+    },
+    "cancelInvite": {
+      "title": "Cancel the invitation",
+      "text": "The link stops and can no longer be used.",
+      "textJoined": "His access ends now. What he entered stays for HR.",
+      "confirm": "Cancel the invitation",
+      "keep": "Keep the invitation"
+    },
+    "refusal": {
+      "INVITE_OPEN": "This e-mail has another open invitation in the company. Cancel it or wait until it ends, or use another e-mail.",
+      "INVALID_EMAIL": "Enter a valid e-mail in English letters, like name@example.com.",
+      "ALREADY_JOINED": "He already accepted, so the parts cannot change. Cancel the invitation first, then send again.",
+      "INVITE_ACCEPTED": "He already accepted; no new link is needed.",
+      "SECTIONS": "Choose at least one part.",
+      "IDENTITY_UNAVAILABLE": "The sign-in service is not answering now, so nothing was sent. Try again shortly.",
+      "FORBIDDEN": "Sent by an HR user who may edit employee data for the whole company.",
+      "NOT_FOUND": "This draft or its invitation no longer exists. Open the page again."
+    },
+    "form": {
+      "title": "New-hire form",
+      "subtitle": "What a new hire fills himself before he starts: the fields he is asked and the documents he uploads.",
+      "builtIn": "This is the starting form; the company has not saved its own yet.",
+      "kept": "Invitations already sent keep the form they were sent with.",
+      "fieldsTitle": "Fields",
+      "fieldsHint": "Choose what he is asked, and what he cannot send his file without.",
+      "asked": "Asked",
+      "required": "Required",
+      "papersTitle": "Documents",
+      "papersHint": "Documents he uploads himself, in your order. At most {{max}}.",
+      "noPapersTitle": "No documents",
+      "noPapers": "Add what the company needs from him, like a copy of the ID or a certificate.",
+      "paperN": "Document {{n}}",
+      "paperNameAr": "Name in Arabic",
+      "paperNameEn": "Name in English",
+      "paperRequired": "Required: he cannot send his file without it",
+      "up": "Move {{name}} up",
+      "down": "Move {{name}} down",
+      "removePaper": "Remove",
+      "addPaper": "Add document",
+      "save": "Save form",
+      "saved": "Form saved. It is used for the next invitations.",
+      "denied": "This form is changed by those who may edit employee data for the whole company.",
+      "error": {
+        "noField": "Choose at least one field.",
+        "tooManyPapers": "At most 30 documents.",
+        "unknownField": "The system did not know one of the fields. Open the page again, then save."
+      }
+    },
+    "fieldHint": {
+      "national_id": "For Saudis: 10 digits starting with 1.",
+      "iqama_number": "For residents: 10 digits starting with 2.",
+      "passport_number": "Letters and digits as in the passport.",
+      "mobile": "Like 0501234567 or +966501234567.",
+      "iban": "SA then 22 digits, as on the bank statement."
+    },
+    "list": {
+      "emergency_contacts": {
+        "about": "Who we call in an emergency. At most 5.",
+        "empty": "Nobody added yet.",
+        "add": "Add a contact"
+      },
+      "dependants": {
+        "about": "Family members whose data the company needs, for example for medical insurance. At most 20.",
+        "empty": "Nobody added yet.",
+        "add": "Add a family member"
+      },
+      "qualifications": {
+        "about": "Degrees, professional licences and courses. At most 20.",
+        "empty": "No qualification added yet.",
+        "add": "Add a qualification"
+      },
+      "required": "(required: add at least one)",
+      "remove": "Remove",
+      "full": "You reached the most allowed: {{n}}."
+    },
+    "notice": {
+      "title": "Privacy notice",
+      "who": {
+        "title": "Who collects your data",
+        "text": "The company that invited you to join it (its name is at the top of the page), through the HR system it uses."
+      },
+      "what": {
+        "title": "What you are asked",
+        "text": "Only the parts the company chose; you see them on the next page. Nothing outside them is asked."
+      },
+      "why": {
+        "title": "Why",
+        "text": "To prepare your employee file at the company before your first day."
+      },
+      "who_sees": {
+        "title": "Who sees it",
+        "text": "The company's HR staff who are allowed to see it. What you enter is kept beside the draft of your file and does not enter your file before they review it."
+      },
+      "until": {
+        "title": "How long your access lasts",
+        "text": "You can save and come back until you send your file. If the company cancels the invitation, your access ends; what you entered stays with HR."
+      },
+      "rights": {
+        "title": "If you have a question",
+        "text": "To ask about your data or have it corrected, contact the company's HR."
+      },
+      "version": "Notice version:",
+      "accept": "I have read the privacy notice",
+      "acceptFirst": "Tick that you have read the notice to continue.",
+      "continue": "Continue",
+      "newVersion": "The notice changed since you read it. Read it again to continue."
+    },
+    "space": {
+      "title": "My file before I start",
+      "subtitle": "Read the notice first, then fill what the company asked.",
+      "formSubtitle": "Fill what you know and save; you can come back later. When you are done, send your file to HR.",
+      "birthCalendar": "Calendar of the date of birth",
+      "nationalHint": "The short address is enough if you know it.",
+      "abroadHint": "If you have an address outside Saudi Arabia.",
+      "papersHint": "A clear photo or a PDF for each document. Every file is checked before it is accepted.",
+      "noPapers": "No documents are asked.",
+      "paper": {
+        "required": "Upload this document before sending.",
+        "beingChecked": "The file is still being checked. Wait a moment, then send."
+      },
+      "error": {
+        "tooMany": "There are more entries than allowed.",
+        "entry": "One entry has a value that is not accepted. Open it and check it.",
+        "notOnForm": "This field is no longer on your form. Load the page again."
+      },
+      "problems": "Check the marked fields.",
+      "save": "Save",
+      "send": "Send my file to HR",
+      "sending": "Sending…",
+      "howSaved": "What you type is kept when you press Save.",
+      "howSavedPapers": "What you type is kept when you press Save. Documents upload as soon as you choose them.",
+      "dirty": "You have unsaved changes.",
+      "saved": "Saved. You can come back later.",
+      "savedAt": "Last updated: {{date}}",
+      "reload": "Load again",
+      "conflict": {
+        "CHANGED": "Your file was saved elsewhere meanwhile. Load it again; what you typed here and did not save will not be kept.",
+        "SUBMITTED": "Your file was already sent.",
+        "NOT_ACCEPTED": "Read the privacy notice first.",
+        "NOTICE_CHANGED": "The privacy notice changed. Load the page again and read it."
+      },
+      "confirm": {
+        "title": "Send your file?",
+        "text": "After sending you cannot change what you entered unless HR sends it back to you.",
+        "back": "Back",
+        "send": "Send"
+      },
+      "sent": {
+        "title": "Your file was sent",
+        "text": "Sent on {{date}}. HR will review it and contact you if anything is needed.",
+        "textNoDate": "HR will review it and contact you if anything is needed."
+      },
+      "hired": {
+        "title": "You are an employee of the company now",
+        "text": "Your file is complete. Sign out, then sign in again to open your employee pages."
+      },
+      "gone": {
+        "title": "Nothing to fill here",
+        "text": "The invitation may have been cancelled or ended. Contact the company's HR."
+      }
+    },
+    "field": {
+      "first_name_ar": "First name (Arabic)",
+      "second_name_ar": "Father's name (Arabic)",
+      "third_name_ar": "Grandfather's name (Arabic)",
+      "family_name_ar": "Family name (Arabic)",
+      "first_name_en": "First name (English)",
+      "second_name_en": "Father's name (English)",
+      "third_name_en": "Grandfather's name (English)",
+      "family_name_en": "Family name (English)",
+      "nationality": "Nationality",
+      "gender": "Gender",
+      "birth_date": "Date of birth",
+      "national_id": "National ID number",
+      "iqama_number": "Iqama number",
+      "passport_number": "Passport number",
+      "mobile": "Mobile number",
+      "personal_email": "Personal e-mail",
+      "national_address": "National address",
+      "home_country_address": "Address in the home country",
+      "iban": "IBAN of the salary account",
+      "emergency_contacts": "Emergency contacts",
+      "dependants": "Family members",
+      "qualifications": "Qualifications"
+    }
   }
 }

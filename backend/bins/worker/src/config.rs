@@ -30,6 +30,9 @@ pub struct WorkerProcessConfig {
     pub local_kek_file: Option<PathBuf>,
     /// File storage and scanner (T-0111), same variables and rules as the api's.
     pub files: FilesConfig,
+    /// Notice e-mails (T-0173 E9): `MAIL_ALLOW_PLAINTEXT=true` (local / test only) lets the demo send to the
+    /// Mailpit catcher without TLS on a loopback or private address. Strict otherwise.
+    pub mail_policy: alerts::email::MailPolicy,
 }
 
 impl WorkerProcessConfig {
@@ -56,7 +59,16 @@ impl WorkerProcessConfig {
             name: error.name,
             reason: error.reason,
         })?;
+        let mail_policy = alerts::email::MailPolicy::from_setting(
+            env.get(alerts::email::ALLOW_PLAINTEXT_VAR).as_deref(),
+            matches!(runtime.app_env, AppEnv::Local | AppEnv::Test),
+        )
+        .map_err(|reason| ConfigError {
+            name: alerts::email::ALLOW_PLAINTEXT_VAR,
+            reason,
+        })?;
         Ok(WorkerProcessConfig {
+            mail_policy,
             local_kek_file: local_kek_file(env, runtime.app_env)?,
             files,
             runtime,

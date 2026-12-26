@@ -13,6 +13,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #727 T-0173 S1 mail settings server @ 9afdc8f0: CHANGES REQUIRED, one blocker s727-1** (comment
+  8088536949; not merged by me). A changed host keeps the stored SMTP password, so the test mail can send it to an admin's own
+  server (E8 bypass). Fix: REQUIRED password when the server fields change. E9, door, hidden keys and escaping pass. s727-2..10 to T-0116.
+  LESSON: a write-only credential is only write-only if changing WHERE it is sent forces it to be typed again.
 - **2026-12-26 PR #713 T-0093 invite client `datropix-invite` + web headers policy @ be45bcfc: APPROVED, no blocker**
   (comment 8084283589; not merged by me; CI green incl. keycloak-live). Invite client has every flow off, one prefix
   redirect on the exact web origin, post-logout '-'; D2.1 kept for the login client. s713-1..6 to T-0116. LESSON: a
@@ -993,3 +997,13 @@
 - APPROVED @ 9cf1733f (comment 8086655843). Kind read per request from the membership row; allow-list on MatchedPath + method, with a router walk test; `/v1/files` is safe because every FileOwner needs a permission or an employee link; cancel = suspend + revoke sessions in one tx; hire = kind flip once, roleless; invite client_id from config, and the fake refuses others.
 - Backlog s720-1..10: reactivating a suspended pre-hire, re-invite after cancel, no space end date, no retention purge, hire links whoever accepted, hire doesn't revoke pending invites, invite client id validation, invite list leaks candidate address, invoker triggers, tests.
 - Lesson: when a restricted session kind is let into a shared generic route (files), audit every plug-in behind that route (each FileOwner), not just the new one; the allow-list is only as narrow as the weakest owner.
+
+## 7m. 2026-12-26 — PR #727 T-0173 S1 mail settings server (0092)
+- CHANGES REQUIRED @ 9afdc8f0 (comment 8088536949). Blocker s727-1: `save_server` keeps the password on a host change, so the test
+  mail sends `AUTH PLAIN` to a host the admin chooses. Passes: E8 write-only paths, E9 table + re-check at connect + connect to the
+  checked IP with the certificate checked against the name, TLS required, plaintext local/test only, door definer worker-only, prehire
+  NULL, COMPANY-group keys hidden, recipient = caller only.
+- Backlog s727-2..10: log-capture test, counter reset via delete+save, DNS oracle/limit on save, more IPv6 forms, DNS in tx, egress IaC,
+  KMS keyring in the worker, app_worker write grants on prefs, S2 reply text.
+- Lesson: for any stored outbound credential, ask whether the target can change without the secret being typed again (credential
+  re-targeting, Grafana data-source class).

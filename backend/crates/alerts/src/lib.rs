@@ -11,8 +11,11 @@
 //! NO TEXT IS STORED. A notification is a [`NotificationKind`] + an entity reference + closed typed
 //! [`NotificationParams`] (codes, dates, small integers, ids); the UI writes the Arabic / English
 //! sentence and names are read live through the [`EmployeeNames`] port (implemented by `people`).
-//! Delivery is in-app only: no e-mail, no SMS, no external service.
+//! Delivery: in-app always; by e-mail too (card T-0173, module [`email`]): the company sends through its
+//! own SMTP server, the person chooses language, frequency and optional kinds; the mail holds no
+//! personal data. No SMS, no other external service.
 
+pub mod email;
 pub mod inbox;
 pub mod kinds;
 pub mod notify;
@@ -40,8 +43,11 @@ pub const HR_ALERT_RECEIVE: Permission = Permission::new("alerts.hr_alert.receiv
 /// without a role, or a suspended one, is refused like on every other endpoint.
 pub const NOTIFICATION_READ_OWN: Permission = Permission::new("alerts.notification.read_own");
 
+/// Set the company's e-mail sending (server, kinds, test mail) and, from slice 2, read its log (T-0173).
+pub const EMAIL_MANAGE: Permission = Permission::new("alerts.email.manage");
+
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0028.
+/// descriptions equal the catalog rows of migrations 0028 and 0092.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: HR_ALERT_RECEIVE,
@@ -57,6 +63,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
             DefaultRole::Manager,
             DefaultRole::Employee,
         ],
+    },
+    PermissionDef {
+        permission: EMAIL_MANAGE,
+        description: "Configure the company's email sending and read its log",
+        roles: &[DefaultRole::HrAdmin],
     },
 ];
 

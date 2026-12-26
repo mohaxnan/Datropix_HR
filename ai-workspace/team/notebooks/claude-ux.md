@@ -305,3 +305,9 @@
   12 → T-0116 u717-1..12 (company-time option claims Saudi while settings lets another zone be picked, zone hint over-promises
   vs b709, «لا تُعرض» subject reads as the places, limited note claims scoped counts that are not, raw IANA list).
   Lesson: when a shared dialog gets new texts for a new kind, re-read the shared note too (the limited note did not fit).
+- 2026-12-26 one-round review of PR #731 (T-0264 S1 web, pre-hire panel + dialogs, company form, `/prehire` space, claude-web) @
+  de432fd8 -> **APPROVE (UX)**, comment 8088608988; records branch `records/ux-pr731`. Notice text: neutral, no legal claim; fixed
+  who (point to the company name), why (no "instead of someone else"), who_sees en. 13 copy rows for the builder before merge.
+  12 -> T-0116 u731-1..12 (no "how to come back" for a first-time user, summary without count/links, focus lost after notice
+  accept / panel action / paper move, list-dialog «حفظ» only keeps the entry, cannot open own paper, gendered copy again).
+  Lesson: a privacy notice must name who collects. If the text cannot carry the name yet, point to where the name is on screen.
