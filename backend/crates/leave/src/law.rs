@@ -777,6 +777,26 @@ pub fn working_days(
     count
 }
 
+/// The dates from `start` to `end` (inclusive) that are work days and not in `holidays` (T-0254 S2). `schedule` tells
+/// whether the employee's own schedule makes a date a work day (`Some`), or that no schedule covers it (`None`): then a
+/// date is a work day when it is not a `weekend` day (ISO 1 = Monday … 7 = Sunday), as in [`working_days`].
+pub fn working_dates(
+    start: NaiveDate,
+    end: NaiveDate,
+    weekend: &[u8],
+    holidays: &BTreeSet<NaiveDate>,
+    schedule: impl Fn(NaiveDate) -> Option<bool>,
+) -> Vec<NaiveDate> {
+    start
+        .iter_days()
+        .take_while(|day| *day <= end)
+        .filter(|day| !holidays.contains(day))
+        .filter(|day| {
+            schedule(*day).unwrap_or_else(|| !weekend.contains(&iso_weekday(day.weekday())))
+        })
+        .collect()
+}
+
 /// ISO number of a weekday (1 = Monday … 7 = Sunday).
 pub fn iso_weekday(day: Weekday) -> u8 {
     u8::try_from(day.number_from_monday()).unwrap_or(0)
@@ -1708,6 +1728,71 @@ mod tests {
             0
         );
         assert_eq!(iso_weekday(date(2026, 3, 20).weekday()), 5);
+    }
+
+    #[test]
+    fn working_dates_follow_the_schedule_and_fall_back_to_the_weekend() {
+        // 2026-03-14 is a Saturday, 2026-03-21 the next Saturday; Saudi weekend Friday (5) + Saturday (6).
+        let weekend = [5, 6];
+        let none = BTreeSet::new();
+        let days = |from: u32, to: u32| (from..=to).map(|d| date(2026, 3, d)).collect::<Vec<_>>();
+        // No schedule at all: the weekend rule, the same as `working_days`.
+        let plain = working_dates(
+            date(2026, 3, 14),
+            date(2026, 3, 21),
+            &weekend,
+            &none,
+            |_| None,
+        );
+        assert_eq!(plain, days(15, 19));
+        assert_eq!(
+            i64::try_from(plain.len()).unwrap(),
+            working_days(date(2026, 3, 14), date(2026, 3, 21), &weekend, &none)
+        );
+        // A six-day schedule (Saturday to Thursday): Saturdays count, Friday does not.
+        let six = |day: NaiveDate| Some(iso_weekday(day.weekday()) != 5);
+        let mut expected = days(14, 19);
+        expected.push(date(2026, 3, 21));
+        assert_eq!(
+            working_dates(date(2026, 3, 14), date(2026, 3, 21), &weekend, &none, six),
+            expected
+        );
+        // The schedule covers only 14–16: the other dates follow the weekend rule; a holiday never counts.
+        let partial =
+            |day: NaiveDate| (day <= date(2026, 3, 16)).then(|| iso_weekday(day.weekday()) != 5);
+        let eid: BTreeSet<_> = [date(2026, 3, 18)].into_iter().collect();
+        assert_eq!(
+            working_dates(
+                date(2026, 3, 14),
+                date(2026, 3, 21),
+                &weekend,
+                &eid,
+                partial
+            ),
+            vec![
+                date(2026, 3, 14),
+                date(2026, 3, 15),
+                date(2026, 3, 16),
+                date(2026, 3, 17),
+                date(2026, 3, 19)
+            ]
+        );
+        // A rest day of the schedule on a weekday does not count.
+        let rest = |day: NaiveDate| Some(day != date(2026, 3, 17));
+        assert_eq!(
+            working_dates(date(2026, 3, 16), date(2026, 3, 17), &weekend, &none, rest),
+            vec![date(2026, 3, 16)]
+        );
+        assert!(
+            working_dates(
+                date(2026, 3, 21),
+                date(2026, 3, 20),
+                &weekend,
+                &none,
+                |_| None
+            )
+            .is_empty()
+        );
     }
 
     #[test]

@@ -13,6 +13,7 @@ requests that run through the `approvals` engine. Migration `0017_leave.sql`.
 | `entitlements` | the company's annual entitlements (days a year, upgrade by service for all or an audience, one default) and the one each employee holds from a date on; recalculate with a preview (T-0252 S1, migration 0081) |
 | `requests` | submit (leave row + approvals request in ONE transaction), get, list, day count, `me` |
 | `window` | the date window of a request: days before / after today its start may lie (settings `leave.request_max_past_days` / `leave.request_max_future_days`, default no limit; a type version may have its own, -1 = none); outside it only `leave.request.outside_window` with a reason, audited (T-0254 S1, migration 0087) |
+| `counting` | the days a leave counts: a type counted in working days counts the employee's own work days (his published schedule through `attendance::book`: temporary › standing › org unit › company default pattern), a date no schedule covers follows the company weekend, holidays never count; the counted dates are stored on the request at submit (`leave_requests.counted_dates`) and never counted again, also not while PENDING (T-0254 S2, migration 0091) |
 | `tiers` | the leaves with pay tiers as stored, and the sick year of a day; the only reader of them (T-0228) |
 | `decision` | worker job `leave.request.decided`, subscribed to `request.approved/rejected/cancelled`: status + `used` (idempotent) |
 | `cancel` | HR takes back an approved leave: preview and cancel, with a reason (T-0221) |

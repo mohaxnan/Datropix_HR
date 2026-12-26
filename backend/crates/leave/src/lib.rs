@@ -11,6 +11,7 @@
 //! - [`entitlements`] — the company's annual entitlements and the one each employee holds from a date on, with the
 //!   recalculate action (T-0252 S1);
 //! - [`years`] — the leave year of a balance (company or employee), the year-end rule and its daily job (T-0252 S3);
+//! - `counting` — the days a leave counts: the employee's own schedule, else the company weekend (T-0254 S2);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`window`] — how many days before and after today a request may start (company setting, per type; T-0254);
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
@@ -31,6 +32,7 @@ pub mod audience;
 pub mod balances;
 pub mod calendar;
 pub mod cancel;
+mod counting;
 pub mod decision;
 pub mod demo;
 pub mod entitlements;
