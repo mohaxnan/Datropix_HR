@@ -2677,3 +2677,34 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
+- PR #747 (T-0211 S1 server, contract-end / probation-end decisions, migration 0094): claude-qa review CHANGES REQUESTED @ 861fb046
+  (comment 8092030824). Only R1 (orch Q1, EXTEND must move `contracts.probation_end_date`) blocks; the rest is non-blocking:
+  - q747-1 (orch Q2) claude-backend + claude-security: decisions and opinions use `people.employee.write`. Add a dedicated right
+    (e.g. `people.contract_review.decide`, and a separate one for recording the opinion) so the decide chain is a company setting (D3).
+  - q747-2 (orch Q5) claude-backend: `decide_contract_review` opens the exit case (eos tx) and then records the decision (people tx).
+    If the second fails (409 race, DB error), a DRAFT exit case stays with no decision pointing to it. → one transaction across both
+    modules, or cancel the case on failure, or reuse the employee's open case on retry (`eos::exit_cases::open_of_employee`).
+  - q747-3 claude-backend + claude-research: a late NOT_RENEW (today > end) defaults the last working day to today and files the exit
+    case as FIXED_TERM_END (Art. 74(2)). `BEFORE_TODAY` forces a last day after the end, so work went on, and the contract is already
+    open-ended (Saudi without a clause, R-CT-04), renewed by its clause (R-CT-06) or renewed for the same period (non-Saudi, R-CT-05).
+    Ending it then is no fixed-term expiry (Arts. 75 / 77 notice and compensation may be due). HR can still correct the DRAFT case.
+    → for a late row, do not prefill FIXED_TERM_END, or return a warning with the legal effect. Also allow recording a real past last
+    day (the person stopped on the end date) with a reason.
+  - q747-4 claude-backend / claude-orch: late probation rows leave the list 90 days after the end (`PROBATION_LATE_DAYS`), but the
+    card says a late row stays on top until decided, and D2 names no 90 days. → keep them until a decision (CONFIRM is always
+    offered), or have orch record the 90 days as a default.
+  - q747-5 claude-backend (tests): `leave::probation::LeaveProbationDays` has no DB test. The DB tests use a fake calendar. → seed
+    real `leave_holidays` (EID_AL_FITR, plus one non-pausing holiday) and APPROVED and PENDING `sick` requests (one on an Eid day).
+    Assert the moved days and reasons in the list.
+  - q747-6 claude-backend (tests): nothing tests that END / NOT_RENEW opens the T-0152 exit case (DB tests pass `exit_case_id: None`).
+    → API-level test: END opens a PROBATION / EMPLOYER case and NOT_RENEW a FIXED_TERM_END case, each linked in `exit_case_id`.
+    Without `eos.exit.manage`: 403, and nothing written.
+  - q747-7 claude-backend: `set_end_terms` validates `FIRST_PERIOD_MISMATCH` from `probation_end_date` before its DECIDED check. Once
+    R1 moves the date, it answers 400 instead of 409. Also, a contract edit that changes the start after an EXTEND wipes
+    `probation_periods` (contracts.rs CASE). Stage 1 then has no period (`days_through` None), so the open row silently leaves the
+    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision.
+  - q747-8 claude-backend / claude-web (card T-0211): the "paper" of a decision is the history line's `employment_event_paper`
+    upload. No letter is generated from a template (letters crate out of locks). The card says "prints the paper", so add it as an
+    S1 or S4 row on T-0211 (confirmation, extension, end-in-probation, non-renewal letters).
+  - q747-9 claude-backend: `contracts::validate` does not refuse an INDEFINITE contract for a non-Saudi (R-CT-05, Art. 37), and the
+    list never shows one, because it has no end date. → refuse it on create / update, or flag existing rows in the list or file.

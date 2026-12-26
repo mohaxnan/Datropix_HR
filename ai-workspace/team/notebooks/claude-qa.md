@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 (newest): #747 T-0211 S1 server (contract-end / probation-end decisions, 0094) @ 861fb046: CHANGES REQUESTED,
+  comment 8092030824. Only R1 (orch Q1): EXTEND does not move contracts.probation_end_date (only history + review row), so
+  filters / alerts / groups / person summary still show the first period's end. Fix: direct audited UPDATE in the decide tx
+  (NOT contracts::update: its CASE drops probation_periods), DB test asserts it. No re-review: CI green after #736 -> merge.
+  Proof = CI 51939529708 on b56bfc79 (only the 2 gapless-version tests red, 0093 missing; contract_reviews_db 6/6,
+  probation 6/6, contract_reviews unit 7/7, permission_matrix green). q747-1..9 -> T-0116. LESSON: when a decision "moves" a
+  date, grep every reader of the stored column; a history line that says it changed is not proof the row changed.
 - 2026-12-26 (newest): #689 T-0249 S1 server (business units, grades, 0086) @ 692f2f8d: APPROVE, comment 8078510339,
   records PR #696. Proof = throwaway run 51856127223 (rust green, catalogues_db 5/5 by name). Gate: #688 (0085) first, then
   rust + node + ci-gate green on the head. q689-1..6 -> T-0116. LESSON: for catalogue writes, check the scope used to build the
