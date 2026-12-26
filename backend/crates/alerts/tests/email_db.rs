@@ -261,7 +261,7 @@ async fn settings_need_the_permission_keep_the_password_write_only_and_audit_wit
         "SELECT coalesce(before_data::text, '') || coalesce(after_data::text, '') FROM audit_events WHERE tenant_id = $1",
     )
     .bind(w.tenant.tenant_id.as_uuid())
-    .fetch_all(w.db.migrator())
+    .fetch_all(&mut *owner_tx(&w).await)
     .await
     .unwrap();
     assert!(
@@ -282,7 +282,7 @@ async fn settings_need_the_permission_keep_the_password_write_only_and_audit_wit
         "SELECT count(*) FROM tenant_secrets WHERE tenant_id = $1 AND name = 'alerts.smtp.password' AND status = 'active'",
     )
     .bind(w.tenant.tenant_id.as_uuid())
-    .fetch_one(w.db.migrator())
+    .fetch_one(&mut *owner_tx(&w).await)
     .await
     .unwrap();
     assert_eq!(secrets, 0);
@@ -531,4 +531,12 @@ async fn the_test_mail_goes_to_the_callers_own_address_and_records_the_state() {
         .await
         .unwrap_err();
     assert_eq!(limited.code, ErrorCode::RateLimited);
+}
+
+/// The table owner under the tenant's context: FORCE RLS hides every tenant row from the bare
+/// migrator pool, so reads of audit rows and secrets go through this.
+async fn owner_tx(w: &World) -> db::TenantTx {
+    db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap()
 }
