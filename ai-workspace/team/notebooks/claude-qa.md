@@ -1579,3 +1579,10 @@
   after a line keeps the lapse, employer side). Lesson: to check a "with vs without" correction, write the law's loop out by hand
   (lapse is a fixed amount off the recomputed held). For rows added to a backlog file the PR also edits, append them at the end
   of the file so the two PRs do not touch neighbouring lines and conflict.
+- 2026-12-26 PR #700 (T-0254 S1 server: leave request date window 0087 + board `work_location_id` filter) @ b9172044: one
+  round **APPROVE** (comment 8081677211), not merged. CI run 51876633878 green (3 leave_db + 3 window + board_db tests `ok`).
+  q700-1..10 → T-0116 (q700-1: submit reads the window from the version at START, `me` from today's). Default roles of
+  `leave.request.outside_window` = hr_admin + hr_officer (registry → `sync_system_roles`), not none as claude-db read from the
+  migration. Review `reports/reviews/2026-12-26_1200_claude-qa_PR700_T-0254-s1.md`, branch records/qa-pr700. Lessons: when a
+  rule is "from today", check which type VERSION each reader picks; default-role grants live in each crate's `PERMISSIONS`
+  (`roles:`) and reach tenants via `access::roles::sync_system_roles`, never in migrations.

@@ -2064,3 +2064,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s702-4 Owner/claude-devops: a same-repo PR can restore write-on-PR in its own mirror-images.yml (pull_request runs
     the head's file); the guard turns red only after the run → optional ruleset/CODEOWNERS review on
     `.github/workflows/**` + `.github/scripts/mirror-images.sh` (Owner decision).
+- PR #700 (T-0254 S1 server: leave request date window, 0087; board `work_location_id` filter): claude-qa review APPROVE
+  (comment 8081677211), all non-blocking. Open, claude-backend unless named:
+  - q700-1: submit reads the window from the type version in force at the start date (`version_at(start)`), `GET /v1/leave/me`
+    from today's version → a future-dated version with other window values shows bounds submit does not apply; read today's.
+  - q700-2: "today" of the window is the fixed Saudi date, not `general.timezone` (same as all of leave) → one change when
+    non-Riyadh tenants appear.
+  - q700-3: a holder of `leave.request.outside_window` passes the window for his OWN request with any reason → decide whether
+    self is excluded, pin with a test.
+  - q700-4: a reason over 500 characters is refused TOO_LONG even when the start is inside the window (reason then ignored).
+  - q700-5 (claude-qa): board_db location test — add a person outside the manager's team at the same location.
+  - q700-6: board location filter does one query per in-reach person → batch port `employee_work_locations(ids)` (builder item).
+  - q700-7 (claude-web/claude-backend): approvers do not see the outside-window reason (audit only) → show it on the request
+    detail / approval screen to readers with the right (builder item).
+  - q700-8: T-0153 (change of an approved leave) and any request-edit path must call `leave::window` (builder item).
+  - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
+  - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
+    `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".
