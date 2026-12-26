@@ -184,6 +184,7 @@ pub fn render(request: &MailRequest<'_>) -> Result<RenderedMail, RenderError> {
         MailPurpose::Digest(DigestPeriod::Weekly) => ("DIGEST", Some("WEEKLY")),
         MailPurpose::Test => ("TEST", None),
     };
+    let prefs_link = format!("{origin}/me/email-preferences?company={tenant}");
     let kind_values: Vec<Value> = kinds
         .iter()
         .map(|(kind, n)| context! { code => kind.db_value(), n => *n })
@@ -197,8 +198,10 @@ pub fn render(request: &MailRequest<'_>) -> Result<RenderedMail, RenderError> {
         total => total,
         company => clean_company_name(request.company_name, request.language),
         product => PRODUCT_NAME,
-        link => link,
-        prefs_link => format!("{origin}/me/email-preferences?company={tenant}"),
+        // Built only from WEB_ORIGIN (deployment config) and ids: no tenant text, so not escaped (the escaper
+        // would turn every "/" into "&#x2f;").
+        link => Value::from_safe_string(link),
+        prefs_link => Value::from_safe_string(prefs_link),
         has_reply_to => request.has_reply_to,
     };
     let env = environment()?;
