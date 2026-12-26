@@ -180,7 +180,8 @@ async fn world() -> World {
     w
 }
 
-/// A synthetic employee hired 2019-01-01 (enough annual balance).
+/// A synthetic employee hired 2019-01-01 (enough annual balance). Written as the table owner: the runtime roles may
+/// not write a work location or an org unit in the INSERT.
 async fn employee(
     w: &World,
     code: &str,
@@ -188,7 +189,9 @@ async fn employee(
     location: Option<Uuid>,
     unit: Option<Uuid>,
 ) -> Uuid {
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
          family_name_en, nationality, gender, hire_date, legal_entity_id, work_location_id, org_unit_id) \
