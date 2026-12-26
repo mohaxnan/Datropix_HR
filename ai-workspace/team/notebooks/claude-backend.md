@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S2 server #709)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW #709 hardening PR #722 (branch hardening/attendance-location-zones, agent worktree, NO migration):
+  `attendance::zones::LocationZones` = the one "local date of this person" helper (offset / local_date / midnight / day /
+  on_work_date / last_over); live board, short absences, corrections, self check-in, punch facts (`FactDays::of_punch(employee,
+  local day)`) follow it. q709-2: `report::compute_days(.., (from, to), now: Option)` caps a ZONED person at his local
+  yesterday (`report::compute` passes module.now(), open sheet `Scope.now`, confirm sets None, reconcile None). q709-3: the
+  existing port `people::service_dates::ServiceDates` gets `every_day(employee)` from `work_locations::update` (zone change) and
+  WORK_LOCATION changes (`employment_changes::create/apply_due`, `structure::assign` take `follows`; `ApplyHandler { follows }`
+  in the worker). Rows closed: b709-1, q709-2, q709-3, q709-4, q709-6, d709-1. New rows h709-1..4. Open: b709-2, b709-3, d709-2.
+  LESSONS: adding a param to a widely used people fn = balanced-paren Python rewrite of test call sites + `rustfmt --edition
+  2024`; rustfmt on lib.rs/main.rs formats every module of the crate (check `git status` after). Validation that runs before
+  the person is read: keep a loose "any zone" check there and the exact one after `resolve_employee`.
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location
