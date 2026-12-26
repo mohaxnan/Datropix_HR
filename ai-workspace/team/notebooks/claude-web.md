@@ -1579,7 +1579,7 @@
   `roster.searchScopeBlocked`. Notes `publish.searchScopeNote`, `roster.discardSearchScopeNote`. Mock `drafts()`: an empty
   `employee_ids` now names nobody (server rule).
 
-## 2026-12-26 — T-0173 S4 web: mail log (IN REVIEW, branch `task/T-0173-s4-web` from main 09e54709, S2 contract #752)
+## 2026-12-26 — T-0173 S4 web: mail log (IN REVIEW, PR #772, branch `task/T-0173-s4-web` from main 09e54709, S2 contract #752)
 - `/admin/email/log` = `notifications/EmailLogPage.tsx` (+ `EmailLogParts.tsx`: `LogRow`, `EmailStatusBadge`, `SuppressedList`,
   `ResendDialog`, `MarkDialog`, `ClearDialog`; dialogs reuse approvals `FormDialog`). Path `NOTIFICATIONS_PATHS.emailLog`;
   hub ALERTS link `email_log` (`needs: alerts.email.manage`); «سجل البريد» button in the `/admin/email` header.

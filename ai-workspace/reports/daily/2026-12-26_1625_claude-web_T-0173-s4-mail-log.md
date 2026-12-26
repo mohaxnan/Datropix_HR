@@ -3,7 +3,7 @@ Agent:       claude-web
 Date:        2026-12-26
 Time Filed:  16:25
 Phase:       Phase 4 — Core HR features
-Tasks:       T-0173 S4 web mail log (IN REVIEW; card stays in active/, other slices open)
+Tasks:       T-0173 S4 web mail log (IN REVIEW, PR #772; card stays in active/, other slices open)
 Short Title: Mail log, send again once, people who get no e-mail, paused state
 
 ## What Was Done
