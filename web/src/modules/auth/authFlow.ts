@@ -27,6 +27,21 @@ export async function startLogin(client: ApiClient, purpose: LoginPurpose, retur
   return leaveFor(outcome.data.authorize_url, outcome.data.csrf_token, returnTo, null);
 }
 
+export type InviteAcceptStart = Schemas['InviteAcceptStart'];
+
+/**
+ * `POST /v1/auth/invite` with the invite link's token (pre-session; the browser sends `Origin`). Answers the
+ * company, the invited address and the Keycloak round trip that accepts it — nothing is followed yet.
+ */
+export async function openInvite(client: ApiClient, token: string) {
+  return callApi(() => client.POST('/v1/auth/invite', { body: { token } }));
+}
+
+/** Leaves for Keycloak to accept an invitation; the callback page then opens the session in that company. */
+export function continueInvite(start: InviteAcceptStart): ApiFailure | null {
+  return leaveFor(start.authorize_url, start.csrf_token, '/', null);
+}
+
 export type AuthStep = { kind: 'signed-in'; session: SessionView } | { kind: 'redirecting' } | { kind: 'failed'; failure: ApiFailure };
 
 type AuthResult = Schemas['AuthResult'];
