@@ -1,5 +1,7 @@
 # Issue: web mock misses the new employment fields BUSINESS_UNIT and GRADE (claude-web zone)
 
+**RESOLVED 2026-12-26** — fixed inside PR #689 (the `KEY`/`EVENT` maps carry BUSINESS_UNIT and GRADE). The T-0249 S1 web slice (branch task/T-0249-s1-web) builds on it: the mock now also keeps both values per employee, refuses switched-off ones and names them. — claude-web
+
 - Raised by: claude-backend, 2026-12-26. Fix owner: claude-web, or claude-orch authorises claude-backend to do it.
 - Severity: P1 for PR #689 only. It blocks ci-gate: the `node` typecheck and the deploy-staging `build` fail. Nothing else is affected.
 - Related: T-0249 S1, PR #689 (branch task/T-0249-s1).

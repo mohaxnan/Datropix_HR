@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
 import { Field, Input, Select } from '@/components/ui/field';
+import { type CatalogueKind, offeredValues } from './catalogues/cataloguesModel';
+import { useCatalogues } from './catalogues/useCatalogues';
 import type { ContractField } from './contractForm';
 import type { FormField } from './employeeForm';
 import { ManagerSelect } from './ManagerSelect';
@@ -193,9 +195,35 @@ export function JobFields({
             error={form.error('manager_id') ? t(form.error('manager_id')!) : undefined}
             onChange={(id) => form.set('manager_id', id)}
           />
+          <CatalogueSelect form={form} kind="BUSINESS_UNIT" field="business_unit_id" />
+          <CatalogueSelect form={form} kind="GRADE" field="grade_id" />
         </>
       ) : null}
     </>
+  );
+}
+
+/**
+ * A business unit or a grade for a new employee (T-0249 S1): only switched-on values are offered. One kept on a
+ * draft and switched off since stays listed, marked, so the person sees why finishing refuses it.
+ */
+function CatalogueSelect({ form, kind, field }: { form: PersonForm; kind: CatalogueKind; field: 'business_unit_id' | 'grade_id' }) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const catalogues = useCatalogues();
+  const chosen = form.value(field);
+  const offered = offeredValues(catalogues.listOf(kind), chosen);
+  // A company without this catalogue is not asked; a value that cannot be named any more still shows.
+  if (offered.length === 0 && !chosen) return null;
+  return (
+    <SelectField
+      form={form}
+      field={field}
+      options={offered.map((value) => {
+        const name = pick(value.name_ar, value.name_en);
+        return { value: value.id, label: value.active ? name : t('catalogue.offOption', { name }) };
+      })}
+    />
   );
 }
 

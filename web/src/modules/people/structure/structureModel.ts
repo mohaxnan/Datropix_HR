@@ -121,6 +121,7 @@ const ROW_CODES = new Set([
   'MANAGER_CYCLE',
   'MANAGER_INACTIVE',
   'WORK_LOCATION_ARCHIVED',
+  'VALUE_INACTIVE',
 ]);
 
 /** The i18n key that says why one employee was refused; a manager who would be his own manager is said apart. */

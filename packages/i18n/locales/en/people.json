@@ -80,6 +80,8 @@
       "LEGAL_ENTITY": "Entity",
       "MANAGER": "Direct manager",
       "WORK_LOCATION": "Work location",
+      "BUSINESS_UNIT": "Business unit",
+      "GRADE": "Grade",
       "NATIONALITY": "Nationality",
       "GENDER": "Gender",
       "HIRE_DATE": "Start date",
@@ -388,7 +390,9 @@
       "legal_entity_id": "Legal entity",
       "org_unit_id": "Department",
       "position_id": "Position",
-      "manager_id": "Manager"
+      "manager_id": "Manager",
+      "business_unit_id": "Business unit",
+      "grade_id": "Grade"
     },
     "hint": {
       "id_number": "10 digits: a national ID starts with 1, an iqama with 2.",
@@ -414,6 +418,7 @@
       "birth_future": "The date of birth must be in the past.",
       "duplicate": "Another employee already uses this value.",
       "invalid": "This value is not accepted.",
+      "catalogueInactive": "This value is switched off, so it is not given to a new employee. Choose one that is on, or switch it on first.",
       "summary": "Check the marked fields before saving.",
       "birth_after_hire": "The date of birth must be before the start date."
     }
@@ -870,7 +875,9 @@
       "ORG_UNIT": "Department",
       "POSITION": "Position",
       "MANAGER": "Manager",
-      "WORK_LOCATION": "Work location"
+      "WORK_LOCATION": "Work location",
+      "BUSINESS_UNIT": "Business unit",
+      "GRADE": "Grade"
     },
     "status": {
       "SCHEDULED": "Coming",
@@ -929,6 +936,7 @@
       "MANAGER_INACTIVE": "This manager no longer works here.",
       "MANAGER_CYCLE": "This manager reports to the employee, directly or through others.",
       "WORK_LOCATION_ARCHIVED": "This work location is closed.",
+      "VALUE_INACTIVE": "This value is switched off, so nobody gets it now. Switch it on first or choose another.",
       "NOT_SCHEDULED": "This change is no longer coming: it was done or cancelled. Reload the page."
     }
   },
@@ -1005,6 +1013,79 @@
         "INACTIVE": "This place's manager is no longer active, so no requests reach them. Choose another manager.",
         "NO_USER": "This place's manager has no sign-in account, so no requests reach them. Create one or choose another manager."
       }
+    }
+  },
+  "catalogue": {
+    "nameAr": "Name in Arabic",
+    "nameEn": "Name in English",
+    "code": "Code",
+    "codeHint": "English letters, digits and dashes, up to 30.",
+    "more": "Code (optional)",
+    "people": "Employees: {{n}}",
+    "status": {
+      "on": "On",
+      "off": "Switched off"
+    },
+    "offOption": "{{name}} (switched off)",
+    "limited": "You see only the employees in your reach: the counts and manager names here cover only them. Adding and changing is for those who change files across the whole company.",
+    "unit": {
+      "title": "Business units",
+      "subtitle": "The company's sectors or lines of business, beside its departments. Each unit can have a manager.",
+      "add": "Add business unit",
+      "edit": "Edit {{name}}",
+      "formHelp": "Use the name employees know, e.g. Retail sector.",
+      "manager": "Unit manager",
+      "noManager": "No manager",
+      "managerUnknown": "No manager, or one outside your reach",
+      "saved": "Business unit saved.",
+      "emptyTitle": "No business units yet",
+      "empty": "Add the first one, then choose it on an employee's file or when moving him."
+    },
+    "grade": {
+      "title": "Grades",
+      "subtitle": "Your company's grade ladder in its order: the lowest number first.",
+      "add": "Add grade",
+      "edit": "Edit {{name}}",
+      "formHelp": "Use the name your company knows, e.g. Grade 5.",
+      "order": "Place on the ladder",
+      "orderHint": "A number from {{min}} to {{max}}, lowest first. Two grades may share a place.",
+      "saved": "Grade saved.",
+      "emptyTitle": "No grades yet",
+      "empty": "Add your ladder's grades, then choose one on an employee's file or when moving him."
+    },
+    "switchOff": {
+      "action": "Switch off",
+      "title": "Switch off {{name}}?",
+      "keep": "It stays on the files of the employees who have it ({{n}}) and is not offered for anything new.",
+      "checking": "Looking for coming dated changes that move employees to it…",
+      "waitingNone": "No coming dated change moves an employee to it.",
+      "waiting": "Coming dated changes that move employees to it: {{n}}. They will not be done on their day while it is switched off. Cancel them, or switch it on again before their day.",
+      "waitingMore": "Coming dated changes that move employees to it: at least {{n}}. They will not be done on their day while it is switched off. Cancel them, or switch it on again before their day.",
+      "waitingUnknown": "The coming dated changes could not be checked. Any coming change that moves an employee to it will not be done on its day while it is switched off.",
+      "seeWaiting": "See the coming changes",
+      "done": "Switched off. It stays on the files that have it."
+    },
+    "switchOn": {
+      "action": "Switch on",
+      "title": "Switch on {{name}}?",
+      "description": "It can be chosen again when adding or moving an employee.",
+      "done": "Switched on."
+    },
+    "delete": {
+      "action": "Delete",
+      "title": "Delete {{name}}?",
+      "description": "It is deleted for good. A value used on a file or in a dated change is not deleted: switch it off instead.",
+      "confirm": "Yes, delete it",
+      "keep": "Keep it",
+      "done": "Deleted.",
+      "IN_USE": "It cannot be deleted: employee files or dated changes, also past ones, name it. Switch it off instead: it stays on the files and is not offered for anything new.",
+      "IN_USE_OFF": "It cannot be deleted: employee files or dated changes, also past ones, name it. It is already switched off: it stays on the files and is not offered for anything new.",
+      "switchOffInstead": "Switch it off instead"
+    },
+    "error": {
+      "order": "Type a number from 1 to 999.",
+      "codeTaken": "Another value already has this code.",
+      "managerInactive": "This employee is no longer active. Choose someone else."
     }
   },
   "decision": {
@@ -1690,6 +1771,7 @@
       "MANAGER_CYCLE": "The chosen manager reports to this employee, directly or through others, so he cannot manage him.",
       "MANAGER_INACTIVE": "The chosen manager is no longer active.",
       "WORK_LOCATION_ARCHIVED": "The chosen work location is closed.",
+      "VALUE_INACTIVE": "The chosen value is switched off, so nobody is moved to it.",
       "other": "This employee could not be assigned. Open his file and change it there."
     },
     "outcome": {

@@ -114,7 +114,11 @@ export function createStructureHandlers(people: PeopleDb): RequestHandler[] {
             ? people.positions.some((p) => p.id === input.value)
             : input.field === 'WORK_LOCATION'
               ? people.job.locations.some((l) => l.id === input.value)
-              : Boolean(find(input.value));
+              : input.field === 'BUSINESS_UNIT'
+                ? people.catalogues.units.some((u) => u.id === input.value)
+                : input.field === 'GRADE'
+                  ? people.catalogues.grades.some((g) => g.id === input.value)
+                  : Boolean(find(input.value));
       if (!known) problems.push({ field: 'value', code: 'INVALID_REFERENCE' });
       if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
 

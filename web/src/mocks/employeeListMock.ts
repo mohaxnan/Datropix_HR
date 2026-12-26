@@ -32,7 +32,7 @@ const NEW_DAYS = 30;
 const DEFAULT_WITHIN = 30;
 const IDENTITY = ['ID_NUMBER', 'PASSPORT_NUMBER', 'LEAVING_REASON'];
 const SORTS = [
-  'EMPLOYEE_CODE', 'NAME_AR', 'NAME_EN', 'STATUS', 'ORG_UNIT', 'POSITION', 'MANAGER', 'WORK_LOCATION', 'NATIONALITY', 'GENDER',
+  'EMPLOYEE_CODE', 'NAME_AR', 'NAME_EN', 'STATUS', 'ORG_UNIT', 'POSITION', 'MANAGER', 'WORK_LOCATION', 'BUSINESS_UNIT', 'GRADE', 'NATIONALITY', 'GENDER',
   'CONTRACT_TYPE', 'WORK_EMAIL', 'HIRE_DATE', 'END_DATE', 'CONTRACT_END', 'PROBATION_END', 'ID_EXPIRY', 'PASSPORT_EXPIRY',
 ];
 
@@ -122,7 +122,8 @@ export function meetsListFilters(db: PeopleDb, e: Employee, params: URLSearchPar
 }
 
 /** The order of `sort` + `descending`: empty values last, ties by employee code. */
-export function sorted(rows: EmployeeSummary[], params: URLSearchParams): EmployeeSummary[] {
+/** `gradeOrder`: a grade's place on the ladder as text (`GRADE` sorts by it, as the server does). */
+export function sorted(rows: EmployeeSummary[], params: URLSearchParams, gradeOrder: (id: string | null | undefined) => string | null = () => null): EmployeeSummary[] {
   const sort = params.get('sort') ?? 'EMPLOYEE_CODE';
   const down = params.get('descending') === 'true';
   const value = (row: EmployeeSummary): string | null => {
@@ -133,6 +134,8 @@ export function sorted(rows: EmployeeSummary[], params: URLSearchParams): Employ
       case 'POSITION': return row.position_title_ar ?? null;
       case 'MANAGER': return row.manager_name_ar ?? null;
       case 'WORK_LOCATION': return row.work_location_name_ar ?? null;
+      case 'BUSINESS_UNIT': return row.business_unit_name_ar ?? null;
+      case 'GRADE': return gradeOrder(row.grade_id);
       case 'HIRE_DATE': return row.hire_date;
       case 'END_DATE': return row.end_date ?? null;
       case 'CONTRACT_END': return row.contract_end_date ?? null;

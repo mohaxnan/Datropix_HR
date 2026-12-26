@@ -54,6 +54,20 @@ describe('a change from a date', () => {
     expect(wholeRefusal([{ field: 'reason', code: 'INVALID_VALUE' }])).toBeNull();
   });
 
+  it('moves a business unit and a grade like the other fields; an older placement without them sends nothing (T-0249)', () => {
+    const placed = { ...CURRENT, business_unit_id: 'b1', grade_id: null };
+    expect(changedFields(values(), CURRENT)).toEqual([]);
+    expect(changedFields(jobChangeValues(placed, TODAY), placed)).toEqual([]);
+    const sent = { ...jobChangeValues(placed, TODAY), reason: 'Promotion', business_unit_id: '', grade_id: 'g2' };
+    expect(changedFields(sent, placed)).toEqual([
+      { field: 'BUSINESS_UNIT', value: null },
+      { field: 'GRADE', value: 'g2' },
+    ]);
+    expect(jobServerErrors([{ field: 'changes[1].value', code: 'VALUE_INACTIVE' }], sent, placed)).toEqual({
+      grade_id: 'people:job.error.VALUE_INACTIVE',
+    });
+  });
+
   it('knows the first of next month over the end of a year', () => {
     expect(firstOfNextMonth('2026-12-16')).toBe('2027-01-01');
     expect(firstOfNextMonth('2026-08-31')).toBe('2026-09-01');

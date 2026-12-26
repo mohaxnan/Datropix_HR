@@ -25,6 +25,9 @@ export const FORM_FIELDS = [
   'org_unit_id',
   'position_id',
   'manager_id',
+  // The company's own catalogues (T-0249 S1): set at creation, moved later by a dated change.
+  'business_unit_id',
+  'grade_id',
 ] as const;
 
 export type FormField = (typeof FORM_FIELDS)[number];
@@ -136,6 +139,8 @@ export function valuesFromEmployee(employee: Employee): FormValues {
     org_unit_id: employee.org_unit_id ?? '',
     position_id: employee.position_id ?? '',
     manager_id: employee.manager_id ?? '',
+    business_unit_id: employee.business_unit_id ?? '',
+    grade_id: employee.grade_id ?? '',
   };
 }
 
@@ -177,6 +182,8 @@ export function toInput(values: FormValues, original?: Employee | null): Employe
     org_unit_id: orNull(values.org_unit_id),
     position_id: orNull(values.position_id),
     manager_id: orNull(values.manager_id),
+    business_unit_id: orNull(values.business_unit_id),
+    grade_id: orNull(values.grade_id),
   };
 }
 
@@ -242,7 +249,9 @@ export function serverFieldErrors(details: ReadonlyArray<{ field: string; code: 
           ? 'people:form.error.required'
           : code === 'AFTER_HIRE_DATE'
             ? 'people:form.error.birth_after_hire'
-            : 'people:form.error.invalid';
+            : code === 'INACTIVE' && (target === 'business_unit_id' || target === 'grade_id')
+              ? 'people:form.error.catalogueInactive'
+              : 'people:form.error.invalid';
   }
   return errors;
 }

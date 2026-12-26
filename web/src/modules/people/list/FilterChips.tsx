@@ -3,6 +3,8 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
+import type { CatalogueKind } from '../catalogues/cataloguesModel';
+import { useCatalogues } from '../catalogues/useCatalogues';
 import { conditionsFromText } from '../fields/fieldsModel';
 import type { GroupSummary } from '../groups/groupsApi';
 import { jobApi } from '../job/jobApi';
@@ -20,6 +22,11 @@ function WorkLocationName({ id }: { id: string }) {
   const { state } = useApiLoad(() => jobApi.listWorkLocations(client), [client]);
   const place = state.status === 'ready' ? state.data.items.find((one) => one.id === id) : undefined;
   return place ? pick(place.name_ar, place.name_en) : '…';
+}
+
+/** The name of a business unit or a grade (T-0249 S1), read when its chip shows. */
+function CatalogueName({ kind, id }: { kind: CatalogueKind; id: string }) {
+  return useCatalogues().name(kind, id) ?? '…';
 }
 
 /** The name of a chip's filter (also the name in its remove button) and what it is set to. */
@@ -54,6 +61,10 @@ function useChipText(filters: EmployeeFilters, lookups: ReturnType<typeof usePeo
         return { name: t('list.reportsTo'), value: <ManagerName id={filters.manager_id} /> };
       case 'work_location_id':
         return { name: t('list.col.WORK_LOCATION'), value: <WorkLocationName id={filters.work_location_id} /> };
+      case 'business_unit_id':
+        return { name: t('list.col.BUSINESS_UNIT'), value: <CatalogueName kind="BUSINESS_UNIT" id={filters.business_unit_id} /> };
+      case 'grade_id':
+        return { name: t('list.col.GRADE'), value: <CatalogueName kind="GRADE" id={filters.grade_id} /> };
       case 'nationality':
         return { name: t('list.col.NATIONALITY'), value: nationalityName(filters.nationality, locale) };
       case 'contract_end_from':

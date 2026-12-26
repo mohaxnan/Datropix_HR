@@ -105,4 +105,13 @@ describe('employee form', () => {
       ]),
     ).toEqual({ id_number: 'people:form.error.duplicate', employee_code: 'people:form.error.duplicate' });
   });
+  it('says a switched-off business unit or grade is not given to a new employee (T-0249)', () => {
+    expect(
+      serverFieldErrors([
+        { field: 'business_unit_id', code: 'INACTIVE' },
+        { field: 'grade_id', code: 'INACTIVE' },
+      ]),
+    ).toEqual({ business_unit_id: 'people:form.error.catalogueInactive', grade_id: 'people:form.error.catalogueInactive' });
+    expect(toInput({ ...filled(), business_unit_id: 'b1' })).toMatchObject({ business_unit_id: 'b1', grade_id: null });
+  });
 });

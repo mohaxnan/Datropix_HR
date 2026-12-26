@@ -63,6 +63,10 @@ const GroupRoutePage = lazy(() =>
 const WorkLocationsPage = lazy(() =>
   import('@/modules/people/job/WorkLocationsPage').then((module) => ({ default: module.WorkLocationsPage })),
 );
+const BusinessUnitsPage = lazy(() =>
+  import('@/modules/people/catalogues/BusinessUnitsPage').then((module) => ({ default: module.BusinessUnitsPage })),
+);
+const GradesPage = lazy(() => import('@/modules/people/catalogues/GradesPage').then((module) => ({ default: module.GradesPage })));
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
 );
@@ -277,6 +281,8 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/positions': PositionsPage,
   '/people/job-changes': JobChangesPage,
   '/people/work-locations': WorkLocationsPage,
+  '/people/business-units': BusinessUnitsPage,
+  '/people/grades': GradesPage,
   '/people/fields': FieldsPage,
   '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,

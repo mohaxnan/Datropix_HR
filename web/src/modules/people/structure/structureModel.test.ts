@@ -77,6 +77,7 @@ describe('structure model', () => {
     expect(refusalKey(refused('a', 'MANAGER_CYCLE'), { field: 'MANAGER', value: 'b' })).toBe('structure.refusal.MANAGER_CYCLE');
     expect(refusalKey(refused('a', 'OWN_RECORD'), { field: 'ORG_UNIT', value: 'u' })).toBe('structure.refusal.OWN_RECORD');
     expect(refusalKey(refused('a', 'SOMETHING_NEW'), { field: 'ORG_UNIT', value: 'u' })).toBe('structure.refusal.other');
+    expect(refusalKey(refused('a', 'VALUE_INACTIVE'), { field: 'GRADE', value: 'g' })).toBe('structure.refusal.VALUE_INACTIVE');
   });
 
   it('keeps the refused chosen and finds the changes that wait', () => {
