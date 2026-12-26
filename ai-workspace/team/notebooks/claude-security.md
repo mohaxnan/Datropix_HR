@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #740 pre-hire follow-ups: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #752 T-0173 S2 e-mail outbox: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -13,6 +13,15 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #752 T-0173 S2 outbox / collector / delivery / log / suppressions (0096) @ d2411e71: APPROVED, no blocker**
+  (comment 8092342638; not merged by me; CI pending at review). Every HR endpoint requires alerts.email.manage in the tenant
+  tx. UPDATE on the delivery columns is app_worker only. Codes only in rows and logs (lettre has no tracing feature). The
+  address is read live through the door. D1 holds: atomic QUEUED->SENDING claim; content-phase or unknown outcome never
+  goes back to QUEUED; a stale SENDING row becomes OUTCOME_UNKNOWN. AUTH 5xx pauses; RCPT 5xx suppresses the hash.
+  Resend once per mail (partial UNIQUE). s752-1..9 to T-0116.
+  LESSON: for "suppress on permanent refusal", ask whether the code is about the mailbox or about the server (5.7.x relay
+  denied): otherwise one bad relay setting suppresses every person. And a value hashed inside SQL is still a bind
+  parameter in the DB logs.
 - **2026-12-26 PR #740 pre-hire follow-ups (paper links, company name, s720-7) @ 3134bf31: APPROVED, no blocker** (comment
   8091954099; not merged by me; CI green). PREHIRE link routes: `only_kind` from the same session extension as the gate,
   of_kind before authorize_row in link + both openable calls; token 60 s, hashed, membership-bound (HR token -> 404).
