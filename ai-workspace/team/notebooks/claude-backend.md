@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
@@ -14,6 +14,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN PR hardening/prehire-followups (agent worktree, NO migration): pre-hire link routes (POST links + GET
+  links/{token}) in `PREHIRE_ALLOWED`, guarded in the handlers (`routes::files::only_kind` -> `Files::create_link_of` /
+  `open_link_of`, any non-`prehire_paper` file 404 before its owner is asked); `PrehireOwn.company_name_ar/_en` (optional,
+  people -> tenancy dep, Cargo.lock hand edit); `ConfigProblem::InviteClient` (blank or = login client; a set but blank
+  env var is refused). Rows closed: u731-1, u731-12, s720-7; issue prehire-file-open RESOLVED. LESSON: a route that hands
+  out a URL needs the URL's own route on an allow-list too.
 - 2026-12-26 IN PR T-0254 S2 server (branch task/T-0254-s2, agent worktree, migration 0091 reserved by orch (0090 = #720,
   gapless test red until it merges), claude-db sign-off pending; stripped hash `cf346395e4fe8024...`): `leave::counting`
   (`DayCounter`: weekend + the employee's published schedule via `attendance::book` resolve, read once; `counted_days`
