@@ -23,6 +23,12 @@ blocks the publish and names the rule.
 - Issue `reports/issues/2026-12-26_T-0262-s1_legal-block-vs-spec-d7.md`: spec ux/07 D7 lags the card; there is no statutory
   rest between shifts, so that check is a warning at 12 h.
 
+- Review round (claude-qa approve, records #732):
+  - merged origin/main 7fcbc6dd and regenerated the client (no change), lint 0;
+  - q730-1: leave and holidays add 0 to the weekly sum, and are out of the rest and overlap checks;
+  - q730-2: `ShiftBook::with_drafts_only`;
+  - DB tests for both; rows marked DONE in T-0116.
+
 ## Legal values used
 - 48 h/week (Art. 98, R-WH-01); 36 h in a full Ramadan week with reduced hours (R-WH-02). The existing constant is 2880
   minutes in `patterns.rs` / `roster.rs`. Source: `knowledge/saudi-labor-rules.md`.

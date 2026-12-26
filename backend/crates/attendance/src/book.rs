@@ -8,7 +8,7 @@
 //! days before D (frozen copy), a deactivated pattern still applies before its deactivation date, and
 //! the company default has a dated history.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
@@ -377,6 +377,30 @@ impl ShiftBook {
             .iter()
             .filter(|r| r.is_draft() && r.covers(date))
             .max_by_key(|r| (r.kind == AssignmentKind::Temporary, r.from))
+    }
+
+    /// The same book with only the DRAFT rows in `kept` (and every published row): a schedule
+    /// "as if published" for one publish, where drafts outside it stay drafts (T-0262 q730-2).
+    pub fn with_drafts_only(&self, kept: &HashSet<Uuid>) -> ShiftBook {
+        let keep = |rows: &Vec<AssignmentRow>| -> Vec<AssignmentRow> {
+            rows.iter()
+                .filter(|r| !r.is_draft() || kept.contains(&r.id))
+                .cloned()
+                .collect()
+        };
+        ShiftBook {
+            by_employee: self
+                .by_employee
+                .iter()
+                .map(|(id, rows)| (*id, keep(rows)))
+                .collect(),
+            by_unit: self
+                .by_unit
+                .iter()
+                .map(|(id, rows)| (*id, keep(rows)))
+                .collect(),
+            ..self.clone()
+        }
     }
 
     /// Every assignment row of an employee.

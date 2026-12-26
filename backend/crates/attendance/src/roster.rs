@@ -1611,8 +1611,9 @@ fn publish_warnings(
     out
 }
 
-/// The conflicts across days (T-0262) of `employees` as if the drafts were published: each person's
-/// plans in his own zone, approved leave read through the calendar port (only whether a day is leave).
+/// The conflicts across days (T-0262) of `employees` as if the drafts of `book` were published (the
+/// caller keeps only the drafts being published, q730-2): each person's plans in his own zone,
+/// approved leave and public holidays read through the calendar port (only whether a day is one).
 async fn check_conflicts(
     module: &Attendance,
     tx: &mut TenantTx,
@@ -1633,6 +1634,7 @@ async fn check_conflicts(
         .calendar
         .approved_leave(tx, &ids, first, last)
         .await?;
+    let holidays = module.calendar.holidays(tx, first, last).await?;
     let mut out = Vec::new();
     for s in employees {
         let days: Vec<PlannedDay> = dates(first, last)
@@ -1650,6 +1652,7 @@ async fn check_conflicts(
                     date,
                     plan: zones.day(employee, plan, date).0,
                     ramadan,
+                    holiday: holidays.contains(&date),
                     on_leave: leaves
                         .iter()
                         .any(|l| l.employee_id == employee && l.start <= date && date <= l.end),
@@ -1716,12 +1719,13 @@ pub async fn preview(
     let (from, to, drafts) = scoped_drafts(&mut tx, caller, &grants, &book, scope).await?;
     let ids: Vec<Uuid> = drafts.rows.iter().map(|r| r.id).collect();
     let changes = wire_rows(&mut tx, &ids).await?;
-    let conflicts = check_conflicts(module, &mut tx, &book, &drafts.employees, from, to).await?;
+    let judged = book.with_drafts_only(&ids.iter().copied().collect());
+    let conflicts = check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?;
     tx.commit().await?;
     Ok(RosterPublishPreview {
         changes,
         employees: i64::try_from(drafts.employees.len()).unwrap_or(0),
-        warnings: publish_warnings(&book, &drafts.employees, from, to),
+        warnings: publish_warnings(&judged, &drafts.employees, from, to),
         blocked: conflicts.iter().any(|c| c.blocking),
         conflicts,
     })
@@ -1768,7 +1772,8 @@ pub async fn publish(
     let conflicts = if ids.is_empty() {
         Vec::new()
     } else {
-        check_conflicts(module, &mut tx, &book, &drafts.employees, from, to).await?
+        let judged = book.with_drafts_only(&ids.iter().copied().collect());
+        check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?
     };
     let legal: Vec<&RosterConflict> = conflicts.iter().filter(|c| c.blocking).collect();
     if !legal.is_empty() && exception.is_none() {

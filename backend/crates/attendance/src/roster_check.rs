@@ -4,7 +4,7 @@
 //!
 //! | Code | Kind | Source |
 //! |------|------|--------|
-//! | `WEEKLY_HOURS_OVER_LEGAL` | legal: blocks publish | Labor Law Art. 98 (R-WH-01: 48 h a week; R-WH-02: 36 h in a Ramadan week for those with reduced hours) |
+//! | `WEEKLY_HOURS_OVER_LEGAL` | legal: blocks publish | Labor Law Art. 98 (R-WH-01: 48 h a week; R-WH-02: 36 h in a Ramadan week for those with reduced hours); days on approved leave or public holidays are not worked and do not count |
 //! | `SHORT_DAILY_REST` | warning | Art. 101 (R-WH-05) caps the time at work at 12 h a day; the law names no rest between two shifts, so less than the other 12 h is a warning only |
 //! | `OVERLAPPING_SHIFTS` | warning | a shift starts before the one of an earlier day ends (an overnight shift) |
 //! | `SHIFT_ON_LEAVE` | warning | a work day on an approved leave day (the leave wins on the day) |
@@ -92,6 +92,8 @@ pub(crate) struct PlannedDay {
     /// Ramadan reduced hours apply on the date.
     pub ramadan: bool,
     pub on_leave: bool,
+    /// A public holiday.
+    pub holiday: bool,
 }
 
 impl PlannedDay {
@@ -99,9 +101,14 @@ impl PlannedDay {
         self.plan.as_ref().filter(|plan| plan.work_day)
     }
 
-    /// First start and last end of a FIXED work day.
+    /// A work day that is really worked: not on approved leave, not a public holiday (q730-1).
+    fn worked(&self) -> Option<&DayPlan> {
+        self.work().filter(|_| !self.on_leave && !self.holiday)
+    }
+
+    /// First start and last end of a FIXED day that is worked.
     fn span(&self) -> Option<(DateTime<Utc>, DateTime<Utc>)> {
-        let plan = self.work()?;
+        let plan = self.worked()?;
         let PlanKind::Fixed(periods) = &plan.kind else {
             return None;
         };
@@ -201,7 +208,7 @@ pub(crate) fn conflicts_of(
         let mut minutes = 0;
         let mut open_weekly = 0;
         for day in &of_week {
-            let Some(plan) = day.work() else {
+            let Some(plan) = day.worked() else {
                 continue;
             };
             minutes += plan.target_minutes();
@@ -275,6 +282,7 @@ mod tests {
                 plan: plan(ymd(d)),
                 ramadan: false,
                 on_leave: false,
+                holiday: false,
             })
             .collect()
     }
@@ -449,6 +457,26 @@ mod tests {
         let found = conflicts_of(Uuid::nil(), &plans, ymd(6), ymd(19), SUNDAY);
         assert_eq!(codes(&found), vec![(10, RosterConflictCode::ShiftOnLeave)]);
         assert!(!found[0].blocking);
+    }
+
+    #[test]
+    fn leave_and_holidays_are_not_worked_hours() {
+        // 10 h a day, Sun 13 to Thu 17 = 50 h; Tue 15 is leave and Wed 16 a holiday: 30 h worked.
+        let plans: Vec<PlannedDay> = days(|date| match office(date) {
+            Some(plan) if plan.work_day && (ymd(13)..=ymd(17)).contains(&date) => {
+                Some(fixed(&[(7, 17, 0)]))
+            }
+            other => other,
+        })
+        .into_iter()
+        .map(|mut day| {
+            day.on_leave = day.date == ymd(15);
+            day.holiday = day.date == ymd(16);
+            day
+        })
+        .collect();
+        let found = conflicts_of(Uuid::nil(), &plans, ymd(6), ymd(19), SUNDAY);
+        assert_eq!(codes(&found), vec![(15, RosterConflictCode::ShiftOnLeave)]);
     }
 
     #[test]

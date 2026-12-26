@@ -78,3 +78,8 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   - roster filters `work_location_id` and `unassigned`; `group_by` ORG_UNIT / WORK_LOCATION; `day_counts` and `groups`;
   - preview `conflicts[]` and `blocked`; publish 409 on a legal conflict unless an audited exception is recorded.
   - Web test fixture and mocks carry the new fields (empty); the screen is for claude-web.
+- 2026-12-26 claude-backend: claude-qa approved #730 (records #732). Fixed before merge:
+  - main merged;
+  - q730-1: leave and holiday days are not worked hours;
+  - q730-2: only the drafts being published are judged.
+  - Two DB tests added for these.

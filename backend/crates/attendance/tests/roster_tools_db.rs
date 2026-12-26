@@ -503,12 +503,12 @@ async fn a_legal_conflict_blocks_publish_warnings_do_not() {
     let w = world().await;
     let meta = RequestMeta::default();
     // A1: 50 hours a week. B1: a late Monday before a Tuesday morning (9 h of rest) and leave on
-    // Tuesday. C1: a night on Wednesday into a 05:00 start on Thursday. The company default is
+    // Thursday. C1: a night on Wednesday into a 05:00 start on Thursday. The company default is
     // 08:00-17:00, Sunday to Thursday (45 h).
     let module = module(
         &w,
         TestCalendar {
-            leave: vec![leave_on(w.b, 15)],
+            leave: vec![leave_on(w.b, 17)],
             holidays: BTreeSet::new(),
         },
     );
@@ -556,7 +556,7 @@ async fn a_legal_conflict_blocks_publish_warnings_do_not() {
             true,
         ),
         (w.b, civil(15), RosterConflictCode::ShortDailyRest, false),
-        (w.b, civil(15), RosterConflictCode::ShiftOnLeave, false),
+        (w.b, civil(17), RosterConflictCode::ShiftOnLeave, false),
         (w.c, civil(17), RosterConflictCode::OverlappingShifts, false),
     ] {
         assert!(found.contains(&expected), "{expected:?} in {found:?}");
@@ -649,5 +649,176 @@ async fn a_legal_conflict_blocks_publish_warnings_do_not() {
         audits[1]["legal_exception_reason"],
         "Shift work averaged over three weeks (Art. 100)"
     );
+    w.db.drop_database().await;
+}
+
+fn scope_of(employee: Uuid, from: u32, to: u32) -> RosterScopeInput {
+    RosterScopeInput {
+        from: civil(from),
+        to: civil(to),
+        legal_entity_id: None,
+        org_unit_id: None,
+        shift_id: None,
+        employee_ids: Some(vec![employee]),
+    }
+}
+
+fn weekly_blocks(conflicts: &[attendance::roster_check::RosterConflict]) -> bool {
+    conflicts
+        .iter()
+        .any(|c| c.code == RosterConflictCode::WeeklyHoursOverLegal && c.blocking)
+}
+
+/// q730-1: a shift planned on approved leave or on a public holiday is not worked; it never makes
+/// a lawful week look over Art. 98.
+#[tokio::test]
+async fn leave_and_holidays_are_not_counted_in_the_weekly_hours() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let plain = module(
+        &w,
+        TestCalendar {
+            leave: Vec::new(),
+            holidays: BTreeSet::new(),
+        },
+    );
+    // 06:00-17:00, Sunday to Thursday: 55 h. One day off the week leaves 44 h.
+    let long = attendance::patterns::create(
+        &plain,
+        &caller(&w.owner),
+        &meta,
+        &pattern("Long", "06:00", "17:00"),
+    )
+    .await
+    .unwrap();
+    attendance::roster::create_changes(
+        &plain,
+        &caller(&w.owner),
+        &meta,
+        &change(w.a, Some(long.id), 13, None),
+    )
+    .await
+    .unwrap();
+    let scope = scope_of(w.a, 13, 19);
+    let control = attendance::roster::preview(&plain, &caller(&w.owner), &scope)
+        .await
+        .unwrap();
+    assert!(
+        control.blocked && weekly_blocks(&control.conflicts),
+        "55 h blocks"
+    );
+    let on_leave = module(
+        &w,
+        TestCalendar {
+            leave: vec![leave_on(w.a, 15)],
+            holidays: BTreeSet::new(),
+        },
+    );
+    let preview = attendance::roster::preview(&on_leave, &caller(&w.owner), &scope)
+        .await
+        .unwrap();
+    assert!(!preview.blocked, "{:?}", preview.conflicts);
+    assert!(
+        preview
+            .conflicts
+            .iter()
+            .any(|c| c.code == RosterConflictCode::ShiftOnLeave && c.date == civil(15))
+    );
+    let on_holiday = module(
+        &w,
+        TestCalendar {
+            leave: Vec::new(),
+            holidays: BTreeSet::from([ymd(16)]),
+        },
+    );
+    let preview = attendance::roster::preview(&on_holiday, &caller(&w.owner), &scope)
+        .await
+        .unwrap();
+    assert!(!preview.blocked, "{:?}", preview.conflicts);
+    let input = publish_input(Some(vec![w.a]));
+    let done = attendance::roster::publish(&on_holiday, &caller(&w.owner), &meta, &input)
+        .await
+        .unwrap();
+    assert_eq!(
+        done.published, 1,
+        "a lawful week publishes without an exception"
+    );
+    w.db.drop_database().await;
+}
+
+/// q730-2: only the drafts being published are judged; a draft outside the publish range stays a
+/// draft for the check (the published schedule applies on its days).
+#[tokio::test]
+async fn drafts_outside_the_publish_are_not_judged_as_published() {
+    let w = world().await;
+    let meta = RequestMeta::default();
+    let module = module(
+        &w,
+        TestCalendar {
+            leave: Vec::new(),
+            holidays: BTreeSet::new(),
+        },
+    );
+    let owner = caller(&w.owner);
+    // Published: 08:00-17:00, Sunday to Thursday (45 h).
+    let nine =
+        attendance::patterns::create(&module, &owner, &meta, &pattern("Nine", "08:00", "17:00"))
+            .await
+            .unwrap();
+    attendance::roster::create_changes(
+        &module,
+        &owner,
+        &meta,
+        &change(w.a, Some(nine.id), 13, None),
+    )
+    .await
+    .unwrap();
+    attendance::roster::publish(&module, &owner, &meta, &publish_input(Some(vec![w.a])))
+        .await
+        .unwrap();
+    // Drafts of 10 h days: Sun 13 - Mon 14 (inside the publish) and Wed 16 - Thu 17 (outside).
+    let long =
+        attendance::patterns::create(&module, &owner, &meta, &pattern("Long", "07:00", "17:00"))
+            .await
+            .unwrap();
+    for (from, to) in [(13, 14), (16, 17)] {
+        attendance::roster::create_changes(
+            &module,
+            &owner,
+            &meta,
+            &change(w.a, Some(long.id), from, Some(to)),
+        )
+        .await
+        .unwrap();
+    }
+    // Publishing Sun 13 - Tue 15: 10 + 10 + 9 + 9 + 9 = 47 h, lawful.
+    let first = scope_of(w.a, 13, 15);
+    let preview = attendance::roster::preview(&module, &owner, &first)
+        .await
+        .unwrap();
+    assert_eq!(preview.changes.len(), 1);
+    assert!(
+        !weekly_blocks(&preview.conflicts),
+        "{:?}",
+        preview.conflicts
+    );
+    let mut input = publish_input(Some(vec![w.a]));
+    input.to = civil(15);
+    let done = attendance::roster::publish(&module, &owner, &meta, &input)
+        .await
+        .unwrap();
+    assert_eq!(done.published, 1);
+    // Publishing the other draft too makes the week 49 h: now it is judged, and it blocks.
+    let rest = attendance::roster::preview(&module, &owner, &scope_of(w.a, 13, 19))
+        .await
+        .unwrap();
+    assert_eq!(rest.changes.len(), 1);
+    let weekly = rest
+        .conflicts
+        .iter()
+        .find(|c| c.code == RosterConflictCode::WeeklyHoursOverLegal)
+        .unwrap();
+    assert!(weekly.blocking);
+    assert_eq!(weekly.minutes, Some(49 * 60));
     w.db.drop_database().await;
 }
