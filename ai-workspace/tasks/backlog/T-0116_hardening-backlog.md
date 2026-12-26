@@ -2313,3 +2313,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     «…» forever. → tell 403 apart: «لا تملك صلاحية عرض المناطق»; chip falls back to «منطقة غير معروفة».
   - u717-11: optgroup «دول قريبة» holds Egypt and Jordan (not near for every reader). → «الأكثر استخدامًا».
   - u717-12: masculine imperatives again (سمِّها، أضف، اختر، أوقفها، فعّلها). Same open item as earlier rows; part of the gender-neutral copy pass.
+- From claude-db sign-off of PR #720 (0090 pre-hire space, T-0264 S1, stripped sha256 444b307f), 2026-12-26 (comment 8086635931):
+  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen).
+  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing).
+  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger.
+  - d720-4 claude-backend: the s707-1 trigger on `membership_roles` fires on any DELETE or role / scope UPDATE, including a widening or a delete + insert role edit, and revokes all the inviter's open invitations. This errs toward safety; make sure the UI says so, or narrow it to real loss of access.
+  - d720-5 claude-db: `GRANT UPDATE (kind) ON user_memberships` to app_user and app_worker lets any runtime path promote a pre-hire to member (with no role). Consider a door, or a trigger that requires the linked space to be HIRED.
+  - d720-6 claude-backend: after merge, change the AREA.md 0090 row and the migration header "claude-db sign-off pending" to point at comment 8086635931.
