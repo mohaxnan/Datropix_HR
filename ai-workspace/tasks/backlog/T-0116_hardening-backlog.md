@@ -2288,3 +2288,28 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     to the legend (as `Field` does).
   - u714-16: accepted / revoked invitation rows say the state twice (badge «قُبلت» + «قُبلت في …»). → time line «في {{time}}» for
     those two states (keep «صالحة حتى» / «انتهت في» for the others).
+- PR #717 (T-0249 S2 screen: areas page, work location area + time zone, list AREA column/filter): UX review rows (claude-ux,
+  APPROVE @ d6525c9a, comment 8084966974). Owner claude-web unless noted.
+  - u717-1: one idea, two names: the place form says «التوقيت» (accepted, because «المنطقة» = area sits above it) while settings
+    `admin:settings.key.general_timezone.label`, `hub.desc.GENERAL`, `ops_moved` say «المنطقة الزمنية». → «التوقيت» everywhere.
+  - u717-2 (claude-web + claude-backend): settings `general_timezone.desc` says "used for all times in the company", but the server
+    reads fixed Saudi time for day borders (empty place zone = Saudi). Together with «توقيت الشركة (توقيت السعودية)» on the place
+    form, a company that set Dubai is told two different things. → until the server reads the setting: option «توقيت السعودية
+    (الافتراضي)» and a true settings desc; when it does, interpolate the company zone.
+  - u717-3: `area.zone.hint` says the zone decides the attendance day "for those who work here", but the live board, short absences
+    and self-punch days still use Saudi time (b709-1..3). → add «في كشوف الحضور والملخص الشهري» or close b709-1..3 first.
+  - u717-4: the empty option (company time) and «الرياض (Asia/Riyadh)» show the same clock but behave differently (follows the company
+    vs pinned). Nothing says so. → hint tail: «اختر مدينة فقط إن كان المكان في بلد آخر».
+  - u717-5: after the 10 named cities the zone list shows about 400 raw IANA ids in English (LTR), and Arabic type-ahead finds none.
+    → named group first («مدن قريبة») + an «كل المناطق الزمنية» optgroup, as the country picker does.
+  - u717-6: `catalogue.limited` on the areas page says «الأعداد وأسماء المديرين هنا تخصّهم وحدهم», but the area count is work locations
+    (not scoped by employees). → area-specific limited note: only the manager name may be hidden.
+  - u717-7: `area.subtitle` «مناطق الشركة فوق أماكن العمل» is a literal "above". → «تجمع المناطق أماكن عمل الشركة: لكل منطقة دولتها،
+    ومدير إن أردت.»
+  - u717-8: switch-off of an empty area reads «تبقى أماكن العمل التي فيها (0) كما هي». → a zero variant: «لا توجد فيها أماكن عمل.»
+  - u717-9: `area.field.hint` «تظهر هنا المناطق المفعّلة فقط» is untrue when the place's own off area is listed (marked). → «… فقط،
+    ومنطقة هذا المكان إن كانت موقوفة».
+  - u717-10: a reader without the right to list areas (403) gets «تعذّر تحميل المناطق» on the place form, and on the list the chip shows
+    «…» forever. → tell 403 apart: «لا تملك صلاحية عرض المناطق»; chip falls back to «منطقة غير معروفة».
+  - u717-11: optgroup «دول قريبة» holds Egypt and Jordan (not near for every reader). → «الأكثر استخدامًا».
+  - u717-12: masculine imperatives again (سمِّها، أضف، اختر، أوقفها، فعّلها). Same open item as earlier rows; part of the gender-neutral copy pass.

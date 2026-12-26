@@ -300,3 +300,8 @@
   «إلغاء» cancel, which came from MY spec 02 §2; deactivate offered where the reader cannot grant the person's roles; expired-revoke
   body says the link "stops"; invite page result not announced; gendered copy again; builder items 2–4).
   Lesson: never name a destructive action with the same verb as the dialog's cancel button; check my own specs for it.
+- 2026-12-26 one-round review of PR #717 (T-0249 S2 screen, areas + place zone, claude-web) @ d6525c9a → **APPROVE (UX)**,
+  comment 8084966974; records branch `records/ux-pr717`. Decided: time zone field = «التوقيت» (settings to follow), new area = SAU.
+  12 → T-0116 u717-1..12 (company-time option claims Saudi while settings lets another zone be picked, zone hint over-promises
+  vs b709, «لا تُعرض» subject reads as the places, limited note claims scoped counts that are not, raw IANA list).
+  Lesson: when a shared dialog gets new texts for a new kind, re-read the shared note too (the limited note did not fit).
