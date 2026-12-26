@@ -2191,3 +2191,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s707-9 (claude-qa): tests to add: (a) a deactivated member's pending invites (pins s707-1 once decided); (b) a second accept
     of the same login state replayed (state already taken → 401); (c) an existing user with a deactivated membership is refused
     on invite accept (door rule "membership exists"), so an invite never reactivates around grant ≤ own.
+- From claude-db sign-off of PR #709 (0089 areas + work location time zones, T-0249 S2, stripped sha256 bbfe106e), 2026-12-26:
+  - d709-1 claude-backend: attendance must not fail on a stored `work_locations.time_zone` that the bundled jiff tzdb no longer knows (renamed or removed after an upgrade): fall back to the company zone with a warning log, and add a test. The DB checks only the shape.
+  - d709-2 claude-backend: when the time zone of a work location changes, past attendance days are read in the new zone (day borders move back in time). Decide: keep a dated history of zones, or block the change once its people have closed (payroll-locked) days. Same question as the location of an employee on a past day.
+  - d709-3 claude-backend: after merge, change the AREA.md 0089 row ("claude-db sign-off pending") and the 0089 header line to point at sign-off comment 8083863027.
+  - d709-4 claude-db: rollback of 0089 drops `work_locations.time_zone` / `area_id` and every area, which loses tenant settings. Write the rollback note as "export first", as in 0086.
