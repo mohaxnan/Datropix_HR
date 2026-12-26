@@ -102,7 +102,8 @@ describe('business units (T-0249 S1)', () => {
     await user.click(await screen.findByRole('button', { name: 'Switch off Retail sector' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(await dialog.findByText('No coming dated change moves an employee to it.')).toBeInTheDocument();
-    await user.click(dialog.getByRole('button', { name: 'Cancel' }));
+    // The dialog also has a corner close button with the same name; the first one is the footer button.
+    await user.click(dialog.getAllByRole('button', { name: 'Cancel' })[0]!);
 
     await user.click(screen.getByRole('button', { name: 'Switch on Projects sector' }));
     const on = within(await screen.findByRole('dialog', { name: 'Switch on Projects sector?' }));
@@ -120,7 +121,7 @@ describe('business units (T-0249 S1)', () => {
     expect(db.catalogues.units).toHaveLength(3);
     await user.click(dialog.getByRole('button', { name: 'Switch it off instead' }));
     expect(await screen.findByRole('dialog', { name: 'Switch off Retail sector?' })).toBeInTheDocument();
-    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Cancel' }));
+    await user.click(within(screen.getByRole('dialog')).getAllByRole('button', { name: 'Cancel' })[0]!);
 
     // Nobody has Wholesale once its only holder has left the catalogue.
     db.employees = db.employees.map((employee) => (employee.business_unit_id === db.catalogues.units[1]!.id ? { ...employee, business_unit_id: null } : employee));
@@ -174,7 +175,10 @@ describe('grades (T-0249 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت الدرجة.')).toBeInTheDocument();
     expect(db.catalogues.grades.at(-1)).toMatchObject({ name_en: 'Grade 4', sort_order: 4, active: true });
-    await waitFor(() => expect(list.getAllByRole('heading').map((heading) => heading.textContent)).toContain('الدرجة الرابعة'));
+    // The list is drawn again after the save, so it is looked up again.
+    await waitFor(() =>
+      expect(within(screen.getByRole('list', { name: 'الدرجات الوظيفية' })).getAllByRole('heading').map((heading) => heading.textContent)).toContain('الدرجة الرابعة'),
+    );
   }, 40_000);
 
   it('shows the denied state when the list may not be read', async () => {
