@@ -85,6 +85,8 @@ export function useCell(lookups: ReturnType<typeof usePeopleLookups>, fields: re
         return name(employee.business_unit_name_ar, employee.business_unit_name_en);
       case 'GRADE':
         return name(employee.grade_name_ar, employee.grade_name_en);
+      case 'AREA':
+        return name(employee.area_name_ar, employee.area_name_en);
       case 'NATIONALITY':
         return nationalityName(employee.nationality, locale);
       case 'GENDER':

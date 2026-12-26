@@ -115,12 +115,18 @@ export interface WorkLocationValues {
   name_en: string;
   city: string;
   code: string;
+  /** T-0249 S2: '' = no area. */
+  area_id: string;
+  /** T-0249 S2: an IANA id; '' = the company's time. */
+  time_zone: string;
 }
 export const workLocationValues = (location: WorkLocation | null): WorkLocationValues => ({
   name_ar: location?.name_ar ?? '',
   name_en: location?.name_en ?? '',
   city: location?.city ?? '',
   code: location?.code ?? '',
+  area_id: location?.area?.id ?? '',
+  time_zone: location?.time_zone ?? '',
 });
 export function validateWorkLocation(values: WorkLocationValues): Errors<WorkLocationValues> {
   const errors: Errors<WorkLocationValues> = {};
@@ -139,6 +145,9 @@ export const toWorkLocation = (values: WorkLocationValues, status: WorkLocation[
   city: values.city.trim() || null,
   code: toLatinDigits(values.code.trim()) || null,
   status,
+  // The whole place is sent (full replace): the server checks the area only when it changes.
+  area_id: values.area_id || null,
+  time_zone: values.time_zone || null,
 });
 
 /** The manager part of a place (T-0236, step «branch manager»). Empty `employee_id` = no manager. */

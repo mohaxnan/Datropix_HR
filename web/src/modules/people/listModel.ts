@@ -41,6 +41,8 @@ export interface EmployeeFilters {
   /** The company's own catalogues (T-0249 S1). */
   business_unit_id: string;
   grade_id: string;
+  /** T-0249 S2: the area of his work location. */
+  area_id: string;
   nationality: string;
   contract_end_from: string;
   contract_end_to: string;
@@ -71,6 +73,7 @@ export const NO_FILTERS: EmployeeFilters = {
   work_location_id: '',
   business_unit_id: '',
   grade_id: '',
+  area_id: '',
   nationality: '',
   contract_end_from: '',
   contract_end_to: '',
@@ -93,6 +96,7 @@ export const MORE_FILTERS = [
   'work_location_id',
   'business_unit_id',
   'grade_id',
+  'area_id',
   'nationality',
   'contract_end_from',
   'contract_end_to',
@@ -123,6 +127,7 @@ const VALID: Record<FilterName, (value: string) => boolean> = {
   work_location_id: (value) => ID.test(value),
   business_unit_id: (value) => ID.test(value),
   grade_id: (value) => ID.test(value),
+  area_id: (value) => ID.test(value),
   nationality: (value) => /^[A-Z]{3}$/.test(value),
   contract_end_from: isDay,
   contract_end_to: isDay,
@@ -314,6 +319,7 @@ export const SORT_CODES = [
   'BUSINESS_UNIT',
   // By the company's ladder (`sort_order`), not by name.
   'GRADE',
+  'AREA',
   'NATIONALITY',
   'GENDER',
   'CONTRACT_TYPE',
@@ -376,6 +382,7 @@ export const LIST_COLUMNS = [
   'WORK_LOCATION',
   'BUSINESS_UNIT',
   'GRADE',
+  'AREA',
   'NATIONALITY',
   'GENDER',
   'HIRE_DATE',

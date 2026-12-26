@@ -1,6 +1,7 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
+import { createAreaDb, seedPlaceAreas } from './areaHandlers';
 import { type CatalogueDb, createCatalogueDb, seededCatalogueValues } from './catalogueHandlers';
 import { type CustomFieldsDb, createCustomFieldsDb } from './customFieldsMock';
 import type { DraftDb } from './draftHandlers';
@@ -132,7 +133,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
   const documents = new Map<string, IdentityDocument[]>();
   const contracts = new Map<string, Contract[]>();
   const events = new Map<string, EmploymentEvent[]>();
-  const catalogues = createCatalogueDb(count > 1 ? employeeId(1) : null);
+  const catalogues = createCatalogueDb(count > 1 ? employeeId(1) : null, createAreaDb(count > 2 ? employeeId(2) : null));
   for (let i = 0; i < count; i += 1) {
     const id = employeeId(i);
     const saudi = i % 3 !== 2;
@@ -257,6 +258,8 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     }),
   );
   const orgUnits = MOCK_ORG_UNITS.map((u) => ({ ...u }));
+  const job = createJobDb(employees, today);
+  seedPlaceAreas(catalogues, job.locations);
   return {
     employees,
     documents,
@@ -265,7 +268,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     orgUnits,
     positions: MOCK_POSITIONS.map((p) => ({ ...p })),
     file: createEmployeeFileDb(employees, today),
-    job: createJobDb(employees, today),
+    job,
     heads,
     memberships,
     drafts: { drafts: [], prints: [] },

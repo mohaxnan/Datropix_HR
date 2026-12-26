@@ -4,6 +4,7 @@ import type { EmploymentChange } from '../job/jobApi';
 import type { BusinessUnit, BusinessUnitInput, Grade, GradeInput } from './cataloguesApi';
 
 // The company's business units and grades (T-0249 S1): what a form holds, what is sent, what a refusal means.
+// Areas (S2) reuse the names, the code and the switch: `areasModel.ts`.
 
 /** The two catalogues, named as the dated change names their field. */
 export type CatalogueKind = 'BUSINESS_UNIT' | 'GRADE';
@@ -29,7 +30,7 @@ export function offeredValues<T extends Value>(items: readonly T[], current?: st
 
 // ---- forms ------------------------------------------------------------------------------------
 
-interface NameValues {
+export interface NameValues {
   name_ar: string;
   name_en: string;
   code: string;
@@ -63,7 +64,7 @@ export const gradeValues = (grade: Grade | null, grades: readonly Grade[]): Grad
   sort_order: String(grade?.sort_order ?? nextGradeOrder(grades)),
 });
 
-function validateNames(values: NameValues): Errors<NameValues> {
+export function validateNames(values: NameValues): Errors<NameValues> {
   const errors: Errors<NameValues> = {};
   for (const field of ['name_ar', 'name_en'] as const) {
     const length = values[field].trim().length;
@@ -89,7 +90,8 @@ export function validateGrade(values: GradeValues): Errors<GradeValues> {
   return errors;
 }
 
-const names = (values: NameValues) => ({
+/** The names and code as sent (trimmed; Arabic digits of the code in Latin). */
+export const names = (values: NameValues) => ({
   name_ar: values.name_ar.trim(),
   name_en: values.name_en.trim(),
   code: toLatinDigits(values.code.trim()) || null,

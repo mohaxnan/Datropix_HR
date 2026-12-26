@@ -32,7 +32,7 @@ const NEW_DAYS = 30;
 const DEFAULT_WITHIN = 30;
 const IDENTITY = ['ID_NUMBER', 'PASSPORT_NUMBER', 'LEAVING_REASON'];
 const SORTS = [
-  'EMPLOYEE_CODE', 'NAME_AR', 'NAME_EN', 'STATUS', 'ORG_UNIT', 'POSITION', 'MANAGER', 'WORK_LOCATION', 'BUSINESS_UNIT', 'GRADE', 'NATIONALITY', 'GENDER',
+  'EMPLOYEE_CODE', 'NAME_AR', 'NAME_EN', 'STATUS', 'ORG_UNIT', 'POSITION', 'MANAGER', 'WORK_LOCATION', 'BUSINESS_UNIT', 'GRADE', 'AREA', 'NATIONALITY', 'GENDER',
   'CONTRACT_TYPE', 'WORK_EMAIL', 'HIRE_DATE', 'END_DATE', 'CONTRACT_END', 'PROBATION_END', 'ID_EXPIRY', 'PASSPORT_EXPIRY',
 ];
 
@@ -136,6 +136,7 @@ export function sorted(rows: EmployeeSummary[], params: URLSearchParams, gradeOr
       case 'WORK_LOCATION': return row.work_location_name_ar ?? null;
       case 'BUSINESS_UNIT': return row.business_unit_name_ar ?? null;
       case 'GRADE': return gradeOrder(row.grade_id);
+      case 'AREA': return row.area_name_ar ?? null;
       case 'HIRE_DATE': return row.hire_date;
       case 'END_DATE': return row.end_date ?? null;
       case 'CONTRACT_END': return row.contract_end_date ?? null;

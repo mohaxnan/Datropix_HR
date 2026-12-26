@@ -4,6 +4,7 @@ import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import type { CatalogueKind } from '../catalogues/cataloguesModel';
+import { useAreas } from '../catalogues/useAreas';
 import { useCatalogues } from '../catalogues/useCatalogues';
 import { conditionsFromText } from '../fields/fieldsModel';
 import type { GroupSummary } from '../groups/groupsApi';
@@ -27,6 +28,11 @@ function WorkLocationName({ id }: { id: string }) {
 /** The name of a business unit or a grade (T-0249 S1), read when its chip shows. */
 function CatalogueName({ kind, id }: { kind: CatalogueKind; id: string }) {
   return useCatalogues().name(kind, id) ?? '…';
+}
+
+/** The name of an area (T-0249 S2), read when its chip shows. */
+function AreaName({ id }: { id: string }) {
+  return useAreas().name(id) ?? '…';
 }
 
 /** The name of a chip's filter (also the name in its remove button) and what it is set to. */
@@ -65,6 +71,8 @@ function useChipText(filters: EmployeeFilters, lookups: ReturnType<typeof usePeo
         return { name: t('list.col.BUSINESS_UNIT'), value: <CatalogueName kind="BUSINESS_UNIT" id={filters.business_unit_id} /> };
       case 'grade_id':
         return { name: t('list.col.GRADE'), value: <CatalogueName kind="GRADE" id={filters.grade_id} /> };
+      case 'area_id':
+        return { name: t('list.col.AREA'), value: <AreaName id={filters.area_id} /> };
       case 'nationality':
         return { name: t('list.col.NATIONALITY'), value: nationalityName(filters.nationality, locale) };
       case 'contract_end_from':

@@ -109,6 +109,9 @@ people_catalogues,people_file,reports}.rs`; `backend/bins/api/tests/permission_m
     New tests: `people/tests/areas_db.rs` (4), `attendance/tests/location_zone_db.rs` (1), unit tests in
     `attendance::compute` (zone offset incl. daylight saving, window, shift) and `people::areas` (2). No local cargo / npm
     (RAM limit). Contract lint run locally with node: no finding.
+  - S2 screen: PR #717 (task/T-0249-s2-web). CI only (RAM limit). New tests: `catalogues/areasModel.test.ts` and
+    `catalogues/areas.test.tsx` (areas page, work location area and time zone, list column / sort / filter);
+    `job/jobForm.test.ts` extended. Results are on the PR.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-09). Nothing built or run.
@@ -136,3 +139,7 @@ people_catalogues,people_file,reports}.rs`; `backend/bins/api/tests/permission_m
   - Attendance: the computed days (days, monthly summary, sheets, punch spans) read the day border and shift times at
     the location's zone offset; no zone = Saudi time as before. The live board, short absences and self-punch days stay
     Saudi (open item: T-0116 b709-1..3).
+- 2026-12-26 claude-web: S2 screen built in PR #717 (branch task/T-0249-s2-web from 33b2c55f).
+  - Page `/people/areas`: list, add, edit, delete (IN_USE leads to "switch off instead"), on/off switch, limited note; actions only for company-wide writers. Country picker on ISO alpha-3 codes.
+  - Work location form: area (switched-on only; its own switched-off area kept and marked) and time zone (IANA; empty = company time, which is Saudi time on the server). The form says that the zone decides when the attendance day starts there.
+  - Employee list: AREA column (sortable) and area_id filter. ar + en for area_id INACTIVE, country INVALID_VALUE, time_zone INVALID_FORMAT. Mocks behave like the server.
