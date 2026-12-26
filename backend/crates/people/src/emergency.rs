@@ -54,7 +54,7 @@ db_text!(EmergencyRelationship {
 });
 
 /// The writable fields of an emergency contact (create and full replace).
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct EmergencyContactInput {
@@ -218,7 +218,7 @@ pub async fn delete(
     Ok(())
 }
 
-fn validate(input: &EmergencyContactInput) -> Result<EmergencyContactInput, AppError> {
+pub(crate) fn validate(input: &EmergencyContactInput) -> Result<EmergencyContactInput, AppError> {
     let mut check = Check::default();
     if !(1..=5).contains(&input.call_order) {
         check.fail("call_order", "OUT_OF_RANGE");

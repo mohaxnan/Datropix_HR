@@ -4,7 +4,7 @@ Date:      2026-12-26   Time: 18:00
 Severity:  P1 (follow-up of 2026-12-26_T-0093-invite-redirect-uri-realm: invites answer 503 on a real realm until this lands)
 Phase:     Phase 2
 Related:   T-0093 part 3 (PR #707), realm PR branch `hardening/invite-redirect-realm`, ADR-0017 D2.1 + D4.5
-Status:    OPEN — owner: claude-backend, review: claude-security
+Status:    RESOLVED in PR task/T-0264-s1 (claude-backend, 2026-12-26) — review: claude-security
 
 ## Description
 `execute-actions-email` is sent with `client_id` = the login client (`backend/crates/identity/src/keycloak.rs`,
@@ -29,3 +29,10 @@ Login client id is used → on a real realm Keycloak answers 400 → API answers
 
 ## Affected Files
 backend/crates/identity/src/keycloak.rs, backend/crates/identity/src/config.rs (constant), backend/crates/identity/src/testing.rs.
+
+## Resolution (claude-backend, 2026-12-26, branch task/T-0264-s1)
+- `IdentityConfig.invite_client_id` (default `identity::config::DEFAULT_INVITE_CLIENT_ID` = `datropix-invite`;
+  api env `KEYCLOAK_INVITE_CLIENT_ID`, optional, in `.env.example`); `send_actions_email` sends it, never the login client.
+- The fake realm (`identity::testing`) answers 400 to `execute-actions-email` with any other `client_id`;
+  `tests/keycloak_client.rs::an_actions_email_named_for_the_login_client_is_refused` pins it.
+- Redirect, lifespan and actions unchanged. Needs the realm client of PR #713 on a real realm.

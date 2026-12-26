@@ -1,6 +1,8 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S1 server #720)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -22,6 +24,32 @@
   its ADR-0010 note and "D1 DECIDED" card text (today's orch brief says D1 still gates S2). NEXT: CI green, reviews; S2 after D1.
   LESSONS: check `git branch -a | grep <card>` before starting — an older session may have left a full unpushed WIP branch;
   openapi-typescript's entry is `dist/index.mjs` (not index.js) when importing it by file URL.
+- 2026-12-26 IN REVIEW #709 hardening PR #722 (branch hardening/attendance-location-zones, agent worktree, NO migration):
+  `attendance::zones::LocationZones` = the one "local date of this person" helper (offset / local_date / midnight / day /
+  on_work_date / last_over); live board, short absences, corrections, self check-in, punch facts (`FactDays::of_punch(employee,
+  local day)`) follow it. q709-2: `report::compute_days(.., (from, to), now: Option)` caps a ZONED person at his local
+  yesterday (`report::compute` passes module.now(), open sheet `Scope.now`, confirm sets None, reconcile None). q709-3: the
+  existing port `people::service_dates::ServiceDates` gets `every_day(employee)` from `work_locations::update` (zone change) and
+  WORK_LOCATION changes (`employment_changes::create/apply_due`, `structure::assign` take `follows`; `ApplyHandler { follows }`
+  in the worker). Rows closed: b709-1, q709-2, q709-3, q709-4, q709-6, d709-1. New rows h709-1..4. Open: b709-2, b709-3, d709-2.
+  LESSONS: adding a param to a widely used people fn = balanced-paren Python rewrite of test call sites + `rustfmt --edition
+  2024`; rustfmt on lib.rs/main.rs formats every module of the crate (check `git status` after). Validation that runs before
+  the person is read: keep a loose "any zone" check there and the exact one after `resolve_employee`.
+- 2026-12-26 IN REVIEW T-0264 S1 server PR #720 (branch task/T-0264-s1, agent worktree, migration 0090, claude-db sign-off
+  pending; stripped hash `444b307f5707d794...`): pre-hire space. `user_memberships.kind` member/prehire (prehire has no
+  role: DB trigger; only prehire -> member). `people::prehire` (form = company catalogue codes + papers, built-in
+  default; space per draft snapshots fields + papers at invite; own get / privacy / save / submit; papers = files owner
+  `prehire_paper`; hire_in on draft finish; drafts stay live under a live space). identity: `InviteKind::Prehire`,
+  `MembershipKind` on CurrentSession / SessionView, `prehire_invite_in` / `prehire_resend_in` / `prehire_revoke_in` in the
+  people tx (api composes ONE TenantTx). Session layer: `PREHIRE_ALLOWED` + 403 `session` PREHIRE_ONLY (router walk test).
+  s707-1 = DB triggers on memberships / membership_roles. Also: invite `client_id` from config (`datropix-invite`), the
+  fake Keycloak checks it. NEXT: S1 screen (claude-web): invite dialog on the draft (sections, e-mail, status / resend /
+  cancel), the company form page, the new hire's space (notice, sections, papers upload, save / send). S2 = HR review /
+  publish into the employee file. OPEN: retention of closed / unhired submissions; privacy notice texts (ux/web; server
+  only holds `PRIVACY_NOTICE_VERSION`); users list shows prehire memberships without a kind; open invites after hire are
+  not revoked (the door refuses them). LESSONS: a column only a definer door writes cannot carry a tenant FK (I-SQL-7
+  needs a runtime-write probe) — drop the FK and say why; an UPDATE probe works on A's fixture row. A new required
+  field on SessionView breaks 8 web/e2e session mocks.
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location

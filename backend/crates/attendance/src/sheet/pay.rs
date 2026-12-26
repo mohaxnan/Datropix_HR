@@ -80,7 +80,7 @@ pub async fn pay_month(
     }
     let mut month = PayMonth::default();
     for entity in entities {
-        let scope = scope_of(tx, entity, (from, to), module.today()).await?;
+        let scope = scope_of(tx, entity, (from, to), module.now()).await?;
         let here: Vec<EmployeeFacts> = people
             .iter()
             .filter(|person| {

@@ -2,23 +2,23 @@
 //! ([`crate::report`]) ends yesterday; today is still running, so a missing check-in becomes an
 //! absence only when the working hours are over.
 //!
-//! "Today" is the Saudi calendar day: after midnight a night shift that began yesterday no longer
+//! "Today" is the employee's own calendar day: the Saudi one, or the one of his work location's
+//! time zone (`crate::zones`). After his midnight a night shift that began yesterday no longer
 //! counts here.
 
 use std::collections::BTreeSet;
 
 use access::Caller;
-use chrono::{DateTime, Duration, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Duration, NaiveDate, Utc};
 use kernel::{AppError, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{
-    DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day, day_window, local_instant,
-};
+use crate::compute::{DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day};
 use crate::punches::punches_between;
 use crate::report::approved_corrections;
+use crate::zones::LocationZones;
 use crate::{ATTENDANCE_READ, Attendance, ensure_setup, require_on_employee};
 
 /// Where an employee is today.
@@ -65,7 +65,6 @@ pub async fn of_employee(
     caller: &Caller<'_>,
     employee_id: Uuid,
 ) -> Result<AttendanceNow, AppError> {
-    let today = module.today();
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -73,6 +72,8 @@ pub async fn of_employee(
     let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
     ensure_setup(&mut tx).await?;
     let ids = [employee_id];
+    let zones = LocationZones::of(&mut tx, &ids).await?;
+    let today = zones.local_date(employee_id, module.now());
     let book = load_book(&mut tx).await?;
     let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(&mut tx, today, today).await?;
     let leaves = module
@@ -80,7 +81,7 @@ pub async fn of_employee(
         .approved_leave(&mut tx, &ids, today, today)
         .await?;
     let mut units = unit_chains(&mut tx, std::slice::from_ref(&employee)).await?;
-    let midnight = local_instant(today, NaiveTime::MIN);
+    let midnight = zones.midnight(employee_id, today);
     let punches = punches_between(
         &mut tx,
         &ids,
@@ -96,7 +97,7 @@ pub async fn of_employee(
     let chain = units.remove(&employee_id).unwrap_or_default();
     let resolved = book.resolve(employee_id, &chain, today, false);
     let plan = book.plan(&resolved, today, book.ramadan(employee_id, today));
-    let (from, to) = day_window(plan.as_ref(), today);
+    let (plan, (from, to)) = zones.day(employee_id, plan, today);
     let punches: Vec<Punch> = punches
         .into_iter()
         .filter(|punch| punch.at >= from && punch.at < to)
@@ -164,8 +165,10 @@ fn still_in(day: &DayResult, punches: &[Punch]) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use chrono::NaiveTime;
+
     use super::*;
-    use crate::compute::ShiftRule;
+    use crate::compute::{ShiftRule, local_instant};
 
     fn day() -> NaiveDate {
         NaiveDate::from_ymd_opt(2026, 12, 13).unwrap()

@@ -29,7 +29,7 @@ use std::fmt;
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Duration, NaiveTime, Utc};
+use chrono::{DateTime, Duration, Utc};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode, Timestamp};
 use people::directory::EmployeeFacts;
@@ -41,7 +41,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::compute::{PunchDirection, local_instant};
+use crate::compute::PunchDirection;
 use crate::devices::{DeviceCheck, DeviceVerdict};
 use crate::punch_location::overrides::{AllowedPunchLocation, resolve_for};
 use crate::punch_location::{
@@ -50,6 +50,7 @@ use crate::punch_location::{
 };
 use crate::punches::{PunchPlace, PunchRecord, PunchSource, punch_columns, to_punch};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
+use crate::zones::LocationZones;
 use crate::{
     Attendance, POSITION_READ, PUNCH_SELF, employee_target, field_error, invalid, query_failed,
     require_on_employee,
@@ -320,7 +321,7 @@ pub struct PunchStatus {
     pub session_channel: PunchChannel,
     /// IN when his last punch of today is OUT or there is none; he may still choose the other direction.
     pub next_direction: PunchDirection,
-    /// His punches of today (Saudi day), oldest first, from every source.
+    /// His punches of today (his own day: the Saudi one, or his work location's zone), oldest first, from every source.
     pub today: Vec<SelfPunch>,
     /// The fences he may punch at (company data). Empty for BLOCKED.
     pub allowed_locations: Vec<AllowedPunchLocation>,
@@ -433,7 +434,8 @@ async fn places_of(
     now: DateTime<Utc>,
 ) -> Result<Places, AppError> {
     let place = if rules.mode == PunchLocationMode::Schedule {
-        shift_place(tx, employee, approvals::saudi_date(now)).await?
+        let zones = LocationZones::of(tx, &[employee.id]).await?;
+        shift_place(tx, employee, zones.local_date(employee.id, now)).await?
     } else {
         None
     };
@@ -721,10 +723,12 @@ pub async fn punch(
         // The company's purge job (slice 4, security s632-4) exists from its first kept position on.
         crate::retention::ensure_schedule(&mut tx, now).await?;
     }
+    let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
+    let day = zones.local_date(employee.id, punched_at);
     fact_changed(
         module.calendar.as_ref(),
         &mut tx,
-        &[FactDays::of_punch(employee.id, punched_at)],
+        &[FactDays::of_punch(employee.id, day)],
         SheetDifferenceCause::Punch,
     )
     .await?;
@@ -799,13 +803,14 @@ pub async fn status(
     let settings = tenancy::settings::self_punch_settings(&mut tx).await?;
     let resolved = resolve_for(&mut tx, &employee).await?;
     let places = places_of(&mut tx, &resolved.rules, &employee, now).await?;
-    let day = approvals::saudi_date(now);
+    let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
+    let day = zones.local_date(employee.id, now);
     let next = day.succ_opt().unwrap_or(day);
     let rows = sqlx::query(TODAY)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee.id)
-        .bind(local_instant(day, NaiveTime::MIN))
-        .bind(local_instant(next, NaiveTime::MIN))
+        .bind(zones.midnight(employee.id, day))
+        .bind(zones.midnight(employee.id, next))
         .fetch_all(&mut *tx)
         .await
         .map_err(query_failed("list today's punches"))?;

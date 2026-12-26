@@ -99,6 +99,7 @@ impl World {
                     })
                     .collect(),
             },
+            &people::service_dates::NothingFollows,
         )
         .await
     }
@@ -515,7 +516,9 @@ async fn a_value_in_use_is_switched_off_never_deleted_and_not_offered_again() {
 
     // The waiting change fails on its day with its cause; nothing is half done.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    let ran = employment_changes::apply_due(&mut tx, soon).await.unwrap();
+    let ran = employment_changes::apply_due(&mut tx, soon, &people::service_dates::NothingFollows)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     assert_eq!((ran.applied, ran.failed), (0, 1));
     let a2 = employment_changes::list(&ctx(&w.db, &hr), w.a2)
@@ -733,6 +736,7 @@ async fn another_company_sees_and_changes_nothing() {
                 },
             ],
         },
+        &people::service_dates::NothingFollows,
     )
     .await
     .unwrap_err();

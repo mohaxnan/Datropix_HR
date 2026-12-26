@@ -248,6 +248,15 @@ WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0210 (migration 0053): one half-entered person (the content is ciphertext, left empty here).
 INSERT INTO employee_drafts (tenant_id, created_by_membership_id)
 SELECT tenant_id, id FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
+-- T-0264 S1 (migration 0090): the new-hire form (one field, one paper), the draft's pre-hire space and its paper.
+INSERT INTO prehire_form_fields (tenant_id, code, required) VALUES (:'tenant'::uuid, 'iban', true);
+INSERT INTO prehire_paper_types (tenant_id, name_ar, name_en, required, sort_order)
+VALUES (:'tenant'::uuid, 'صورة الهوية', 'ID copy', true, 1);
+INSERT INTO prehire_spaces (tenant_id, draft_id, sections, field_codes, required_codes, created_by_membership_id)
+SELECT d.tenant_id, d.id, '{BANK,PAPERS}', '{iban}', '{iban}', d.created_by_membership_id
+FROM employee_drafts d WHERE d.tenant_id = :'tenant'::uuid;
+INSERT INTO prehire_space_papers (tenant_id, space_id, name_ar, name_en, required, sort_order)
+SELECT tenant_id, id, 'صورة الهوية', 'ID copy', true, 1 FROM prehire_spaces WHERE tenant_id = :'tenant'::uuid;
 -- T-0239 (migration 0070): one saved view of the employee list, shared with the company.
 INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, shared, columns, filters, sort_column)
 SELECT tenant_id, id, 'Synthetic view', true, '{EMPLOYEE_CODE,NAME_AR,HIRE_DATE}', '{"status": "ACTIVE"}'::jsonb,

@@ -25,6 +25,7 @@ use crate::common::{
 };
 use crate::fences::{self, WorkLocationFence};
 use crate::heads::{self, Headed, OrgUnitHead};
+use crate::service_dates::{ServiceDates, every_day};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const WORK_LOCATION_CREATE: Action = Action::new("people.work_location.create");
@@ -188,12 +189,14 @@ pub async fn create(
 }
 
 /// Replaces every field; archives or reopens through `status`. Needs `people.employee.write`.
-/// Audited when something changes.
+/// Audited when something changes. Another time zone: `follows` hears of every day of the people
+/// who work there now, in the same transaction (q709-3).
 pub async fn update(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     id: Uuid,
     input: &WorkLocationInput,
+    follows: &dyn ServiceDates,
 ) -> Result<WorkLocation, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let input = validate(input)?;
@@ -201,6 +204,10 @@ pub async fn update(
     let before_area = before.area.as_ref().map(|area| area.id);
     let area_id = input.area_id.unwrap_or(before_area);
     let time_zone = input.time_zone.unwrap_or_else(|| before.time_zone.clone());
+    let zone_moves = time_zone != before.time_zone;
+    if zone_moves {
+        follows.before_change(&mut tx).await?;
+    }
     areas::check_area(&mut tx, before_area, area_id).await?;
     sqlx::query(
         "UPDATE work_locations SET code = $3, name_ar = $4, name_en = $5, city = $6, status = $7, area_id = $8, \
@@ -227,8 +234,43 @@ pub async fn update(
         let values = (Some(snapshot(&before)), Some(snapshot(&after)));
         record(&mut tx, ctx, meta, WORK_LOCATION_UPDATE, id, values).await?;
     }
+    if zone_moves {
+        for employee in people_at(&mut tx, id).await? {
+            follows.changed(&mut tx, every_day(employee)).await?;
+        }
+    }
     tx.commit().await?;
     Ok(after)
+}
+
+/// The employees whose work location is `location` now, by id.
+async fn people_at(tx: &mut TenantTx, location: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT id FROM employees WHERE tenant_id = $1 AND work_location_id = $2 ORDER BY id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(location)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the people of a work location"))
+}
+
+/// The own time zone of a work location (none: no location, or one without a zone).
+pub(crate) async fn zone_of(
+    tx: &mut TenantTx,
+    location: Option<Uuid>,
+) -> Result<Option<String>, AppError> {
+    let Some(location) = location else {
+        return Ok(None);
+    };
+    let zone: Option<Option<String>> =
+        sqlx::query_scalar("SELECT time_zone FROM work_locations WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(location)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("read the time zone of a work location"))?;
+    Ok(zone.flatten())
 }
 
 /// Sets or clears the manager. Needs `people.employee.write` for the whole company, also to name

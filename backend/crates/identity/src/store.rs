@@ -12,6 +12,8 @@ use kernel::{AppError, ClientKind, Pii, TenantContext, TenantId, UserId};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+use crate::service::MembershipKind;
+
 /// A tenant's session timeouts in seconds, inside the platform bounds (T-0040 G4: idle 5–60 min,
 /// absolute 1–24 h). The doors clamp to the same bounds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -470,20 +472,21 @@ impl Store {
         }))
     }
 
-    /// The user's membership id in the tenant (RLS: read inside that tenant's transaction).
-    pub async fn membership_id(
+    /// The user's active membership (id and kind) in the tenant (RLS: read inside that tenant's
+    /// transaction).
+    pub async fn membership(
         &self,
         tenant: TenantContext,
         user_id: UserId,
-    ) -> Result<Option<Uuid>, AppError> {
+    ) -> Result<Option<(Uuid, MembershipKind)>, AppError> {
         let mut tx = self
             .database
             .begin_tenant(&tenant)
             .await
             .map_err(begin_error)?;
-        let id = Self::membership_id_in(&mut tx, user_id).await?;
+        let found = Self::membership_in(&mut tx, user_id).await?;
         tx.commit().await.map_err(begin_error)?;
-        Ok(id)
+        Ok(found)
     }
 
     /// The user's active membership id in the transaction's tenant.
@@ -491,15 +494,25 @@ impl Store {
         tx: &mut TenantTx,
         user_id: UserId,
     ) -> Result<Option<Uuid>, AppError> {
+        Ok(Self::membership_in(tx, user_id).await?.map(|(id, _)| id))
+    }
+
+    /// The user's active membership (id and kind) in the transaction's tenant. A kind this code
+    /// does not know is no membership (refused).
+    pub async fn membership_in(
+        tx: &mut TenantTx,
+        user_id: UserId,
+    ) -> Result<Option<(Uuid, MembershipKind)>, AppError> {
         let tenant_id = *tx.tenant().tenant_id.as_uuid();
-        sqlx::query_scalar(
-            "SELECT id FROM user_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
+        let row: Option<(Uuid, String)> = sqlx::query_as(
+            "SELECT id, kind FROM user_memberships WHERE tenant_id = $1 AND user_id = $2 AND status = 'active'",
         )
         .bind(tenant_id)
         .bind(user_id.as_uuid())
         .fetch_optional(&mut **tx)
         .await
-        .map_err(db_error("membership lookup"))
+        .map_err(db_error("membership lookup"))?;
+        Ok(row.and_then(|(id, kind)| MembershipKind::from_db(&kind).map(|kind| (id, kind))))
     }
 
     /// The session timeouts of the transaction's tenant (tenant settings, spec §7, G4 bounds).

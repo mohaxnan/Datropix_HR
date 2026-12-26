@@ -19,6 +19,7 @@ use crate::compute::{Punch, PunchDirection, local_instant};
 use crate::csv_import::{self, LineError};
 use crate::punch_location::{LocationVerdict, PunchFlag};
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
+use crate::zones::LocationZones;
 use crate::{
     ATTENDANCE_READ, Attendance, PUNCH_MANAGE, field_error, invalid, query_failed,
     require_on_employee,
@@ -206,10 +207,12 @@ pub async fn create(
         });
     };
     let created = to_punch(&row).map_err(query_failed("read punch"))?;
+    let zones = LocationZones::of(&mut tx, &[input.employee_id]).await?;
+    let day = zones.local_date(input.employee_id, at);
     fact_changed(
         module.calendar.as_ref(),
         &mut tx,
-        &[FactDays::of_punch(input.employee_id, at)],
+        &[FactDays::of_punch(input.employee_id, day)],
         SheetDifferenceCause::Punch,
     )
     .await?;
@@ -311,10 +314,11 @@ pub async fn import(
     )
     .await?;
     if imported > 0 {
+        let zones = LocationZones::of(&mut tx, &employees).await?;
         let facts: Vec<FactDays> = employees
             .iter()
             .zip(&instants)
-            .map(|(employee, at)| FactDays::of_punch(*employee, *at))
+            .map(|(employee, at)| FactDays::of_punch(*employee, zones.local_date(*employee, *at)))
             .collect();
         fact_changed(
             module.calendar.as_ref(),

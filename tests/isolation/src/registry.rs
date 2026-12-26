@@ -650,6 +650,37 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
         ),
     },
+    // T-0264 S1 (0090): the company's new-hire form (code from the tag: one per company), its papers, a pre-hire
+    // space (no draft: the live-draft key cannot fire) and a paper of a space made in the same statement.
+    TenantTable {
+        name: "public.prehire_form_fields",
+        insert: with_params!(
+            "INSERT INTO prehire_form_fields (tenant_id, code, required) SELECT tenant_id, 'qa_' || tag, true FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.prehire_paper_types",
+        insert: with_params!(
+            "INSERT INTO prehire_paper_types (tenant_id, name_ar, name_en, required, sort_order) \
+             SELECT tenant_id, 'ورقة', marker, true, 1 FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.prehire_spaces",
+        insert: with_params!(
+            "INSERT INTO prehire_spaces (tenant_id, sections, created_by_membership_id) \
+             SELECT tenant_id, '{PERSONAL}', membership_id FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.prehire_space_papers",
+        insert: with_params!(
+            ", s AS (INSERT INTO prehire_spaces (tenant_id, sections, created_by_membership_id) \
+                     SELECT tenant_id, '{PAPERS}', membership_id FROM p RETURNING tenant_id, id) \
+             INSERT INTO prehire_space_papers (tenant_id, space_id, name_ar, name_en, required, sort_order) \
+             SELECT s.tenant_id, s.id, 'ورقة', p.marker, true, 1 FROM s, p"
+        ),
+    },
     // T-0242 S4 (0078): a notice acknowledgement and a manual legal hold of a new employee.
     TenantTable {
         name: "public.privacy_notice_acks",
@@ -1551,6 +1582,9 @@ pub enum FkTarget {
     Grade,
     /// T-0249 S2: an area of B.
     Area,
+    /// T-0264 S1: a half-entered person of B and his pre-hire space.
+    EmployeeDraft,
+    PrehireSpace,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2611,6 +2645,38 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.employee_emergency_contacts.employee_emergency_contacts_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) VALUES ($2, $1::uuid, 1, 'SIBLING')",
+    },
+    // T-0264 S1 (0090): the pre-hire space and its papers; `employee_id` is only UPDATE-able (A's seeded space).
+    FkProbe {
+        constraint: "public.prehire_spaces.prehire_spaces_draft_fk",
+        target: FkTarget::EmployeeDraft,
+        statement: "INSERT INTO prehire_spaces (tenant_id, draft_id, sections, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, '{PERSONAL}', $3)",
+    },
+    FkProbe {
+        constraint: "public.prehire_spaces.prehire_spaces_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO prehire_spaces (tenant_id, sections, created_by_membership_id) \
+                    VALUES ($2, '{PERSONAL}', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.prehire_spaces.prehire_spaces_employee_fk",
+        target: FkTarget::Employee,
+        statement: "UPDATE prehire_spaces SET employee_id = $1::uuid WHERE tenant_id = $2",
+    },
+    FkProbe {
+        constraint: "public.prehire_space_papers.prehire_space_papers_space_fk",
+        target: FkTarget::PrehireSpace,
+        statement: "INSERT INTO prehire_space_papers (tenant_id, space_id, name_ar, name_en, required, sort_order) \
+                    VALUES ($2, $1::uuid, 'probe', 'probe', true, 1)",
+    },
+    FkProbe {
+        constraint: "public.user_invites.user_invites_prehire_space_fk",
+        target: FkTarget::PrehireSpace,
+        statement: "INSERT INTO user_invites (tenant_id, email, role_codes, token_hash, expires_at, invited_by_membership_id, \
+                    kind, prehire_space_id) \
+                    VALUES ($2, 'probe@example.test', '{}', sha256(convert_to($1, 'UTF8')), \
+                            clock_timestamp() + interval '1 hour', $3, 'prehire', $1::uuid)",
     },
     FkProbe {
         constraint: "public.employee_drafts.employee_drafts_created_by_fk",

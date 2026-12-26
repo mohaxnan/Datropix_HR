@@ -160,7 +160,7 @@ async fn an_existing_account_is_only_asked_to_prove_the_mailbox() {
 }
 
 #[tokio::test]
-async fn the_actions_email_carries_the_link_lifespan_and_login_client() {
+async fn the_actions_email_carries_the_link_lifespan_and_invite_client() {
     let kc = FakeKeycloak::start().await;
     let client = Keycloak::new(Arc::new(kc.config())).unwrap();
     let invitee = client.invitee("p@example.test").await.unwrap();
@@ -177,7 +177,7 @@ async fn the_actions_email_carries_the_link_lifespan_and_login_client() {
     let emails = kc.actions_emails();
     assert_eq!(emails.len(), 1);
     assert_eq!(emails[0].user_id, invitee.user_id);
-    assert_eq!(emails[0].client_id, "datropix-api");
+    assert_eq!(emails[0].client_id, "datropix-invite");
     assert_eq!(emails[0].redirect_uri, redirect.as_str());
     assert_eq!(emails[0].invite_token(), "abc");
     assert_eq!(emails[0].lifespan, 172_800);
@@ -196,6 +196,30 @@ async fn the_actions_email_carries_the_link_lifespan_and_login_client() {
         .await
         .unwrap_err();
     assert_eq!(error, identity::keycloak::KeycloakError::Status(404));
+}
+
+/// Issue 2026-12-26_T-0093-invite-client-id-backend: the invite page is a redirect URI of the invite
+/// client only; sending the login client id (exact redirects, ADR-0017 D2.1) is refused like a real
+/// realm refuses it.
+#[tokio::test]
+async fn an_actions_email_named_for_the_login_client_is_refused() {
+    let kc = FakeKeycloak::start().await;
+    let mut config = kc.config();
+    config.invite_client_id = identity::testing::LOGIN_CLIENT.into();
+    let client = Keycloak::new(Arc::new(config)).unwrap();
+    let invitee = client.invitee("p@example.test").await.unwrap();
+    let redirect = url::Url::parse("http://127.0.0.1:5173/invite/accept?token=abc").unwrap();
+    let error = client
+        .send_actions_email(
+            &invitee.user_id,
+            &invitee.actions,
+            &redirect,
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, identity::keycloak::KeycloakError::Status(400));
+    assert!(kc.actions_emails().is_empty());
 }
 
 #[tokio::test]

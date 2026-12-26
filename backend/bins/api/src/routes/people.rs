@@ -50,8 +50,9 @@ pub(super) fn ctx<'a>(state: &'a AppState, caller: &'a Caller<'a>) -> people::Ct
     }
 }
 
-/// Confirmed attendance sheets follow the dates of service (T-0149).
-fn sheet_dates() -> attendance::sheet::SheetDates {
+/// Confirmed attendance sheets follow the dates of service (T-0149) and the time zone of a
+/// person's days (T-0249 S2, q709-3).
+pub(super) fn sheet_dates() -> attendance::sheet::SheetDates {
     attendance::sheet::SheetDates {
         calendar: Arc::new(leave::calendar::LeaveCalendar),
     }

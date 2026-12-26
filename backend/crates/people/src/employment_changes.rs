@@ -8,7 +8,10 @@
 //! decided again (row lock + trigger in migration 0046).
 //!
 //! Not done here: pay and attendance that were already calculated do not move (card T-0200, P3),
-//! and nobody is notified (P5).
+//! and nobody is notified (P5). One exception: a move to a work location in another time zone
+//! tells `follows` ([`ServiceDates`]) that his days from the effective date on are read in another
+//! zone (T-0249 S2, q709-3, q722-2), so a confirmed attendance sheet gets differences instead of
+//! moving silently; days before the move are not judged again.
 
 use std::collections::HashMap;
 
@@ -32,6 +35,7 @@ use crate::common::{
 use crate::employees::ensure_exists;
 use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::papers::CHANGE_PAPER;
+use crate::service_dates::{ServiceDates, days_from};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const CHANGE_CREATE: Action = Action::new("people.employment_change.create");
@@ -369,17 +373,23 @@ pub async fn page(
 }
 
 /// Enters a change: done at once (date up to today) or waiting. Needs `people.employee.write`;
-/// not on the caller's own record (409 OWN_RECORD, card P8). Audited.
+/// not on the caller's own record (409 OWN_RECORD, card P8). Audited. `follows` hears of a move
+/// to a work location in another time zone in the same transaction.
 pub async fn create(
     ctx: &Ctx<'_>,
     meta: &RequestMeta,
     employee_id: Uuid,
     input: &EmploymentChangeInput,
+    follows: &dyn ServiceDates,
 ) -> Result<EmploymentChange, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let today = today(&mut tx).await?;
     let effective = input.effective_date.as_naive();
     let reason = validate(input, today)?;
+    if effective <= today && moves_location(&input.changes) {
+        // Before any row lock, as the port asks.
+        follows.before_change(&mut tx).await?;
+    }
     if input
         .changes
         .iter()
@@ -443,7 +453,7 @@ pub async fn create(
             reason,
             changes: input.changes.clone(),
         };
-        apply(&mut tx, &wanted, &state).await?;
+        apply(&mut tx, &wanted, &state, follows).await?;
     } else {
         let now: DateTime<Utc> = sqlx::query_scalar("SELECT now()")
             .fetch_one(&mut *tx)
@@ -509,8 +519,13 @@ pub struct Ran {
 }
 
 /// Applies the waiting changes of the transaction's company that are due on `today`, earliest
-/// first. A second run finds nothing to do.
-pub async fn apply_due(tx: &mut TenantTx, today: NaiveDate) -> Result<Ran, AppError> {
+/// first. A second run finds nothing to do. `follows` hears of a move to a work location in another
+/// time zone.
+pub async fn apply_due(
+    tx: &mut TenantTx,
+    today: NaiveDate,
+    follows: &dyn ServiceDates,
+) -> Result<Ran, AppError> {
     let due: Vec<(Uuid, Uuid)> = sqlx::query_as(
         "SELECT id, employee_id FROM employment_changes \
          WHERE tenant_id = $1 AND status = 'SCHEDULED' AND effective_date <= $2 \
@@ -526,6 +541,8 @@ pub async fn apply_due(tx: &mut TenantTx, today: NaiveDate) -> Result<Ran, AppEr
     if due.is_empty() {
         return Ok(ran);
     }
+    // Before any row lock, as the port asks (a due change may move somebody's work location).
+    follows.before_change(tx).await?;
     lock_reporting_lines(tx).await?;
     for (id, employee_id) in due {
         let state = lock_state(tx, employee_id).await?;
@@ -562,7 +579,7 @@ pub async fn apply_due(tx: &mut TenantTx, today: NaiveDate) -> Result<Ran, AppEr
             ran.failed += 1;
             CHANGE_FAIL
         } else {
-            apply(tx, &wanted, &state).await?;
+            apply(tx, &wanted, &state, follows).await?;
             ran.applied += 1;
             CHANGE_APPLY
         };
@@ -588,18 +605,23 @@ async fn ensure_schedule(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<(), Ap
     Ok(())
 }
 
-/// The [`APPLY_JOB`] handler.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct ApplyHandler;
+/// The [`APPLY_JOB`] handler. `follows` hears of moves to a work location in another time zone (the
+/// worker passes `attendance::sheet::SheetDates`).
+#[derive(Clone)]
+pub struct ApplyHandler {
+    pub follows: std::sync::Arc<dyn ServiceDates>,
+}
 
 impl JobHandler for ApplyHandler {
     fn run<'a>(&'a self, job: &'a JobContext) -> BoxFuture<'a, Result<(), JobFailure>> {
         Box::pin(async move {
             let mut tx = job.begin().await?;
-            let ran = run_today(&mut tx).await.map_err(|error| {
-                tracing::error!(code = ?error.code, "employment changes job failed");
-                JobFailure::retry("employment changes job failed")
-            })?;
+            let ran = run_today(&mut tx, self.follows.as_ref())
+                .await
+                .map_err(|error| {
+                    tracing::error!(code = ?error.code, "employment changes job failed");
+                    JobFailure::retry("employment changes job failed")
+                })?;
             tx.commit().await?;
             tracing::info!(
                 applied = ran.applied,
@@ -611,9 +633,16 @@ impl JobHandler for ApplyHandler {
     }
 }
 
-async fn run_today(tx: &mut TenantTx) -> Result<Ran, AppError> {
+async fn run_today(tx: &mut TenantTx, follows: &dyn ServiceDates) -> Result<Ran, AppError> {
     let today = today(tx).await?;
-    apply_due(tx, today).await
+    apply_due(tx, today, follows).await
+}
+
+/// One of the changes is a work location.
+fn moves_location(changes: &[EmploymentFieldRequest]) -> bool {
+    changes
+        .iter()
+        .any(|change| change.field == EmploymentField::WorkLocation)
 }
 
 // --- checks -----------------------------------------------------------------------------------------
@@ -1053,8 +1082,15 @@ async fn waiting(
 }
 
 /// Writes the employee row, the history lines and the APPLIED state. Values that are already in
-/// place are left out; when none is left the change is APPLIED with no line in the history.
-async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), AppError> {
+/// place are left out; when none is left the change is APPLIED with no line in the history. A new
+/// work location in another time zone: `follows` hears of his days from the effective date
+/// (q709-3, q722-2).
+async fn apply(
+    tx: &mut TenantTx,
+    wanted: &Wanted,
+    state: &State,
+    follows: &dyn ServiceDates,
+) -> Result<(), AppError> {
     let mut after = state.placement;
     let mut done: Vec<FieldIds> = Vec::with_capacity(wanted.changes.len());
     for change in &wanted.changes {
@@ -1085,6 +1121,14 @@ async fn apply(tx: &mut TenantTx, wanted: &Wanted, state: &State) -> Result<(), 
         .execute(&mut **tx)
         .await
         .map_err(write_failed("apply employment change", &[]))?;
+    }
+    if after.work_location_id != state.placement.work_location_id {
+        let was = crate::work_locations::zone_of(tx, state.placement.work_location_id).await?;
+        let now = crate::work_locations::zone_of(tx, after.work_location_id).await?;
+        if was != now {
+            let days = days_from(wanted.employee_id, wanted.effective_date);
+            follows.changed(tx, days).await?;
+        }
     }
     for kind in [
         EmploymentEventType::Transfer,

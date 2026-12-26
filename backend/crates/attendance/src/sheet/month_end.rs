@@ -131,7 +131,7 @@ pub async fn run(
     else {
         return Ok(ran);
     };
-    ran.notices = announce(calendar, tx, entity, month, today).await?;
+    ran.notices = announce(calendar, tx, entity, month, now).await?;
     Ok(ran)
 }
 
@@ -158,9 +158,9 @@ async fn announce(
     tx: &mut TenantTx,
     entity: Uuid,
     month: NaiveDate,
-    today: NaiveDate,
+    now: DateTime<Utc>,
 ) -> Result<u64, AppError> {
-    let scope = scope_of(tx, entity, (month, last_day(month)), today).await?;
+    let scope = scope_of(tx, entity, (month, last_day(month)), now).await?;
     if scope.version().is_some() {
         return Ok(0);
     }

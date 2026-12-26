@@ -1,8 +1,8 @@
 //! T-0249 S2: the company's areas above its work locations, and the time zone of a location, on
 //! PostgreSQL (TestDb, RLS, real roles): defined by HR, a location put under an area, the people
 //! of the area found in the employee list, the area manager read as an org role, switched off
-//! instead of deleted, read within the reader's reach, invisible to another company.
-//! Synthetic data only.
+//! instead of deleted, read within the reader's reach, invisible to another company; another time
+//! zone of somebody's days heard by the attendance sheets (q709-3). Synthetic data only.
 //!
 //! The seeded company: units company ← sales, and ACTIVE employees hired 2020-01-01
 //!   BOSS  in company
@@ -10,15 +10,23 @@
 //!   A2    in sales
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+use std::sync::Mutex;
+
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
+use chrono::NaiveDate;
+use db::TenantTx;
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, PageRequest, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, PageRequest, TenantContext};
 use people::Ctx;
 use people::areas::{self, Area, AreaInput};
 use people::employee_list::{ColumnValue, EmployeeColumn, EmployeeSort};
 use people::employees::{self, EmployeeFilter};
+use people::employment_changes::{
+    self, EmploymentChangeInput, EmploymentField, EmploymentFieldRequest,
+};
+use people::service_dates::{DatesFuture, ServiceDates, ServiceDaysChanged};
 use people::work_locations::{self, WorkLocation, WorkLocationInput, WorkLocationStatus};
 use uuid::Uuid;
 
@@ -71,7 +79,14 @@ impl World {
         input: &WorkLocationInput,
     ) -> Result<WorkLocation, AppError> {
         let caller = caller(self.hr);
-        work_locations::update(&ctx(&self.db, &caller), &meta(), id, input).await
+        work_locations::update(
+            &ctx(&self.db, &caller),
+            &meta(),
+            id,
+            input,
+            &people::service_dates::NothingFollows,
+        )
+        .await
     }
 
     /// Puts the employees at a work location (the dated change is tested elsewhere).
@@ -619,4 +634,105 @@ async fn another_company_sees_and_changes_nothing() {
     assert_eq!(ours.items.len(), 1);
     assert!(ours.items[0].active);
     w.db.drop_database().await;
+}
+
+/// Records what the attendance sheets would hear (q709-3).
+#[derive(Default)]
+struct Heard {
+    days: Mutex<Vec<ServiceDaysChanged>>,
+}
+
+impl Heard {
+    /// What was heard since the last call: (employee, first day), sorted; always up to every later day.
+    fn heard(&self) -> Vec<(Uuid, NaiveDate)> {
+        let days = std::mem::take(&mut *self.days.lock().unwrap());
+        assert!(days.iter().all(|day| day.to.is_none()));
+        let mut heard: Vec<(Uuid, NaiveDate)> =
+            days.iter().map(|day| (day.employee_id, day.from)).collect();
+        heard.sort();
+        heard
+    }
+}
+
+impl ServiceDates for Heard {
+    fn before_change<'a>(&'a self, _tx: &'a mut TenantTx) -> DatesFuture<'a> {
+        Box::pin(async { Ok(()) })
+    }
+
+    fn changed<'a>(&'a self, _tx: &'a mut TenantTx, days: ServiceDaysChanged) -> DatesFuture<'a> {
+        self.days.lock().unwrap().push(days);
+        Box::pin(async { Ok(()) })
+    }
+}
+
+/// q709-3: attendance reads a person's days in the zone of his work location, so another zone of
+/// the location tells the confirmed attendance sheets about every day of each person there, a move
+/// to a location in another zone about his days from the effective date (q722-2); a change that
+/// keeps the zone tells nothing.
+#[tokio::test]
+async fn another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets() {
+    let w = World::new().await;
+    let dubai = w
+        .location(&location_input("DXB", None, Some(Some("Asia/Dubai"))))
+        .await
+        .unwrap();
+    let riyadh = w
+        .location(&location_input("RUH", None, None))
+        .await
+        .unwrap();
+    w.work_at(dubai.id, &[w.a1, w.a2]).await;
+    let heard = Heard::default();
+    let hr = caller(w.hr);
+    let ctx = ctx(&w.db, &hr);
+
+    let mut renamed = location_input("DXB", None, None);
+    renamed.name_en = "Site Dubai".to_owned();
+    work_locations::update(&ctx, &meta(), dubai.id, &renamed, &heard)
+        .await
+        .unwrap();
+    assert!(heard.heard().is_empty(), "the zone stays");
+    let karachi = location_input("DXB", None, Some(Some("Asia/Karachi")));
+    work_locations::update(&ctx, &meta(), dubai.id, &karachi, &heard)
+        .await
+        .unwrap();
+    // The location's own zone: every day of each person there.
+    let mut both = vec![(w.a1, NaiveDate::MIN), (w.a2, NaiveDate::MIN)];
+    both.sort();
+    assert_eq!(heard.heard(), both);
+
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let today: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let to_riyadh = |day: NaiveDate| EmploymentChangeInput {
+        effective_date: CivilDate::from_naive(day),
+        reason: "Synthetic move".to_owned(),
+        changes: vec![EmploymentFieldRequest {
+            field: EmploymentField::WorkLocation,
+            value: Some(riyadh.id),
+        }],
+    };
+    // A1 leaves Karachi time at once; BOSS had no location (Saudi time) and keeps Saudi time.
+    for employee in [w.a1, w.boss] {
+        employment_changes::create(&ctx, &meta(), employee, &to_riyadh(today), &heard)
+            .await
+            .unwrap();
+    }
+    // A move (q722-2): only his days from the effective date, never the months before it.
+    assert_eq!(heard.heard(), vec![(w.a1, today)]);
+    // A2 waits for tomorrow: heard when the job applies it.
+    let tomorrow = today.succ_opt().unwrap();
+    employment_changes::create(&ctx, &meta(), w.a2, &to_riyadh(tomorrow), &heard)
+        .await
+        .unwrap();
+    assert!(heard.heard().is_empty());
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let ran = employment_changes::apply_due(&mut tx, tomorrow, &heard)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(ran.applied, 1);
+    assert_eq!(heard.heard(), vec![(w.a2, tomorrow)]);
 }

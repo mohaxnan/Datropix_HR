@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 131] = [
+pub const TENANT_TABLES: [TenantTable; 135] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -131,6 +131,28 @@ pub const TENANT_TABLES: [TenantTable; 131] = [
     TenantTable {
         name: "employee_drafts",
         insert: "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
+    },
+    // T-0264 S1: the company's new-hire form (the code derives from the user id: once per runtime role), its
+    // papers, a pre-hire space without a draft, and a paper of a space made in the same statement.
+    TenantTable {
+        name: "prehire_form_fields",
+        insert: "INSERT INTO prehire_form_fields (tenant_id, code, required) VALUES ($1, 'f_' || left(md5($2::text), 12), true)",
+    },
+    TenantTable {
+        name: "prehire_paper_types",
+        insert: "INSERT INTO prehire_paper_types (tenant_id, name_ar, name_en, required, sort_order) \
+                 VALUES ($1, 'ورقة', 'fixture', true, 1)",
+    },
+    TenantTable {
+        name: "prehire_spaces",
+        insert: "INSERT INTO prehire_spaces (tenant_id, sections, created_by_membership_id) VALUES ($1, '{PERSONAL}', $3)",
+    },
+    TenantTable {
+        name: "prehire_space_papers",
+        insert: "WITH s AS (INSERT INTO prehire_spaces (tenant_id, sections, created_by_membership_id) \
+                 VALUES ($1, '{PAPERS}', $3) RETURNING tenant_id, id) \
+                 INSERT INTO prehire_space_papers (tenant_id, space_id, name_ar, name_en, required, sort_order) \
+                 SELECT tenant_id, id, 'ورقة', 'fixture', true, 1 FROM s",
     },
     TenantTable {
         name: "employee_emergency_contacts",
@@ -1231,6 +1253,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT $1, e.id, d.id, '\"m\"'::jsonb \
          FROM employees e JOIN employee_field_definitions d ON d.tenant_id = e.tenant_id WHERE e.tenant_id = $1",
         "INSERT INTO employee_drafts (tenant_id, created_by_membership_id) VALUES ($1, $3)",
+        // T-0264 S1: the new-hire form (one field, one paper), the draft's space and its paper.
+        "INSERT INTO prehire_form_fields (tenant_id, code, required) VALUES ($1, 'iban', true)",
+        "INSERT INTO prehire_paper_types (tenant_id, name_ar, name_en, required, sort_order) \
+         VALUES ($1, 'صورة الهوية', 'ID copy', true, 1)",
+        "INSERT INTO prehire_spaces (tenant_id, draft_id, sections, field_codes, required_codes, created_by_membership_id) \
+         SELECT $1, id, '{BANK,PAPERS}', '{iban}', '{iban}', $3 FROM employee_drafts WHERE tenant_id = $1",
+        "INSERT INTO prehire_space_papers (tenant_id, space_id, name_ar, name_en, required, sort_order) \
+         SELECT $1, id, 'صورة الهوية', 'ID copy', true, 1 FROM prehire_spaces WHERE tenant_id = $1",
         // T-0239: one saved view of the employee list.
         "INSERT INTO employee_list_views (tenant_id, owner_membership_id, name, columns, filters) \
          VALUES ($1, $3, 'Seed view', '{NAME_AR,HIRE_DATE}', '{\"status\": \"ACTIVE\"}'::jsonb)",

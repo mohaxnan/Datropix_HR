@@ -100,7 +100,8 @@ GRANT UPDATE (transport_state, verified_at) ON email_transports TO app_worker;
 -- (3) -------------------------------------------------------------------------------------------
 
 -- The address a notice e-mail goes to. Only for the tenant of the caller's transaction (`app.tenant_id`, set by
--- every TenantTx): another company's membership, a suspended member, a disabled user or no tenant at all give NULL,
+-- every TenantTx): another company's membership, a suspended member, a pre-hire membership (0090 kind 'prehire': not
+-- an employee yet, no notices), a disabled user or no tenant at all give NULL,
 -- never an error, so the caller cannot tell them apart. Reads user_memberships through its 0003 `definer_read`
 -- policy, so the tenant filter below is what keeps the companies apart; users through the 0011 column grant (email,
 -- status).
@@ -115,6 +116,7 @@ AS $fn$
     WHERE m.id = p_membership_id
       AND m.tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid
       AND m.status = 'active'
+      AND m.kind = 'member'
       AND u.status = 'active';
 $fn$;
 SELECT migration_assign_definer('alerts_member_email(uuid)', ARRAY['app_worker']);

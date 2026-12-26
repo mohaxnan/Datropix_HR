@@ -4,12 +4,14 @@
 //! still running, so a missing check-in is not an absence yet.
 //!
 //! The day borders and shift times of a person whose work location has its own time zone are read
-//! in that zone (T-0249 S2, [`LocationZones`]); everybody else's in Saudi time, as before.
+//! in that zone (T-0249 S2, `crate::zones::LocationZones`); everybody else's in Saudi time, as before.
+//! Such a person's days also end at the day before HIS local today ([`compute`], q709-2): a zone
+//! west of Saudi Arabia is still in the Saudi "yesterday" for some hours after Saudi midnight.
 
 use std::collections::{BTreeSet, HashMap};
 
 use access::{Caller, Target};
-use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -19,9 +21,10 @@ use uuid::Uuid;
 use crate::book::{load_book, unit_chains};
 use crate::compute::{
     AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
-    away_minutes, compute_day, day_window_at, local_instant, saudi, zone_offset,
+    away_minutes, compute_day, local_instant,
 };
 use crate::punches::{check_range, punches_between};
+use crate::zones::LocationZones;
 use crate::{
     ATTENDANCE_READ, AbsenceCalendar, Attendance, ensure_setup, invalid, query_failed,
     require_on_employee,
@@ -255,12 +258,9 @@ pub async fn punch_spans(
     for employee in employees {
         let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let window = |date: NaiveDate| {
-            let offset = zones.offset(employee.id, date);
             let resolved = book.resolve(employee.id, chain, date, false);
-            let plan = book
-                .plan(&resolved, date, book.ramadan(employee.id, date))
-                .map(|plan| plan.at_offset(offset));
-            day_window_at(plan.as_ref(), date, offset)
+            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+            zones.day(employee.id, plan, date).1
         };
         // A night shift may reach past the window of the day after it, so every day is asked.
         let days = read_from.iter_days().take_while(|date| *date <= to);
@@ -272,38 +272,6 @@ pub async fn punch_spans(
         }
     }
     Ok(spans)
-}
-
-/// The time zones of the work locations of some employees (T-0249 S2): the zone of a location that
-/// has its own; Saudi time for everybody else and for a zone the bundled database does not know.
-pub(crate) struct LocationZones {
-    zones: HashMap<Uuid, jiff::tz::TimeZone>,
-}
-
-impl LocationZones {
-    pub(crate) async fn read(
-        tx: &mut TenantTx,
-        employees: &[EmployeeFacts],
-    ) -> Result<Self, AppError> {
-        let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
-        let names = people::work_locations::time_zones(tx, &ids).await?;
-        let zones = names
-            .into_iter()
-            .filter_map(|(employee, name)| {
-                jiff::tz::TimeZone::get(&name)
-                    .ok()
-                    .map(|zone| (employee, zone))
-            })
-            .collect();
-        Ok(LocationZones { zones })
-    }
-
-    /// The UTC offset of the employee's day `date`.
-    pub(crate) fn offset(&self, employee: Uuid, date: NaiveDate) -> FixedOffset {
-        self.zones
-            .get(&employee)
-            .map_or_else(saudi, |zone| zone_offset(zone, date))
-    }
 }
 
 /// The local days `from..=to` as instants, the end exclusive.
@@ -396,7 +364,9 @@ struct OpenWeek {
 }
 
 /// The days `from..=to` of every employee (empty when `to < from`). Reads shifts, punches,
-/// corrections, and leave + holidays through the calendar port, in the caller's transaction.
+/// corrections, and leave + holidays through the calendar port, in the caller's transaction. The
+/// days of a person read in his own time zone stop at the last day that is over in it at the
+/// module's clock (q709-2); everybody else's go up to `to`, as asked.
 ///
 /// An hours-per-week pattern is judged in the range in which its week ENDS (T-0149 F4), so the days
 /// of the week before `from` are read too and left out of the result.
@@ -407,16 +377,19 @@ pub async fn compute(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
-    compute_days(module.calendar.as_ref(), tx, employees, from, to).await
+    let now = Some(module.now());
+    compute_days(module.calendar.as_ref(), tx, employees, (from, to), now).await
 }
 
-/// [`compute`] for callers that have the calendar only (the worker, and the leave module).
+/// [`compute`] for callers that have the calendar only (the worker, and the leave module). With
+/// `now`, the days of a person read in his own time zone stop at the last day that is over in it
+/// (`LocationZones::last_over`); without, every day up to `to` is judged (closed months).
 pub(crate) async fn compute_days(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
     employees: &[EmployeeFacts],
-    from: NaiveDate,
-    to: NaiveDate,
+    (from, to): (NaiveDate, NaiveDate),
+    now: Option<DateTime<Utc>>,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let mut out = HashMap::new();
     if to < from || employees.is_empty() {
@@ -453,16 +426,16 @@ pub(crate) async fn compute_days(
         // week that began before the range is not judged (it never was).
         let first_week_ends = read_from + Duration::days(6);
         let mut first_week_whole = true;
+        let last_day = now
+            .and_then(|now| zones.last_over(employee.id, now))
+            .map_or(to, |over| over.min(to));
         let mut date = read_from;
-        while date <= to {
+        while date <= last_day {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
-            let offset = zones.offset(employee.id, date);
             let resolved = book.resolve(employee.id, chain, date, false);
-            let plan = book
-                .plan(&resolved, date, book.ramadan(employee.id, date))
-                .map(|plan| plan.at_offset(offset));
-            let (w0, w1) = day_window_at(plan.as_ref(), date, offset);
+            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+            let (plan, (w0, w1)) = zones.day(employee.id, plan, date);
             let first = own.partition_point(|p| p.at < w0);
             let last = own.partition_point(|p| p.at < w1);
             let leave = leaves
@@ -549,7 +522,7 @@ pub(crate) async fn compute_days(
         let before = usize::try_from((from - read_from).num_days()).unwrap_or(0);
         for week in weeks {
             let ends = week.start + Duration::days(6);
-            let judged = ends <= to
+            let judged = ends <= last_day
                 && !week.incomplete
                 && !part_weeks.contains(&week.start)
                 && (week.start >= from || first_week_whole);

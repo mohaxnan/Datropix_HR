@@ -63,7 +63,8 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "reports", description = "Reports for the people in your scope, each as JSON and as an Excel workbook (Arabic, right-to-left, audited export): headcount, attendance summary, leave balances and usage, payroll summary per run, expiring documents and contracts, end-of-service liability, outstanding loans, discipline summary. Never identity numbers or IBAN."),
         (name = "tasks", description = "Tasks (T-0148): manual and automatic follow-up tasks, record-proven close (Rule P), role pools, checklists, comments, timeline, repeating tasks, templates, rules and the tasks report."),
         (name = "files", description = "Uploaded files (T-0111): declare, send the bytes, safety check, open through a short link. The module that owns the record decides who may attach, open and remove."),
-        (name = "privacy", description = "Privacy (PDPL, T-0242): legal holds that keep an employee's personal data from the retention job while a case is open.")
+        (name = "privacy", description = "Privacy (PDPL, T-0242): legal holds that keep an employee's personal data from the retention job while a case is open."),
+        (name = "prehire", description = "A new hire fills his own file before day one (T-0264): his pre-hire space only, the privacy notice, save and send. Nothing reaches the employee file until HR reviews it.")
     ),
     modifiers(&SecuritySchemes)
 )]
