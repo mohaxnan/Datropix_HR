@@ -15,7 +15,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
-  #720 and 0091 = #723: gapless test red until both merge; stripped hash `7f0fadbaac5f5eb6...`; claude-db sign-off + claude-security
+  #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
   review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
   `git diff M..B -- . ':!ai-workspace' | git apply --3way` (conflicts only in counts, AREA.md, openapi.yaml), then renumbered.
   `alerts::email` = settings / preferences / address (E9, + 6to4) / render (S0 templates) / smtp (lettre steps, `MailTransport`) /

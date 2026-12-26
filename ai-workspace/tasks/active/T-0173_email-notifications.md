@@ -286,8 +286,30 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - S0 (claude-ux, 2026-12-21): templates rendered with the minijinja 3.1.0 Python binding (same engine), 894 renders
   (every kind × ar/en × one / several / several kinds / daily / weekly / test × INSTANT / OFF × counts 1–102), 0 errors;
   Arabic plural categories checked 1–111. Output: `specs/ux/17-email-notifications.md`, `specs/ux/email-templates/`.
-- Test command + result:
-- Screenshots / logs:
+- S1 (claude-backend, 2026-12-26, PR #727, branch `task/T-0173-s1-mail-settings`, migration `0092_email_settings.sql`,
+  SQL sha256 with comments + blank lines stripped `2b4276299123164d4b0ca65009eaa15a514686f6d851ec8bbd11247c2b886c38`):
+  - Test command + result: CI only (no local cargo, machine limits). `alerts` unit tests (E1 render matrix > 1 000
+    renders, E9 address table incl. 169.254.169.254 / 10.x / ::1 / mapped / NAT64 / 6to4 and names resolving to
+    loopback, result codes + retry rule, password never in Debug), `alerts/tests/email_db.rs` (door: other company,
+    pre-hire, suspended, disabled user → NULL, app_user → 42501; GET body + audit rows never hold the marker password;
+    field codes; FORBIDDEN_ADDRESS; preferences + MANDATORY_KIND; test mail via worker + recording fake → OK /
+    AUTH_FAILED / 429), permission matrix rows, isolation registry + FK probe, db TENANT_TABLES 135, restore-drill seed.
+    CI state at hand-in: see the PR (the db gapless test is red until 0091 / #723 merges, expected).
+  - Contract lint 0 problems; client regenerated (openapi-typescript 7.13.0, generator logic of contracts/tools).
+  - Libraries: `lettre` 0.11.26 (MIT; features builder, smtp-transport, tokio1-rustls, ring, webpki-roots),
+    `minijinja` 3.1.0 (Apache-2.0; builtins, macros, multi_template).
+  - Not verified: the demo acceptance (needs the devops issue 2026-12-26_t0173-demo-mail-plaintext); a log-capture test
+    for the marker password (no log field ever carries it).
+- S1 deviations from the card text, on purpose: (1) both tables carry `id uuid PRIMARY KEY` + `UNIQUE (tenant_id, id)`
+  (catalog rule), the natural key is a named UNIQUE; (2) `email_transports` also has `password_set` and the test
+  counter window (`test_window_start`, `test_count`); (3) validation answers 400 VALIDATION_FAILED with field codes,
+  not 422; (4) no `MAIL_PLATFORM_*` env: PLATFORM is always NOT_AVAILABLE; (5) the `alerts.email.*` keys live in the
+  hidden COMPANY group of `tenancy::settings`, written only through `alerts.email.manage`, audited per key; (6) the door
+  also returns NULL for a pre-hire membership (0090); (7) the Mailpit port is NOT published by this PR (the demo
+  static test pins 4 ports): devops issue; (8) lock extensions: `bins/api/src/{config.rs,routes.rs,openapi.rs}`,
+  `bins/worker/Cargo.toml`, `crates/db/tests/common/mod.rs`, `crates/db/SYSTEM_FUNCTIONS.md`, `migrations/AREA.md`,
+  `tests/isolation/src/registry.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`.
+- Screenshots / logs: none (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -298,3 +320,5 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - 2026-12-21 claude-ux: S0 done — mail texts ar/en as minijinja templates (`specs/ux/email-templates/`, copied unchanged
   by claude-backend into `alerts`), screen copy for S4/S5, `EMAIL_DELIVERY_FAILING`, every refusal incl. E9 (`specs/ux/17-email-notifications.md`).
   Proposed `last_result` codes (A1) and an `_AUTH` variant param (A2) for S2 to confirm. No Rust touched.
+- 2026-12-26 claude-backend: claimed S1 (orch brief, migration 0092). Ported the unpushed 2026-12-21 WIP branch
+  `task/T-0173-s1-email` (was 0077) onto main, fixed it against today's code, PR #727. D1 left open (not decided here).
