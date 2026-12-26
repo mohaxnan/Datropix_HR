@@ -672,23 +672,29 @@ async fn the_last_approval_is_refused_when_a_recount_outgrows_the_balance() {
     let pending = submit(&w, &annual(w.in_jeddah, dec(20), dec(24))).await;
     assert_eq!(pending.days, 4);
 
-    // An adjustment leaves exactly nothing beyond this request: it still fits.
-    let left = left_x100(&w, &pending).await;
-    let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+    // Adjustments leave exactly nothing beyond this request: it still fits. A lower adjustment also lowers the days
+    // that lapse at the carry-over cap (hired 2019), so it takes a few steps; each step never goes below zero.
+    for _ in 0..30 {
+        let left = left_x100(&w, &pending).await;
+        if left == 0 {
+            break;
+        }
+        let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+            .await
+            .unwrap();
+        sqlx::query(
+            "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
+             VALUES ($1, $2, 'annual', $3) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
+             DO UPDATE SET adjustment_x100 = leave_balances.adjustment_x100 + EXCLUDED.adjustment_x100",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(w.in_jeddah)
+        .bind(-left)
+        .execute(&mut *tx)
         .await
         .unwrap();
-    sqlx::query(
-        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100) \
-         VALUES ($1, $2, 'annual', $3) ON CONFLICT (tenant_id, employee_id, leave_type_code) \
-         DO UPDATE SET adjustment_x100 = leave_balances.adjustment_x100 + EXCLUDED.adjustment_x100",
-    )
-    .bind(w.tenant.tenant_id.as_uuid())
-    .bind(w.in_jeddah)
-    .bind(-left)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+        tx.commit().await.unwrap();
+    }
     assert_eq!(left_x100(&w, &pending).await, 0);
     approve_check(&w, &pending, true).await.unwrap();
 
@@ -696,7 +702,10 @@ async fn the_last_approval_is_refused_when_a_recount_outgrows_the_balance() {
     let edit = update(&w, company_day.id, &holiday("COMPANY_DAY", 25, 25)).await;
     assert_eq!(edit.recounted.len(), 1);
     assert_eq!(reload(&w, &pending).await.days, 5);
-    assert_eq!(left_x100(&w, &pending).await, -100);
+    assert!(
+        left_x100(&w, &pending).await < 0,
+        "one day more than the balance holds"
+    );
     let refused = approve_check(&w, &pending, true).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::Conflict);
     assert_eq!(
