@@ -29,7 +29,7 @@ use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
-use crate::common::{Check, conflict, db_text, query_failed, today, write_failed};
+use crate::common::{Check, conflict, db_text, field_error, query_failed, today, write_failed};
 use crate::contracts::{self, Contract, ContractInput, ContractType, Renewal};
 use crate::employees::{full_name, lock};
 use crate::employment_changes::refuse_own_record;
@@ -939,8 +939,10 @@ fn check_decision(
     let reason = check.text("reason", &input.reason, MAX_TEXT);
     let decision = input.decision;
     if !decision.fits(input.subject) {
-        check.fail("decision", "NOT_FOR_SUBJECT");
-        check.finish()?;
+        return Err(AppError::validation(vec![field_error(
+            "decision",
+            "NOT_FOR_SUBJECT",
+        )]));
     }
     if !candidate.offered(due, today).contains(&decision) {
         // R-PR-10: after the end, the probation is over; R-PR-08: no further period is named.
@@ -1243,12 +1245,14 @@ async fn pauses_of(
 
 /// The end terms of a contract, its start and probation end, and whether a probation decision is
 /// recorded on it.
+type StoredTerms = (ContractEndTerms, NaiveDate, Option<NaiveDate>, bool);
+
 async fn load_terms(
     tx: &mut TenantTx,
     employee_id: Uuid,
     contract_id: Uuid,
     for_update: bool,
-) -> Result<Option<(ContractEndTerms, NaiveDate, Option<NaiveDate>, bool)>, AppError> {
+) -> Result<Option<StoredTerms>, AppError> {
     let sql = if for_update {
         "SELECT c.probation_periods, c.renewal_clause_months, c.start_date, c.probation_end_date, \
                 EXISTS (SELECT 1 FROM contract_reviews r WHERE r.tenant_id = c.tenant_id AND r.contract_id = c.id \
@@ -1269,7 +1273,7 @@ async fn load_terms(
     let Some(row) = row else {
         return Ok(None);
     };
-    let decode = || -> Result<_, sqlx::Error> {
+    let decode = || -> Result<StoredTerms, sqlx::Error> {
         Ok((
             ContractEndTerms {
                 probation_periods: row.try_get("probation_periods")?,

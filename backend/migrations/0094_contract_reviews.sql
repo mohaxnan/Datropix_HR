@@ -34,7 +34,8 @@ ALTER TABLE contracts
     ADD COLUMN first_term_start_date    date,
     ADD CONSTRAINT contracts_probation_periods_check CHECK (
         probation_periods IS NULL OR (
-            cardinality(probation_periods) BETWEEN 1 AND 3
+            cardinality(probation_periods) >= 1
+            AND cardinality(probation_periods) <= 3
             AND array_position(probation_periods, NULL) IS NULL
             AND 1 <= ALL (probation_periods)
             AND coalesce(probation_periods[1], 0) + coalesce(probation_periods[2], 0)

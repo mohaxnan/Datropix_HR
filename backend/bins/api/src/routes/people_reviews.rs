@@ -108,9 +108,9 @@ pub async fn decide_contract_review(
     ApiJson(input): ApiJson<ContractDecisionInput>,
 ) -> Result<(StatusCode, ApiJson<ContractDecision>), ApiError> {
     let caller = caller(&state, principal);
-    let people = ctx(&state, &caller);
+    let hr = ctx(&state, &caller);
     let calendar = leave::probation::LeaveProbationDays;
-    let plan = people::contract_reviews::plan_end(&people, &calendar, &input).await?;
+    let plan = people::contract_reviews::plan_end(&hr, &calendar, &input).await?;
     let exit_case_id = match plan {
         Some(plan) => {
             let (legal_reason, initiated_by) = match plan.kind {
@@ -151,7 +151,7 @@ pub async fn decide_contract_review(
         None => None,
     };
     let decision =
-        people::contract_reviews::decide(&people, &calendar, &meta, &input, exit_case_id).await?;
+        people::contract_reviews::decide(&hr, &calendar, &meta, &input, exit_case_id).await?;
     Ok((StatusCode::CREATED, ApiJson(decision)))
 }
 
