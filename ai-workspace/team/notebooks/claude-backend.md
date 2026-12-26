@@ -1201,6 +1201,8 @@
   notices fall into the next period. Rows whose `created_at` is DB-set cannot be faked in tests: backdate the INPUT
   rows (notifications) through `db::testing::owner_tenant_tx` and keep the run's `now` real; for the next period pass
   `now + 1 day`. Changing a schema doc comment changes the contract: leave it and note it when the yaml is not locked.
+  State at shutdown: #766 APPROVED, CI green at b948215a, waits for orch merge. q752-1 lesson: a capped "read new rows"
+  query must filter out in SQL the rows it will skip, else skipped rows fill the cap forever.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
