@@ -260,8 +260,8 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
       'gender',
       'max_days_per_year',
     ];
-    const windowFields = serverFieldErrors(details, ['request_max_past_days', 'request_max_future_days'] as const);
     const details = outcome.failure.details.filter((detail) => detail.code !== 'BELOW_STATUTORY_MINIMUM');
+    const windowFields = serverFieldErrors(details, ['request_max_past_days', 'request_max_future_days'] as const);
     const server = serverFieldErrors(details, fields);
     const pay = serverFieldErrors(details, ['pay_bp'] as const);
     const paper = serverFieldErrors(details, ['paper_after_days'] as const);
