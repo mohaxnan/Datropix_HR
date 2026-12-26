@@ -346,7 +346,16 @@
       "pattern": "Pattern",
       "all": "All",
       "search": "Search for an employee",
-      "label": "Roster filters"
+      "label": "Roster filters",
+      "location": "Work location",
+      "closedPlace": "{{name}} (archived)",
+      "unassigned": "Only people without a schedule",
+      "unassignedHint": "No pattern on at least one day of the period.",
+      "group": "Group by",
+      "groupNone": "No grouping",
+      "groupOrgUnit": "Unit",
+      "groupWorkLocation": "Work location",
+      "clear": "Clear filters"
     },
     "show_draft": "Show draft",
     "legend": {
@@ -436,7 +445,24 @@
     },
     "loadMore": "Show more employees",
     "loadingMore": "Loading…",
-    "printTitle": "Roster — {{range}}"
+    "printTitle": "Roster — {{range}}",
+    "group": {
+      "header": "{{name}} · {{employees}}",
+      "noOrgUnit": "No unit",
+      "noWorkLocation": "No work location",
+      "unknown": "Unknown group"
+    },
+    "counts": {
+      "label": "Employees per day",
+      "row": "Daily count",
+      "day": "Employees on {{date}}",
+      "planned": "Working: {{n}}",
+      "off": "Off: {{n}}",
+      "on_leave": "On leave: {{n}}",
+      "unassigned": "No schedule: {{n}}",
+      "note": "Counts come from the published roster (drafts not included) and cover every employee of the filter, not only the page shown."
+    },
+    "discardScopeNote": "The work location and \"only people without a schedule\" filters do not narrow this: every draft of the period in the chosen entity, unit and pattern is deleted, including drafts not shown now."
   },
   "assign": {
     "title": "Set schedule",
@@ -532,7 +558,45 @@
     "done_other": "{{count}} changes published.",
     "notified_one": "{{count}} employee notified.",
     "notified_other": "{{count}} employees notified.",
-    "unpublish": "Return to draft"
+    "unpublish": "Return to draft",
+    "blocking_one": "{{count}} case over a legal limit blocks publishing",
+    "blocking_other": "{{count}} cases over a legal limit block publishing",
+    "blockingNote": "A roster over a legal limit is not published unless the company holds an approved legal exception that covers it: confirm it and write its reason below. Or change the draft until nothing is over the limit.",
+    "conflictWarnings_one": "{{count}} warning across days",
+    "conflictWarnings_other": "{{count}} warnings across days",
+    "conflict": {
+      "blocks": "Blocks publishing",
+      "warns": "Warning",
+      "line": "{{name}} — {{date}}: {{reason}}",
+      "weekLine": "{{name}} — week starting {{date}}: {{reason}}",
+      "article": "{{reason}} (Art. {{article}})",
+      "WEEKLY_HOURS_OVER_LEGAL": "The week has {{minutes}} of work; the legal limit is {{limit}}",
+      "WEEKLY_HOURS_OVER_LEGAL_plain": "The week is over the legal working hours",
+      "SHORT_DAILY_REST": "Only {{minutes}} of rest between two shifts, under {{limit}}",
+      "SHORT_DAILY_REST_plain": "Short rest between two shifts",
+      "OVERLAPPING_SHIFTS": "Two shifts overlap by {{minutes}}",
+      "OVERLAPPING_SHIFTS_plain": "Two shifts overlap",
+      "SHIFT_ON_LEAVE": "A shift on an approved leave day",
+      "SHIFT_ON_LEAVE_plain": "A shift on an approved leave day"
+    },
+    "exception": {
+      "legend": "Approved exception",
+      "accept": "I confirm the company holds an approved legal exception that covers the cases listed above",
+      "acceptHint": "The exception, its reason and the cases over the limit are recorded in the audit log under your name.",
+      "reason": "Reason for the exception",
+      "reasonHint": "Name the legal case that allows it and the approval number if there is one; no personal data.",
+      "count": "{{n}} of 300 characters",
+      "REQUIRED": "Write the reason for the exception.",
+      "TOO_LONG": "The reason is longer than 300 characters.",
+      "ONLY_WITH_ACCEPT": "The reason is sent only when the exception is confirmed.",
+      "needed": "Publishing waits until you confirm the exception and write its reason, or change the draft.",
+      "do": "Publish and record the exception"
+    },
+    "refused": {
+      "title": "Nothing was published: the draft changed after the review opened and is now over a legal limit. Check the updated list, then confirm the exception or change the draft.",
+      "line": "{{name}} — {{date}}: {{reason}}"
+    },
+    "scopeNote": "Note: publishing covers every draft of the period in the chosen entity, unit and pattern, including people outside the chosen work location or outside \"only people without a schedule\". Check the list of changes before publishing."
   },
   "special": {
     "title": "Special cases",
