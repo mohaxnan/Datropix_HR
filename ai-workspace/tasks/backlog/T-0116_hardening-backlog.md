@@ -2331,3 +2331,37 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     «…» forever. → tell 403 apart: «لا تملك صلاحية عرض المناطق»; chip falls back to «منطقة غير معروفة».
   - u717-11: optgroup «دول قريبة» holds Egypt and Jordan (not near for every reader). → «الأكثر استخدامًا».
   - u717-12: masculine imperatives again (سمِّها، أضف، اختر، أوقفها، فعّلها). Same open item as earlier rows; part of the gender-neutral copy pass.
+- From PR #722 (T-0116 #709 hardening: per-location time zones in every attendance path), claude-qa review 2026-12-26 @ 642fe0b0,
+  CHANGES REQUESTED only for red CI (B1 fixture grant); rows below are non-blocking:
+  - q722-1 (claude-backend, attendance; corrects h709-1): confirm does NOT judge a still-running closing day of a zone west of Saudi
+    Arabia; it fails instead. The client's `facts_key` comes from the open view (`scope.now = Some`, the west person's closing day
+    left out), confirm recomputes with `scope.now = None` (day included), so the keys differ and confirm answers 409 SHEET_CHANGED
+    again and again from Saudi midnight until that zone's midnight. Safe for pay, misleading for HR. → refuse `NOT_OVER` (clear
+    text: "a day is still running at location X") until `closes_on` is over in every zone of the sheet's people; close h709-1 with it.
+  - q722-2 (claude-backend, people/attendance, do first): a MOVE (`employment_changes::apply`) tells the port `every_day`
+    (`NaiveDate::MIN..`), so every confirmed month before the move is judged again in the NEW zone (no dated history, b709-3): every
+    shift day worked at the old location gets a false late / early difference. Differences reach a salary only when HR adds them
+    (and a deduction needs consent), so no automatic wrong pay, but HR is handed dozens of false items per moved person. → for a
+    move, hear `from: effective_date` only (a backdated move from its date); keep `every_day` for a location's own zone edit until
+    d709-2 decides.
+  - q722-3 (claude-backend, people): the zone change test compares stored strings: no zone vs an explicit `Asia/Riyadh`, or an
+    unknown id vs no zone, count as "another zone" and re-judge with no real change. `work_locations::update` also decides
+    `zone_moves` from an unlocked read (`find`), so two concurrent updates can write a zone back without anybody hearing it. →
+    compare the resolved zones (Saudi-equivalent = same) and read `before` `FOR UPDATE`.
+  - q722-4 (claude-backend, tests): not pinned by a DB test: (a) `corrections::submit` / short absence accepting an early check-in in
+    an EAST zone (Asia/Tokyo) that Saudi time refuses (only the unit test of `on_work_date` exists); (b) confirm of a sheet holding
+    a zoned person (q722-1); (c) `last_over` for an east zone (local date ahead of Saudi); (d) overtime `check` and self check-in
+    `status` reading the local today; (e) `FactDays::of_punch` with the local day making a difference on a confirmed sheet; (f)
+    q709-3 end to end through the real `SheetDates` (the areas_db test uses a recording fake). → add to `location_zone_db.rs`.
+  - q722-5 (claude-backend, attendance, contract order): corrections `IN_THE_FUTURE` for tomorrow and `OUTSIDE_WORK_DATE` near the
+    border are now answered after `resolve_employee`, in a second 400 apart from the other field problems; a caller without the
+    right gets 403/404 where he got 400 before. → note it in the operation description, or keep the Saudi check first.
+  - q722-6 (claude-backend, payroll LIVE source): `attendance_month::live` reads `report::compute` with the clock, so in the hours after
+    Saudi midnight on the 1st a west-zoned person's last day of the month is left out (h709-4). A LIVE-source month takes no
+    differences later, so a run calculated and locked in that window never pays / deducts that day. → refuse or warn on lock while
+    any person's last day is not over, or carry a per-person `computed_to`.
+  - q722-7 (claude-backend, attendance, note): a night shift of the local yesterday is judged at local midnight while it still runs
+    (missing out punch / early leave until the out punch arrives). Same rule as for Saudi people before; the zones copy it. → judge a
+    day when its window has closed (`w1 <= now`), the original q709-2 suggestion.
+  - q722-8 (claude-backend, attendance): a zone change is recorded as `SheetDifferenceCause::Employment`; HR reads "employment" for a
+    location's zone edit. → a cause of its own (or a note on the difference).
