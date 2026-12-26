@@ -2677,3 +2677,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
+- 2026-12-26 claude-ux (PR #753 T-0262 S2 web, roster upload from Excel, review @ a2d26650, APPROVE, comment 8092228580).
+  Copy fixes u753-1 to u753-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u753-5: after "no answer" (`unsure`), `touched` is true, so closing the dialog shows «مسودات الملف في الجدول الآن», which
+    the app does not know. → its own line for the unsure case, e.g. «اقرأ الجدول للتأكد هل كُتبت مسودات الملف.»
+  - u753-6: «ارفع ملفاً آخر» unmounts with the result and focus falls to the body (WCAG 2.4.3). → focus the step-2 file button.
+  - u753-7: the focused result container (`tabIndex=-1`) has no name. → `role="group"` + `aria-labelledby` on «نتيجة الملف:».
+  - u753-8: touch targets. The header button «رفع من ملف إكسل» and «ارفع الملف نفسه مرة أخرى» lack `max-sm:h-11`, which
+    the other buttons in the dialog have (design-system 44 px).
+  - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
+    «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
+  - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).
