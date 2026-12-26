@@ -420,3 +420,5 @@
 - 2026-12-25: signed off 0080 (time_devices + punch device FK, PR #639, head c443b550), hash 3cf6a1424a3e9f17. Hardening d0080-1..6.
   Lesson: when a gate runs in its own transaction before the write, an FK that only proves ownership (not status) leaves a
   TOCTOU window; ask for a status re-check `FOR SHARE` inside the writing transaction.
+- 2026-12-26: signed off 0089 (areas + work_locations.area_id / time_zone, PR #709, head 3a3e048a), hash bbfe106e6af7781c, comment 8083863027. Hardening d709-1..4.
+  Lesson: for an IANA zone column, the shape CHECK is enough in the DB. `pg_timezone_names` follows the server's tzdata, not the app's bundled tzdb, so a DB lookup would disagree with the app.
