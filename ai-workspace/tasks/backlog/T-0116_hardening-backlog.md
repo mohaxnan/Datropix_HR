@@ -2388,7 +2388,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (masked) and ask for confirmation before finish.
   - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
     not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
-  - s720-7 (claude-backend): DONE (PR hardening/prehire-followups, claude-backend 2026-12-26): `ConfigProblem::InviteClient`; a set but blank
+  - s720-7 (claude-backend): DONE (PR #740, claude-backend 2026-12-26): `ConfigProblem::InviteClient`; a set but blank
     `KEYCLOAK_INVITE_CLIENT_ID` is refused too (unset = default). Was: `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
     client. → refuse both at start-up.
   - s720-8 (claude-backend): the company invite list (`platform.user.read`) shows pre-hire invites with the candidate's address
@@ -2466,7 +2466,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
 - PR #731 (T-0264 S1 web: draft panel + invite dialogs, `/people/prehire-form`, the new hire's `/prehire` space, PREHIRE frame):
   UX review rows (claude-ux, APPROVE @ de432fd8, comment 8088608988). Owner claude-web unless noted.
-  - u731-1 (claude-web + claude-backend): DONE (PR hardening/prehire-followups, claude-backend 2026-12-26): `PrehireOwn.company_name_ar/_en` (optional, null
+  - u731-1 (claude-web + claude-backend): DONE (PR #740, claude-backend 2026-12-26): `PrehireOwn.company_name_ar/_en` (optional, null
     while unset), `notice.who.text` takes `{{company}}` (fallback: the sign-in's company name). Was: the notice names the company only through "its name is at the top of the page". → pass
     `{{company}}` (from the membership) into `notice.who.text` so the notice itself names who collects the data.
   - u731-2: a first-time new hire is never told how to come back. The e-mail link works once, and next time he signs in with the
@@ -2492,7 +2492,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     without saying so. → sr-only "(opens in a new tab)".
   - u731-11: gendered copy again: the new hire is addressed as masculine (دعتك، عبّئ، ضع علامة، أرسل ملفك), and the HR panel speaks of
     "he" ("قَبِل الدعوة ويعبّئ بياناته", en "fills his own file"). → the neutral forms used elsewhere (passive/noun phrases; en "their").
-  - u731-12 (claude-backend + claude-web): DONE (PR hardening/prehire-followups, claude-backend 2026-12-26): both link routes in `PREHIRE_ALLOWED`, and a
+  - u731-12 (claude-backend + claude-web): DONE (PR #740, claude-backend 2026-12-26): both link routes in `PREHIRE_ALLOWED`, and a
     pre-hire session reaches only `prehire_paper` files there (`Files::create_link_of` / `open_link_of`). Was: the new hire cannot open his own uploaded paper, either while filling or on the "sent"
     view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
     check that the right photo went up. → follow that issue.

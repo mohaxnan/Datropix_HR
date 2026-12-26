@@ -14,7 +14,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-26 IN PR hardening/prehire-followups (agent worktree, NO migration): pre-hire link routes (POST links + GET
+- 2026-12-26 IN PR #740 hardening/prehire-followups (agent worktree, NO migration): pre-hire link routes (POST links + GET
   links/{token}) in `PREHIRE_ALLOWED`, guarded in the handlers (`routes::files::only_kind` -> `Files::create_link_of` /
   `open_link_of`, any non-`prehire_paper` file 404 before its owner is asked); `PrehireOwn.company_name_ar/_en` (optional,
   people -> tenancy dep, Cargo.lock hand edit); `ConfigProblem::InviteClient` (blank or = login client; a set but blank

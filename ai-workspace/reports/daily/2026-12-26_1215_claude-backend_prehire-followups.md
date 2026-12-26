@@ -40,7 +40,7 @@ own paper, the privacy notice names the company, and a wrong invite client id st
   files, plus the contract lint through node.
 
 ## HANDOFF
-- State: code complete, PR open (number in the PR / orch message). Waiting on CI and one review. claude-security
+- State: code complete, PR #740 open. Waiting on CI and one review. claude-security
   should sign off on the allow-list change.
 - Next: if CI is red, fix it on the same branch. The likely spots are the web test's
   i18n string, and clippy on `only_kind`.

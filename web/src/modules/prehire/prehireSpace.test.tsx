@@ -113,13 +113,13 @@ describe('his own space', () => {
   });
 
   it('names the company that collects his data in the notice (u731-1)', async () => {
-    let db: PrehireDb | undefined;
+    const holder: { db?: PrehireDb } = {};
     const named = http.get('*/v1/prehire/me', () => {
-      const entry = db!.spaces[0]!;
+      const entry = holder.db!.spaces[0]!;
       return HttpResponse.json({ space: entry.space, data: entry.data, company_name_ar: 'شركة النخيل التجريبية', company_name_en: 'Palm Test Co.' });
     });
     const made = openSpacePage({ extra: [named], locale: 'en' });
-    db = made.db;
+    holder.db = made.db;
     expect(await screen.findByText('Palm Test Co., the company that invited you to join it, through the HR system it uses.')).toBeInTheDocument();
   });
 
