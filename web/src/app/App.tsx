@@ -79,6 +79,9 @@ const AreasPage = lazy(() => import('@/modules/people/catalogues/AreasPage').the
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
 );
+const ContractReviewsPage = lazy(() =>
+  import('@/modules/people/reviews/ContractReviewsPage').then((module) => ({ default: module.ContractReviewsPage })),
+);
 const JisrImportPage = lazy(() =>
   import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
 );
@@ -305,6 +308,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   [PREHIRE_PATHS.form]: PrehireFormPage,
   '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
+  '/people/contract-reviews': ContractReviewsPage,
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,

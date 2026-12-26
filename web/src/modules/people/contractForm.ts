@@ -146,7 +146,9 @@ export function contractServerErrors(details: ReadonlyArray<{ field: string; cod
           ? 'people:contractForm.error.beforeStart'
           : code === 'TOO_LONG'
             ? 'people:contractForm.error.probationTooLong'
-            : 'people:form.error.invalid';
+            : code === 'NON_SAUDI_FIXED_ONLY'
+              ? 'people:contractForm.error.nonSaudiFixed'
+              : 'people:form.error.invalid';
   }
   return errors;
 }

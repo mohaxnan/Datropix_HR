@@ -541,13 +541,15 @@
     },
     "hint": {
       "hours": "1 to 72 hours.",
-      "probation": "At most 180 days after the start date."
+      "probation": "At most 180 days after the start date.",
+      "nonSaudi": "A non-Saudi's contract is always fixed term (Art. 37)."
     },
     "error": {
       "beforeStart": "This date is before the start date.",
       "probationTooLong": "Probation can last at most 180 days.",
       "hours": "Enter a number from 1 to 72.",
-      "money": "Enter an amount, e.g. 8000 or 8000.50."
+      "money": "Enter an amount, e.g. 8000 or 8000.50.",
+      "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term."
     }
   },
   "orgForm": {
@@ -2159,6 +2161,206 @@
       "emergency_contacts": "Emergency contacts",
       "dependants": "Family members",
       "qualifications": "Qualifications"
+    }
+  },
+  "review": {
+    "title": "Contract and probation decisions",
+    "subtitle": "Probation that ends in the next {{probation}} days and fixed-term contracts that end in the next {{contract}} days. A date that passed stays on top until somebody decides.",
+    "subtitleWithin": "Probation and fixed-term contracts that end in the next {{days}} days. A date that passed stays on top until somebody decides.",
+    "nothingAlone": "The system decides nothing and renews nothing by itself: each date waits for a person who records the decision and its reason.",
+    "window": {
+      "label": "Dates up to",
+      "default": "Usual ({{probation}} days probation, {{contract}} days contract)",
+      "days_one": "{{count}} day ahead",
+      "days_other": "{{count}} days ahead"
+    },
+    "filter": {
+      "label": "Show",
+      "ALL": "Everything ({{count}})",
+      "LATE": "Passed without a decision ({{count}})",
+      "PROBATION_END": "End of probation ({{count}})",
+      "CONTRACT_END": "End of contract ({{count}})",
+      "none": "Nothing of this kind is waiting for a decision."
+    },
+    "emptyTitle": "No decision is due",
+    "empty": "No probation and no fixed-term contract ends in this window, and no date passed without a decision.",
+    "listLabel": "Decisions due",
+    "subject": {
+      "PROBATION_END": "End of probation",
+      "probationPeriod": "End of probation, period {{n}}",
+      "CONTRACT_END": "End of contract",
+      "contractRenewal": "End of contract, renewal {{n}}"
+    },
+    "saudi": "Saudi",
+    "nonSaudi": "Non-Saudi",
+    "dueProbation": "Last day of probation",
+    "dueContract": "Last day of the contract",
+    "opinion": {
+      "label": "Opinion before the decision",
+      "recordedAt": "Recorded {{at}}",
+      "none": "None recorded",
+      "record": "Record an opinion",
+      "change": "Change the opinion",
+      "recordFor": "Record an opinion on {{name}}",
+      "saved": "The opinion is saved. It decides nothing; the decision is recorded separately.",
+      "titleFor": "Opinion on {{name}}",
+      "description": "{{what}}: {{date}}. Who is asked is up to your company, for example the person's manager. The opinion is kept with this date, replaces an earlier one, and decides nothing.",
+      "submit": "Save the opinion",
+      "choice": "The opinion",
+      "note": "Note",
+      "noteHint": "Optional, up to {{max}} characters."
+    },
+    "mayBecomeOpenEnded": "May become open-ended: three renewals in a row or four years are reached. If work goes on after this term, the contract becomes open-ended (Labor Law Art. 55).",
+    "effect": {
+      "PROBATION_OVER": "Probation ended on {{date}}. By law the person is no longer in probation: ending the contract now follows the usual rules, with notice, compensation and end-of-service award (Arts. 53, 54, 80). Only a confirmation can be recorded.",
+      "OPEN_ENDED_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract is now open-ended (Labor Law Art. 55).",
+      "RENEWED_BY_CLAUSE_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract renewed itself for the period of its renewal clause (Labor Law Art. 55).",
+      "RENEWED_SAME_PERIOD_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract counts as renewed; a non-Saudi's contract never becomes open-ended (Arts. 37, 55). The law does not say for how long; the system reads it as the same period.",
+      "nothingRecorded": "The system recorded nothing; a person decides."
+    },
+    "ownRow": "This is your own contract. A colleague records the opinion and the decision.",
+    "decide": "Decide",
+    "decideFor": "Decide on {{name}}",
+    "endingNeedsExitRight": "Ending the contract or not renewing it opens an exit case, and your role cannot open one. Ask a colleague who handles exits.",
+    "due": {
+      "today": "Today",
+      "in_one": "In {{count}} day",
+      "in_other": "In {{count}} days",
+      "late_one": "Passed {{count}} day ago",
+      "late_other": "Passed {{count}} days ago"
+    },
+    "moved": {
+      "summary_one": "Moved {{count}} day later (it was {{date}})",
+      "summary_other": "Moved {{count}} days later (it was {{date}})"
+    },
+    "pause": {
+      "EID_AL_FITR": "Eid al-Fitr",
+      "EID_AL_ADHA": "Eid al-Adha",
+      "NATIONAL_DAY": "National Day",
+      "FOUNDING_DAY": "Founding Day",
+      "SICK_LEAVE": "Sick leave"
+    },
+    "decision": {
+      "CONFIRM": "Confirm after probation",
+      "EXTEND": "Extend into the next period",
+      "END": "End the contract in probation",
+      "RENEW": "Renew the contract",
+      "NOT_RENEW": "Do not renew"
+    },
+    "short": {
+      "CONFIRM": "Probation ends; the contract goes on as it is.",
+      "EXTEND": "Only into the next period the contract named at signing.",
+      "END": "No notice, no compensation, no end-of-service award.",
+      "RENEW": "A next contract from the day after the end, no new probation.",
+      "NOT_RENEW": "The contract ends on its end date."
+    },
+    "done": {
+      "CONFIRM": "Recorded: {{name}} is confirmed. Probation ended on {{date}}.",
+      "EXTEND": "Recorded: the probation of {{name}} now ends on {{date}}. The contract shows this date.",
+      "END": "Recorded: the contract of {{name}} ends in probation. Last working day: {{date}}.",
+      "RENEW": "Recorded: the next contract of {{name}} runs from {{start}} to {{end}}.",
+      "RENEW_OPEN": "Recorded: the next contract of {{name}} is open-ended from {{start}}.",
+      "NOT_RENEW": "Recorded: the contract of {{name}} is not renewed. Last working day: {{date}}.",
+      "exitCase": "An exit case was opened for it, as a draft. Nothing is sent to anybody.",
+      "platform": "Documenting the renewal on the ministry's platform is still done there.",
+      "openFile": "Open the contracts of {{name}}",
+      "paper": "Do you have the paper of this decision? Attach it now, or later under \"History\"."
+    },
+    "dialog": {
+      "title": "Decision",
+      "titleFor": "Decision on {{name}}",
+      "facts": "{{what}}: {{date}}.",
+      "submit": "Record the decision",
+      "reread": "Show the list as it is now",
+      "decision": "The decision",
+      "lastDay": "Last working day",
+      "lastDayHint": "Empty: {{date}}. Not before today.",
+      "reason": "Reason",
+      "reasonHint": "Kept with the decision, up to {{max}} characters."
+    },
+    "meaning": {
+      "title": "What this records",
+      "CONFIRM": "Probation ends on {{date}} and the contract goes on as it is. Nothing else changes.",
+      "CONFIRM_late": "Probation already ended on {{date}}; this records that it is over. Nothing else changes.",
+      "EXTEND": "Probation goes on into the next period the contract named at signing ({{days}} days). It then ends on {{date}} at the earliest: Eid al-Fitr, Eid al-Adha, National Day, Founding Day and sick leave inside it move the date later. The contract's probation end changes to the new date.",
+      "EXTEND_unknown": "Probation goes on into the next period the contract named at signing. The new end is shown once it is recorded; the contract's probation end changes to it.",
+      "EXTEND_rule": "All periods together stay within 180 days, and only periods written in the contract at signing count (Art. 53).",
+      "END": "The contract ends during probation: no notice period, no compensation and no end-of-service award, for either side (Arts. 53, 54). Wages for the days worked and leave still due are paid within one week (Art. 88).",
+      "END_platform": "Ending in probation is done through the ministry's platform. The system does not do it and does not tell the employee.",
+      "RENEW": "A next contract is made from {{date}}, the day after this one ends, with the terms below. Service keeps counting from the first contract (Art. 56). There is no new probation (Art. 54).",
+      "RENEW_platform": "The renewal is documented on the ministry's platform there; the system does not do it.",
+      "RENEW_noContract": "The current contract could not be read: empty terms stay as they are now.",
+      "NOT_RENEW": "The contract ends on its end date, {{date}}, and is not renewed (Art. 74).",
+      "NOT_RENEW_clause": "This contract has a renewal clause: the other side must be told through the platform at least the days the contract names before the end, or it renews itself. The system sends nothing.",
+      "NOT_RENEW_late": "The end date has passed. If the person went on working, the contract may already be renewed or open-ended (see above); ending it now may not be the end of a fixed term and may need notice and compensation. Check before you record it.",
+      "exitCase": "An exit case is opened as a draft with the last working day below."
+    },
+    "renewal": {
+      "legend": "The next contract, from {{date}}",
+      "sameAsNow": "An empty box keeps what the current contract says.",
+      "nonSaudi": "A non-Saudi's contract is always fixed term (Art. 37).",
+      "endByClause": "Empty: {{date}}, by the renewal clause ({{months}} months).",
+      "endSameLength": "Empty: {{date}}, the same length as the current contract.",
+      "endUnknown": "Empty: the same length as the current contract.",
+      "now": "Now: {{value}}"
+    },
+    "error": {
+      "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
+      "renewalBeforeStart": "The end is before the start of the next contract.",
+      "endNotAllowed": "An open-ended contract has no end date.",
+      "chooseDecision": "Choose a decision.",
+      "reasonRequired": "Write the reason.",
+      "reasonTooLong": "Up to {{max}} characters.",
+      "lastDayBeforeToday": "The last working day cannot be before today.",
+      "lastDayAfterProbation": "Ending in probation needs a last working day on or before the end of probation, {{date}}.",
+      "lastDayRefused": "This last working day was refused. Check the date.",
+      "ALREADY_DECIDED": "Somebody decided this date a moment ago.",
+      "NOT_DUE": "Nothing is waiting for a decision here any more: it was decided, or the contract changed.",
+      "PROBATION_OVER": "Probation ended on {{date}}. After that date only a confirmation can be recorded; ending the contract follows the usual rules (Arts. 53, 80).",
+      "NO_NEXT_PERIOD": "The contract names no further probation period, so it cannot be extended. Probation is at most 180 days, in periods written in the contract at signing (Art. 53).",
+      "NOT_FOR_SUBJECT": "This decision does not fit this date. The list may have changed.",
+      "OWN_RECORD": "This is your own contract. A colleague records it.",
+      "OPEN_CASE": "This person already has an open exit case. Finish or cancel it first, then record the decision.",
+      "NOT_FOUND": "This person or contract is not in the company's records any more.",
+      "chooseOpinion": "Choose the opinion.",
+      "noteTooLong": "Up to {{max}} characters."
+    },
+    "terms": {
+      "loading": "Reading the end terms…",
+      "retry": "Try again",
+      "title": "End terms of the contract",
+      "edit": "Change the end terms",
+      "periods": "Probation periods named at signing",
+      "periodsList": "{{list}} days, {{total}} in total",
+      "onePeriod": "One period, up to the probation end",
+      "clause": "Renewal clause",
+      "clauseMonths_one": "Renews itself for {{count}} month",
+      "clauseMonths_other": "Renews itself for {{count}} months",
+      "noClause": "None",
+      "saved": "The end terms are saved.",
+      "dialogTitle": "End terms of the contract",
+      "dialogDescription": "Write them as the signed contract says. They decide whether probation may be extended and how the contract renews.",
+      "periodsRule": "Consecutive periods, written in the contract at signing, at most {{max}} days together. Extending probation only moves into the next one.",
+      "first_one": "First period: {{count}} day, from the contract start to the probation end.",
+      "first_other": "First period: {{count}} days, from the contract start to the probation end.",
+      "next": "Period {{n}} (days)",
+      "nextHint": "Empty if the contract names none.",
+      "total_one": "Together: {{count}} day of at most {{max}}.",
+      "total_other": "Together: {{count}} days of at most {{max}}.",
+      "clearedOnChange": "Changing the contract's start or its probation end clears these periods; name them again after such a change.",
+      "renews": "The contract renews itself",
+      "months": "For how many months",
+      "monthsHint": "1 to {{max}} months.",
+      "clauseMeaning": "With a renewal clause, the contract renews for this period unless one side says otherwise in time. Three renewals or four years can make a Saudi's contract open-ended (Art. 55).",
+      "error": {
+        "NO_PROBATION": "The contract has no probation, so it names no periods.",
+        "NOT_POSITIVE": "Each period is a whole number of days, 1 or more.",
+        "COUNT": "At most three periods.",
+        "TOO_LONG": "All periods together are at most {{max}} days (Art. 53).",
+        "FIRST_PERIOD_MISMATCH": "The first period must end on the contract's probation end. Check the contract dates.",
+        "DECIDED": "A probation decision is recorded on this contract, so its periods no longer change.",
+        "months": "Enter 1 to {{max}} months."
+      }
     }
   }
 }
