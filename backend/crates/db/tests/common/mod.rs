@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 136] = [
+pub const TENANT_TABLES: [TenantTable; 139] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -222,6 +222,26 @@ pub const TENANT_TABLES: [TenantTable; 136] = [
         name: "employment_events",
         insert: "INSERT INTO employment_events (tenant_id, employee_id, event_type, effective_date) \
                  SELECT $1, id, 'HIRE', DATE '2026-01-01' FROM employees LIMIT 1",
+    },
+    // T-0173 S2 e-mail outbox: a mail, a mail with its notice (both made in the statement, one item per
+    // notice), and a refusal of an address hashed from the user id (one open row per address).
+    TenantTable {
+        name: "email_outbox",
+        insert: "INSERT INTO email_outbox (tenant_id, membership_id, purpose) VALUES ($1, $3, 'TEST')",
+    },
+    TenantTable {
+        name: "email_outbox_items",
+        insert: "WITH o AS (INSERT INTO email_outbox (tenant_id, membership_id, purpose) VALUES ($1, $3, 'NOTICE') \
+                          RETURNING tenant_id, id), \
+                      n AS (INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, \
+                              dedupe_key) VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), \
+                              'fixture:' || $2::text) RETURNING id) \
+                 INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) SELECT o.tenant_id, o.id, n.id FROM o, n",
+    },
+    TenantTable {
+        name: "email_suppressions",
+        insert: "INSERT INTO email_suppressions (tenant_id, membership_id, reason, address_sha256) \
+                 VALUES ($1, $3, 'PERMANENT_REFUSAL', sha256(convert_to($2::text, 'UTF8')))",
     },
     // T-0173 e-mail: one preference row per member and one sending server per company, so the
     // fixtures upsert (the seeded row exists and the fixture runs once per runtime role). With B's
@@ -1499,6 +1519,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0130: one notification for the owner.
         "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
          VALUES ($1, $3, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'seed')",
+        // T-0173 S2: one mail of that notice, its item, and one refused address of the owner.
+        "INSERT INTO email_outbox (tenant_id, membership_id, purpose, kind_counts) \
+         VALUES ($1, $3, 'NOTICE', '{\"LETTER_READY\": 1}')",
+        "INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) \
+         SELECT $1, o.id, n.id FROM email_outbox AS o, notifications AS n WHERE o.tenant_id = $1 AND n.tenant_id = $1",
+        "INSERT INTO email_suppressions (tenant_id, membership_id, reason, address_sha256) \
+         VALUES ($1, $3, 'PERMANENT_REFUSAL', sha256(convert_to('seed-' || $1::text, 'UTF8')))",
         // T-0148: a template, a rule, a series with its first task, the counter, and the task's
         // checklist item, comment and timeline event.
         "INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern) VALUES ($1, 'قالب', 'Seed', 'Seed')",

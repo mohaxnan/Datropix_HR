@@ -627,6 +627,8 @@ pub async fn update(
     ];
     tenancy::settings::write_own_endpoint_keys(&mut tx, &actor, meta, &changes).await?;
     let after = current(&mut tx).await?;
+    // S2: the per-minute collector runs while e-mail is on (switched on again = from now).
+    super::outbox::ensure_setup(&mut tx, before.enabled, after.enabled, Utc::now()).await?;
     if after.smtp != before.smtp || password_changed {
         audit::record(
             &mut tx,
@@ -714,7 +716,11 @@ async fn save_server(
         }
         (Some(_), None) => (had_password, false),
     };
-    if saved.is_some_and(|row| row.same_server(server)) && !password_changed {
+    // Saving the same server again also lifts a pause after a refused sign-in (E10: "until HR saves the
+    // settings again").
+    let paused =
+        saved.is_some_and(|row| row.transport_state == TransportState::AuthFailed.db_value());
+    if saved.is_some_and(|row| row.same_server(server)) && !password_changed && !paused {
         return Ok(false);
     }
     sqlx::query(

@@ -10702,6 +10702,177 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/log:
+    get:
+      tags: [ alerts ]
+      operationId: listEmailLog
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ QUEUED, SENDING, SENT, FAILED, OUTCOME_UNKNOWN, SKIPPED, SUPPRESSED ]
+        - name: purpose
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [ NOTICE, DIGEST, TEST ]
+        - name: from
+          in: query
+          description: Queued on or after this day (`YYYY-MM-DD`, Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Queued on or before this day (`YYYY-MM-DD`, Saudi time).
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: >-
+            The company's e-mails, newest first, with their delivery state as codes (never an address, a subject or the
+            mail server's reply text). Needs `alerts.email.manage`. 400 `from` AFTER_TO.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailLogPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/log/{outbox_id}/resend:
+    post:
+      tags: [ alerts ]
+      operationId: resendEmail
+      parameters:
+        - name: outbox_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "202":
+          description: >-
+            A new mail with the same content is queued (`resent_from` = this mail). Only a FAILED or OUTCOME_UNKNOWN
+            mail, not a test mail: else 409 `status` NOT_RESENDABLE; once per mail: 409 `status` ALREADY_RESENT. Needs
+            `alerts.email.manage`. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailResent"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/summary:
+    get:
+      tags: [ alerts ]
+      operationId: getEmailSummary
+      responses:
+        "200":
+          description: >-
+            How many members get e-mail and why some do not, and the mails of the last 24 hours. Needs
+            `alerts.email.manage`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/suppressions:
+    get:
+      tags: [ alerts ]
+      operationId: listEmailSuppressions
+      responses:
+        "200":
+          description: >-
+            Members the system does not mail (a permanent refusal of the address, or marked by HR), newest first. Needs
+            `alerts.email.manage`.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSuppressionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [ alerts ]
+      operationId: suppressEmailMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailSuppressionInput"
+      responses:
+        "200":
+          description: >-
+            The member is not mailed any more (HR_MARKED; marking him again changes nothing): his open suppressions.
+            404 when he is not a member of the company. Needs `alerts.email.manage`. Audited.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSuppressionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/suppressions/{membership_id}:
+    delete:
+      tags: [ alerts ]
+      operationId: clearEmailSuppression
+      parameters:
+        - name: membership_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: >-
+            The member is mailed again. 404 when he has no open suppression. Needs `alerts.email.manage`. Audited.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/company-entry-names:
     get:
       tags:
@@ -19281,7 +19452,198 @@ components:
         outbox_id:
           type: string
           format: uuid
-          description: The id of this send. It is the mail's `Message-ID`; from slice 2 on, its row in the e-mail log.
+          description: The id of this send, its row in the e-mail log; its `Message-ID` is built from it.
+    EmailPurpose:
+      type: string
+      description: Why a mail is sent. NOTICE = new notices of one person (INSTANT), DIGEST = the daily or weekly digest, TEST = the test mail.
+      enum: [ NOTICE, DIGEST, TEST ]
+    EmailStatus:
+      type: string
+      description: >-
+        The delivery state (E10). QUEUED = waiting for its (next) attempt; SENDING = the worker is talking to the
+        server; SENT = accepted; FAILED = not delivered, not tried again; OUTCOME_UNKNOWN = the connection broke after
+        the content went out, it may have been delivered (never sent again by the system, HR may); SKIPPED = nothing
+        to send (member not active, e-mail off, kind off); SUPPRESSED = the member's address is suppressed.
+      enum: [ QUEUED, SENDING, SENT, FAILED, OUTCOME_UNKNOWN, SKIPPED, SUPPRESSED ]
+    EmailKindCount:
+      type: object
+      description: One notice kind and how many of it a mail counted.
+      required: [ kind, count ]
+      properties:
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        count:
+          type: integer
+          format: int64
+          minimum: 1
+    EmailRecipient:
+      type: object
+      description: Who a mail went to (no address; the log never shows one).
+      required: [ membership_id, employee ]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationEmployee"
+          description: The member's employee record, read live; null when there is none.
+    EmailLogEntry:
+      type: object
+      description: One mail of the log.
+      required:
+        - id
+        - recipient
+        - purpose
+        - kind_counts
+        - status
+        - attempts
+        - last_result
+        - smtp_code
+        - next_attempt_at
+        - created_at
+        - sent_at
+        - resent_from
+        - resendable
+      properties:
+        id:
+          type: string
+          format: uuid
+        recipient:
+          $ref: "#/components/schemas/EmailRecipient"
+        purpose:
+          $ref: "#/components/schemas/EmailPurpose"
+        kind_counts:
+          type: array
+          description: The count per notice kind (empty for a test mail).
+          items:
+            $ref: "#/components/schemas/EmailKindCount"
+        status:
+          $ref: "#/components/schemas/EmailStatus"
+        attempts:
+          type: integer
+          format: int32
+          description: Connections tried so far.
+        last_result:
+          type: [ string, "null" ]
+          description: >-
+            Why it ended this way, as a code (CONNECT_FAILED, RECIPIENT_REFUSED, AUTH_FAILED, NOT_ACTIVE, …).
+        smtp_code:
+          type: [ integer, "null" ]
+          format: int32
+          description: The mail server's reply code, when it answered (never its text).
+        next_attempt_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+          description: When the next attempt runs (QUEUED after a refusal before the content).
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        sent_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        resent_from:
+          type: [ string, "null" ]
+          format: uuid
+          description: The mail this one sends again.
+        resendable:
+          type: boolean
+          description: '"Send again" is possible: FAILED or OUTCOME_UNKNOWN, not a test mail, not sent again already.'
+    EmailLogPage:
+      type: object
+      description: A page of the log, newest first.
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmailLogEntry"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    EmailResent:
+      type: object
+      description: "`202` of \"send again\"."
+      required: [ outbox_id ]
+      properties:
+        outbox_id:
+          type: string
+          format: uuid
+          description: The new row in the log.
+    EmailDayCounts:
+      type: object
+      description: The mails of the last 24 hours, by result.
+      required: [ sent, failed, unknown ]
+      properties:
+        sent:
+          type: integer
+          format: int64
+        failed:
+          type: integer
+          format: int64
+        unknown:
+          type: integer
+          format: int64
+          description: OUTCOME_UNKNOWN ("may have been sent").
+    EmailSummary:
+      type: object
+      description: The summary line of the log page, how many people get mail and why some do not.
+      required: [ members, members_off, suppressed, last_24h ]
+      properties:
+        members:
+          type: integer
+          format: int64
+          description: Active members of the company.
+        members_off:
+          type: integer
+          format: int64
+          description: Of them, who chose no e-mail (they still get the mandatory kinds).
+        suppressed:
+          type: integer
+          format: int64
+          description: Of them, whose address is suppressed (in-app only).
+        last_24h:
+          $ref: "#/components/schemas/EmailDayCounts"
+    SuppressionReason:
+      type: string
+      description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
+      enum: [ PERMANENT_REFUSAL, HR_MARKED ]
+    EmailSuppression:
+      type: object
+      description: One suppressed member.
+      required: [ membership_id, employee, reason, created_at ]
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+        employee:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/NotificationEmployee"
+        reason:
+          $ref: "#/components/schemas/SuppressionReason"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    EmailSuppressionList:
+      type: object
+      description: The open suppressions, newest first.
+      required: [ items ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/EmailSuppression"
+    EmailSuppressionInput:
+      type: object
+      description: "`POST /v1/alerts/email/suppressions`."
+      required: [ membership_id ]
+      additionalProperties: false
+      properties:
+        membership_id:
+          type: string
+          format: uuid
+          description: A member of the company.
     EmailTransportKind:
       type: string
       description: COMPANY = the company's own SMTP account; PLATFORM = a platform sender (refused NOT_AVAILABLE, none exists).
