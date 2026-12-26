@@ -1,4 +1,4 @@
--- 0097 — T-0264 S2: HR reviews what a new hire sent and publishes it into the employee file; the space's statuses
+-- 0096 — T-0264 S2: HR reviews what a new hire sent and publishes it into the employee file; the space's statuses
 -- become final in the database (d720-1, d720-2) and deleting a draft closes its space (d720-3).
 --
 -- prehire_spaces  + accepted_sections   the parts HR accepted (publish writes only these);
@@ -29,7 +29,7 @@
 -- NOT VALID still checks every new write. No new table, no tenant row, no new permission. The api and the worker get
 -- the same rights.
 --
--- Written by claude-backend (card T-0264 S2; 0097 reserved by claude-orch, 0093–0096 are open PRs); claude-db
+-- Written by claude-backend (card T-0264 S2; 0096 reserved by claude-orch (renumbered from 0097; 0093 merged, 0094 #747, 0095 #752)); claude-db
 -- sign-off pending.
 
 ALTER TABLE prehire_spaces
