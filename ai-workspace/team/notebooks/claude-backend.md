@@ -1441,3 +1441,10 @@
   matrix wants a 2xx for allowed roles, so "mark ready" skips days with open rows instead of refusing. Client
   generation without npm install: a temporary junction to another worktree's node_modules, removed right after.
   A migration number ahead of an open PR keeps the db gapless test red until that PR merges.
+- 2026-12-26 T-0262 S1 (PR #730, no migration): a check "as if published" = `book.resolve(.., true)` + `book.plan`
+  + `LocationZones::day` per date. Judge whole weeks (`week_of` with the company `week_start`) and the day before the
+  range, but report only days in it. A grouped, paged list needs the group in the cursor: a fixed-length key
+  (32 hex, or 32 `z` for none) + `_` + code keeps the string order equal to the tuple order. A legal "block" that
+  overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
+  No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
+  `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.
