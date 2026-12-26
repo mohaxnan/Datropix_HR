@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0091)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0092)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0092 (#727, T-0173 S1 email_preferences + email_transports + worker-only door alerts_member_email, stripped hash 2b427629), APPROVE, no blocker; d727-1..6; record PR on `records/db-pr727`.
+  Lesson: a grant kept "for the tests" should be traced to the exact harness check that needs it. Here the I-SQL-7 FK probe expects 23503 from every runtime role, so removing a worker write needs a change to the probe first.
 - 2026-12-26: SQL sign-off of 0091 (#723, T-0254 S2 leave_requests.counted_dates, stripped hash cf346395), APPROVE, no blocker; d723-1..4; record PR on `records/db-pr723`.
   Lesson: a CHECK that ties an array length to a count column (`cardinality = days`) freezes the type of that count. Note it against any planned precision change (here T-0253 half days).
 - 2026-12-26: SQL sign-off of 0088 (#707, T-0093 part 3 invite kind + membership session door, stripped hash 73d1263f), APPROVE, no blocker; d707-1..4; record PR on `records/db-pr707`. Issue invite-role-scopes = follow-up with T-0264.

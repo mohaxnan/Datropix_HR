@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 3 (row 9) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (texts, S0) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S0 and S1 can start now; S2 waits for the orch decision D1 below) |
+| Owner | claude-backend (S1, claimed 2026-12-26; S0 done by claude-ux) |
+| Status | ACTIVE — S0 done (PR #591); **S1 in progress → review** (claude-backend, branch task/T-0173-s1-mail-settings, migration 0092); S2 still waits for the orch decision D1 below |
 | Priority | P1 |
 | Depends on | S1–S5: nothing open. T-0151 is **no longer needed**: a notice goes to a member (a login), and every member has a verified login e-mail (`users.email`, migration 0002 + Keycloak invite accept, 0012). Owner answer Q1 (below) only decides which server sends in production; the build uses plain SMTP and the local catcher. S6 waits for Owner Q2. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 and S2** (secret, outbound connection to a company-given host, PII in mail) |
 | Branch | task/T-0173-<slice>, for example task/T-0173-s1-mail-settings |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-26 (S1) / — |
 
 ## Goal
 A manager learns by email that something waits for him, opens the link, signs in and decides. The email itself gives
@@ -91,6 +91,11 @@ nothing private away.
   retried automatically; a write whose outcome is unknown is never retried automatically". E10 follows that reading.
   Until orch decides, S2 ships with retries OFF (first failure = `FAILED`, HR "send again"), and turning them on is
   one constant.
+  **DECIDED by orch 2026-12-26:** the recommended reading. A write the external system refused before receiving the
+  content did not happen and may be retried automatically; a write whose outcome is unknown is never retried
+  automatically. Applies to S2 (E10 retries ON per this reading); ADR-0010 is updated by orch in a separate change.
+  **Q1 (orch, 2026-12-26):** for now sending uses the company's own server only; `transport = PLATFORM` answers
+  NOT_AVAILABLE (as built in S1).
 - **Q1 (Owner, external account) — who sends in production.** Recommended: **the company's own mail server**
   (Microsoft 365 / Google Workspace / its host's SMTP submission on 587, a mailbox such as
   `hr-notices@<company domain>`), entered in the S4 settings page. Costs us nothing, mail comes from the company's own
@@ -131,7 +136,7 @@ nothing private away.
   - Door `alerts_member_email(p_membership_id uuid) RETURNS text`, SECURITY DEFINER, owner `app_definer`, EXECUTE to
     **app_worker only**: the lower-cased `users.email` of an ACTIVE membership of the CURRENT tenant
     (`app.tenant_id` setting) whose user is active; NULL otherwise. Same pattern and tests as the 0012 doors.
-  - Permission catalog rows: `alerts.email.manage` ("Set the company's email sending and read its log",
+  - Permission catalog rows: `alerts.email.manage` ("Configure the company's email sending and read its log",
     HR_ADMIN). The person's own choices use the existing `alerts.notification.read_own`.
 - **Company settings** (`tenancy::settings`, audited by tenancy like the other keys): `alerts.email.enabled` (bool,
   default false), `alerts.email.kinds` (list from E3, default all of them), `alerts.email.transport` (`COMPANY` |
@@ -286,8 +291,33 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - S0 (claude-ux, 2026-12-21): templates rendered with the minijinja 3.1.0 Python binding (same engine), 894 renders
   (every kind × ar/en × one / several / several kinds / daily / weekly / test × INSTANT / OFF × counts 1–102), 0 errors;
   Arabic plural categories checked 1–111. Output: `specs/ux/17-email-notifications.md`, `specs/ux/email-templates/`.
-- Test command + result:
-- Screenshots / logs:
+- S1 (claude-backend, 2026-12-26, PR #727, branch `task/T-0173-s1-mail-settings`, migration `0092_email_settings.sql`,
+  SQL sha256 with comments + blank lines stripped `2b4276299123164d4b0ca65009eaa15a514686f6d851ec8bbd11247c2b886c38`):
+  - Test command + result: CI only (no local cargo, machine limits). `alerts` unit tests (E1 render matrix > 1 000
+    renders, E9 address table incl. 169.254.169.254 / 10.x / ::1 / mapped / NAT64 / 6to4 and names resolving to
+    loopback, result codes + retry rule, password never in Debug), `alerts/tests/email_db.rs` (door: other company,
+    pre-hire, suspended, disabled user → NULL, app_user → 42501; GET body + audit rows never hold the marker password;
+    field codes; FORBIDDEN_ADDRESS; preferences + MANDATORY_KIND; test mail via worker + recording fake → OK /
+    AUTH_FAILED / 429), permission matrix rows, isolation registry + FK probe, db TENANT_TABLES 135, restore-drill seed.
+    CI at hand-in (head 56ebe0ad): every check green except `rust` (+ ci-gate) = ONLY `db` `versions_are_a_gapless_sequence_from_one`
+    (0091 / #723 not merged, expected). alerts unit + email_db, api (permission_matrix, …), access, approvals, attendance, audit,
+    custody passed; cargo stops at the failing `db` binary, so the crates after it (discipline … tenancy, settingshub, worker)
+    run only once #723 merges.
+  - Contract lint 0 problems; client regenerated (openapi-typescript 7.13.0, generator logic of contracts/tools).
+  - Libraries: `lettre` 0.11.26 (MIT; features builder, smtp-transport, tokio1-rustls, ring, webpki-roots),
+    `minijinja` 3.1.0 (Apache-2.0; builtins, macros, multi_template).
+  - Not verified: the demo acceptance (needs the devops issue 2026-12-26_t0173-demo-mail-plaintext); a log-capture test
+    for the marker password (no log field ever carries it).
+- S1 deviations from the card text, on purpose: (1) both tables carry `id uuid PRIMARY KEY` + `UNIQUE (tenant_id, id)`
+  (catalog rule), the natural key is a named UNIQUE; (2) `email_transports` also has `password_set` and the test
+  counter window (`test_window_start`, `test_count`); (3) validation answers 400 VALIDATION_FAILED with field codes,
+  not 422; (4) no `MAIL_PLATFORM_*` env: PLATFORM is always NOT_AVAILABLE; (5) the `alerts.email.*` keys live in the
+  hidden COMPANY group of `tenancy::settings`, written only through `alerts.email.manage`, audited per key; (6) the door
+  also returns NULL for a pre-hire membership (0090); (7) the Mailpit port is NOT published by this PR (the demo
+  static test pins 4 ports): devops issue; (8) lock extensions: `bins/api/src/{config.rs,routes.rs,openapi.rs}`,
+  `bins/worker/Cargo.toml`, `crates/db/tests/common/mod.rs`, `crates/db/SYSTEM_FUNCTIONS.md`, `migrations/AREA.md`,
+  `tests/isolation/src/registry.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`.
+- Screenshots / logs: none (server slice).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -298,3 +328,10 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - 2026-12-21 claude-ux: S0 done — mail texts ar/en as minijinja templates (`specs/ux/email-templates/`, copied unchanged
   by claude-backend into `alerts`), screen copy for S4/S5, `EMAIL_DELIVERY_FAILING`, every refusal incl. E9 (`specs/ux/17-email-notifications.md`).
   Proposed `last_result` codes (A1) and an `_AUTH` variant param (A2) for S2 to confirm. No Rust touched.
+- 2026-12-26 claude-backend: claimed S1 (orch brief, migration 0092). Ported the unpushed 2026-12-21 WIP branch
+  `task/T-0173-s1-email` (was 0077) onto main, fixed it against today's code, PR #727. D1 left open (not decided here).
+- 2026-12-26 claude-backend: security s727-1 fixed — a stored SMTP password is kept only while host, port, security and
+  username stay the same; any of them changed without a new password → 400 `smtp.password` REQUIRED, secret and server
+  unchanged (DB test in `email_db.rs`). s727-9 (drop app_worker INSERT/UPDATE on `email_preferences`) NOT done: the db
+  `TENANT_TABLES` fixtures and the isolation FK probe write that table as both runtime roles, so it is not a one-line
+  grant change (needs role-specific fixtures) → stays on T-0116.

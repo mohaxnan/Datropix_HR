@@ -9,7 +9,7 @@
 |-------|-------|
 | Card | T-0006 (D0.6) |
 | Author | claude-research |
-| Researched | 2026-12-07. Deductions, sick leave, payment of wages and the end of a contract read again on 2026-12-17: **section 14** has the answers and what the software must change |
+| Researched | 2026-12-07. Deductions, sick leave, payment of wages and the end of a contract read again on 2026-12-17: **section 14** has the answers and what the software must change. Contract end and probation end read again on 2026-12-26 for T-0211 (§7, R-PR-08 to R-PR-12, R-CT-04 to R-CT-10) |
 | Law version | Labor Law (نظام العمل), Royal Decree M/51 of 23/8/1426H, as last amended by Royal Decree M/44 of 8/2/1446H, in force from 20/8/1446H (19 Feb 2025). No later amendment appears on the official consolidated text as of 2026-12-07 |
 | Regulation version | Implementing Regulation of the Labor Law and its annexes (اللائحة التنفيذية لنظام العمل وملحقاتها), Ministerial Decision 115921 of 19/8/1446H, HRSD file dated 2025-04 |
 | Scope | Private-sector employees (Saudi and non-Saudi) of a Saudi employer. Out of scope: domestic workers, flexible work (العمل المرن), part-time details, public sector |
@@ -402,7 +402,7 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 | ID | Rule | Article | Source | Confidence |
 |----|------|---------|--------|------------|
 | R-CT-01 | Fixed-term contract, both sides go on after its end: it is **renewed for an indefinite period**. With a renewal clause it is renewed for the agreed period; after three renewals in a row or four years, whichever is less, and work going on, it becomes indefinite | Art. 55 (M/46) | S1 | HIGH |
-| R-CT-02 | Non-Saudi: the contract must be written and fixed-term. Without a period it counts as one year from the first working day and, if work goes on, as renewed for the same period. Whether a contract **with** a period is renewed in the same way is not said | Arts. 37 (M/44), 55(1) | S1, S2 | HIGH (text); Q28 |
+| R-CT-02 | Non-Saudi: the contract must be written and fixed-term. Without a period it counts as one year from the first working day and, if work goes on, as renewed for the same period. Whether a contract **with** a period is renewed in the same way is not said. It never becomes open-ended: R-CT-05 | Arts. 37 (M/44), 55(1) | S1, S2 | HIGH (text); Q28 |
 | R-CT-03 | So the wage stays due for every day worked after the end date. That it is the **old wage** follows from "renewed", but is not said | Arts. 55, 90 | S1 | MEDIUM-HIGH (Q28) |
 
 | Test ID | Inputs | Expected output |
@@ -426,6 +426,58 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 | TC-PR-01 | Contract probation 90 days from 2026-03-01; Eid al-Fitr holiday (4 days) and 6 sick days fall inside | Probation end moves **10 days later** than the plain 90-day end |
 | TC-PR-02 | Contract states probation of 200 days | Invalid above 180 → cap at **180** and flag the contract |
 | TC-PR-03 | Employer ends the contract in probation. Start 2026-03-01, last day Thu 2026-05-14 (75 days). Actual wage 6,000 (daily 200). 21 days/yr, none taken. No OT | EOS **0.00**; notice/compensation **0.00**; May wage 14 × 200 = 2,800.00 (30-day convention, Q17); leave pay 21 × 75/365 × 200 = 863.01; **total 3,663.01**, due within 1 week |
+
+### Contract end and probation end: decided before the date (T-0211 law check, 2026-12-26)
+
+Read again on 2026-12-26 in S1 (Arts. 37, 51–56, 64, 74, 88, current text) and S5 (Reg. Arts. 12, 18, 19; Annex 5,
+unified full-time contract, cl. 5, 6, 14.8–14.9, and the other contract models). Both accessed 2026-12-26.
+Probation keeps the prefix R-PR (already used by T-0211's acceptance criteria); contract rules continue R-CT.
+
+| ID | Rule | Article | Source | Confidence |
+|----|------|---------|--------|------------|
+| R-PR-08 | **No "extension by written agreement" any more.** The 2015 text (90 days + written extension up to 180) was replaced by M/44: the contract fixes the probation length at signing, the **total of all periods ≤ 180 days**, and several periods are allowed only if **consecutive and written in the contract at signing**. So an "extend" decision may only move to the next period the contract already names, never above 180 in total. Extending by a later amendment: the list of data that may be amended on the platform (Annex 5 cl. 14.8: contract type, profession, annual leave, wage, bank) does not name probation | Art. 53 (M/44); Reg. Art. 19(1); Annex 5 cl. 6.1, 14.8 | S1, S5 | HIGH (text); **UNVERIFIED** whether a later written amendment may still lengthen probation within 180 (Q32) |
+| R-PR-09 | **Days that move the probation end** (closed list): Eid al-Fitr holiday, Eid al-Adha holiday, National Day, Founding Day, sick leave. Everything else **counts**: weekly rest, annual leave, other leave types, absence, an extra holiday announced for one year. A sick day that falls on a holiday day moves the end once, not twice. Probation is counted in **calendar days**: the Arabic template says "عدد أيام" and Arabic prevails; the English side says "working days" | Reg. Art. 19(2); Annex 5 cl. 6.1, cl. 14 (Arabic prevails) | S5 | HIGH (list); MEDIUM (others count; once per day; calendar days); **UNVERIFIED** for an extra one-year holiday (R-HD-10) |
+| R-PR-10 | **The right to end without compensation exists only "during this period".** After the computed probation end (R-PR-03, R-PR-09) the person is no longer in probation, whether or not anyone recorded a confirmation; ending the contract later follows the normal grounds (Arts. 74–77, 80) with notice, compensation and award | Arts. 53 (M/44), 54, 80(6) | S1 | HIGH (text); MEDIUM ("confirmation needs no act") |
+| R-PR-11 | **Ending in probation**: no notice period, no compensation either way, no award (R-PR-04, R-PR-05). The unified contract says it is done **through the platform**. Wages and leave still due are settled within 1 week (employer ended) or 2 weeks (worker ended) | Arts. 53, 54, 80(6), 88; Annex 5 cl. 6.2 | S1, S5 | HIGH |
+| R-PR-12 | **A renewal does not bring a new probation.** Probation is allowed once per employer. A new probation needs a written agreement **and** either a different profession or job, or at least 6 months since the earlier relationship ended. A renewal of the same job is neither | Art. 54 (M/46, not changed by M/44) | S1 | HIGH |
+| R-CT-04 | **Saudi, fixed term, no renewal clause**: the contract ends when its term ends (Art. 74(2), full award). If both sides go on working, it **becomes open-ended at once** (no count) | Arts. 55(1), 74(2) | S1 | HIGH |
+| R-CT-05 | **Non-Saudi: never open-ended.** The contract is fixed-term however long it runs and however often it is renewed, even if both sides agree otherwise. The unified contract offers no open-ended option for a non-Saudi. Without a stated period it runs one year from the first working day, and then renews for the same period if work goes on. For a contract **with** a period that runs on without a renewal clause, the length of the renewal is **not said** (our reading: the same period) | Art. 37 (M/44); Reg. Art. 12; Annex 5 cl. 5.1 | S1, S5 | HIGH; **UNVERIFIED** for the length (Q28) |
+| R-CT-06 | **Saudi, fixed term with a renewal clause**: it renews for the agreed period. It becomes open-ended when it has been renewed **three times in a row, or the first term plus renewals reach four years, whichever comes first**, and work goes on. Product mark "may become open-ended": shown from the renewal that would reach either limit | Art. 55(2) (M/46) | S1 | HIGH (text); MEDIUM (the exact moment = the first day worked after the limit); **UNVERIFIED** whether renewals made by a newly signed contract (not by the clause) count toward the three / four years (Q33), and the exact moment (Q34) |
+| R-CT-07 | **Notice before the end of a fixed term**: the law sets **none** (fixed-term contracts end by expiry; notice of Art. 75 is for open-ended ones, R-NT-05). Only when the contract holds the **automatic-renewal option** must a party that does not want to renew tell the other **through the platform, at least N days before the end**, where N is the number written in that contract (the part-time model says "in writing"). Late notice: the contract renews for the agreed period | Arts. 55, 74(2), 75; Annex 5 cl. 5.1 (fixed term, renewal option); part-time model, duration clause | S1, S5 | HIGH (no legal number); MEDIUM ("late = renewed") |
+| R-CT-08 | **Renewed periods continue the service.** Every renewal for a fixed period counts as an extension of the first period for every right that depends on service length (award, annual leave 21 → 30 days, etc.). A renewal must not reset the service start | Art. 56 | S1 | HIGH |
+| R-CT-09 | **Renewal paperwork**: a contract is written in two copies and **documented electronically on the ministry's platform**. Changing terms at renewal (wage, profession, contract type, leave) is an amendment by consent of both parties, which the employer documents through the platform | Art. 51 (M/44); Reg. Art. 18(2); Annex 5 cl. 14.8, 14.9 | S1, S5 | HIGH |
+| R-CT-10 | **At any end of the contract** (expiry, probation, other): on the worker's request a free **service certificate** (start date, end date, profession, last wage; nothing that harms him), return of every document he deposited, and the final settlement within 1 week, or 2 weeks when the worker ended it | Arts. 64, 88 | S1 | HIGH |
+
+**Paper the employer issues at each decision** (generic list; the law requires only the items marked "law")
+
+| Decision | Paper | Basis |
+|----------|-------|-------|
+| Confirm after probation | Confirmation letter (internal record) | Product only: the law needs no act (R-PR-10) |
+| Extend probation | Written record of the move to the next consecutive period named in the contract, with the new end date | Reg. Art. 19(1) (period must already be in the contract); the letter itself is product |
+| End in probation | Notice of the end to the worker, done through the platform; final settlement statement; service certificate on request | Law: Annex 5 cl. 6.2, Arts. 64, 88 |
+| Renew | The renewed contract (or the amendment) in two copies, documented on the platform | Law: Art. 51, Reg. Art. 18(2), Annex 5 cl. 14.9 |
+| Do not renew | Notice of non-renewal through the platform, before the N days of the contract (only if it has the renewal option); otherwise a letter is product only. Then final settlement and service certificate on request | Law: Annex 5 cl. 5.1, Arts. 64, 88 |
+
+**Recommended defaults for the decision list: PRODUCT RECOMMENDATIONS, NOT LAW**
+
+| # | Default | Why |
+|---|---------|-----|
+| D1 | Fixed term: put the person on the list **90 days** before the end; if the contract has a renewal option with N days of notice, at **N + 30 days** when that is earlier | Leaves a month to decide before the notice must go out; a non-Saudi renewal also needs permit and residence steps |
+| D2 | Probation: put the person on the list **30 days** before the computed end (R-PR-09), or on the first day when the probation is 30 days or shorter. The date moves when sick days or holidays are recorded, and the list shows why | After the end the probation exit is gone (R-PR-10) |
+| D3 | Who is asked first: the person's **direct manager gives an opinion** (task, slice 2), then an HR user who holds the decide right records the decision. The chain is a company setting; neither step is fixed | Manager knows the work; the law names nobody |
+| D4 | Manager has no answer after **14 days**: the case goes to HR anyway, marked "no opinion" | Nothing waits on one person |
+| D5 | Date passed without a decision: the person stays on top, marked late; the list shows the legal effect (probation: "probation is over", R-PR-10; fixed term: "renewed / open-ended if work goes on", R-CT-04 to R-CT-06). The system decides nothing | Card "States and error cases" |
+| D6 | "Extend" is offered only when the contract names a next consecutive period and the total stays ≤ 180; otherwise refused with R-PR-08. "New probation" is never offered at renewal (R-PR-12) | Law limits |
+
+| Test ID | Inputs | Expected output |
+|---------|--------|-----------------|
+| TC-PR-04 | Probation 90 days from 2026-03-01; inside it: 4 Eid days, 3 annual-leave days, 2 sick days of which 1 falls on an Eid day | End moves **5 days** (4 Eid + 1 sick not on Eid); annual leave counts |
+| TC-PR-05 | Contract: probation 90 days, no further period named; user chooses "extend 60 days" | Refused (R-PR-08) |
+| TC-PR-06 | Contract: probation 90 + 60 consecutive, named at signing; user extends | Allowed; new end = start + 150 days + moved days; total ≤ 180 |
+| TC-PR-07 | Renewal of the same job, user tries to add a probation | Not offered (R-PR-12) |
+| TC-CT-02 | Saudi, 2-year contract, clause renews it for 2 years; renewed once (years 3–4) | Marked "may become open-ended" from that renewal (4 years reached); if work goes on after year 4: open-ended (R-CT-06, MEDIUM) |
+| TC-CT-03 | Non-Saudi, 2-year contract, renewed 4 times | Still fixed-term (R-CT-05); no "open-ended" mark |
+| TC-CT-04 | Saudi, 1-year contract, no renewal clause, no decision, works 1 day after the end | Late row shows "open-ended if work goes on" (R-CT-04); system records nothing |
 
 ### Notice periods (مهلة الإشعار), Art. 75 as amended in 2025
 
@@ -614,7 +666,14 @@ resignation factor: Y < 2 → 0; 2 ≤ Y ≤ 5 → 1/3; 5 < Y < 10 → 2/3; Y �
 31. Art. 117: does a new year start with the first sick leave after the old year ended; how is a leave counted
     that runs over that day; and do weekly rest days inside it take a place in the 30 / 60 / 30 days?
 
-Total open questions: **31** (two of them answered in part). The payroll ones are ready for a lawyer in
+32. Probation (R-PR-08): after signing, may a written amendment documented on the platform lengthen probation within the
+    180 days, or must every period be in the contract at signing (our reading)?
+33. Art. 55(2) (R-CT-06): do renewals made by signing a new fixed-term contract, not by a renewal clause, count toward the
+    three renewals / four years?
+34. Art. 55(2): does the contract become open-ended on the first day worked after the limit is reached (our reading), or
+    already during the renewal that reaches it?
+
+Total open questions: **34** (two of them answered in part). The payroll ones are ready for a lawyer in
 `reports/issues/2026-12-17_questions-for-the-lawyer.md`.
 
 ## 14. Built payroll defaults checked against the official texts (2026-12-17)

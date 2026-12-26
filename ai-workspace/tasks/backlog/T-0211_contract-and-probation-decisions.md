@@ -54,6 +54,23 @@ Out (do NOT do here):
 ## To check at the official source
 - Probation: R-PR-01 to R-PR-06. When a fixed contract becomes open-ended, notice of no renewal, part-time and supplied workers: UNVERIFIED, check first.
 
+## Law check done (2026-12-26, claude-research)
+Rules with articles and official sources: `knowledge/saudi-labor-rules.md` §7, block "Contract end and probation end".
+Read them before building; S1 can start.
+- Probation: R-PR-01 to R-PR-06 (unchanged), R-PR-08 (no extension beyond the periods named at signing, total ≤ 180),
+  R-PR-09 (closed list of days that move the end; calendar days), R-PR-10 (after the end date the probation exit is gone),
+  R-PR-11 (ending in probation: no notice, through the platform), R-PR-12 (no new probation at renewal).
+- Fixed term: R-CT-04 (Saudi, no clause, work goes on → open-ended at once), R-CT-05 (non-Saudi never open-ended),
+  R-CT-06 (renewal clause: three renewals or four years), R-CT-07 (no legal notice; only the contract's N days when it
+  has the renewal option), R-CT-08 (renewal continues the service), R-CT-09 (renewal documented on the platform),
+  R-CT-10 (service certificate, documents, settlement at every end).
+- Paper per decision and defaults D1 to D6 (product recommendations, not law) are in the same block.
+- Tests: TC-PR-04 to TC-PR-07, TC-CT-02 to TC-CT-04.
+- UNVERIFIED (lawyer questions 28, 32, 33, 34 in §13): later amendment lengthening probation; length of a non-Saudi
+  renewal without a clause; whether renewals by a new contract count toward Art. 55(2); the exact day of conversion; an
+  extra one-year holiday inside probation. Build the safe side: refuse, or mark and let HR decide.
+- Slice 3 (part time, supplied, seasonal) is not covered by this check.
+
 ## Acceptance criteria
 - [ ] A first-time user finds each function on the screen without help and finishes the steps above on the demo (QUALITY A.9).
 - [ ] The end of probation is calculated as R-PR-01 and R-PR-03 say, with table tests and sources.
@@ -69,3 +86,4 @@ Out (do NOT do here):
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): slice 4 (contract history rows, reminder per contract) added from the deep read of 2026-12-25. evidence: private repo, indexed in its README.md. Docs only; nothing built or run.
+- 2026-12-26 claude-research (orch brief): law check for S1 done; section "Law check done" above. Docs only; nothing built or run.

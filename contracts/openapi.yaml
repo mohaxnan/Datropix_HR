@@ -10174,6 +10174,51 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/email-preferences:
+    get:
+      tags: [ alerts ]
+      operationId: getMyEmailPreferences
+      description: >-
+        The caller's own e-mail choices (language, mode, muted kinds) and every kind with whether it is mandatory and
+        whether the company sends it. Defaults when nothing was saved. Needs `alerts.notification.read_own`.
+      responses:
+        "200":
+          description: The caller's e-mail choices.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyEmailPreferences"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [ alerts ]
+      operationId: updateMyEmailPreferences
+      description: >-
+        Replaces the caller's own e-mail choices (not audited). 400 with field codes `muted_kinds[i]` MANDATORY_KIND
+        (an approval kind cannot be muted) / UNKNOWN_KIND / DUPLICATE. Needs `alerts.notification.read_own`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MyEmailPreferencesUpdate"
+      responses:
+        "200":
+          description: The caller's e-mail choices after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyEmailPreferences"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/me/notifications:
     get:
       tags: [ alerts ]
@@ -10309,6 +10354,77 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/AlertSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/settings:
+    get:
+      tags: [ alerts ]
+      operationId: getEmailSettings
+      description: >-
+        The company's notice e-mail settings (T-0173): on / off, the sender, its own SMTP server (never the password),
+        the kinds sent by e-mail, the digest hour and day. Needs `alerts.email.manage`.
+      responses:
+        "200":
+          description: The e-mail settings (defaults filled in).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [ alerts ]
+      operationId: updateEmailSettings
+      description: >-
+        Replaces the company's e-mail settings. `smtp.password` is write-only (absent = keep the stored one). The
+        server's host is resolved and every address must be public (E9). Saving the server resets `transport_state`
+        to UNTESTED. Audited (`alerts.email.settings`, never the password). Needs `alerts.email.manage`. 400 with
+        field codes: `transport` NOT_AVAILABLE; `smtp` REQUIRED; `smtp.host` REQUIRED / INVALID / FORBIDDEN_ADDRESS /
+        UNRESOLVABLE; `smtp.port` NOT_ALLOWED; `smtp.username` REQUIRED / INVALID; `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes);
+        `smtp.from_address`, `smtp.reply_to`, `smtp.from_name_ar`, `smtp.from_name_en` INVALID; `kinds[i].kind`
+        UNKNOWN_KIND / DUPLICATE; `digest_hour`, `weekly_day` OUT_OF_RANGE.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/EmailSettingsUpdate"
+      responses:
+        "200":
+          description: The e-mail settings after the change.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/alerts/email/test:
+    post:
+      tags: [ alerts ]
+      operationId: sendEmailTest
+      description: >-
+        Sends one test mail through the saved server to the CALLER's own login address, by the worker; its result
+        sets `transport_state` (OK / AUTH_FAILED / UNREACHABLE). Never retried. At most 5 an hour per company (429).
+        409 `smtp` NOT_CONFIGURED when no server is saved. Needs `alerts.email.manage`.
+      responses:
+        "202":
+          description: The test mail is queued.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmailTestQueued"
         default:
           description: Any error, in the standard error format.
           content:
@@ -18797,6 +18913,108 @@ components:
         - CONTRACT
         - ID
         - PASSPORT
+    EmailKindChoice:
+      type: object
+      description: A kind and whether the company sends it by e-mail. `mandatory` is read-only, ignored.
+      required: [ kind, enabled ]
+      additionalProperties: false
+      properties:
+        kind:
+          type: string
+          description: A kind code of the e-mail list; another code → `kinds[i].kind` UNKNOWN_KIND.
+        enabled:
+          type: boolean
+        mandatory:
+          type: [ boolean, "null" ]
+    EmailKindSetting:
+      type: object
+      description: One kind of notice and whether it goes by e-mail.
+      required: [ kind, enabled, mandatory ]
+      properties:
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        enabled:
+          type: boolean
+        mandatory:
+          type: boolean
+          description: The person cannot mute it (the approver's own queue).
+    EmailMode:
+      type: string
+      description: >-
+        How a person gets notice e-mails: INSTANT (one mail a minute at most, grouping what is new), DAILY / WEEKLY
+        (one digest), OFF (none, except the mandatory kinds).
+      enum: [ INSTANT, DAILY, WEEKLY, "OFF" ]
+    EmailSettings:
+      type: object
+      description: The company's notice e-mail settings (T-0173).
+      required: [ enabled, transport, smtp, kinds, digest_hour, weekly_day, platform_sender_available ]
+      properties:
+        enabled:
+          type: boolean
+        transport:
+          $ref: "#/components/schemas/EmailTransportKind"
+        smtp:
+          description: The company's own server; null = none saved.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SmtpServer"
+        kinds:
+          type: array
+          description: Every kind that can go by e-mail, in a fixed order (approvals first).
+          items:
+            $ref: "#/components/schemas/EmailKindSetting"
+        digest_hour:
+          type: integer
+          format: int32
+          description: Hour of the daily and weekly digest, Asia/Riyadh (0–23).
+        weekly_day:
+          type: integer
+          format: int32
+          description: Day of the weekly digest, 0 = Sunday … 6 = Saturday.
+        platform_sender_available:
+          type: boolean
+          description: The deployment has a platform sender (none is planned; always false).
+    EmailSettingsUpdate:
+      type: object
+      description: "`PUT /v1/alerts/email/settings`: the same shape as the answer of `GET`."
+      required: [ enabled, transport, kinds, digest_hour, weekly_day ]
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+        transport:
+          $ref: "#/components/schemas/EmailTransportKind"
+        smtp:
+          description: null = no company server (the saved one and its password are removed).
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SmtpServerInput"
+        kinds:
+          type: array
+          description: Kinds not listed are off.
+          items:
+            $ref: "#/components/schemas/EmailKindChoice"
+        digest_hour:
+          type: integer
+          format: int32
+        weekly_day:
+          type: integer
+          format: int32
+        platform_sender_available:
+          type: [ boolean, "null" ]
+          description: Read-only, ignored.
+    EmailTestQueued:
+      type: object
+      required: [ outbox_id ]
+      properties:
+        outbox_id:
+          type: string
+          format: uuid
+          description: The id of this send. It is the mail's `Message-ID`; from slice 2 on, its row in the e-mail log.
+    EmailTransportKind:
+      type: string
+      description: COMPANY = the company's own SMTP account; PLATFORM = a platform sender (refused NOT_AVAILABLE, none exists).
+      enum: [ COMPANY, PLATFORM ]
     HealthResponse:
       type: object
       required: [status, version, database]
@@ -20111,11 +20329,68 @@ components:
             - $ref: "#/components/schemas/Audience"
           description: Who may ask for it; null = every active employee.
       additionalProperties: false
+    MailLanguage:
+      type: string
+      description: The language of a mail.
+      enum: [ AR, EN ]
     Money:
       type: integer
       format: int64
       description: Amount in halalas (1 SAR = 100 halalas), signed 64-bit integer. Never a decimal.
       examples: [150050]
+    MyEmailKind:
+      type: object
+      description: One kind as the person's page shows it.
+      required: [ kind, mandatory, company_enabled ]
+      properties:
+        kind:
+          $ref: "#/components/schemas/NotificationKind"
+        mandatory:
+          type: boolean
+          description: Cannot be muted (the approver's own queue).
+        company_enabled:
+          type: boolean
+          description: The company sends this kind by e-mail.
+    MyEmailPreferences:
+      type: object
+      description: "`GET /v1/me/email-preferences`."
+      required: [ language, mode, muted_kinds, kinds ]
+      properties:
+        language:
+          description: null = the company's default language.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/MailLanguage"
+        mode:
+          $ref: "#/components/schemas/EmailMode"
+        muted_kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/NotificationKind"
+        kinds:
+          type: array
+          items:
+            $ref: "#/components/schemas/MyEmailKind"
+    MyEmailPreferencesUpdate:
+      type: object
+      description: "`PUT /v1/me/email-preferences`."
+      required: [ mode, muted_kinds ]
+      additionalProperties: false
+      properties:
+        language:
+          description: null = the company's default language.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/MailLanguage"
+        mode:
+          $ref: "#/components/schemas/EmailMode"
+        muted_kinds:
+          type: array
+          description: >-
+            Codes of optional e-mail kinds (a mandatory one → `muted_kinds[i]` MANDATORY_KIND, another code →
+            UNKNOWN_KIND).
+          items:
+            type: string
     MyLeave:
       type: object
       description: The caller's own employee record, if his user is linked to one.
@@ -20197,6 +20472,84 @@ components:
             Required to send the settlement while an item is neither returned nor charged: why it may be
             waived (10–1000 characters). Audited.
       additionalProperties: false
+    SmtpSecurity:
+      type: string
+      description: STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
+      enum: [ STARTTLS, TLS ]
+    SmtpServer:
+      type: object
+      description: The company's SMTP server as `GET` shows it; never the password.
+      required: [ host, port, security, username, from_address, from_name_ar, from_name_en, reply_to, password_set, transport_state, verified_at ]
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+          format: int32
+          description: 25, 465, 587 or 2525.
+        security:
+          $ref: "#/components/schemas/SmtpSecurity"
+        username:
+          type: [ string, "null" ]
+          description: Sign-in name; null = the server takes mail without AUTH.
+        from_address:
+          type: string
+        from_name_ar:
+          type: [ string, "null" ]
+        from_name_en:
+          type: [ string, "null" ]
+        reply_to:
+          type: [ string, "null" ]
+        password_set:
+          type: boolean
+          description: A password is stored. The password itself is never returned.
+        transport_state:
+          $ref: "#/components/schemas/TransportState"
+        verified_at:
+          description: When the last test mail was accepted.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+    SmtpServerInput:
+      type: object
+      description: >-
+        The server as `PUT` takes it. `password`: absent = keep the stored one, a value = replace it; `username` null
+        = no AUTH (the stored password is removed). The read-only fields of the `GET` shape may be sent back; they are
+        ignored.
+      required: [ host, port, security, from_address ]
+      additionalProperties: false
+      properties:
+        host:
+          type: string
+        port:
+          type: integer
+          format: int32
+        security:
+          $ref: "#/components/schemas/SmtpSecurity"
+        username:
+          type: [ string, "null" ]
+        password:
+          type: [ string, "null" ]
+          description: "Write-only, 1–512 characters; absent = keep the stored password, allowed only while host, port, security and username stay the same (else 400 `smtp.password` REQUIRED: a stored password never follows the server elsewhere)."
+        from_address:
+          type: string
+        from_name_ar:
+          type: [ string, "null" ]
+        from_name_en:
+          type: [ string, "null" ]
+        reply_to:
+          type: [ string, "null" ]
+        password_set:
+          type: [ boolean, "null" ]
+          description: Read-only, ignored.
+        transport_state:
+          description: Read-only, ignored.
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/TransportState"
+        verified_at:
+          type: [ string, "null" ]
+          description: Read-only, ignored.
     Timestamp:
       type: string
       format: date-time
@@ -20426,6 +20779,10 @@ components:
       type: string
       description: Screen group of a setting.
       enum: [GENERAL, DATES, WORK_DAYS, SECURITY, LEAVE, TODAY, PAYROLL, ALERTS, DISCIPLINE, ATTENDANCE, SETUP, LOANS]
+    TransportState:
+      type: string
+      description: The result of the last test mail, reset to UNTESTED when the server is saved.
+      enum: [ UNTESTED, OK, AUTH_FAILED, UNREACHABLE ]
     UserAccount:
       type: string
       description: |-
@@ -32125,7 +32482,7 @@ components:
     AlertSettings:
       type: object
       description: >-
-        Proactive alerts of the daily scan (05:00 Saudi time). In-app only (no e-mail, no SMS).
+        Proactive alerts of the daily scan (05:00 Saudi time). In the app; also by e-mail when the company turns notice e-mails on (T-0173). No SMS.
       required: [ lead_days, custody_ack_days, approval_pending_days ]
       additionalProperties: false
       properties:

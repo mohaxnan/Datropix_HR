@@ -91,7 +91,10 @@ async fn main() -> ExitCode {
         api::throttle::SignInThrottle::new(config.trusted_proxy_hops),
         keyring,
         files,
-    );
+    )
+    // Notice e-mails (T-0173): the E9 policy of the e-mail settings endpoint. Without this layer (tests) the
+    // endpoint is strict.
+    .layer(axum::Extension(config.mail_policy));
     let result = serve(
         listener,
         router,
