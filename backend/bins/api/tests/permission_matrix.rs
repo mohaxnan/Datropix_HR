@@ -119,8 +119,11 @@ const INVITES_ELSEWHERE: [(&str, &str); 6] = [
 /// invitation goes through the Keycloak provisioning client) and a draft that is deleted by
 /// finishing; the company's form and the person's own routes need a pre-hire session (a member has
 /// no space: 404). Every default role, another company, another new hire and the session gate are
-/// tested in tests/prehire_api.rs; the DB rules in crates/people tests/prehire_db.rs.
-const PREHIRE_ELSEWHERE: [(&str, &str); 10] = [
+/// tested in tests/prehire_api.rs; the DB rules in crates/people tests/prehire_db.rs. S2: HR's
+/// review, send back and publish need a SUBMITTED space (a joined person who sent his file), and the
+/// papers an employee brought need a published one; every role and refusal in crates/people
+/// tests/prehire_review_db.rs, the session gate in tests/prehire_api.rs.
+const PREHIRE_ELSEWHERE: [(&str, &str); 15] = [
     ("GET", "/v1/people/prehire-form"),
     ("PUT", "/v1/people/prehire-form"),
     ("GET", "/v1/people/employee-drafts/{draft_id}/prehire"),
@@ -140,6 +143,23 @@ const PREHIRE_ELSEWHERE: [(&str, &str); 10] = [
     ("POST", "/v1/prehire/me/privacy"),
     ("PUT", "/v1/prehire/me/submission"),
     ("POST", "/v1/prehire/me/submit"),
+    (
+        "GET",
+        "/v1/people/employee-drafts/{draft_id}/prehire/review",
+    ),
+    (
+        "PUT",
+        "/v1/people/employee-drafts/{draft_id}/prehire/review/{section}",
+    ),
+    (
+        "POST",
+        "/v1/people/employee-drafts/{draft_id}/prehire/return",
+    ),
+    (
+        "POST",
+        "/v1/people/employee-drafts/{draft_id}/prehire/publish",
+    ),
+    ("GET", "/v1/people/employees/{employee_id}/hire-papers"),
 ];
 
 /// T-0242 S2: the kept coordinates of ONE punch outside every fence (HR admin with `time.punch_position.read` and a

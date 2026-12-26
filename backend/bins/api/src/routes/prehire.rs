@@ -6,6 +6,9 @@
 //!   (`/v1/people/prehire-form`) and, per employee draft, the space and its invitation
 //!   (`/v1/people/employee-drafts/{draft_id}/prehire*`: status, invite, resend, cancel). Sending
 //!   needs sign-in configured (503).
+//! - HR's review of a sent file (S2, `people::prehire::review`): the review per section, a decision
+//!   per section, send back with a reason, publish (finishes the draft with the accepted values);
+//!   and the papers an employee brought (`/v1/people/employees/{employee_id}/hire-papers`).
 //! - The new hire, signed in through his invitation: `/v1/prehire/me*` (his space, the privacy
 //!   notice, save, send) and the files of his papers through `/v1/files`. A pre-hire session
 //!   reaches nothing else (`crate::middleware::PREHIRE_ALLOWED`).
@@ -17,16 +20,21 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use identity::{Identity, InviteView, RequestInfo};
 use kernel::{AppError, ErrorCode};
+use people::employees::Employee;
 use people::prehire::form::{PrehireForm, PrehireFormInput};
 use people::prehire::own::{PrehireOwn, PrehirePrivacyInput, PrehireSaveInput, PrehireSubmitInput};
-use people::prehire::{PrehireInviteInput, PrehireSpace};
-use serde::Serialize;
-use utoipa::ToSchema;
+use people::prehire::review::{
+    PrehirePublishInput, PrehireReturnInput, PrehireReview, PrehireSectionInput,
+};
+use people::prehire::{PrehireInviteInput, PrehirePaper, PrehireSection, PrehireSpace};
+use serde::{Deserialize, Serialize};
+use utoipa::{IntoParams, ToSchema};
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
 use crate::extract::{ApiJson, ApiPath};
 use crate::routes::AppState;
+use crate::routes::people::EmployeePath;
 use crate::routes::people_file::DraftPath;
 
 fn caller(state: &AppState, principal: Principal) -> Caller<'_> {
@@ -78,6 +86,22 @@ pub struct PrehireInviteResponse {
     pub space: PrehireSpace,
     #[schema(required = true)]
     pub invite: Option<InviteView>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct PrehireSectionPath {
+    pub draft_id: uuid::Uuid,
+    /// The section decided.
+    #[param(inline)]
+    pub section: PrehireSection,
+}
+
+/// The papers an employee brought with his pre-hire file.
+#[derive(Debug, Serialize, ToSchema)]
+pub struct PrehirePaperList {
+    /// Their files: `/v1/files` with `owner_type` `employee_hire_paper` and `owner_id` the paper id.
+    pub items: Vec<PrehirePaper>,
 }
 
 // --- the company's form ---------------------------------------------------------------------------
@@ -250,6 +274,136 @@ pub async fn cancel_prehire(
     let invite = identity.prehire_invite_of(&mut tx, space.id).await?;
     tx.commit().await.map_err(AppError::from)?;
     Ok(ApiJson(PrehireInviteResponse { space, invite }))
+}
+
+// --- HR's review (S2) ---------------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employee-drafts/{draft_id}/prehire/review",
+    tag = "people",
+    operation_id = "getPrehireReview",
+    params(DraftPath),
+    responses(
+        (status = 200, description = "The sent file per section: his values, HR's reviewed values, the draft's values, and HR's decisions. Not sent yet: 409 NOT_SUBMITTED.", body = PrehireReview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_prehire_review(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<DraftPath>,
+) -> Result<ApiJson<PrehireReview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::prehire::review::get(&ctx(&state, &caller), path.draft_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employee-drafts/{draft_id}/prehire/review/{section}",
+    tag = "people",
+    operation_id = "decidePrehireSection",
+    params(PrehireSectionPath),
+    request_body = PrehireSectionInput,
+    responses(
+        (status = 200, description = "The review with this section's decision (accepted or not, HR's values or his).", body = PrehireReview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn decide_prehire_section(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PrehireSectionPath>,
+    ApiJson(input): ApiJson<PrehireSectionInput>,
+) -> Result<ApiJson<PrehireReview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::prehire::review::decide(
+            &ctx(&state, &caller),
+            &meta,
+            path.draft_id,
+            path.section,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employee-drafts/{draft_id}/prehire/return",
+    tag = "people",
+    operation_id = "returnPrehire",
+    params(DraftPath),
+    request_body = PrehireReturnInput,
+    responses(
+        (status = 200, description = "The file is back with the new hire (OPEN): he sees the reason, changes and sends again. HR's review is dropped.", body = PrehireSpace),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn return_prehire(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DraftPath>,
+    ApiJson(input): ApiJson<PrehireReturnInput>,
+) -> Result<ApiJson<PrehireSpace>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::prehire::review::send_back(&ctx(&state, &caller), &meta, path.draft_id, &input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employee-drafts/{draft_id}/prehire/publish",
+    tag = "people",
+    operation_id = "publishPrehire",
+    params(DraftPath),
+    request_body = PrehirePublishInput,
+    responses(
+        (status = 201, description = "The new employee: the draft finished with the accepted values, the rest of them and the accepted papers on his file; the draft is gone.", body = Employee),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn publish_prehire(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DraftPath>,
+    ApiJson(input): ApiJson<PrehirePublishInput>,
+) -> Result<(StatusCode, ApiJson<Employee>), ApiError> {
+    let caller = caller(&state, principal);
+    let employee =
+        people::prehire::review::publish(&ctx(&state, &caller), &meta, path.draft_id, &input)
+            .await?;
+    Ok((StatusCode::CREATED, ApiJson(employee)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/hire-papers",
+    tag = "people",
+    operation_id = "listEmployeeHirePapers",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "The papers the employee brought with his pre-hire file, with their files on his file; empty when none.", body = PrehirePaperList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_employee_hire_papers(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<PrehirePaperList>, ApiError> {
+    let caller = caller(&state, principal);
+    let items =
+        people::prehire::papers::of_employee(&ctx(&state, &caller), path.employee_id).await?;
+    Ok(ApiJson(PrehirePaperList { items }))
 }
 
 // --- the new hire ---------------------------------------------------------------------------------------

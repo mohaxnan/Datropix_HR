@@ -441,6 +441,12 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(prehire::invite_prehire))
         .routes(routes!(prehire::resend_prehire_invite))
         .routes(routes!(prehire::cancel_prehire))
+        // T-0264 S2: HR's review of a sent file, and the papers an employee brought.
+        .routes(routes!(prehire::get_prehire_review))
+        .routes(routes!(prehire::decide_prehire_section))
+        .routes(routes!(prehire::return_prehire))
+        .routes(routes!(prehire::publish_prehire))
+        .routes(routes!(prehire::list_employee_hire_papers))
         .routes(routes!(prehire::get_own_prehire))
         .routes(routes!(prehire::accept_own_prehire_privacy))
         .routes(routes!(prehire::save_own_prehire))

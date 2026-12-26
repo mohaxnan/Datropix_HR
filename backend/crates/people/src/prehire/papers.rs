@@ -9,6 +9,11 @@
 //! - HR (`people.employee.write`, whole company): see and have a file checked again, never add or
 //!   remove;
 //! - anybody else, another new hire included: 404 (he does not learn that the paper exists).
+//!
+//! Publishing the file (T-0264 S2) moves the files of each paper to the employee's file: same paper
+//! id, owner type [`EMPLOYEE_HIRE_PAPER`] ([`HirePapers`]), with the rights of the employee file
+//! (`people.employee.read` opens; `people.employee.write` removes, never on one's own record; nobody
+//! adds). The new hire's own access to them ends with his space.
 
 use std::collections::HashMap;
 
@@ -20,11 +25,15 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use super::{PRIVACY_NOTICE_VERSION, PrehirePaper, PrehirePaperFiles, PrehireStatus};
-use crate::EMPLOYEE_WRITE;
 use crate::common::{conflict, query_failed};
+use crate::employment_changes::refuse_own_record;
+use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 /// The `owner_type` of a new hire's paper.
 pub const PREHIRE_PAPER: &str = "prehire_paper";
+/// The `owner_type` of the same paper once published into the employee file (`owner_id` = the
+/// paper id). Stored with every file.
+pub const EMPLOYEE_HIRE_PAPER: &str = "employee_hire_paper";
 
 /// The papers of new hires. Registered in `api::file_owners()`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -123,10 +132,100 @@ fn own_access(
     }
 }
 
+/// The papers a new hire brought, on his employee file. Registered in `api::file_owners()`.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct HirePapers;
+
+impl FileOwner for HirePapers {
+    fn owner_type(&self) -> &'static str {
+        EMPLOYEE_HIRE_PAPER
+    }
+
+    fn authorize<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        caller: &'a Caller<'a>,
+        owner_id: Uuid,
+        action: FileAction,
+    ) -> OwnerFuture<'a> {
+        Box::pin(authorize_hired(tx, caller, owner_id, action))
+    }
+}
+
+async fn authorize_hired(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    paper_id: Uuid,
+    action: FileAction,
+) -> Result<(), AppError> {
+    // Who may not view employees does not learn that the paper exists.
+    caller
+        .require(tx, EMPLOYEE_READ)
+        .await
+        .map_err(|error| match error.code {
+            ErrorCode::Forbidden => AppError::not_found(),
+            _ => error,
+        })?;
+    let employee_id: Uuid = sqlx::query_scalar(
+        "SELECT s.employee_id FROM prehire_space_papers p \
+         JOIN prehire_spaces s ON s.tenant_id = p.tenant_id AND s.id = p.space_id \
+         WHERE p.tenant_id = $1 AND p.id = $2 AND s.status = 'HIRED' AND s.employee_id IS NOT NULL",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(paper_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find published paper"))?
+    .ok_or_else(AppError::not_found)?;
+    match action {
+        FileAction::Open | FileAction::CheckAgain => Ok(()),
+        FileAction::Remove => {
+            caller.require(tx, EMPLOYEE_WRITE).await?;
+            refuse_own_record(tx, caller, employee_id).await
+        }
+        FileAction::Attach => Err(AppError::new(
+            ErrorCode::Forbidden,
+            "These papers came with the new hire; nothing is added to them.",
+        )),
+    }
+}
+
+/// Needs `people.employee.read`. The papers employee `employee_id` brought with his pre-hire file,
+/// with the files on his file (owner type [`EMPLOYEE_HIRE_PAPER`]); empty when there are none.
+/// 404 for an unknown employee.
+pub async fn of_employee(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<Vec<PrehirePaper>, AppError> {
+    let mut tx = ctx.begin(EMPLOYEE_READ).await?;
+    crate::employees::ensure_exists(&mut tx, employee_id).await?;
+    let spaces: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM prehire_spaces WHERE tenant_id = $1 AND employee_id = $2 \
+         AND published_at IS NOT NULL AND 'PAPERS' = ANY (accepted_sections) ORDER BY published_at, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("find published pre-hire spaces"))?;
+    let mut found = Vec::new();
+    for space in spaces {
+        found.extend(listed(&mut tx, space, EMPLOYEE_HIRE_PAPER).await?);
+    }
+    tx.commit().await?;
+    Ok(found)
+}
+
 /// The papers of space `space_id`, in order, with their file counts.
 pub(crate) async fn of_space(
     tx: &mut TenantTx,
     space_id: Uuid,
+) -> Result<Vec<PrehirePaper>, AppError> {
+    listed(tx, space_id, PREHIRE_PAPER).await
+}
+
+/// The papers of a space with the counts of their files under `owner_type`.
+async fn listed(
+    tx: &mut TenantTx,
+    space_id: Uuid,
+    owner_type: &str,
 ) -> Result<Vec<PrehirePaper>, AppError> {
     let rows = sqlx::query(
         "SELECT id, name_ar, name_en, required FROM prehire_space_papers \
@@ -152,7 +251,7 @@ pub(crate) async fn of_space(
         .map_err(query_failed("decode pre-hire paper"))?;
     let ids: Vec<Uuid> = papers.iter().map(|paper| paper.id).collect();
     let counts: HashMap<Uuid, files::lifecycle::FileCount> =
-        files::lifecycle::count_of_records(tx, PREHIRE_PAPER, &ids).await?;
+        files::lifecycle::count_of_records(tx, owner_type, &ids).await?;
     for paper in &mut papers {
         if let Some(count) = counts.get(&paper.id) {
             paper.files = PrehirePaperFiles {

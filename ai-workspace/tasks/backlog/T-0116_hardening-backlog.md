@@ -2366,9 +2366,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q722-8 (claude-backend, attendance): a zone change is recorded as `SheetDifferenceCause::Employment`; HR reads "employment" for a
     location's zone edit. → a cause of its own (or a note on the difference).
 - From claude-db sign-off of PR #720 (0090 pre-hire space, T-0264 S1, stripped sha256 444b307f), 2026-12-26 (comment 8086635931):
-  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen).
-  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing).
-  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger.
+  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen). — **DONE T-0264 S2** (0097 trigger `prehire_spaces_forward`; sent-back SUBMITTED -> OPEN allowed; final rows frozen except draft link + purge to NULL)
+  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing). — **DONE T-0264 S2** (0097 `prehire_spaces_submitted` + `prehire_spaces_submitted_content` NOT VALID; submit now always stores the submission)
+  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger. — **DONE T-0264 S2** (0097 BEFORE DELETE trigger `employee_drafts_close_prehire`: closes the live space, revokes its open invitations)
   - d720-4 claude-backend: the s707-1 trigger on `membership_roles` fires on any DELETE or role / scope UPDATE, including a widening or a delete + insert role edit, and revokes all the inviter's open invitations. This errs toward safety; make sure the UI says so, or narrow it to real loss of access.
   - d720-5 claude-db: `GRANT UPDATE (kind) ON user_memberships` to app_user and app_worker lets any runtime path promote a pre-hire to member (with no role). Consider a door, or a trigger that requires the linked space to be HIRED.
   - d720-6 claude-backend: after merge, change the AREA.md 0090 row and the migration header "claude-db sign-off pending" to point at comment 8086635931.
@@ -2385,7 +2385,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     ("never deleted at runtime"). → PDPL retention: purge the submission and papers N days after HIRED / CLOSED (plan it with S2).
   - s720-5 (claude-backend/claude-web): finishing the draft links the new employee to whoever accepted (verified e-mail equal to
     the invite). A mistyped address that a stranger controls becomes the employee's login. → show HR the accepted address
-    (masked) and ask for confirmation before finish.
+    (masked) and ask for confirmation before finish. — **DONE T-0264 S2 (server)**: a joined draft is finished only by publish (`finishEmployeeDraft` 409 `space` JOINED); publish requires `sign_in` LINK / DROP; the screen shows the accepted invitation's address beside that choice (S3, claude-web)
   - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
     not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
   - s720-7 (claude-backend): `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
@@ -2597,3 +2597,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u737-11 (claude-research): check that «اذكر الحالة النظامية التي تسمح بالتجاوز» covers the real cases (Arts. 99, 100, 106,
     108 and agreed overtime, Art. 107), and whether overtime under Art. 107 means weekly hours over 48 are not a "breach" at all. If
     so, the server's `blocking` rule for WEEKLY_HOURS_OVER_LEGAL may be too strict.
+- From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0097), 2026-12-26 (author's own notes, not a review):
+  - b264-1 (claude-backend): the 0097 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
+    the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a
+    CLOSED space, so nothing leaks. → if a non-module path that deletes drafts ever appears, call `end_prehire_access` there too.
+  - b264-2 (claude-web, S3): `finishEmployeeDraft` now answers 409 `space` JOINED once the person joined; the S1 finish button
+    should lead to the review / publish screen instead (publish asks LINK / DROP beside the accepted invitation's address).
+  - b264-3 (claude-backend): publish asks `people.personal.write` when PERSONAL is accepted and the form has `personal_email`, even
+    if he left it empty. → ask only when a home value is really written.
+  - b264-4 (claude-backend/claude-research): s720-2 (re-invite after cancel) and s720-4 (retention of closed / never-hired
+    submissions and papers) stay open; 0097 already lets a final row's sealed contents go to NULL, so a purge job needs no new
+    migration for the space (its papers go through `files::lifecycle::remove_of_record`).
+  - b264-5 (claude-backend): `/v1/people/employees/{employee_id}/hire-papers` and the `employee_hire_paper` owner are covered by
+    DB tests only (not in the permission matrix: the fixture has no published space).

@@ -1,8 +1,8 @@
 //! T-0264 S1: the new hire's own space on a real PostgreSQL (TestDb, RLS, real roles) with a synthetic
 //! key. The company's form; a space per draft; the person reaches only his own space (another new
 //! hire, a member, another company: 404); the privacy notice before any entry; save / send rules; papers
-//! need a file that passed the check; cancel ends access; finishing the draft makes him an ordinary
-//! member; the draft does not end under a live space; an inviter who loses access loses his open
+//! need a file that passed the check; cancel ends access; a joined draft is finished only by
+//! publishing (S2, tests/prehire_review_db.rs); the draft does not end under a live space; an inviter who loses access loses his open
 //! invitations (s707-1); a pre-hire membership never holds a role. The invitation and the accept door
 //! are tested through the api (tests/prehire_api.rs). Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
@@ -543,7 +543,7 @@ async fn another_company_never_reaches_a_space() {
 }
 
 #[tokio::test]
-async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
+async fn cancel_ends_access_and_a_joined_draft_is_finished_only_by_publishing() {
     let db = TestDb::create().await;
     let company = company(&db).await;
     let keyring = keyring();
@@ -599,7 +599,7 @@ async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
 
     // A new space for the same draft; the person joins; the draft ends its 30 days but stays live.
     let space = open_space(&hr, draft.id, &[PrehireSection::Personal]).await;
-    let hire = join(&db, company.tenant, space.id).await;
+    join(&db, company.tenant, space.id).await;
     let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
     sqlx::query("UPDATE employee_drafts SET expires_at = now() - interval '1 day' WHERE id = $1")
         .bind(draft.id)
@@ -610,8 +610,9 @@ async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
     tx.commit().await.unwrap();
     let current = drafts::get(&hr, draft.id).await.unwrap();
 
-    // Finished: HIRED, membership kind member (no role), linked to the new employee.
-    let employee = drafts::finish(
+    // s720-5: a draft whose person joined is finished only by publishing his file (HR decides about
+    // his sign-in there: tests/prehire_review_db.rs), or after cancelling.
+    let error = drafts::finish(
         &hr,
         &meta(),
         draft.id,
@@ -620,38 +621,8 @@ async fn cancel_ends_access_and_finishing_makes_an_ordinary_member() {
         },
     )
     .await
-    .unwrap();
-    // Tenant tables: FORCE RLS applies to the owner too, so these reads run in the company's context.
-    let mut owner = db::testing::owner_tenant_tx(db.migrator(), &company.tenant)
-        .await
-        .unwrap();
-    let (kind, roles): (String, i64) = sqlx::query_as(
-        "SELECT m.kind, (SELECT count(*) FROM membership_roles r WHERE r.membership_id = m.id) \
-         FROM user_memberships m WHERE m.id = $1",
-    )
-    .bind(hire.membership_id)
-    .fetch_one(&mut *owner)
-    .await
-    .unwrap();
-    assert_eq!((kind.as_str(), roles), ("member", 0));
-    let linked: Option<Uuid> =
-        sqlx::query_scalar("SELECT membership_id FROM employees WHERE id = $1")
-            .bind(employee.id)
-            .fetch_one(&mut *owner)
-            .await
-            .unwrap();
-    assert_eq!(linked, Some(hire.membership_id));
-    let (status, employee_id, draft_id): (String, Option<Uuid>, Option<Uuid>) =
-        sqlx::query_as("SELECT status, employee_id, draft_id FROM prehire_spaces WHERE id = $1")
-            .bind(space.id)
-            .fetch_one(&mut *owner)
-            .await
-            .unwrap();
-    owner.commit().await.unwrap();
-    assert_eq!(
-        (status.as_str(), employee_id, draft_id),
-        ("HIRED", Some(employee.id), None)
-    );
+    .unwrap_err();
+    assert_eq!(detail(&error), (ErrorCode::Conflict, "space", "JOINED"));
     db.drop_database().await;
 }
 

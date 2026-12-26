@@ -4412,7 +4412,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited. */
+        /** @description Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. 409 `space` JOINED while a new hire has joined the draft's pre-hire space: publish his file (`publishPrehire`) or cancel his invitation first. Audited. */
         post: operations["finishEmployeeDraft"];
         delete?: never;
         options?: never;
@@ -4471,6 +4471,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employee-drafts/{draft_id}/prehire/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company, and `people.personal.write` when an accepted section holds home data, emergency contacts or dependants (403). In ONE change: the draft is finished with the accepted values (the refusals of `finishEmployeeDraft`), the other accepted values are written to the new employee (home data, emergency contacts, dependants, qualifications), the files of the accepted papers move to his file (`listEmployeeHirePapers`), and the person's sign-in becomes the employee's user (LINK) or ends (DROP). A section that was not accepted is not written. 409 `version` CHANGED / DRAFT_CHANGED, `space` NOT_SUBMITTED. Audited, naming the space. */
+        post: operations["publishPrehire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employee-drafts/{draft_id}/prehire/resend": {
         parameters: {
             query?: never;
@@ -4482,6 +4499,57 @@ export interface paths {
         put?: never;
         /** @description Needs `people.employee.write` for the whole company. A new link to the same address; the open one stops working. Audited. */
         post: operations["resendPrehireInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/return": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `people.employee.write` for the whole company. Sends the whole file back to the new hire with HR's reason: the space is OPEN again, HR's review is dropped, he sees the reason (`PrehireOwn.returned`), changes and sends again. 400 `reason` REQUIRED / TOO_LONG (1000 characters). Audited, never the reason. */
+        post: operations["returnPrehire"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.write` for the whole company (T-0264 S2). The sent file per section: what he sent (`submitted`), what publishing writes for an accepted section (`reviewed`: his values with HR's edits), the draft's values of the same fields (`draft`), and HR's decisions. 404 without a live space; 409 `space` NOT_SUBMITTED while he has not sent it. */
+        get: operations["getPrehireReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employee-drafts/{draft_id}/prehire/review/{section}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** @description Needs `people.employee.write` for the whole company. Accepts the section (as sent, or with HR's own values of it, checked like his and never shown to him) or takes the acceptance back. 400 `section` NOT_ASKED, `data` NOT_EDITABLE (PAPERS), `<code>` NOT_ON_FORM and the field errors of his own checks; 409 `version` CHANGED, `space` NOT_SUBMITTED. Audited (section, accepted, changed field codes). */
+        put: operations["decidePrehireSection"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4784,6 +4852,23 @@ export interface paths {
             cookie?: never;
         };
         get: operations["getEmployeeExitCase"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/hire-papers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `people.employee.read`. The papers the employee brought with his pre-hire file (T-0264 S2), with the files on his file: `/v1/files` with `owner_type` `employee_hire_paper` and `owner_id` the paper id (open: `people.employee.read`; remove: `people.employee.write`, never on one's own record; nothing is added). Empty when he brought none. 404 for an unknown employee. */
+        get: operations["listEmployeeHirePapers"];
         put?: never;
         post?: never;
         delete?: never;
@@ -16563,6 +16648,8 @@ export interface components {
         /** @description His space with what he entered so far. */
         PrehireOwn: {
             data: components["schemas"]["PrehireData"];
+            /** @description HR sent his file back (T-0264 S2): the reason, while he may change it again; null otherwise. */
+            returned?: null | components["schemas"]["PrehireReturned"];
             space: components["schemas"]["PrehireSpace"];
         };
         /** @description One paper of a space. Its files: `/v1/files` with `owner_type` `prehire_paper` and `owner_id` this id. */
@@ -16592,6 +16679,11 @@ export interface components {
              */
             usable: number;
         };
+        /** @description The papers an employee brought with his pre-hire file. */
+        PrehirePaperList: {
+            /** @description Their files: `/v1/files` with `owner_type` `employee_hire_paper` and `owner_id` the paper id. */
+            items: components["schemas"]["PrehirePaper"][];
+        };
         /** @description One paper on the company's list. */
         PrehirePaperType: {
             /** @description 1–200 characters. */
@@ -16605,6 +16697,50 @@ export interface components {
         PrehirePrivacyInput: {
             /** @description The version that was shown (`space.privacy_notice_version`); 409 NOTICE_CHANGED otherwise. */
             version: string;
+        };
+        /** @description Publish the reviewed file and finish the draft. */
+        PrehirePublishInput: {
+            /**
+             * Format: int32
+             * @description `draft_version` as read; 409 `version` DRAFT_CHANGED when somebody saved the draft meanwhile.
+             */
+            draft_version: number;
+            sign_in: components["schemas"]["PrehireSignIn"];
+            /**
+             * Format: int32
+             * @description `space.version` as read.
+             */
+            version: number;
+        };
+        /** @description Why HR sent the file back. */
+        PrehireReturned: {
+            /** @description HR's words, as written. */
+            reason: string;
+            returned_at: components["schemas"]["Timestamp"];
+        };
+        /** @description Send the whole file back to the new hire. */
+        PrehireReturnInput: {
+            /** @description What he should change: 1–1000 characters; he reads it as written. */
+            reason: string;
+            /**
+             * Format: int32
+             * @description `space.version` as read.
+             */
+            version: number;
+        };
+        /** @description A sent file with HR's review. */
+        PrehireReview: {
+            draft: components["schemas"]["PrehireData"];
+            /**
+             * Format: int32
+             * @description The draft's version: send it with `publish`.
+             */
+            draft_version: number;
+            reviewed: components["schemas"]["PrehireData"];
+            /** @description Every section asked, in form order. */
+            sections: components["schemas"]["PrehireSectionReview"][];
+            space: components["schemas"]["PrehireSpace"];
+            submitted: components["schemas"]["PrehireData"];
         };
         /** @description Full replace of his entries. */
         PrehireSaveInput: {
@@ -16620,6 +16756,33 @@ export interface components {
          * @enum {string}
          */
         PrehireSection: "PERSONAL" | "ADDRESS" | "BANK" | "EMERGENCY_CONTACTS" | "DEPENDANTS" | "EDUCATION" | "PAPERS";
+        /** @description HR's decision on one section. */
+        PrehireSectionInput: {
+            /** @description Publishing writes this section. */
+            accepted: boolean;
+            /** @description HR's values of this section's fields (every field of the section is replaced; only the fields of the section on his form); null = his values as sent. Not for PAPERS. */
+            data?: null | components["schemas"]["PrehireData"];
+            /**
+             * Format: int32
+             * @description `space.version` as read; 409 `version` CHANGED when it moved meanwhile.
+             */
+            version: number;
+        };
+        /** @description One section as HR reviews it. */
+        PrehireSectionReview: {
+            /** @description Publishing writes this section. */
+            accepted: boolean;
+            /** @description The codes whose value HR changed (in `reviewed`, against `submitted`). */
+            changed_fields: string[];
+            /** @description HR replaced his values of this section with its own. */
+            edited: boolean;
+            section: components["schemas"]["PrehireSection"];
+        };
+        /**
+         * @description What happens to the sign-in the person used for his space. LINK: it becomes the new employee's user (no role until somebody gives him one). DROP: its access ends; the employee gets a user later, by an ordinary invitation.
+         * @enum {string}
+         */
+        PrehireSignIn: "LINK" | "DROP";
         /** @description A pre-hire space, as HR and its person see it (never the values: see PrehireOwn). */
         PrehireSpace: {
             created_at: components["schemas"]["Timestamp"];
@@ -16646,6 +16809,10 @@ export interface components {
             privacy_accepted_version: string | null;
             /** @description The notice version he must accept before he enters anything. */
             privacy_notice_version: string;
+            /** @description When HR published the file into the employee file (status HIRED); null otherwise. */
+            published_at?: null | components["schemas"]["Timestamp"];
+            /** @description When HR last sent the file back (T-0264 S2); null = never. */
+            returned_at?: null | components["schemas"]["Timestamp"];
             /** @description The parts HR asked for, in form order. */
             sections: components["schemas"]["PrehireSection"][];
             status: components["schemas"]["PrehireStatus"];
@@ -16653,12 +16820,12 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
             /**
              * Format: int32
-             * @description +1 on every save of his submission; send it back with the next save.
+             * @description +1 on every save of his submission and every step of HR's review; send it back with the next change.
              */
             version: number;
         };
         /**
-         * @description OPEN = invited, he fills · SUBMITTED = he sent his file · HIRED = the draft was finished · CLOSED = cancelled or the draft discarded; his access has ended.
+         * @description OPEN = invited, he fills (again after HR sent it back) · SUBMITTED = he sent his file; HR reviews it · HIRED = the draft was finished (published, or nobody had joined) · CLOSED = cancelled or the draft discarded; his access has ended. HIRED and CLOSED are final.
          * @enum {string}
          */
         PrehireStatus: "OPEN" | "SUBMITTED" | "HIRED" | "CLOSED";
@@ -32286,6 +32453,41 @@ export interface operations {
             };
         };
     };
+    publishPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehirePublishInput"];
+            };
+        };
+        responses: {
+            /** @description The new employee: the draft finished with the accepted values, the rest of them and the accepted papers on his file; the draft is gone. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Employee"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     resendPrehireInvite: {
         parameters: {
             query?: never;
@@ -32304,6 +32506,109 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PrehireInviteResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    returnPrehire: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireReturnInput"];
+            };
+        };
+        responses: {
+            /** @description The file is back with the new hire (OPEN): he sees the reason, changes and sends again. HR's review is dropped. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireSpace"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPrehireReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The sent file per section: his values, HR's reviewed values, the draft's values, and HR's decisions. Not sent yet: 409 NOT_SUBMITTED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireReview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    decidePrehireSection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                draft_id: string;
+                /** @description The section decided. */
+                section: "PERSONAL" | "ADDRESS" | "BANK" | "EMERGENCY_CONTACTS" | "DEPENDANTS" | "EDUCATION" | "PAPERS";
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PrehireSectionInput"];
+            };
+        };
+        responses: {
+            /** @description The review with this section's decision (accepted or not, HR's values or his). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehireReview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33481,6 +33786,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ExitCase"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmployeeHirePapers: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The papers the employee brought with his pre-hire file, with their files on his file; empty when none. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PrehirePaperList"];
                 };
             };
             /** @description Any error, in the standard error format. */

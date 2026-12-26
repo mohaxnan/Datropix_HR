@@ -130,14 +130,27 @@ pub async fn create(
     input: &DependantInput,
 ) -> Result<Dependant, AppError> {
     let mut tx = ctx.begin(PERSONAL_WRITE).await?;
-    let input = validate(&mut tx, input).await?;
-    lock(&mut tx, employee_id).await?;
+    let dependant = create_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(dependant)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.personal.write` (T-0264 S2: publishing a new hire's file).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &DependantInput,
+) -> Result<Dependant, AppError> {
+    let input = validate(tx, input).await?;
+    lock(tx, employee_id).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM employee_dependants WHERE tenant_id = $1 AND employee_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count dependants"))?;
     if count >= MAX_DEPENDANTS {
@@ -155,18 +168,17 @@ pub async fn create(
     .bind(employee_id)
     .bind(input.relationship.db_value())
     .bind(purpose_texts(&input.purposes))
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create dependant", &[]))?;
-    let dependant = write(&mut tx, ctx.keyring, id, input).await?;
+    let dependant = write(tx, ctx.keyring, id, input).await?;
     let touch = Touch {
         action: personal::CREATE,
         section: Section::Dependants,
         row: Some(id),
         changed: &[],
     };
-    personal::record(&mut tx, ctx, meta, employee_id, touch).await?;
-    tx.commit().await?;
+    personal::record(tx, ctx, meta, employee_id, touch).await?;
     Ok(dependant)
 }
 

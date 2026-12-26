@@ -6,7 +6,9 @@
 //! Before he enters anything he accepts the privacy notice of the current version (recorded with
 //! its time). Saving replaces his whole submission (sealed, version-checked); sending checks the
 //! required fields and papers (each required paper needs a file that passed the files check) and
-//! closes it for changes until HR answers (S2).
+//! closes it for changes until HR answers (S2). When HR sends the file back he sees HR's reason and
+//! may change and send it again; HR's own edits of his values ([`super::review`]) are never shown
+//! here.
 
 use audit::RequestMeta;
 use db::TenantTx;
@@ -18,7 +20,8 @@ use uuid::Uuid;
 use super::data::{self, MAX_BYTES, PrehireData};
 use super::{
     PRIVACY_ACCEPT, PRIVACY_NOTICE_VERSION, PrehireSection, PrehireSpace, PrehireStatus,
-    SUBMISSION, SUBMISSION_SAVE, SUBMISSION_SEND, SpaceRow, decode_row, papers, present, record,
+    RETURN_NOTE, SUBMISSION, SUBMISSION_SAVE, SUBMISSION_SEND, SpaceRow, decode_row, papers,
+    present, record, space_columns,
 };
 use crate::Ctx;
 use crate::common::{conflict, field_error, query_failed, write_failed};
@@ -29,6 +32,17 @@ use crate::common::{conflict, field_error, query_failed, write_failed};
 pub struct PrehireOwn {
     pub space: PrehireSpace,
     pub data: PrehireData,
+    /// HR sent his file back (T-0264 S2): the reason, while he may change it again; null otherwise.
+    pub returned: Option<PrehireReturned>,
+}
+
+/// Why HR sent the file back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PrehireReturned {
+    /// HR's words, as written.
+    pub reason: String,
+    pub returned_at: kernel::Timestamp,
 }
 
 /// "I have read the privacy notice" for the version shown.
@@ -182,12 +196,24 @@ pub async fn submit(
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
+    // A file sent with nothing saved (papers only) is stored too: a sent file has its submission (d720-2).
+    let stored = match row.submission_enc.clone() {
+        Some(sealed) => sealed,
+        None => {
+            let payload = serde_json::to_string(&entered).map_err(|_| AppError::internal())?;
+            SUBMISSION
+                .seal_opt(ctx.keyring, &mut tx, row.id, Some(&payload))
+                .await?
+                .ok_or_else(AppError::internal)?
+        }
+    };
     sqlx::query(
-        "UPDATE prehire_spaces SET status = 'SUBMITTED', submitted_at = now(), version = version + 1 \
-         WHERE tenant_id = $1 AND id = $2",
+        "UPDATE prehire_spaces SET status = 'SUBMITTED', submitted_at = now(), submission_enc = $3, \
+         version = version + 1 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(row.id)
+    .bind(stored)
     .execute(&mut *tx)
     .await
     .map_err(write_failed("submit pre-hire space", &[]))?;
@@ -212,16 +238,16 @@ pub(crate) async fn live_space_of(
     tx: &mut TenantTx,
     membership_id: Uuid,
 ) -> Result<Option<SpaceRow>, AppError> {
-    let row = sqlx::query(
-        "SELECT id, draft_id, employee_id, membership_id, status, sections, field_codes, required_codes, \
-         version, submission_enc, privacy_notice_version, privacy_accepted_at, submitted_at, created_at, \
-         updated_at FROM prehire_spaces WHERE tenant_id = $1 AND membership_id = $2",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(membership_id)
-    .fetch_optional(&mut **tx)
-    .await
-    .map_err(query_failed("find own pre-hire space"))?;
+    const OWN_SPACE: &str = concat!(
+        space_columns!(),
+        "WHERE tenant_id = $1 AND membership_id = $2"
+    );
+    let row = sqlx::query(OWN_SPACE)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(membership_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find own pre-hire space"))?;
     let Some(row) = row else {
         return Ok(None);
     };
@@ -303,5 +329,19 @@ async fn entries(
 async fn view(tx: &mut TenantTx, ctx: &Ctx<'_>, row: &SpaceRow) -> Result<PrehireOwn, AppError> {
     let data = entries(tx, ctx, row).await?;
     let space = present(tx, row.id).await?;
-    Ok(PrehireOwn { space, data })
+    let returned = match (space.returned_at, row.status) {
+        (Some(returned_at), PrehireStatus::Open) => RETURN_NOTE
+            .open_opt(ctx.keyring, tx, row.id, row.return_note_enc.as_deref())
+            .await?
+            .map(|reason| PrehireReturned {
+                reason,
+                returned_at,
+            }),
+        _ => None,
+    };
+    Ok(PrehireOwn {
+        space,
+        data,
+        returned,
+    })
 }
