@@ -27,6 +27,7 @@ Rules every definer function follows (also checked by `tests/catalog.rs`):
 | auth_session_touch | TABLE(idle_expires_at timestamp with time zone) | app_user | Idle timeout: extends a live session, ≤ 1 write / 60 s, never past `expires_at`. | tests/identity_doors.rs |
 | auth_revoke_session | void | app_user | Logout (our session). | tests/identity_doors.rs |
 | auth_revoke_user_sessions | integer | app_user | Revokes the user's sessions in every tenant (optionally keeping one). | tests/identity_doors.rs |
+| auth_revoke_membership_sessions | integer | app_user | Membership deactivate (T-0093 part 3, 0088): revokes the sessions of that membership's user in the current tenant only, and only while the membership is not active. | bins/api/tests/invites_api.rs |
 | auth_revoke_sessions_by_kc_sid | integer | app_user | Back-channel logout (ADR-0017 D2.11): sessions opened by that Keycloak `sid`, users of that issuer only. | tests/identity_doors.rs |
 | auth_backchannel_jti_use | boolean | app_user | `logout_token` `jti` single use (hashed, kept 1–60 min). | tests/identity_doors.rs |
 | auth_idp_event_apply | TABLE(applied boolean, sessions_revoked integer) | app_worker | Keycloak event feed (D2.12): per event, in order — revoke the subject's sessions in every tenant, set the `mfa_enabled` mirror, advance the high-water mark. Nothing else. Skips an event older than the mark or already applied at the mark's time (`ids_at_mark`): events of one millisecond are each applied once, in any id order. | tests/identity_doors.rs |

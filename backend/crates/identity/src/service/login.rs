@@ -12,6 +12,8 @@ enum Attempt {
     Restarted,
     StepUp,
     Reauth,
+    /// Accepting an invitation (flow `invite_accept`, T-0093 part 3).
+    Invite,
 }
 
 impl Attempt {
@@ -21,6 +23,7 @@ impl Attempt {
             Attempt::Restarted => 'r',
             Attempt::StepUp => 's',
             Attempt::Reauth => 'a',
+            Attempt::Invite => 'i',
         }
     }
 
@@ -30,16 +33,23 @@ impl Attempt {
             "r" => Some(Attempt::Restarted),
             "s" => Some(Attempt::StepUp),
             "a" => Some(Attempt::Reauth),
+            "i" => Some(Attempt::Invite),
             _ => None,
         }
     }
 
     fn flow(self) -> &'static str {
-        if self == Attempt::Reauth {
-            "reauth"
-        } else {
-            "login"
+        match self {
+            Attempt::Reauth => "reauth",
+            Attempt::Invite => "invite_accept",
+            Attempt::First | Attempt::Restarted | Attempt::StepUp => "login",
         }
+    }
+
+    /// Only a first login or an invite acceptance may be redirected automatically, once (D2.8):
+    /// an accepted invitation may still need the MFA step-up of its company.
+    fn may_redirect(self) -> bool {
+        matches!(self, Attempt::First | Attempt::Invite)
     }
 }
 
@@ -91,8 +101,26 @@ impl Identity {
                 ));
             }
         };
-        self.begin_round_trip(None, attempt, acr, max_age, prompt_login)
+        self.begin_round_trip(None, attempt, acr, max_age, prompt_login, None)
             .await
+    }
+
+    /// The round trip of an invite acceptance: fresh credentials (`prompt=login`, `max_age=0`)
+    /// at LoA 1 (the callback steps up when the company needs MFA); the login state carries the
+    /// invite token hash (ADR-0017 D4.5).
+    pub(super) async fn begin_invite_round_trip(
+        &self,
+        invite_token_hash: &[u8; 32],
+    ) -> Result<LoginStart, AppError> {
+        self.begin_round_trip(
+            None,
+            Attempt::Invite,
+            Loa::Password,
+            TimeDelta::zero(),
+            true,
+            Some(invite_token_hash),
+        )
+        .await
     }
 
     /// `pre_session_token` is `Some` only for a redirect out of a callback, whose pre-session
@@ -104,6 +132,7 @@ impl Identity {
         acr: Loa,
         max_age: TimeDelta,
         prompt_login: bool,
+        invite_token_hash: Option<&[u8; 32]>,
     ) -> Result<LoginStart, AppError> {
         let random = |_| AppError::internal();
         let pre_session_token = match pre_session_token {
@@ -124,6 +153,7 @@ impl Identity {
                 &nonce,
                 &verifier,
                 attempt.flow(),
+                invite_token_hash,
             )
             .await?;
         let authorize_url = self.keycloak.authorize_url(&AuthorizeRequest {
@@ -163,14 +193,9 @@ impl Identity {
             .await
         {
             Ok(outcome) => Ok(outcome),
-            Err(Refusal::Refused(Refused { user_id, reauth })) => {
-                let kind = if reauth {
-                    SecurityEventKind::ReauthRefused
-                } else {
-                    SecurityEventKind::CallbackRefused
-                };
+            Err(Refusal::Refused(Refused { user_id, event })) => {
                 self.store
-                    .security_event(kind, user_id, info.source, info.request_id)
+                    .security_event(event, user_id, info.source, info.request_id)
                     .await;
                 Err(sign_in_refused())
             }
@@ -187,7 +212,7 @@ impl Identity {
     ) -> Result<Outcome, Refusal> {
         let refused = Refused {
             user_id: None,
-            reauth: false,
+            event: SecurityEventKind::CallbackRefused,
         };
         if input.code.is_empty() || input.code.len() > 2048 || !is_token_shape(input.state) {
             return Err(refused.into());
@@ -202,12 +227,23 @@ impl Identity {
             .ok_or(refused)?;
         let attempt = Attempt::of_nonce(&state.nonce).ok_or(refused)?;
         let reauth = state.flow == "reauth";
-        if reauth != (attempt == Attempt::Reauth) {
+        let invite = state.flow == "invite_accept";
+        if reauth != (attempt == Attempt::Reauth)
+            || invite != (attempt == Attempt::Invite)
+            || invite != state.invite_token_hash.is_some()
+        {
             return Err(refused.into());
         }
+        let event = if reauth {
+            SecurityEventKind::ReauthRefused
+        } else if invite {
+            SecurityEventKind::InviteAcceptRefused
+        } else {
+            SecurityEventKind::CallbackRefused
+        };
         let refused = Refused {
             user_id: None,
-            reauth,
+            event,
         };
 
         let id_token = self
@@ -258,6 +294,16 @@ impl Identity {
         if claims.identity_provider.is_some() {
             return Err(refused.into());
         }
+        // Invite acceptance (D4.5): the accept door writes the user (first use) and the membership,
+        // then this login continues as a sign-in into that company.
+        let mut requested_tenant = input.tenant_id;
+        if let Some(token_hash) = &state.invite_token_hash {
+            let tenant_id = self
+                .accept_invite(token_hash, &claims, info)
+                .await?
+                .ok_or(refused)?;
+            requested_tenant = Some(tenant_id);
+        }
         let user = self
             .store
             .find_user_by_subject(&claims.issuer, &claims.subject)
@@ -266,7 +312,7 @@ impl Identity {
             .ok_or(refused)?;
         let refused = Refused {
             user_id: Some(user.user_id),
-            reauth,
+            event,
         };
         if let Some(email) = &claims.email
             && email.expose().trim().to_lowercase() != *user.email.expose()
@@ -294,7 +340,7 @@ impl Identity {
                 .iter()
                 .find(|m| m.tenant_id == session.tenant_id)
         } else {
-            choose_tenant(&memberships, input.tenant_id, claims.acr)
+            choose_tenant(&memberships, requested_tenant, claims.acr)
         }
         .ok_or(refused)?
         .clone();
@@ -414,7 +460,7 @@ impl Identity {
         restart: bool,
         refused: Refused,
     ) -> Result<Outcome, Refusal> {
-        if attempt != Attempt::First {
+        if !attempt.may_redirect() {
             return Err(refused.into());
         }
         let next = if restart {
@@ -423,7 +469,7 @@ impl Identity {
             Attempt::StepUp
         };
         let start = self
-            .begin_round_trip(Some(pre_session_token), next, acr, max_age, restart)
+            .begin_round_trip(Some(pre_session_token), next, acr, max_age, restart, None)
             .await?;
         Ok(Outcome::Redirect(start))
     }
@@ -445,11 +491,12 @@ fn choose_tenant(
     }
 }
 
-/// A callback refusal: the generic 401 answer plus a security event about `user_id` when known.
+/// A callback refusal: the generic 401 answer plus a security event of kind `event` (callback,
+/// re-auth or invite-accept refused) about `user_id` when known.
 #[derive(Debug, Clone, Copy)]
 struct Refused {
     user_id: Option<UserId>,
-    reauth: bool,
+    event: SecurityEventKind,
 }
 
 /// Internal result of a callback: a refusal or a real error (database, Keycloak down).
@@ -498,6 +545,7 @@ mod tests {
             Attempt::Restarted,
             Attempt::StepUp,
             Attempt::Reauth,
+            Attempt::Invite,
         ] {
             let nonce = format!("{}.abc", attempt.marker());
             assert_eq!(Attempt::of_nonce(&nonce), Some(attempt));
@@ -506,6 +554,10 @@ mod tests {
         assert_eq!(Attempt::of_nonce("nabc"), None);
         assert_eq!(Attempt::Reauth.flow(), "reauth");
         assert_eq!(Attempt::StepUp.flow(), "login");
+        assert_eq!(Attempt::Invite.flow(), "invite_accept");
+        assert!(Attempt::First.may_redirect() && Attempt::Invite.may_redirect());
+        assert!(!Attempt::Restarted.may_redirect() && !Attempt::StepUp.may_redirect());
+        assert!(!Attempt::Reauth.may_redirect());
     }
 
     #[test]

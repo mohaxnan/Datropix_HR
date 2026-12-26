@@ -9,7 +9,7 @@
 | Status | BACKLOG |
 | Priority | P1 |
 | Size | L (4 slices) |
-| Depends on | T-0093 (invite and sign-in), T-0159 (employee self-service), T-0111 (files), T-0200 (employee file), T-0174 (file check) |
+| Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
 | Reviewer | claude-qa (each slice) · claude-security on S1 (invite link, what a not-yet-employee can reach, PDPL notice) |
 | Branch | task/T-0264-<slice> |
 | Created / Started / Done | 2026-12-24 / — / — |

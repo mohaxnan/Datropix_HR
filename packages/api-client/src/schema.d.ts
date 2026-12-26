@@ -42,6 +42,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access/invites": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The company's invitations, newest first.
+         * @description Permission: `platform.user.read`. State PENDING / EXPIRED (not used within 48 hours) /
+         *     ACCEPTED / REVOKED (by hand or replaced by a newer invitation to the same address).
+         */
+        get: operations["listInvites"];
+        put?: never;
+        /**
+         * Invite a person by e-mail with roles.
+         * @description Permission: `platform.role.assign` (scope ALL). Grant ≤ own: the caller must be able to hand out
+         *     every role over the whole company (403); `owner` is never invited (400 `role_codes`
+         *     OWNER_NOT_INVITABLE: give it after acceptance). 400 `email` INVALID_EMAIL (ASCII, one `@`, a
+         *     dotted domain), `role_codes` COUNT_OUT_OF_RANGE (1–20) / INVALID_VALUE / UNKNOWN_ROLE. Keycloak
+         *     creates the account when the address has none (verify e-mail, set password, configure OTP) and
+         *     e-mails the person a link to `/invite/accept?token=…` valid 48 hours; the answer is the same for
+         *     a new and an existing address. An open invitation to the same address is revoked. 503 when
+         *     Keycloak cannot be reached (nothing is written). The roles start at the default scope of the
+         *     accept door; change scopes after acceptance. Audited (`identity.invite.create`) with a security
+         *     alert (`security_alert.user_invite.create`); the address is never audited or logged.
+         */
+        post: operations["createInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/invites/{invite_id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send a pending or expired invitation again (a new link).
+         * @description Permission: `platform.role.assign` and grant ≤ own over its roles (403). A NEW invitation with
+         *     the same address, roles and kind (new link, new 48 hours); the old one is revoked. 409 `state`
+         *     INVITE_ACCEPTED / INVITE_REVOKED. Audited (`identity.invite.resend`) with a security alert.
+         */
+        post: operations["resendInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/invites/{invite_id}/revoke": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel an invitation; its link stops working.
+         * @description Permission: `platform.role.assign`. An already revoked invitation is answered as is (no change);
+         *     409 `state` INVITE_ACCEPTED. Audited (`identity.invite.revoke`).
+         */
+        post: operations["revokeInvite"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/permissions": {
         parameters: {
             query?: never;
@@ -236,6 +313,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/access/users/{membership_id}/deactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Deactivate a user of the company.
+         * @description Permission: `platform.role.assign` (scope ALL) and grant ≤ own over every role the member holds
+         *     (403; an owner only by an owner). Only the membership changes: the person's account, password,
+         *     MFA and other companies are untouched. Their sessions in this company end at once. 409
+         *     `membership_id` OWN_MEMBERSHIP / LAST_OWNER; already deactivated: answered as is. Audited
+         *     (`access.membership.deactivate`) with a security alert; a refusal leaves a denial alert.
+         */
+        post: operations["deactivateUser"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/access/users/{membership_id}/effective-permissions": {
         parameters: {
             query?: never;
@@ -252,6 +353,27 @@ export interface paths {
         get: operations["getEffectivePermissions"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/access/users/{membership_id}/reactivate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Make a deactivated user active again (with the roles they had).
+         * @description Same rules as deactivate. Already active: answered as is. Audited (`access.membership.reactivate`)
+         *     with a security alert.
+         */
+        post: operations["reactivateUser"];
         delete?: never;
         options?: never;
         head?: never;
@@ -830,6 +952,33 @@ export interface paths {
          *     exists (ADR-0016). Audited (`identity.session.create`).
          */
         post: operations["completeLogin"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/auth/invite": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Open an invite link (start the round trip that accepts it).
+         * @description No session needed. Needs `Origin` = the web origin (else 403). The web page `/invite/accept`
+         *     POSTs the link's `token`. 404 for every link that is not an open invitation of an active company
+         *     (unknown, used, revoked, expired). Otherwise the company, the invited address, and a Keycloak
+         *     round trip with fresh credentials (`prompt=login`, `max_age=0`); sets the pre-session cookie.
+         *     The callback (`/v1/auth/callback`) accepts the invitation (the Keycloak e-mail must be verified
+         *     and equal the invited address; a brokered login is refused) and opens a session in that company
+         *     (or one step-up when it needs MFA). Rate limited per source with the sign-in routes (429).
+         *     Audited (`identity.invite.accept`) at acceptance.
+         */
+        post: operations["startInviteAccept"];
         delete?: never;
         options?: never;
         head?: never;
@@ -11911,6 +12060,68 @@ export interface components {
         InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        InviteAcceptRequest: {
+            /** @description The `token` query parameter of the invite link (the web page `/invite/accept`). */
+            token: string;
+        };
+        /** @description The invitation behind the link and the Keycloak round trip that accepts it. */
+        InviteAcceptStart: {
+            /** @description Send the browser here (Keycloak). Never build or change it. */
+            authorize_url: string;
+            /** @description Send it as `X-CSRF-Token` with the callback POST. */
+            csrf_token: string;
+            /** @description The invited address: sign in (or finish creating the account) with exactly this one. */
+            email: string;
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description The inviting company. */
+            tenant_name_ar: string;
+            tenant_name_en: string;
+        };
+        /** @description Invite a person by e-mail. */
+        InviteCreateInput: {
+            /** @description The person's e-mail address (ASCII; compared in lower case). */
+            email: string;
+            /** @description Omitted: MEMBER. */
+            kind?: null | components["schemas"]["InviteKind"];
+            /** @description 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`. */
+            role_codes: string[];
+        };
+        /**
+         * @description What accepting the invitation does. MEMBER: the person becomes a user of the company with the invitation's roles.
+         * @enum {string}
+         */
+        InviteKind: "MEMBER";
+        /** @description A page of invitations, newest first. */
+        InvitePage: {
+            items: components["schemas"]["InviteView"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description PENDING = sent, not used, still valid · EXPIRED = not used within 48 hours (can be sent again) ·
+         *     ACCEPTED = used · REVOKED = cancelled (by hand or replaced by a newer invitation).
+         * @enum {string}
+         */
+        InviteState: "PENDING" | "EXPIRED" | "ACCEPTED" | "REVOKED";
+        /** @description One invitation of the company. */
+        InviteView: {
+            accepted_at: null | components["schemas"]["Timestamp"];
+            created_at: components["schemas"]["Timestamp"];
+            /** @description The invited address (lower case). */
+            email: string;
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: uuid
+             * @description The membership that sent it; null once that membership is gone.
+             */
+            invited_by_membership_id: string | null;
+            kind: components["schemas"]["InviteKind"];
+            revoked_at: null | components["schemas"]["Timestamp"];
+            /** @description The roles the person gets on acceptance, sorted. */
+            role_codes: string[];
+            state: components["schemas"]["InviteState"];
+        };
         /**
          * @description The language variant of a letter.
          * @enum {string}
@@ -13517,6 +13728,12 @@ export interface components {
          * @enum {string}
          */
         MembershipStatus: "ACTIVE" | "SUSPENDED";
+        /** @description The membership's status after the change. */
+        MembershipStatusResponse: {
+            /** Format: uuid */
+            membership_id: string;
+            status: components["schemas"]["MembershipStatus"];
+        };
         /** @description One company the user may enter. */
         MembershipView: {
             /** @description True when entering this company needs MFA (LoA 2) for this user. */
@@ -20764,6 +20981,135 @@ export interface operations {
             };
         };
     };
+    listInvites: {
+        parameters: {
+            query?: {
+                /** @description The previous page's `page.next_cursor`; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the company's invitations, newest first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteCreateInput"];
+            };
+        };
+        responses: {
+            /** @description The invitation. Keycloak e-mails the person a link (valid 48 hours); the answer is the same whether the address already has an account or not. An open invitation to the same address is revoked. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new invitation with the same address, roles and kind (new link, new 48 hours); the old one is revoked. 409 when the invitation was accepted or revoked. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revokeInvite: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invite_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The invitation, revoked: its link no longer works. An already revoked one is answered as is; 409 when it was accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteView"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listPermissions: {
         parameters: {
             query?: never;
@@ -21122,6 +21468,37 @@ export interface operations {
             };
         };
     };
+    deactivateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The membership is deactivated: the person can no longer enter this company (sessions end at their next request). Only the membership changes; the person's account and other companies are untouched. Not your own (409 OWN_MEMBERSHIP), not the last owner (409 LAST_OWNER), only members whose roles you could hand out yourself (403). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipStatusResponse"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEffectivePermissions: {
         parameters: {
             query?: never;
@@ -21140,6 +21517,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EffectivePermissionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reactivateUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The membership is active again, with the roles it had. Same rules as deactivate. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MembershipStatusResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -22602,6 +23010,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AuthResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    startInviteAccept: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InviteAcceptRequest"];
+            };
+        };
+        responses: {
+            /** @description The invitation's company and address, where to send the browser (fresh credentials) and the pre-session CSRF token. Sets the pre-session cookie; the callback then accepts the invitation and opens a session in that company. 404 when the link is not an open invitation (used, revoked, expired, unknown). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InviteAcceptStart"];
                 };
             };
             /** @description Any error, in the standard error format. */

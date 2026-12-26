@@ -112,3 +112,98 @@ async fn wrong_client_secret_is_an_error_not_a_session_delete() {
     assert!(client.delete_user_session("sid-1").await.is_err());
     assert!(kc.deleted_sessions().is_empty());
 }
+
+// T-0093 part 3: the provisioning client of invites (ADR-0017 D4.5, D4.6).
+
+#[tokio::test]
+async fn a_new_invitee_gets_an_account_with_the_three_actions() {
+    let kc = FakeKeycloak::start().await;
+    let client = Keycloak::new(Arc::new(kc.config())).unwrap();
+    let invitee = client.invitee("new.person@example.test").await.unwrap();
+    assert_eq!(
+        invitee.actions,
+        vec![
+            identity::keycloak::VERIFY_EMAIL,
+            identity::keycloak::UPDATE_PASSWORD,
+            identity::keycloak::CONFIGURE_TOTP
+        ]
+    );
+    let accounts = kc.accounts();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].id, invitee.user_id);
+    assert_eq!(accounts[0].email, "new.person@example.test");
+    assert_eq!(
+        accounts[0].required_actions,
+        vec!["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"]
+    );
+    // A second invite finds the same account (no second create) with its actions still pending.
+    let again = client.invitee("new.person@example.test").await.unwrap();
+    assert_eq!(again, invitee);
+    assert_eq!(kc.accounts().len(), 1);
+    // One admin token for all calls.
+    assert_eq!(kc.admin_tokens_issued(), 1);
+}
+
+#[tokio::test]
+async fn an_existing_account_is_only_asked_to_prove_the_mailbox() {
+    let kc = FakeKeycloak::start().await;
+    kc.add_account("kc-existing", "existing@example.test");
+    let client = Keycloak::new(Arc::new(kc.config())).unwrap();
+    let invitee = client.invitee("existing@example.test").await.unwrap();
+    assert_eq!(invitee.user_id, "kc-existing");
+    assert_eq!(invitee.actions, vec![identity::keycloak::VERIFY_EMAIL]);
+    assert_eq!(
+        kc.accounts().len(),
+        1,
+        "no account created, no credential touched"
+    );
+}
+
+#[tokio::test]
+async fn the_actions_email_carries_the_link_lifespan_and_login_client() {
+    let kc = FakeKeycloak::start().await;
+    let client = Keycloak::new(Arc::new(kc.config())).unwrap();
+    let invitee = client.invitee("p@example.test").await.unwrap();
+    let redirect = url::Url::parse("http://127.0.0.1:5173/invite/accept?token=abc").unwrap();
+    client
+        .send_actions_email(
+            &invitee.user_id,
+            &invitee.actions,
+            &redirect,
+            std::time::Duration::from_secs(172_800),
+        )
+        .await
+        .unwrap();
+    let emails = kc.actions_emails();
+    assert_eq!(emails.len(), 1);
+    assert_eq!(emails[0].user_id, invitee.user_id);
+    assert_eq!(emails[0].client_id, "datropix-api");
+    assert_eq!(emails[0].redirect_uri, redirect.as_str());
+    assert_eq!(emails[0].invite_token(), "abc");
+    assert_eq!(emails[0].lifespan, 172_800);
+    assert_eq!(
+        emails[0].actions,
+        vec!["VERIFY_EMAIL", "UPDATE_PASSWORD", "CONFIGURE_TOTP"]
+    );
+    // An unknown account is an error, never a silent success.
+    let error = client
+        .send_actions_email(
+            "kc-missing",
+            &["VERIFY_EMAIL"],
+            &redirect,
+            std::time::Duration::from_secs(60),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(error, identity::keycloak::KeycloakError::Status(404));
+}
+
+#[tokio::test]
+async fn a_failing_users_api_is_an_error() {
+    let kc = FakeKeycloak::start().await;
+    kc.fail_users_api(Some(503));
+    let client = Keycloak::new(Arc::new(kc.config())).unwrap();
+    let error = client.invitee("p@example.test").await.unwrap_err();
+    assert_eq!(error, identity::keycloak::KeycloakError::Status(503));
+    assert!(kc.accounts().is_empty());
+}
