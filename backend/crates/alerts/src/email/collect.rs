@@ -4,8 +4,9 @@
 //! waits for mail; the collector reads `notifications` afterwards).
 //!
 //! Who gets what (E3): INSTANT members get every kind the company sends that they did not mute; OFF
-//! members get only the mandatory kinds; DAILY / WEEKLY members wait for the digest (slice 3), so their
-//! notices are left alone here. Idempotent by `email_outbox_items` (UNIQUE per notification): a re-run,
+//! members get only the mandatory kinds; DAILY / WEEKLY members get the mandatory kinds now (an approver's
+//! queue never waits for a digest) and the rest in their digest ([`super::digest`]), so those notices are
+//! left alone here. Idempotent by `email_outbox_items` (UNIQUE per notification): a re-run,
 //! or a restart after a crash, never mails a notice twice.
 //!
 //! Each run also sweeps the company's unfinished rows: a `SENDING` row whose worker stopped mid-send is
@@ -21,8 +22,8 @@ use kernel::AppError;
 use uuid::Uuid;
 
 use super::outbox::{
-    CollectPayload, OVERDUE_QUEUED_MINUTES, STALE_SENDING_MINUTES, enqueue_delivery,
-    kind_counts_to_db,
+    CollectPayload, EmailPurpose, OVERDUE_QUEUED_MINUTES, STALE_SENDING_MINUTES, enqueue_delivery,
+    ensure_digest_schedule, lock_company_mail, queue_mail,
 };
 use super::preferences::EmailMode;
 use super::settings::{EmailTransportKind, TransportState, company_keys, transport};
@@ -56,28 +57,22 @@ pub fn mailed_now(mode: EmailMode, muted: &[NotificationKind], kind: Notificatio
     };
     match mode {
         EmailMode::Instant => mandatory || !muted.contains(&kind),
-        EmailMode::Off => mandatory,
-        // Slice 3 (the digest) mails them.
-        EmailMode::Daily | EmailMode::Weekly => false,
+        // The optional kinds of a digest member wait for the digest (slice 3).
+        EmailMode::Off | EmailMode::Daily | EmailMode::Weekly => mandatory,
     }
 }
 
 /// One run for the transaction's company. Notices created before `since` are left out.
 pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Collected, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    // One run at a time per company (two runs would race for the same notices).
-    sqlx::query(
-        "SELECT pg_advisory_xact_lock(hashtextextended($1::text || '/alerts.email.collect', 0))",
-    )
-    .bind(tenant)
-    .execute(&mut **tx)
-    .await
-    .map_err(query_failed("lock email collect"))?;
+    // One run at a time per company, and never beside a digest run (both would race for the same notices).
+    lock_company_mail(tx).await?;
     let mut done = Collected::default();
     let keys = company_keys(tx).await?;
     if !keys.enabled || keys.transport != EmailTransportKind::Company {
         return Ok(done);
     }
+    ensure_digest_schedule(tx, since, Utc::now()).await?;
     let Some(server) = transport(tx).await? else {
         return Ok(done);
     };
@@ -172,43 +167,16 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
     }
 
     for (member, items) in mails {
-        let mut counts: BTreeMap<NotificationKind, u32> = BTreeMap::new();
-        for (_, kind) in &items {
-            *counts.entry(*kind).or_default() += 1;
-        }
-        let counts: Vec<(NotificationKind, u32)> = counts.into_iter().collect();
-        let ids: Vec<Uuid> = items.iter().map(|(id, _)| *id).collect();
-        let single = (ids.len() == 1).then(|| ids[0]);
-        let outbox_id: Uuid = sqlx::query_scalar(
-            "INSERT INTO email_outbox (tenant_id, membership_id, purpose, kind_counts, notification_id, \
-               next_attempt_at) VALUES ($1, $2, 'NOTICE', $3, $4, now()) RETURNING id",
-        )
-        .bind(tenant)
-        .bind(member)
-        .bind(kind_counts_to_db(&counts))
-        .bind(single)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(query_failed("queue a notice e-mail"))?;
-        sqlx::query(
-            "INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) \
-             SELECT $1, $2, unnest($3::uuid[])",
-        )
-        .bind(tenant)
-        .bind(outbox_id)
-        .bind(&ids)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("link notices to their e-mail"))?;
-        enqueue_delivery(tx, outbox_id, None).await?;
+        let single = (items.len() == 1).then(|| items[0].0);
+        queue_mail(tx, member, EmailPurpose::Notice, &items, single).await?;
         done.mails += 1;
-        done.notices += u32::try_from(ids.len()).unwrap_or(u32::MAX);
+        done.notices += u32::try_from(items.len()).unwrap_or(u32::MAX);
     }
     Ok(done)
 }
 
 /// Mode and muted kinds of these members (no row = INSTANT, nothing muted).
-async fn choices_of(
+pub(crate) async fn choices_of(
     tx: &mut TenantTx,
     members: &[Uuid],
 ) -> Result<BTreeMap<Uuid, (EmailMode, Vec<NotificationKind>)>, AppError> {
@@ -279,8 +247,10 @@ mod tests {
         assert!(mailed_now(EmailMode::Instant, &[approval], approval));
         assert!(mailed_now(EmailMode::Off, &[], approval));
         assert!(!mailed_now(EmailMode::Off, &[], letter));
-        // Digest members wait for slice 3.
-        assert!(!mailed_now(EmailMode::Daily, &[], approval));
+        // Digest members: the mandatory kinds now, the rest in the digest.
+        assert!(mailed_now(EmailMode::Daily, &[], approval));
+        assert!(mailed_now(EmailMode::Weekly, &[approval], approval));
+        assert!(!mailed_now(EmailMode::Daily, &[], letter));
         assert!(!mailed_now(EmailMode::Weekly, &[], letter));
         // A kind that never goes by e-mail.
         assert!(!mailed_now(EmailMode::Instant, &[], other));

@@ -14,6 +14,7 @@ use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use alerts::email::MailPolicy;
 use alerts::email::collect::{Collected, collect_once};
 use alerts::email::deliver::DeliverHandler;
+use alerts::email::digest::{DigestWindows, Digested, company_zone, digest_once};
 use alerts::email::log::{self, EmailLogFilter, EmailSuppressionInput, NoMemberNames};
 use alerts::email::outbox::{DELIVER_JOB, EmailPurpose, EmailStatus};
 use alerts::email::preferences::{self, EmailMode, MyEmailPreferencesUpdate};
@@ -809,8 +810,9 @@ async fn a_refused_sign_in_pauses_sending_until_the_settings_are_saved_again() {
 }
 
 /// E2 + E3: a member who left is SKIPPED (the door gives no address); OFF members get only the
-/// mandatory kinds; a muted kind and a kind the company does not send stay in-app; DAILY members wait
-/// for the digest; notices from before e-mail was switched on are never mailed.
+/// mandatory kinds; a muted kind and a kind the company does not send stay in-app; DAILY members get
+/// the mandatory kinds at once and wait for the digest for the rest; notices from before e-mail was
+/// switched on are never mailed.
 #[tokio::test]
 async fn who_gets_which_mail() {
     let w = world().await;
@@ -854,9 +856,13 @@ async fn who_gets_which_mail() {
         counts_of(&muting),
         Some(serde_json::json!({"APPROVAL_WAITING": 1}))
     );
-    assert_eq!(counts_of(&daily), None, "the digest (slice 3) mails it");
+    assert_eq!(
+        counts_of(&daily),
+        Some(serde_json::json!({"APPROVAL_WAITING": 1})),
+        "the approval at once, the letter in the digest (slice 3)"
+    );
     assert_eq!(counts_of(&w.staff), None);
-    assert_eq!(queued.len(), 2);
+    assert_eq!(queued.len(), 3);
 
     // A member who left before the mail went out.
     notice(&w, NotificationKind::LetterReady, &w.staff).await;
@@ -864,7 +870,7 @@ async fn who_gets_which_mail() {
     set_membership_status(w.db.app_user(), &w.staff, "suspended").await;
     let script = Script::answering(&[]);
     deliver(&w, &script).await;
-    assert_eq!(script.sent().len(), 2);
+    assert_eq!(script.sent().len(), 3);
     let skipped = last_row(&w).await;
     assert_eq!(skipped.membership_id, w.staff.membership_id);
     assert_eq!(skipped.status, "SKIPPED");
@@ -1168,25 +1174,305 @@ async fn another_company_sees_and_changes_nothing() {
     assert_eq!(row(&w, ours.id).await.status, "OUTCOME_UNKNOWN");
 }
 
-/// Switching e-mail on creates the per-minute collector, switching it off disables it.
+/// Whether the company's schedule `name` is on (None = no such schedule).
+async fn schedule_enabled(w: &World, name: &str) -> Option<bool> {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let enabled: Option<bool> =
+        sqlx::query_scalar("SELECT enabled FROM job_schedules WHERE tenant_id = $1 AND name = $2")
+            .bind(w.tenant.tenant_id.as_uuid())
+            .bind(name)
+            .fetch_optional(&mut *tx)
+            .await
+            .unwrap();
+    tx.commit().await.unwrap();
+    enabled
+}
+
+/// Switching e-mail on creates the per-minute collector and the digest schedule, switching it off
+/// disables both; a company switched on before slice 3 (no digest schedule) gets it from the collector.
 #[tokio::test]
-async fn the_collector_follows_the_on_switch() {
+async fn the_collector_and_the_digest_follow_the_on_switch() {
     let w = world().await;
-    let enabled_of = || async {
-        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-        let enabled: Option<bool> = sqlx::query_scalar(
-            "SELECT enabled FROM job_schedules WHERE tenant_id = $1 AND name = 'alerts.email.collect'",
-        )
-        .bind(w.tenant.tenant_id.as_uuid())
-        .fetch_optional(&mut *tx)
+    const NAMES: [&str; 2] = ["alerts.email.collect", "alerts.email.digest"];
+    for name in NAMES {
+        assert_eq!(schedule_enabled(&w, name).await, Some(true), "{name}");
+    }
+    enable(&w, &w.hr, false).await;
+    for name in NAMES {
+        assert_eq!(schedule_enabled(&w, name).await, Some(false), "{name}");
+    }
+    enable(&w, &w.hr, true).await;
+    for name in NAMES {
+        assert_eq!(schedule_enabled(&w, name).await, Some(true), "{name}");
+    }
+
+    let mut owner = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
-        tx.commit().await.unwrap();
-        enabled
-    };
-    assert_eq!(enabled_of().await, Some(true));
-    enable(&w, &w.hr, false).await;
-    assert_eq!(enabled_of().await, Some(false));
+    sqlx::query("DELETE FROM job_schedules WHERE tenant_id = $1 AND name = 'alerts.email.digest'")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *owner)
+        .await
+        .unwrap();
+    owner.commit().await.unwrap();
+    assert_eq!(schedule_enabled(&w, "alerts.email.digest").await, None);
+    collect(&w).await;
+    assert_eq!(
+        schedule_enabled(&w, "alerts.email.digest").await,
+        Some(true)
+    );
+}
+
+// ---- Slice 3: the daily and weekly digest ----
+
+/// The company zone of the test (`general.timezone` default) and its digest settings (07:00, Sunday).
+fn windows_at(now: DateTime<Utc>) -> DigestWindows {
+    DigestWindows::at(now, &company_zone("Asia/Riyadh"), 7, 0).unwrap()
+}
+
+/// Moves every notice of `who` to `at` (a notice of an earlier period). Only the table owner may.
+async fn backdate(w: &World, who: &Principal, at: DateTime<Utc>) {
+    let mut owner = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE notifications SET created_at = $3 WHERE tenant_id = $1 AND recipient_membership_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(who.membership_id)
+    .bind(at)
+    .execute(&mut *owner)
+    .await
+    .unwrap();
+    owner.commit().await.unwrap();
+}
+
+/// A digest run at `now`, with e-mail on for a month (so backdated notices count).
+async fn digest(w: &World, now: DateTime<Utc>) -> Digested {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let done = digest_once(&mut tx, now - Duration::days(30), now)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    done
+}
+
+async fn choose(w: &World, who: &Principal, mode: EmailMode, muted: &[&str], language: &str) {
+    let input: MyEmailPreferencesUpdate = serde_json::from_value(serde_json::json!({
+        "language": language,
+        "mode": mode,
+        "muted_kinds": muted,
+    }))
+    .unwrap();
+    preferences::update(w.db.app_user(), &caller(who), &input)
+        .await
+        .unwrap();
+}
+
+fn digest_rows_of(rows: &[Row], who: &Principal) -> Vec<Row> {
+    rows.iter()
+        .filter(|row| row.membership_id == who.membership_id && row.purpose == "DIGEST")
+        .cloned()
+        .collect()
+}
+
+/// E5 (S3): a DAILY and a WEEKLY member each get ONE digest per period with the counts of what they did
+/// not get by mail yet; the approval went at once (mandatory); a second run, or a notice that arrives
+/// late in the same period, adds no second digest; the next period mails the straggler; the mails say
+/// their period, link the list, and hold no private value; delivery follows the outbox rules.
+#[tokio::test]
+async fn one_digest_per_member_and_period() {
+    let w = world().await;
+    let daily = staff(&w.db, w.tenant).await;
+    let weekly = staff(&w.db, w.tenant).await;
+    choose(&w, &daily, EmailMode::Daily, &[], "EN").await;
+    choose(&w, &weekly, EmailMode::Weekly, &[], "EN").await;
+    for kind in [
+        NotificationKind::LetterReady,
+        NotificationKind::LetterReady,
+        NotificationKind::RequestApproved,
+        NotificationKind::ApprovalWaiting,
+    ] {
+        notice(&w, kind, &daily).await;
+    }
+    notice(&w, NotificationKind::LetterReady, &weekly).await;
+    // The approval is mandatory: it goes now, not in the digest.
+    let collected = collect(&w).await;
+    assert_eq!((collected.mails, collected.notices), (1, 1));
+
+    let now = Utc::now();
+    let windows = windows_at(now);
+    backdate(&w, &daily, windows.daily.end - Duration::hours(1)).await;
+    backdate(&w, &weekly, windows.weekly.end - Duration::hours(1)).await;
+
+    assert_eq!(
+        digest(&w, now).await,
+        Digested {
+            mails: 2,
+            notices: 4
+        }
+    );
+    let all = rows(&w, &w.tenant).await;
+    let to_daily = digest_rows_of(&all, &daily);
+    assert_eq!(to_daily.len(), 1);
+    assert_eq!(
+        to_daily[0].kind_counts,
+        serde_json::json!({"LETTER_READY": 2, "REQUEST_APPROVED": 1})
+    );
+    assert_eq!(to_daily[0].status, "QUEUED");
+    assert_eq!(
+        digest_rows_of(&all, &weekly)[0].kind_counts,
+        serde_json::json!({"LETTER_READY": 1})
+    );
+
+    // Idempotent: a second run (a retry, a restart) and a notice that arrives late in the same period
+    // add nothing.
+    assert_eq!(digest(&w, now).await, Digested::default());
+    notice(&w, NotificationKind::LetterReady, &daily).await;
+    backdate(&w, &daily, windows.daily.end - Duration::hours(1)).await;
+    assert_eq!(digest(&w, now).await, Digested::default());
+    // The collector leaves a digest member's optional notices alone.
+    assert_eq!(collect(&w).await.mails, 0);
+
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let sent = script.sent();
+    let daily_mail = sent
+        .iter()
+        .find(|mail| mail.message_id.contains(&to_daily[0].id.to_string()))
+        .unwrap();
+    assert!(
+        daily_mail
+            .rendered
+            .subject
+            .starts_with("Your daily summary"),
+        "{}",
+        daily_mail.rendered.subject
+    );
+    assert!(daily_mail.rendered.text.contains("/notifications?company="));
+    assert!(!daily_mail.rendered.text.contains("/open/notifications/"));
+    let weekly_mail = sent
+        .iter()
+        .find(|mail| mail.rendered.subject.starts_with("Your weekly summary"))
+        .unwrap();
+    assert!(weekly_mail.rendered.text.contains("weekly summary"));
+    for mail in [daily_mail, weekly_mail] {
+        for part in [
+            &mail.rendered.subject,
+            &mail.rendered.text,
+            &mail.rendered.html,
+        ] {
+            let lower = part.to_lowercase();
+            for marker in MARKERS {
+                assert!(!lower.contains(&marker.to_lowercase()), "{marker} leaked");
+            }
+        }
+    }
+    for row in digest_rows_of(&rows(&w, &w.tenant).await, &daily) {
+        assert_eq!((row.status.as_str(), row.attempts), ("SENT", 1));
+        assert_eq!(row.language.as_deref(), Some("EN"));
+    }
+
+    // The next period: the late notice goes in the next daily digest; the weekly member has nothing new.
+    let next = digest(&w, now + Duration::days(1)).await;
+    assert_eq!(
+        next,
+        Digested {
+            mails: 1,
+            notices: 1
+        }
+    );
+    let to_daily = digest_rows_of(&rows(&w, &w.tenant).await, &daily);
+    assert_eq!(to_daily.len(), 2);
+    assert_eq!(
+        to_daily[1].kind_counts,
+        serde_json::json!({"LETTER_READY": 1})
+    );
+}
+
+/// E3 + E5 (S3): the choices are read when the digest is built — a muted kind, a member who chose OFF,
+/// a member back on INSTANT (the collector mails what waited) — an empty period writes nothing, a notice
+/// of the current period waits for the next digest, a waiting mandatory notice goes in the digest, and a
+/// member who left is SKIPPED at delivery. A paused company builds nothing.
+#[tokio::test]
+async fn the_digest_follows_the_choices_at_build_time() {
+    let w = world().await;
+    let muting = staff(&w.db, w.tenant).await;
+    let gone_off = staff(&w.db, w.tenant).await;
+    let back_instant = staff(&w.db, w.tenant).await;
+    let late = staff(&w.db, w.tenant).await;
+    let left = staff(&w.db, w.tenant).await;
+    let waiting = staff(&w.db, w.tenant).await;
+    for who in [&muting, &gone_off, &back_instant, &late, &left, &waiting] {
+        choose(&w, who, EmailMode::Daily, &[], "AR").await;
+    }
+    choose(&w, &muting, EmailMode::Daily, &["LETTER_READY"], "AR").await;
+    for who in [&muting, &gone_off, &back_instant, &left] {
+        notice(&w, NotificationKind::LetterReady, who).await;
+    }
+    notice(&w, NotificationKind::ApprovalWaiting, &waiting).await;
+    let now = Utc::now();
+    let end = windows_at(now).daily.end;
+    // Created after the period's digest time: it belongs to the next period.
+    notice(&w, NotificationKind::LetterReady, &late).await;
+    for who in [&muting, &gone_off, &back_instant, &left, &waiting] {
+        backdate(&w, who, end - Duration::minutes(30)).await;
+    }
+    choose(&w, &gone_off, EmailMode::Off, &[], "AR").await;
+    choose(&w, &back_instant, EmailMode::Instant, &[], "AR").await;
+
+    // Paused (refused sign-in): nothing is built; the notices wait.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE email_transports SET transport_state = 'AUTH_FAILED' WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(digest(&w, now).await, Digested::default());
     enable(&w, &w.hr, true).await;
-    assert_eq!(enabled_of().await, Some(true));
+
+    // Back on INSTANT: the next collect mails the letter that waited (within the 24 h of the collector).
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let collected = collect_once(&mut tx, now - Duration::days(30))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let back_rows: Vec<Row> = rows(&w, &w.tenant)
+        .await
+        .into_iter()
+        .filter(|row| row.membership_id == back_instant.membership_id)
+        .collect();
+    if now - (end - Duration::minutes(30)) < Duration::hours(24) {
+        assert_eq!(collected.mails, 2, "back on INSTANT + the waiting approval");
+        assert_eq!(back_rows.len(), 1);
+        assert_eq!(back_rows[0].purpose, "NOTICE");
+    }
+
+    let done = digest(&w, now).await;
+    let all = rows(&w, &w.tenant).await;
+    // Muted kind and OFF: no row at all (an empty period sends nothing); the late notice waits.
+    for who in [&muting, &gone_off, &late, &back_instant] {
+        assert!(digest_rows_of(&all, who).is_empty());
+    }
+    assert_eq!(digest_rows_of(&all, &left).len(), 1);
+    // The approval went by the collector above when it was within its 24 h; else it is in the digest.
+    let waiting_digest = digest_rows_of(&all, &waiting);
+    assert_eq!(done.mails, 1 + u32::try_from(waiting_digest.len()).unwrap());
+
+    // The member left before the mail went out: SKIPPED, never sent.
+    set_membership_status(w.db.app_user(), &left, "suspended").await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let to_left = digest_rows_of(&rows(&w, &w.tenant).await, &left);
+    assert_eq!(to_left[0].status, "SKIPPED");
+    assert_eq!(to_left[0].last_result.as_deref(), Some("NOT_ACTIVE"));
+
+    // The late notice (this period) goes in the next daily digest.
+    let next = digest(&w, now + Duration::days(1)).await;
+    assert_eq!(next.mails, 1);
+    assert_eq!(
+        digest_rows_of(&rows(&w, &w.tenant).await, &late)[0].kind_counts,
+        serde_json::json!({"LETTER_READY": 1})
+    );
 }

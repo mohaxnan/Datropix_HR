@@ -16,6 +16,7 @@ access = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+jiff = { workspace = true }
 jobs = { workspace = true }
 kernel = { workspace = true }
 lettre = { workspace = true }
