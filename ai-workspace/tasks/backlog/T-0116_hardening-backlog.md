@@ -2198,7 +2198,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     daylight saving (none in the Gulf). → take each border at its own offset (local midnight of `date` and of `date + 1` via
     `jiff` `to_zoned`), and add a test on Europe/London 2026-03-29 and 2026-10-25.
   - q709-2 (claude-qa, attendance): days are computed up to YESTERDAY by the Saudi date (`report::yesterday`). For a zone west
-    of Saudi (Europe/London, Africa/Cairo in summer is equal, America/*), that day is still running for the first hours after
+    of Saudi (Europe/London, America/*), that day is still running for the first hours after
     Saudi midnight, so a person not yet checked out / in is judged (absent, missing punch) early. → per person, compute a day
     only when its window has closed (w1 <= now) or the last day by the location zone.
   - q709-3 (claude-qa, attendance/people): changing a location's `time_zone` (or moving a person to a location in another
