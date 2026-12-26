@@ -280,3 +280,8 @@
   u683-1..10: file tab promises a per-type "left" in the request form that does not exist, lapse sentence agreement, signed
   figures silent to Arabic screen readers, "taken" includes running leave, rule link gated on platform read only, gendered copy.
   Lesson: when a pointer sentence says "see X elsewhere", open X and check that it is really there in this slice.
+- 2026-12-26 one-round review of PR #695 (T-0256 S2 board screen, claude-web) @ e37546e8 → **APPROVE (UX)**, comment 8079403419;
+  records branch `records/ux-pr695`. 10 non-blocking → T-0116 u695-1..10 (200-cap sentence says "does not accept" for rows that are
+  only over the cap, focus+status read twice again, "show this day" leaves focus at the bottom, «محسوبة» for undecided policy minutes,
+  a day with two minute kinds counts under the first tab only). Lesson: when a bulk action trims by both rights and a cap, the
+  sentence must name both reasons with their counts.

@@ -616,5 +616,140 @@
       "missing": "The day lacks a punch, so the short absence does not count until the time is complete.",
       "none": "It covered nothing: no minutes count against him in these hours."
     }
+  },
+  "board": {
+    "title": "Daily attendance decisions",
+    "subtitle": "Decide absences, late arrivals, early leave, short hours and missing punches day by day. Each decision is the same one the monthly sheet shows.",
+    "sheetLink": "Open the monthly sheet",
+    "period": {
+      "label": "Days shown",
+      "day": "One day",
+      "range": "Several days",
+      "date": "Day",
+      "from": "From",
+      "to": "To",
+      "yesterday": "Yesterday",
+      "month": "Whole month"
+    },
+    "kinds": "Kinds of issues",
+    "kind": {
+      "ALL": "All",
+      "ABSENCE": "Absence",
+      "LATE": "Late arrival",
+      "EARLY_LEAVE": "Early leave",
+      "SHORT_HOURS": "Short hours",
+      "MISSING_PUNCH": "Missing punch"
+    },
+    "state": {
+      "label": "State",
+      "ALL": "Any state",
+      "OPEN": "Waiting for a decision",
+      "APPLIED": "Counted",
+      "WAIVED": "Waived"
+    },
+    "oneEmployee": "Only one employee is shown.",
+    "everyone": "Show everyone",
+    "row": {
+      "open": "Open attendance: {{name}}",
+      "openShort": "Open attendance",
+      "deducted": "Deducted by company policy: {{value}}",
+      "noDeduction": "Company policy deducts nothing for these minutes.",
+      "dayChanged": "The day changed after an earlier decision. Decide it again.",
+      "reason": "Reason: {{reason}}",
+      "actions": "Actions on {{subject}}"
+    },
+    "act": {
+      "APPLY": "Count the absence",
+      "WAIVE": "Waive",
+      "UNDO": "Undo the decision"
+    },
+    "waive": {
+      "ABSENCE": "Excuse the absence",
+      "LATE": "Waive the minutes",
+      "EARLY_LEAVE": "Waive the minutes",
+      "SHORT_HOURS": "Waive the minutes",
+      "MISSING_PUNCH": "Keep the day as present"
+    },
+    "bulk": {
+      "notApplicable": "«{{action}}» does not apply to {{n}}, so they stay as they are.",
+      "later": "{{n}} stay selected for a next batch: 200 at a time at most."
+    },
+    "dialog": {
+      "title": "{{action}} · chosen: {{n}}",
+      "summary": "Days: {{days}} · Employees: {{people}}",
+      "reasonOptional": "Optional. The employee sees it in their record.",
+      "APPLY": "The absence counts and is deducted as company policy says.",
+      "WAIVE": "The issue costs nothing: an absence is excused, minutes are waived, a day with a missing punch counts as present.",
+      "UNDO": "The decision ends: the issue waits for a decision again, and waived minutes count again.",
+      "wholeDay": "Waiving a late arrival, early leave or short hours waives every minute of that day, not only the kind shown:",
+      "more": "And others: {{n}}",
+      "reasonRequired": "Write the reason.",
+      "reasonLength": "Write 3 to 300 characters."
+    },
+    "outcome": {
+      "label": "Result of the last action",
+      "allDone": "{{action}} · done on every issue sent: {{n}}",
+      "someRefused": "{{action}} · done: {{done}} · not done: {{refused}}. Each one not done says why.",
+      "noneDone": "{{action}} · not done. The reason is below.",
+      "refusedList": "Not done",
+      "dismiss": "Close"
+    },
+    "refused": {
+      "NOT_FOUND": "No longer on this sheet.",
+      "OUT_OF_REACH": "This employee is outside your access.",
+      "OWN_RECORD": "This is your own record. A colleague with access or the account owner decides it.",
+      "DAY_CHANGED": "The day changed after the board was read. The board was read again: check it and choose again.",
+      "ALREADY_DECIDED": "Somebody decided it already.",
+      "NOT_APPLICABLE": "This action does not apply to this issue any more.",
+      "DUPLICATE": "Sent twice in the same request, so it was done once.",
+      "NOTHING_TO_UNDO": "There is no decision in force to undo.",
+      "other": "Not done."
+    },
+    "confirmed": "The sheet of this month is confirmed, so the board only shows. To change a decision, reopen the sheet.",
+    "limited": "You see the issues of the employees within your access only. Marking days ready for payroll needs access to everyone on the sheet.",
+    "viewOnly": "You can view these issues. Deciding them needs access to manage the attendance sheet.",
+    "empty": {
+      "openTitle": "Nothing waits for a decision in these days",
+      "openBody": "Choose other days, or mark these days ready for payroll.",
+      "anyTitle": "No issues in these days",
+      "notJudged": "These days are not counted yet: a day is counted after it ends."
+    },
+    "error": {
+      "SHEET_CONFIRMED": "The sheet was confirmed meanwhile, so nothing changed. The board now only shows."
+    },
+    "ready": {
+      "title": "Ready for payroll",
+      "intro": "Mark a day ready once its issues are decided. A day that still holds open rows on the monthly sheet is not marked.",
+      "counts": "Ready days: {{ready}} · Days with open rows: {{open}}",
+      "days": "Days of the month",
+      "day": {
+        "READY": "Ready",
+        "MARKED_OPEN": "Marked, open rows: {{n}}",
+        "OPEN": "Open rows: {{n}}",
+        "NONE": "Not marked"
+      },
+      "markedBy": "Marked by {{name}}",
+      "openHint": "Open rows count every row still waiting on the monthly sheet, also rows this board does not list: overtime to decide, leave waiting for approval, corrections waiting, days without a work pattern.",
+      "period": "Days shown: {{from}} to {{to}}",
+      "mark": "Mark the days shown ready",
+      "clear": "Remove the ready mark from the days shown",
+      "notJudged": "Only days that are over can be marked; today is left out.",
+      "marked": "Days marked ready: {{n}}.",
+      "nothingMarked": "No day was marked.",
+      "cleared": "Ready marks removed: {{n}}.",
+      "skippedTitle": "Days left unmarked: {{n}}",
+      "skippedWhy": "They still hold open rows on the monthly sheet. Open rows are every row still waiting there: the issues of this board, and also overtime to decide, leave waiting for approval, corrections waiting and days without a work pattern. Those are not on this board: decide them on the monthly sheet.",
+      "skippedDay": "{{day}} · open rows: {{n}}",
+      "showDay": "Show {{day}} on the board",
+      "none": "No day of this month is over yet.",
+      "error": {
+        "OUT_OF_REACH": "Marking days needs access to everyone on the sheet.",
+        "NOT_JUDGED": "Some of these days are not over yet. Choose days that ended.",
+        "SHEET_CONFIRMED": "The sheet was confirmed meanwhile, so nothing changed."
+      },
+      "clearTitle": "Remove the ready mark?",
+      "clearBody": "The ready mark is removed from days: {{n}} (from {{from}} to {{to}}). They can be marked again.",
+      "clearConfirm": "Remove the mark"
+    }
   }
 }

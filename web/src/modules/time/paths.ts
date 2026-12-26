@@ -31,6 +31,20 @@ export const TIME_PATHS = {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
     return query ? `/time/sheet?${query}` : '/time/sheet';
   },
+  /**
+   * The daily issues board of one legal entity (T-0256): `from` / `to` = the days shown (one day when equal),
+   * `employee` = one person.
+   */
+  issues: ({ entity, month, from, to, employee }: { entity?: string | null; month?: string | null; from?: string; to?: string; employee?: string } = {}) => {
+    const query = new URLSearchParams({
+      ...(entity ? { entity } : {}),
+      ...(month ? { month } : {}),
+      ...(from ? { from } : {}),
+      ...(to ? { to } : {}),
+      ...(employee ? { employee } : {}),
+    }).toString();
+    return query ? `/time/issues?${query}` : '/time/issues';
+  },
   shifts: '/admin/time',
   // Shifts & roster (T-0144w, spec ux/07).
   patterns: '/admin/time/patterns',
@@ -98,4 +112,16 @@ export function readAttendanceQuery(search: string): { employee: string | null; 
     employee: employee && /^[0-9a-f-]{36}$/i.test(employee) ? employee : null,
     month: month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month) ? month : null,
   };
+}
+
+/** `?entity=…&month=…&from=…&to=…&employee=…` of the issues board (invalid values are ignored; days only inside the month). */
+export function readIssuesQuery(search: string): { entity: string | null; month: string | null; from: string | null; to: string | null; employee: string | null } {
+  const params = new URLSearchParams(search);
+  const { entity, month } = readSheetQuery(search);
+  const day = (name: string) => {
+    const value = params.get(name) ?? '';
+    return month && value.startsWith(`${month}-`) && /^\d{4}-\d{2}-\d{2}$/.test(value) && isCivilDate(value) ? value : null;
+  };
+  const employee = params.get('employee') ?? '';
+  return { entity, month, from: day('from'), to: day('to'), employee: UUID.test(employee) ? employee : null };
 }

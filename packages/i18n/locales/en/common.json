@@ -76,6 +76,7 @@
       "board": "Daily attendance",
       "punches": "Punches",
       "sheet": "Monthly attendance sheet",
+      "issues": "Daily attendance decisions",
       "shifts": "Work patterns",
       "roster": "Roster",
       "special": "Special cases",

@@ -1424,6 +1424,21 @@
   `seed` is exported from leaveHandlers for tests.
 - `breakdown.availableHint` is «الرصيد المتاح اليوم» on purpose: "Available balance now" is the take-back dialog's label.
 
+## 2026-12-26 — T-0256 S2 screen: daily attendance issues board (IN REVIEW, PR #695, branch `task/T-0256-s2-web` from e3e86e3c)
+- `/time/issues?entity=&month=&from=&to=&employee=` = `time/sheet/board/IssuesBoardPage.tsx` (entity + month like the sheet;
+  default month = the running one, period = yesterday; a past month = the whole month). Menu «قرارات الحضور اليومية».
+- `board/useBoard.ts` (own pager: the first page brings `counts` + `confirmed`; `refresh` in place), `boardModel.ts`
+  (`offeredActions` / `allowing` from the row's own `actions`, `toActionInput` (UNDO: no facts, no reason), `reasonProblem`,
+  `refusalsOf`, `minutesOfDay` / `waivedDays` (q687-4), `skippedDays` (q687-3), `defaultPeriod`, `markablePeriod`).
+- `BoardParts.tsx` (`BoardRow`, `PeriodPicker`, `Outcome` region with focus = q687-7, `useActionLabel` WAIVE per kind),
+  `ActionDialog.tsx`, `ReadyDays.tsx` (day grid, mark/clear the shown days, skipped days with reason + "show this day").
+- Limited reach = the sheet GET `facts_key === null` on an open sheet. View only = no `time.sheet.manage`.
+- `findSheets` moved to `sheet/sheetEntities.ts`. Strings `sheet:board.*`; tab labels reuse `sheet:chip`.
+- Mock `mocks/sheetBoardHandlers.ts` on the sheet mock internals (now exported: `scopeOf`, `rowsOf`, `check`, `store`,
+  `decisionOf`, `Refused`, `guard`, `paged`…); new db fields `readyMarks`, `boardViewOnly`. Wired in mockApiClient + sheetTestKit.
+- No location filter in the contract → issue `reports/issues/2026-12-26_T-0256-s2_board-location-filter.md`.
+- Review claude-ux APPROVE 8079403419 (records #698); u695-1 (`batchOf`: notApplicable vs later) and u695-5 (clear asks first) fixed; rest → T-0116.
+
 ## 2026-12-26 — T-0249 S1 screen: business units and grades (IN REVIEW, PR #699, branch `task/T-0249-s1-web` from 700c3850)
 - `people/catalogues/`: `cataloguesApi` (PUT full replace, DELETE 204 via local `callNoContent`, `waitingChanges` = SCHEDULED
   changes), `cataloguesModel` (`offeredValues` = on + his current, `nextGradeOrder`, validate/toInput, `catalogueServerErrors`,

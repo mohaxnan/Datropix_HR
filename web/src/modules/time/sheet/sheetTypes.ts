@@ -40,3 +40,19 @@ export type SheetDifferenceAction = Schemas['SheetDifferenceAction'];
 export type SheetDifferenceInput = Schemas['SheetDifferenceInput'];
 export type MyAttendanceMonth = Schemas['MyAttendanceMonth'];
 export type MyAttendanceMonthItem = Schemas['MyAttendanceMonthItem'];
+
+// --- T-0256: the daily issues board and "ready for payroll" ---
+export type SheetBoard = Schemas['SheetBoard'];
+export type SheetBoardIssue = Schemas['SheetBoardIssue'];
+export type SheetBoardKind = Schemas['SheetBoardKind'];
+export type SheetBoardState = Schemas['SheetBoardState'];
+export type SheetBoardAction = Schemas['SheetBoardAction'];
+export type SheetBoardCount = Schemas['SheetBoardCount'];
+export type SheetBoardRowInput = Schemas['SheetBoardRowInput'];
+export type SheetBoardActionInput = Schemas['SheetBoardActionInput'];
+export type SheetBoardActionResult = Schemas['SheetBoardActionResult'];
+export type SheetBoardRowResult = Schemas['SheetBoardRowResult'];
+export type SheetBoardRefusalCode = Schemas['SheetBoardRefusalCode'];
+export type SheetReadyDays = Schemas['SheetReadyDays'];
+export type SheetReadyDay = Schemas['SheetReadyDay'];
+export type SheetReadyChange = Schemas['SheetReadyChange'];

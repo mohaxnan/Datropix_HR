@@ -1,4 +1,3 @@
-import type { ApiClient } from '@datropix/api-client';
 import { addDays } from '@datropix/date-utils';
 import { Building2Icon, CheckIcon, ChevronDownIcon, CircleCheckIcon, ClockIcon, FileXIcon, RefreshCwIcon, TriangleAlertIcon, UsersIcon } from 'lucide-react';
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
@@ -8,7 +7,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
@@ -17,7 +16,6 @@ import { currentMembership, useOptionalSession } from '@/modules/auth/session';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
-import { reportsApi } from '@/modules/reports/reportsApi';
 import { TIME_PATHS, readSheetQuery } from '../paths';
 import { callNoContent, safeLocalStorage } from '../scheduleUi';
 import { MonthNav, useMonthLabel } from '../timeUi';
@@ -29,8 +27,9 @@ import { ItemsSection, type UnitOption } from './ItemsSection';
 import { ConfirmedNote, SheetFiles, SheetHistory } from './SheetRecord';
 import { confirmBlockers, isPaySent, isWithoutPunches, openRowsOf } from './confirmModel';
 import { sheetApi } from './sheetApi';
+import { type EntityRow, findSheets } from './sheetEntities';
 import { unsetPolicies } from './sheetModel';
-import type { SheetEmployee, SheetKey, TimeSheet, TimeSheetListItem } from './sheetTypes';
+import type { SheetEmployee, SheetKey, TimeSheet } from './sheetTypes';
 import {
   MessageBar,
   SECTION,
@@ -59,38 +58,6 @@ function rememberEntity(id: string) {
   } catch {
     // Blocked or full storage: the entity is simply chosen again next time.
   }
-}
-
-/** A legal entity the caller may open; `sheet` = what the list of sheets says about this month. */
-interface EntityRow {
-  readonly id: string;
-  readonly name_ar: string;
-  readonly name_en: string;
-  readonly sheet: Pick<TimeSheetListItem, 'status' | 'employees'> | null;
-}
-
-/**
- * The sheets within the caller's reach: a manager finds his own without any company permission. Someone
- * who only views attendance is refused that list, and the company's legal entities answer for him.
- */
-async function findSheets(client: ApiClient, month: string): Promise<ClientResult<{ items: EntityRow[] }>> {
-  const sheets = await sheetApi.list(client, month);
-  if (sheets.data) {
-    const items = sheets.data.items.map(({ legal_entity_id, name_ar, name_en, status, employees }) => ({
-      id: legal_entity_id,
-      name_ar,
-      name_en,
-      sheet: { status, employees },
-    }));
-    return { data: { items }, response: sheets.response };
-  }
-  if (sheets.response.status !== 403) return sheets;
-  const entities = await reportsApi.legalEntities(client);
-  if (!entities.data) return entities;
-  return {
-    data: { items: entities.data.items.map(({ id, name_ar, name_en }) => ({ id, name_ar, name_en, sheet: null })) },
-    response: entities.response,
-  };
 }
 
 /**
