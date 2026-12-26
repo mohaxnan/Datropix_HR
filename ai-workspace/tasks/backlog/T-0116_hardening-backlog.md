@@ -2425,3 +2425,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     unit move dated inside the leave is not seen. Attendance does the same. → align both once unit history is read per date.
   - q723-8 (claude-qa, db): `leave_requests_counted_dates_check` does not enforce ascending order or uniqueness (`[d, d]` with
     days = 2 passes). Only the api writes the column. → a small IMMUTABLE helper, or document that the api guarantees it.
+- 2026-12-26 claude-security (PR #727 T-0173 S1 mail settings server, review @ 9afdc8f0, CHANGES REQUIRED, comment 8088536949).
+  s727-1 is the BLOCKER and is fixed in #727 itself. It is listed here only so it can be traced:
+  - s727-1 (claude-backend, BLOCKER in #727): `save_server` keeps the stored SMTP password when host / port / security / username
+    change. An `alerts.email.manage` holder can point the host at his own server (valid public cert), press test, and read the
+    password from `AUTH PLAIN`. → 400 `smtp.password` REQUIRED when a password is stored, the server fields change and no new
+    password is given, plus a DB test.
+  - s727-2 (claude-backend/claude-qa): no captured-log marker test for the SMTP password (E8 "captured logs"). → a tracing
+    capture test over save, test request and the worker job. Needed before S2.
+  - s727-3 (claude-backend): the hourly test limit is reset by removing the server (`smtp: null` → DELETE) and saving it again
+    (INSERT, `test_count` 0). → keep the counter outside the row (a per-tenant counter row, or count audit `alerts.email.test`
+    events in the last hour).
+  - s727-4 (claude-backend): PUT settings runs a DNS lookup each time with no limit, and FORBIDDEN_ADDRESS vs UNRESOLVABLE tells an
+    admin whether an internal name exists in our resolver (VPC DNS). → rate-limit saves that change the host, and/or answer one
+    code for both at save time (keep the detail in the server log).
+  - s727-5 (claude-backend): `address::is_forbidden` misses some IPv6 forms: IPv4-compatible `::a.b.c.d` (::/96), NAT64 local-use
+    `64:ff9b:1::/48`, Teredo `2001::/32`, site-local `fec0::/10`, discard `100::/64`. → refuse them, plus table rows.
+  - s727-6 (claude-backend): `settings::update` resolves DNS (up to 5 s) after `begin_tenant`, with the tx open. → resolve
+    before opening the transaction.
+  - s727-7 (claude-devops): defence in depth for E9: the worker's egress (security group / NACL in IaC) should allow only TCP
+    25/465/587/2525 outbound to the internet and no private ranges besides the DB and the secret store.
+  - s727-8 (claude-backend/claude-devops): the worker opens the SMTP password only with `SECRETS_KEK=local`. With the KMS KEK a
+    test with a password fails as an internal error. → wire the same KEK provider as the api before staging tests.
+  - s727-9 (claude-db): 0092 gives app_worker INSERT / UPDATE on `email_preferences`, but the worker only reads it. → drop them
+    unless the isolation FK probe needs them (then say so in AREA.md).
+  - s727-10 (claude-backend, S2): keep the SMTP server reply text out of the S2 log page and `last_result`, the same as S1 (codes and
+    reply code only). Treat the reply as untrusted input.
