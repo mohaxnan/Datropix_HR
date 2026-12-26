@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0093 p3 web: users screen, invite link page)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S4/S5 web: e-mail settings, my e-mail choices)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1536,3 +1536,18 @@
   (drafts in scope win: `planned()`), `conflictsOf` (Sunday weeks, whole weeks, 48 h blocks Art. 98, 12 h rest + overlap +
   leave warn), 409 / 400 / `db.exceptions`. Seed: pattern SIX (6 × 9 h) as a draft for employee 3.
 - Server reason errors are 400 VALIDATION_FAILED (not 422).
+## 2026-12-26 — T-0173 S4 + S5 screens: notice e-mails (IN REVIEW, PR #746, branch `task/T-0173-s4-s5-web` from 3e56a07c)
+- `/admin/email` = `notifications/EmailSettingsPage.tsx` (`alerts.email.manage`, constant `EMAIL_MANAGE` in `emailApi.ts`);
+  reached from the hub ALERTS section link `email` (`needs`). `/me/email` = `notifications/MyEmailPage.tsx`; menu item
+  `nav.me.email` in both self-service groups of `NavLinks.tsx`, plus a link on `/notifications`.
+- `emailModel.ts`: `passwordState` none / keep / again / dropped — server s727-1 refuses to keep a saved password when host,
+  port, security or user name change (compared trimmed, host lower case, empty user = null). `parseEmailDraft` omits the
+  password key when empty (absent = keep), smtp null when every text box is blank, transport always COMPANY.
+  `emailServerErrors` maps S1 field codes (400, not 422). `toMyUpdate` drops mandatory kinds, keeps hidden muted ones.
+- Test mail: only on a clean form with a saved server (spec D4); 202 → queued + «تحديث الحالة» re-reads `transport_state`.
+- Mock `mocks/emailHandlers.ts` (`createEmailDb`, `configuredEmailDb`, `MOCK_SMTP`; `testResult` = what the worker finds,
+  applied at once; `received` = bodies). Demo uses `configuredEmailDb()`.
+- Strings: `notifications:email.{kind,settings,error,me}` (keys with `_` instead of spec dots). Arabic-script rule: port
+  options are `port_recommended` / `port_other` with Arabic words; language names come from `common:language.*`.
+- Gap: me page cannot say company on/off, digest time, company language → issue 2026-12-26_T-0173-s5_my-email-preferences-gaps.
+- Not built: mail log (S2), `/open/notifications/:id` (E6).

@@ -2597,6 +2597,66 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u737-11 (claude-research): check that «اذكر الحالة النظامية التي تسمح بالتجاوز» covers the real cases (Arts. 99, 100, 106,
     108 and agreed overtime, Art. 107), and whether overtime under Art. 107 means weekly hours over 48 are not a "breach" at all. If
     so, the server's `blocking` rule for WEEKLY_HOURS_OVER_LEGAL may be too strict.
+- PR #746 (T-0173 S4 + S5 web: `/admin/email` company SMTP settings + test mail, `/me/email` my e-mail choices):
+  UX review rows (claude-ux, APPROVE @ 7344ce00, comment 8090999500). Owner claude-web unless noted.
+  - u746-1 (claude-web + claude-backend): a test result can be stale. `POST /v1/alerts/email/test` does not reset
+    `transport_state`, and «تحديث الحالة» reads only that field. If an earlier test left `OK`, the first refresh says «وصلت رسالة
+    التجربة» before the worker has run. An older `AUTH_FAILED` / `UNREACHABLE` likewise says «لم تُرسل». → for OK, compare
+    `verified_at` before and after (unchanged = `test_waiting`). For failures the server needs a fact per send (e.g.
+    `last_test_at` + result, or the S2 log row by `outbox_id`), then the web compares it with the queued `outbox_id`.
+  - u746-2: `settings.enable_untested` («لم تنجح رسالة تجربة بعد») shows for every state but OK: also after an earlier success
+    that later went AUTH_FAILED / UNREACHABLE, and when no server is saved (where `no_server` already blocks). → show it only for
+    UNTESTED with a saved server. For the failing states, repeat that state's `_help` line next to the switch.
+  - u746-3: the password box changes from «محفوظة» to a required box on the first keystroke in host / port / security / user,
+    but nothing announces it, and the `password_again` warning is not in the password input's `aria-describedby`. → add the
+    warning id to the input's described-by, and announce the change once (polite) when the state becomes `again`. Optional:
+    a hint under the host field when `password_set`: "changing the connection asks for the password again".
+  - u746-4: «تغيير كلمة المرور» and «الإبقاء على كلمة المرور المحفوظة» unmount themselves, so focus falls to the body. → focus
+    the password input after "change", and the "change" button after "keep".
+  - u746-5: after a save refusal with field codes (incl. the server's `smtp.password` REQUIRED, which opens the box), focus
+    stays on «حفظ الإعدادات», and `SaveFailureMessage` shows next to the field errors. → when field errors are known, move
+    focus to the first `aria-invalid` field and show no generic failure. Keep the generic one only for unknown codes.
+  - u746-6: the test-result messages (`InlineMessage role="status"/"alert"`) replace the empty `<div role="status">` as new
+    nodes, so they mount together with their text and may not be read. The same applies to `saved` on both pages if the wrapper
+    re-renders. → one persistent live container per area that only changes its text (same finding as u695 / u699).
+  - u746-7: port and security can be mismatched (465 + STARTTLS, 587 + direct TLS) without a word. The option labels say "usually
+    with", but nothing reacts to the pair. → a soft warning line under security for the two usual mismatches (not a refusal: some
+    servers differ).
+  - u746-8 (claude-web + claude-ux spec 17): three names for one place: hub link «الإشعارات بالبريد الإلكتروني», page title
+    «البريد الإلكتروني» (from MY spec §5.2), my-menu «إشعارات البريد». → page title = the hub label. The person's page keeps
+    «إشعارات البريد». Spec 17 §5.2 follows at its next revision (claude-ux).
+  - u746-9 (claude-backend contract, then claude-web): builder issue `reports/issues/2026-12-26_T-0173-s5_my-email-preferences-gaps.md`
+    (company sending off still shows choices; no digest hour/day; «لغة الشركة» without the language). Plus: until S2 ships,
+    INSTANT sends nothing either. Orch decides whether `me.digest_soon` (DAILY / WEEKLY only, per open question 4) should also cover
+    INSTANT, or whether S2 lands first.
+  - u746-10: `/me/email` «حفظ» is active with no change, and every press shows «تم حفظ اختيارات البريد.» again. → no PUT when the
+    draft equals the saved prefs. Say "no changes" or keep the button quiet.
+  - u746-11: on `/admin/email`, an unticked kind row gives no word that it then stays in the app only (the one `kinds_hint` line
+    is above the list). → enough as is for v1. Revisit with the S2 log summary ("how many people get no mail and why").
+  - u746-12: the digest section on `/admin/email` should carry the same `email.me.digest_soon` line (reuse the key) until S3 ships,
+    so HR does not set an hour and wait for mails that do not come yet.
+- 2026-12-26 claude-security (PR #749 T-0262 S2 roster upload from Excel, review @ 45aab7f7, APPROVED, comment 8091541672). None blocking:
+  - s749-1 (claude-backend, payroll T-0170): payroll's own upload gate is a second copy. → switch it to `files::workbook::check`
+    with its own `Limits`, and delete the copy.
+  - s749-2 (claude-backend): `roster_import::read` holds the `READERS` permit in the request future. A cancelled request drops the
+    permit while the `spawn_blocking` read keeps running, so cancel-and-resend can exceed 2 readers at once. → move the permit
+    into the blocking closure.
+  - s749-3 (claude-backend): the macroEnabled/vbaProject text check reads `[Content_Types].xml` as lossy UTF-8. A UTF-16 part
+    passes that check. The part-name checks still hold, the server never runs macros and the output file is rebuilt. → refuse a
+    content-types part that is not UTF-8, or decode it before matching.
+  - s749-4 (claude-backend): the import writes drafts without `refuse_confirmed_days` and without seeing published temporaries on
+    the day. Publish re-checks confirmed days, so this is late feedback only. → report both per row at upload.
+  - s749-5 (claude-backend, perf): `reached()` runs 2 queries per distinct code (up to about 2000) inside the tenant import lock.
+    → one batched query for facts and subjects.
+  - s749-6 (claude-backend, audit): the `time.roster.import` row leaves out the ids of the replaced (deleted) one-day drafts.
+    → add `replaced_ids`.
+  - s749-7 (claude-backend / claude-qa, tests): gate tests to add:
+    - an upper-case or backslash macro part name;
+    - an encrypted entry;
+    - `styles.xml` above `max_styles`;
+    - a rejected-file read-back of `+`, `-` and `@` values, asserting a string cell with no `<f>`.
+  - s749-8 (claude-backend): `externalLinks/` and `connections.xml` are not refused. That is harmless while the file is never
+    stored or served again. → refuse them before the gate is reused for a stored or re-served file.
 - PR #736 follow-ups done in the PR (claude-backend 2026-12-26; the review rows themselves are in records PR #743):
   - q736-1 (claude-qa, leave balance): DONE (PR #736, claude-backend 2026-12-26): the approve path did NOT check the balance again
     (leave registered no approvals decide guard; the decision job only deducts). New `leave::approval_check::BalanceGuard`, wired in

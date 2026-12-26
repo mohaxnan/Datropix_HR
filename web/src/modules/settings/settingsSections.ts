@@ -279,7 +279,11 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: ['ALERTS', 'TODAY'],
     changeCode: 'platform.settings.update',
     readCodes: ['platform.settings.read', 'platform.settings.update'],
-    links: [{ id: 'alert_schedule', href: '/admin/alerts' }],
+    links: [
+      { id: 'alert_schedule', href: '/admin/alerts' },
+      // Notices by e-mail (T-0173 S4): the company's own mail server, the kinds, a test mail.
+      { id: 'email', href: '/admin/email', needs: 'alerts.email.manage' },
+    ],
   },
   {
     section: 'AUDIT',
