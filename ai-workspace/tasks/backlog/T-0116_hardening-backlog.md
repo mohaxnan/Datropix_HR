@@ -2177,6 +2177,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     logs can record it. A non-strict Referrer-Policy can leak it to Keycloak when the SPA navigates to `authorize_url`.
     → `Referrer-Policy: no-referrer` on the accept page, `history.replaceState` to drop the token after reading it, and no
     query logging on the web host. Better: move the token to the fragment (`#token=`) if Keycloak's redirect_uri check allows it.
+    claude-devops part DONE 2026-12-26 (branch `hardening/invite-redirect-realm`): CloudFront web distribution sends
+    `Referrer-Policy: no-referrer` (own response headers policy = managed SecurityHeadersPolicy except the referrer), no
+    access logs (tftest `web_never_passes_url_secrets_on`). Open: claude-web — no `/invite/accept` page in web/src yet; when built, drop the token with `history.replaceState`.
   - s707-6 (claude-backend): the Invite attempt sends `prompt=login&max_age=0`, but the callback never checks `auth_time`
     server-side the way reauth does. A browser that strips the parameters reuses an SSO session. Not exploitable: identity
     binding rests on the verified e-mail. → refuse an invite callback whose `auth_time` is before the login state was created
@@ -2230,3 +2233,58 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     monthly summary / pay month (`sheet::pay_month`) of a zone person, so the payroll path is pinned, not only `employee_days`.
   - q709-7 (claude-qa, for T-0258 S2): `areas::manager_for` returns the recorded manager also when he has left or is the
     employee himself (documented). The reader of the role must skip / escalate those; note it on T-0258 S2.
+- From PR #713 (T-0093 invite redirect client `datropix-invite` + web response headers policy), claude-security review
+  2026-12-26 @ be45bcfc, APPROVE (comment 8084283589):
+  - s713-1 (claude-devops, test): KC-7 post-logout check is vacuous: with a VALID post-logout URI Keycloak shows a confirm
+    page (200, no Location), so the assertion also passes with '+'. Assert the 400 "invalid redirect uri" page instead
+    (static test + KC-8 pin '-' meanwhile).
+  - s713-2 (claude-devops, test): pin action-token single use: re-open the KC-7 link after the password is set → refused.
+    Note: a re-sent invite leaves the earlier set-password link valid until its 48 h (Keycloak does not revoke it).
+  - s713-3 (claude-devops/claude-backend): the invite redirect (with our `?token=`) is in the action token `reduri` and may
+    be in Keycloak event details / HTTP access logs / the D2.12 feed and log store. Confirm it is not stored, or redact it.
+    Low: acceptance still needs the verified matching identity (ADR-0017 D4.5).
+  - s713-4 (claude-devops): after first deploy, `curl -I https://<web>/invite/accept?token=x` (served by
+    custom_error_response 403→index.html) shows the policy headers; add Permissions-Policy (= s648-1) and a CSP as
+    custom headers on `aws_cloudfront_response_headers_policy.web`; decide HSTS includeSubDomains/preload.
+  - s713-5 (claude-orch, docs): ADR-0017 D4.5 one-line note: `datropix-invite` is the only prefix redirect, allowed only
+    while every flow, scope and mapper stays off (static test enforces).
+  - s713-6 (claude-devops, low): `datropix-invite` gets a generated client secret; a confidential client can call token
+    introspection with it. Nobody holds it (provisioning has no view-clients); optionally remove the credential.
+- PR #714 (T-0093 p3 web: users screen, invitations, invite link page, audit labels): UX review rows (claude-ux, APPROVE @ 181b0e4e,
+  comment 8084321643). Owner claude-web unless noted.
+  - u714-1 (claude-web + claude-ux spec): the revoke dialog puts «إلغاء الدعوة» (destructive) next to «إلغاء» (cancel). Two "cancel"
+    buttons for opposite outcomes. The wording comes from spec ux/02 §2 (claude-ux). → revoke = «سحب الدعوة» (action, title, submit,
+    done «سُحبت الدعوة إلى …», state «سُحبت», audit «سحب دعوة»); claude-ux updates spec 02 §2 + string table.
+  - u714-2: `members.refusal.FORBIDDEN` «…منح كل دور فيه»: «فيه» has no clear referent → «…وأن تستطيع أنت منح كل دور يحمله هذا
+    المستخدم أو تمنحه الدعوة.» (skip if fixed before merge).
+  - u714-3: deactivate / reactivate is offered on every other row, also where the reader cannot grant the person's roles (an owner
+    row for an HR admin). `selfNote` says so, but the menu still offers it, so the 403 only comes after confirming. → use the same
+    grant ≤ own check as `invitableRoles` (own effective permissions at ALL): hide the item or show it disabled with the reason.
+    Keep it offered while `mine` is unknown.
+  - u714-4: `members.revoke.body` «يتوقف رابط الدعوة فوراً» is shown for an EXPIRED invitation too, but that link stopped already.
+    → a body per state, e.g. expired: «تُغلق الدعوة المنتهية ولا يمكن إعادة إرسالها بعد ذلك. يمكنك دعوة الشخص مرة أخرى لاحقاً.»
+  - u714-5 (verify in browser): resend / revoke / deactivate / reactivate dialogs open from a row ⋮ menu that is gone when they close,
+    so focus may fall to `body`. → return focus to the row trigger (or to the Notice) on close and on done.
+  - u714-6: `/invite/accept` swaps loading → ready / invalid / failed and changes the h1, but nothing is announced and focus is not
+    moved. → focus the h1 (tabIndex -1) when the view settles, or wrap the result in a mounted `role="status"`.
+  - u714-7: `acceptInvite.test.tsx` has no case for 429 (locked state, no retry button) or for a `continueInvite` failure. Add both.
+  - u714-8: `members.deactivate.body` «ولا يتأثر حسابه ولا الشركات الأخرى» (verb agreement) → «ولا يتأثر حسابه ولا دخوله إلى
+    الشركات الأخرى». (skip if fixed before merge)
+  - u714-9: gendered copy again: «ادعُ زملاءك»، «لا تملك» (readOnly, FORBIDDEN)، «اطلب»، «حدّث»، auth «دخلت قبل قليل»، «الشخص الذي
+    دعاك». → neutral forms as in earlier rows («يمكن دعوة الزملاء…»، «لا توجد لديك صلاحية…»، «يُرجى تحديث الصفحة»، «حتى لو سبق
+    الدخول قبل قليل»، «من أرسل الدعوة»).
+  - u714-10: INVITE_ACCEPTED / UNKNOWN_ROLE / NOT_FOUND tell the person «حدّث الصفحة». The screen can reload the list (or the roles)
+    itself when the dialog closes on those codes, and the sentence can then say «حدّثنا القائمة».
+  - u714-11 (builder open item 4; claude-backend contract first): spec ux/02 §2 shows search by name or e-mail, role and status
+    filters, and e-mail on member rows. The contract's `Member` has no e-mail or last sign-in. → contract fields, then filters.
+  - u714-12 (verify vs #707): spec ux/02 §2 row "Invite errors": an address that is already a member → `users.invite.exists`. No refusal
+    code is mapped in `usersRefusal`, so if the server refuses it the person sees the generic failure. → check what #707 answers,
+    then add the sentence «هذا البريد لديه حساب في الشركة.» (or show the member).
+  - u714-13 (builder open item 2; claude-backend): after accepting, a person with several companies passes «اختيار الشركة» once,
+    because the callback does not say it opened the invite's company. → a flag in the callback answer to skip it.
+  - u714-14 (builder open item 3): the pre-tenant security events `invite_accepted` / `invite_accept_refused` have no screen, so they
+    have no labels. Label them when a platform security-events screen exists.
+  - u714-15: invite roles `<fieldset>`: the required «*» is `aria-hidden` and there is no non-visual "required". → add sr-only «(مطلوب)»
+    to the legend (as `Field` does).
+  - u714-16: accepted / revoked invitation rows say the state twice (badge «قُبلت» + «قُبلت في …»). → time line «في {{time}}» for
+    those two states (keep «صالحة حتى» / «انتهت في» for the others).

@@ -592,7 +592,7 @@ const HUB_SECTIONS: HubSection[] = [
     last_changed_by: { membership_id: '11111111-1111-4111-8111-111111111111', display_name_ar: 'سارة', display_name_en: 'Sara' },
   }),
   hubSection('PAYROLL', { changed_count: 0, can_change: false }),
-  hubSection('USERS'), // no list page yet → never shown
+  hubSection('USERS'), // the users list (T-0093 part 3)
   hubSection('SECURITY', { changed_count: 1 }),
 ];
 
@@ -666,8 +666,10 @@ describe('settings hub (spec 08 §1)', () => {
       '/admin/settings/calendar',
     );
     expect(screen.getByRole('link', { name: /Payroll rules.*View only/ })).toBeInTheDocument();
-    // Not listed by the server, or no page yet → no card, no count.
-    expect(screen.queryByRole('link', { name: /Users/ })).not.toBeInTheDocument();
+    // The users list (T-0093 part 3) sits with the security sections.
+    const security = screen.getByRole('region', { name: 'Security and alerts' });
+    expect(within(security).getByRole('link', { name: /^Users/ })).toHaveAttribute('href', '/admin/users');
+    // Not listed by the server → no card, no count.
     expect(screen.queryByRole('link', { name: /Roles and permissions/ })).not.toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Processes and templates' })).not.toBeInTheDocument();
   });

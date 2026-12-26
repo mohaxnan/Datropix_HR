@@ -50,3 +50,13 @@ export function signedOutPath(reason: 'expired' | 'signed-out', next = '/'): str
 export function isAuthPath(pathname: string): boolean {
   return pathname === '/auth' || pathname.startsWith('/auth/');
 }
+
+/**
+ * The invite link Keycloak's e-mail ends on (`{WEB_ORIGIN}/invite/accept?token=…`, T-0093 part 3). Outside
+ * `/auth/` because the address is fixed by the server; like the sign-in pages it needs no session.
+ */
+export const INVITE_ACCEPT_PATH = '/invite/accept';
+
+export function isInvitePath(pathname: string): boolean {
+  return pathname.replace(/\/+$/, '') === INVITE_ACCEPT_PATH;
+}

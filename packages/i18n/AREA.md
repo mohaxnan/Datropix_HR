@@ -16,7 +16,7 @@ direction and the digits used by `Intl` formatters. No logic beyond that.
 | `LAZY_NAMESPACES` + one subpath export per module (`@datropix/i18n/<module>` → `src/<module>.ts` → `<module>Resources`) | module namespaces (`attachments` (T-0111 F2: the shared attachment control), `people`, `admin`, `payroll`, `tasks` (T-0148 W1: tasks screens; seeded automatic titles `auto.<key>` take `{{employee}}`), `roles` (T-0145w: permission labels `perm.<code_with_underscores>` — a web test fails for a server code without one), …): imported only by the module's lazy chunk, never by the shell (T-0121w, T-0134) |
 | `directionOf(locale)` | `'rtl'` for ar, `'ltr'` for en |
 | `Numerals`, `DEFAULT_NUMERALS` (`'latn'`), `intlLocaleTag(locale, numerals)` | `ar-SA-u-nu-latn` / `en-GB-u-nu-latn` — always pins the digits |
-| `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096), `locales/{ar,en}/auth.json` (T-0095; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
+| `locales/{ar,en}/common.json`, `locales/{ar,en}/admin.json` (T-0096), `locales/{ar,en}/auth.json` (T-0095, `invite.*` the invite link page T-0093 part 3; keys never contain dots — test) | the strings (key groups: `app`, `nav`, `language`, `apiStatus`, `home`, `state`, `error`, …) |
 
 ## 3. Invariants (must never break)
 | # | Invariant | Guarded by |

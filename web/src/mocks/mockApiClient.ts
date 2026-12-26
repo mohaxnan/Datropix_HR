@@ -2,6 +2,7 @@ import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
   MOCK_COLLEAGUE,
+  MOCK_ME,
   createApprovalsDb,
   createApprovalsHandlers,
   linkRequestFiles,
@@ -45,6 +46,7 @@ import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
 import { createTodayHandlers } from './todayHandlers';
+import { createUsersDb, createUsersHandlers } from './usersHandlers';
 
 /**
  * The REAL generated client with MSW handlers as its network layer (no service worker needed).
@@ -153,6 +155,11 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ),
     ...createPeopleHandlers(people),
     ...createApprovalsHandlers(approvals),
+    // Invitations and deactivate / reactivate (T-0093 part 3) on the approvals mock's users and roles (same arrays);
+    // the signed-in owner may hand out every role, so no own effective-permissions answer is mocked.
+    ...createUsersHandlers(
+      createUsersDb({ members: approvals.members, roles: approvals.roles, me: MOCK_ME, meIsOwner: true, myCodes: null }),
+    ),
     ...createLeaveHandlers(leave),
     // Annual entitlements per company and per employee (T-0252 S1).
     ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),

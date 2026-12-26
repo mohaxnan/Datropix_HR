@@ -695,7 +695,17 @@
       "security_alert_role_assignment_create": "تنبيه أمني: تعيين دور",
       "security_alert_role_assignment_update": "تنبيه أمني: تغيير مدى دور",
       "security_alert_role_assignment_delete": "تنبيه أمني: إزالة دور",
-      "security_alert_role_assignment_denied": "تنبيه أمني: رفض تعيين دور"
+      "security_alert_role_assignment_denied": "تنبيه أمني: رفض تعيين دور",
+      "identity_invite_create": "دعوة مستخدم",
+      "identity_invite_resend": "إعادة إرسال دعوة",
+      "identity_invite_revoke": "إلغاء دعوة",
+      "identity_invite_accept": "قبول دعوة",
+      "access_membership_deactivate": "إيقاف مستخدم",
+      "access_membership_reactivate": "إعادة تفعيل مستخدم",
+      "security_alert_user_invite_create": "تنبيه أمني: دعوة مستخدم",
+      "security_alert_user_invite_resend": "تنبيه أمني: إعادة إرسال دعوة",
+      "security_alert_membership_deactivate": "تنبيه أمني: إيقاف مستخدم",
+      "security_alert_membership_reactivate": "تنبيه أمني: إعادة تفعيل مستخدم"
     },
     "entity": {
       "company_profile": "بيانات الشركة",
@@ -703,7 +713,9 @@
       "tenant_setting": "إعداد",
       "role": "دور",
       "membership_role": "تعيين دور",
-      "permission": "صلاحية"
+      "permission": "صلاحية",
+      "user_invite": "دعوة",
+      "user_membership": "مستخدم في الشركة"
     },
     "empty_title": "لا يوجد نشاط"
   },
@@ -875,7 +887,8 @@
       "TASK_RULES": "مهام، قواعد المهام، سير العمل، أتمتة، ماذا يحدث بعد الاعتماد، متابعة، tasks, rules, workflow, automation, after approval, follow-up",
       "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories",
       "time_policies": "سياسات الحضور، العمل الإضافي، الاستئذان، تصحيح البصمة، معدل الساعة، attendance policies, overtime, excuse, punch correction",
-      "punch_places": "أماكن البصمة، نطاق جغرافي، سياج، تسجيل الحضور بالجوال، مجموعات المواقع، سياسة المكان، punch places, geofence, location policy, location groups, self check-in"
+      "punch_places": "أماكن البصمة، نطاق جغرافي، سياج، تسجيل الحضور بالجوال، مجموعات المواقع، سياسة المكان، punch places, geofence, location policy, location groups, self check-in",
+      "USERS": "المستخدمون، الدعوات، دعوة، إيقاف مستخدم، إعادة تفعيل، users, invite, invitation, deactivate"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",

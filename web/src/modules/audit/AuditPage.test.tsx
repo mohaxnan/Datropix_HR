@@ -139,6 +139,28 @@ describe('Audit log screen', () => {
     expect(screen.getByText('System')).toBeInTheDocument();
   });
 
+  it('names the invitation and deactivate codes of T-0093 part 3 in both languages, and filters by them', async () => {
+    const events = [
+      auditEvent({ id: '71111111-1111-4111-8111-111111111111', action: 'identity.invite.create', entity_type: 'user_invite' }),
+      auditEvent({ id: '72222222-2222-4222-8222-222222222222', action: 'access.membership.deactivate', entity_type: 'user_membership' }),
+      auditEvent({ id: '73333333-3333-4333-8333-333333333333', action: 'security_alert.membership.reactivate', entity_type: 'user_membership' }),
+    ];
+    const { client } = api({ 'GET /v1/audit/events': () => jsonResponse(200, page(events)) });
+    const { unmount } = renderScreen(<AuditPage />, { client, locale: 'en' });
+    let table = await screen.findByRole('table', { name: 'Audit events, newest first' });
+    expect(await within(table).findByText('Invite a user')).toBeInTheDocument();
+    expect(within(table).getByText('Deactivate a user')).toBeInTheDocument();
+    expect(within(table).getByText('Security alert: user reactivated')).toBeInTheDocument();
+    expect(within(table).getByText('Invitation')).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'Accept an invitation' })).toBeInTheDocument();
+    unmount();
+    renderScreen(<AuditPage />, { client });
+    table = await screen.findByRole('table', { name: 'عمليات سجل التدقيق، الأحدث أولاً' });
+    expect(await within(table).findByText('دعوة مستخدم')).toBeInTheDocument();
+    expect(within(table).getByText('إيقاف مستخدم')).toBeInTheDocument();
+    expect(within(table).getByText('تنبيه أمني: إعادة تفعيل مستخدم')).toBeInTheDocument();
+  });
+
   it('loads more with the cursor and focuses the first new row', async () => {
     const older = auditEvent({ id: '77777777-7777-4777-8777-777777777777', action: 'tenancy.setting.update', entity_type: 'tenant_setting' });
     const { client, requests } = api({

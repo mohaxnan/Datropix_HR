@@ -11,6 +11,8 @@ const platform = loadRealmFile('datropix-platform');
 const realms = [tenant, platform];
 // Keycloak built-ins: when a realm file declares one of these, it must be the disabled variant.
 const BUILTIN_DISABLED = new Set(['admin-cli', 'security-admin-console', 'account-console', 'account']);
+// Tenant-realm client named in the invite action e-mail (ADR-0017 D4.5); the only client with a prefix redirect.
+const INVITE_CLIENT = 'datropix-invite';
 
 test('exactly the two realm files exist, named after their realm', () => {
   const files = readdirSync(REALMS_DIR).filter((f) => f.endsWith('.json')).sort();
@@ -171,7 +173,10 @@ test('clients: no implicit, no ROPC, no device/CIBA/token exchange; one confiden
       assert.notEqual(c.attributes?.['oidc.ciba.grant.enabled'], 'true', where);
       assert.notEqual(c.attributes?.['standard.token.exchange.enabled'], 'true', where);
       assert.equal(c.fullScopeAllowed, false, where);
-      for (const u of c.redirectUris ?? []) assert.doesNotMatch(u, /\*/, `${where}: wildcard redirect`);
+      // The one prefix redirect is the invite-link client's, pinned in its own test below.
+      if (!(r === tenant && c.clientId === INVITE_CLIENT)) {
+        for (const u of c.redirectUris ?? []) assert.doesNotMatch(u, /\*/, `${where}: wildcard redirect`);
+      }
       if (BUILTIN_DISABLED.has(c.clientId)) assert.equal(c.enabled, false, `${where} must be disabled`);
       if (c.enabled && c.standardFlowEnabled) login.push(c);
     }
@@ -185,6 +190,44 @@ test('clients: no implicit, no ROPC, no device/CIBA/token exchange; one confiden
     assert.ok(!(c.defaultClientScopes ?? []).includes('kc-admin-api'), 'login client never gets the Admin API audience');
     assert.ok(!(c.defaultClientScopes ?? []).includes('offline_access'));
   }
+});
+
+// ADR-0017 D4.5 / issue 2026-12-26 (invite redirect): Keycloak checks the redirect_uri of execute-actions-email
+// against the client named in client_id. The invite link carries a per-invite query (?token=…), which only a
+// trailing-`*` entry matches, so it lives on a client that can never receive a code or a token; the login client
+// keeps its one exact redirect URI (D2.1).
+test('invite-link client: every flow off, one redirect = the invite page prefix on the app origin, nothing else', () => {
+  const invites = tenant.clients.filter((c) => c.clientId === INVITE_CLIENT);
+  assert.equal(invites.length, 1);
+  const [c] = invites;
+  assert.equal(c.enabled, true);
+  assert.equal(c.protocol, 'openid-connect');
+  assert.equal(c.publicClient, false, 'confidential: the token endpoint refuses it without a secret nobody holds');
+  for (const flag of ['standardFlowEnabled', 'implicitFlowEnabled', 'directAccessGrantsEnabled', 'serviceAccountsEnabled',
+    'authorizationServicesEnabled', 'frontchannelLogout', 'consentRequired', 'fullScopeAllowed', 'bearerOnly']) {
+    assert.equal(c[flag], false, `${INVITE_CLIENT}.${flag}`);
+  }
+  assert.deepEqual(c.redirectUris, ['${DATROPIX_WEB_ORIGIN}/invite/accept*']);
+  assert.deepEqual(c.webOrigins, []);
+  assert.deepEqual(c.defaultClientScopes, [], 'no scope: nothing could ever be put in a token');
+  assert.deepEqual(c.optionalClientScopes, []);
+  assert.equal(c.protocolMappers, undefined);
+  assert.equal(c.rootUrl, undefined);
+  assert.equal(c.baseUrl, undefined);
+  // '-' on purpose: a missing or blank value is imported as '+' (= the redirect URIs), seen live on 26.8.2; '-' matches
+  // no URL, so logout never redirects for this client (live test).
+  assert.equal(c.attributes['post.logout.redirect.uris'], '-', 'no post-logout redirect');
+  for (const k of ['oauth2.device.authorization.grant.enabled', 'oidc.ciba.grant.enabled', 'standard.token.exchange.enabled']) {
+    assert.equal(c.attributes[k], 'false', `${INVITE_CLIENT}: ${k}`);
+  }
+  assert.ok(!(tenant.users ?? []).some((u) => u.serviceAccountClientId === INVITE_CLIENT), 'no service-account user');
+  assert.ok(!platform.clients.some((x) => x.clientId === INVITE_CLIENT), 'tenant realm only');
+  // Resolved: path prefix on the exact app origin (same origin as the login callback), never a wildcard origin.
+  const resolved = resolvePlaceholders(c.redirectUris[0]);
+  assert.equal(resolved, `${TEST_ENV.DATROPIX_WEB_ORIGIN}/invite/accept*`);
+  assert.equal(new URL(resolved.slice(0, -1)).origin, new URL(TEST_ENV.DATROPIX_API_REDIRECT_URI).origin);
+  assert.equal(resolved.indexOf('*'), resolved.length - 1, 'the only * is the trailing one');
+  assert.doesNotMatch(resolved, /\?/, 'no query in the entry (Keycloak would then compare it exactly)');
 });
 
 test('tenant login client: back-channel logout on with session required; identity_provider mapper in the ID token', () => {

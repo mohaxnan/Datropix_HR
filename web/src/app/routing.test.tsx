@@ -81,7 +81,9 @@ describe('routing', () => {
 
   it('maps paths to pages (trailing slash tolerated)', () => {
     expect(routeFor('/admin/audit')).toBe(routeFor('/admin/audit/'));
-    expect(routeFor('/admin/users')).toBe(routeFor('/does-not-exist'));
+    expect(routeFor('/admin/users')).toBe(routeFor('/admin/users/'));
+    expect(routeFor('/admin/users')).not.toBe(routeFor('/does-not-exist'));
+    expect(routeFor('/admin/users-x')).toBe(routeFor('/does-not-exist'));
   });
 
   it('isCurrentPath matches the page and pages under it, home exactly', () => {

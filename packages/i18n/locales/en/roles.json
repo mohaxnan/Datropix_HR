@@ -506,5 +506,117 @@
   "holders_other": "{{count}} users have it",
   "permNote": {
     "leave_request_outside_window": "Without it nobody can record a leave that starts outside the window the company or the leave type sets. By default the HR manager and HR specialist roles hold it; your company can change that."
+  },
+  "members": {
+    "title": "Users",
+    "subtitle": "Who can enter the company and with which roles, and the invitations sent by e-mail.",
+    "inviteAction": "Invite user",
+    "readOnly": "You don't have \"Assign roles to users\", so this page is view only.",
+    "listTitle": "Company users",
+    "loading": "Loading users…",
+    "empty": "You're the only user so far. Invite colleagues to work with you.",
+    "noRoles": "No roles",
+    "separator": ", ",
+    "thisCompany": "this company",
+    "col": {
+      "user": "User",
+      "roles": "Roles",
+      "status": "Status",
+      "actions": "Actions"
+    },
+    "status": {
+      "ACTIVE": "Active",
+      "SUSPENDED": "Deactivated"
+    },
+    "suspendedHint": "Can't enter {{company}}. Access to other companies isn't affected.",
+    "rowActions": "Actions for {{user}}",
+    "openAccess": "User permissions",
+    "selfNote": "You can't deactivate your own account, or a user who holds a role you couldn't give yourself.",
+    "invites": {
+      "title": "Invitations",
+      "loading": "Loading invitations…",
+      "empty": "No invitations sent yet.",
+      "col": {
+        "email": "E-mail",
+        "roles": "Roles on acceptance",
+        "state": "Status",
+        "sent": "Sent"
+      },
+      "state": {
+        "PENDING": "Waiting for acceptance",
+        "EXPIRED": "Invitation expired",
+        "ACCEPTED": "Accepted",
+        "REVOKED": "Cancelled"
+      },
+      "when": {
+        "PENDING": "Valid until {{time}}",
+        "EXPIRED": "Expired {{time}}",
+        "ACCEPTED": "Accepted {{time}}",
+        "REVOKED": "Cancelled {{time}}"
+      },
+      "by": "Sent by {{user}}",
+      "rowActions": "Actions for the invitation to {{email}}"
+    },
+    "invite": {
+      "title": "Invite user",
+      "description": "The person gets an e-mail with the invitation link. You don't see the link.",
+      "email": "E-mail",
+      "roles": "Roles",
+      "rolesLoading": "Loading roles…",
+      "rolesDenied": "Roles can't be listed because you don't have \"View roles and permissions\", so no invitation can be sent.",
+      "noRoles": "There is no role you can give over the whole company, so you can't send an invitation. The account owner role is never given by invitation.",
+      "hiddenRoles": "Roles that grant permissions you don't hold over the whole company aren't listed, nor the account owner role (given after acceptance).",
+      "linkNote": "The link is valid for 48 hours. The person signs in with this same address; someone without an account is asked to set a password and two-step verification.",
+      "scopeNote": "Roles start at their default reach. Change the reach on the user's permissions page after they accept.",
+      "submit": "Send invitation",
+      "sent": "Invitation sent to {{email}}.",
+      "error": {
+        "emailRequired": "Enter the e-mail address.",
+        "emailInvalid": "This e-mail address is not valid. Use Latin letters, like name@company.com.",
+        "rolesRequired": "Choose at least one role.",
+        "rolesTooMany": "Choose 20 roles at most."
+      }
+    },
+    "resend": {
+      "action": "Resend invitation",
+      "title": "Resend invitation",
+      "body": "A new link valid for 48 hours is sent, and the previous link stops working.",
+      "submit": "Resend",
+      "done": "Invitation sent again to {{email}}."
+    },
+    "revoke": {
+      "action": "Cancel invitation",
+      "title": "Cancel invitation",
+      "body": "The invitation link stops working at once. You can invite the person again later.",
+      "submit": "Cancel invitation",
+      "done": "Invitation to {{email}} cancelled."
+    },
+    "deactivate": {
+      "action": "Deactivate user",
+      "title": "Deactivate {{user}}?",
+      "body": "Their access to {{company}} ends at once, and so do their sessions there. Their data and history stay as they are, their account and their access to other companies aren't affected, and you can reactivate them later.",
+      "submit": "Deactivate user",
+      "done": "{{user}} deactivated."
+    },
+    "reactivate": {
+      "action": "Reactivate",
+      "title": "Reactivate {{user}}?",
+      "body": "Their access to {{company}} comes back with the roles they had. They need to sign in again.",
+      "submit": "Reactivate",
+      "done": "{{user}} reactivated."
+    },
+    "refusal": {
+      "OWN_MEMBERSHIP": "You can't deactivate or reactivate your own account. Ask another administrator.",
+      "LAST_OWNER": "The last active account owner can't be deactivated. At least one active owner must stay; make someone else owner first.",
+      "FORBIDDEN": "You may not do this: it needs \"Assign roles to users\" over the whole company, and you must be able to give every role this user holds or the invitation gives yourself.",
+      "IDENTITY_UNAVAILABLE": "The sign-in service is unavailable right now, so the invitation wasn't sent and nothing was saved. Try again shortly.",
+      "INVITE_ACCEPTED": "This invitation was already accepted, so it can't be sent again or cancelled. Refresh the page.",
+      "INVITE_REVOKED": "This invitation was cancelled. Send a new one instead.",
+      "OWNER_NOT_INVITABLE": "The account owner role can't be given by invitation. Invite the person with another role, then make them owner after they accept.",
+      "UNKNOWN_ROLE": "One of the chosen roles no longer exists. Refresh the page and choose again.",
+      "ROLE_COUNT": "Choose from 1 to 20 roles.",
+      "INVALID_EMAIL": "This e-mail address is not valid.",
+      "NOT_FOUND": "This item no longer exists in your company. Refresh the page."
+    }
   }
 }
