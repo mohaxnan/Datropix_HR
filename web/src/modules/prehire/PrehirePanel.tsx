@@ -123,7 +123,7 @@ function PanelBody({
         <span className="text-sm text-muted-foreground">{t(`prehire.panel.text.${progress}`)}</span>
       </div>
       {space ? (
-        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-[auto_1fr]">
+        <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
           {invite ? (
             <>
               <dt className="text-muted-foreground">{t('prehire.panel.sentTo')}</dt>
