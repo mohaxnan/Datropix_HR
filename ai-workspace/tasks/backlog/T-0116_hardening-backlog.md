@@ -2677,3 +2677,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
+- 2026-12-26 claude-security (PR #752 T-0173 S2 outbox / collector / delivery / log, review @ d2411e71, APPROVED, comment
+  8092342638). None blocking:
+  - s752-1 (claude-backend): any permanent RCPT refusal suppresses the address, also a server-wide one ("550 5.7.1 relaying
+    denied"), so a wrongly set relay suppresses the whole company one member at a time. -> suppress only for mailbox codes
+    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row.
+  - s752-2 (claude-backend, PDPL): `deliver::suppress` binds the plain address as `$3` (a Postgres slow-query or statement log
+    prints the parameters). -> hash in SQL from `alerts_member_email(o.membership_id)` as the check does. An unsalted SHA-256 of
+    an e-mail is pseudonymous, not anonymous: later an HMAC with a per-tenant key (ADR-0013 blind-index key), and fix the 0096
+    line "No personal data is stored here".
+  - s752-3 (claude-db): app_user INSERT on `email_outbox_items` (an api bug could mark notices as already mailed) and on
+    `email_suppressions` reason / address_sha256 (could insert PERMANENT_REFUSAL). Same cause as s727-9 (isolation fixtures). ->
+    role-specific fixtures, then narrow the grants (app_user: HR_MARKED only).
+  - s752-4 (claude-backend): delivery re-checks the company's kinds but not the member's current choice. A member who switches
+    to OFF or mutes a kind between collect and send still gets a non-mandatory kind; the same for an HR resend. -> re-run
+    `mailed_now` in `prepare` for NOTICE rows.
+  - s752-5 (claude-backend, availability): notices that are not mailed now (DAILY / WEEKLY / muted / OFF) get no item row, so
+    every run reads them again. With 5000 or more in 24 h, `LIMIT 5000 ORDER BY created_at` fills with them and INSTANT
+    notices stop. -> leave them out in SQL, or write a "not mailed" marker.
+  - s752-6 (claude-backend): AUTH pause race. A mail in flight with the old password gets 535 after HR saves a new password,
+    and `record_state` (no password or revision match) pauses the new settings. -> match on a server revision read at claim.
+  - s752-7 (claude-backend): a `prepare` error after the claim rolls back, so the row stays QUEUED and is re-queued every
+    10 min for good. -> end it FAILED (PREPARE_FAILED) in its own transaction, or cap the re-queues.
+  - s752-8 (claude-backend, HR clarity): the stale-SENDING sweep runs only while e-mail is on and a server is saved, so a
+    row in flight when e-mail is switched off stays SENDING. -> run the sweep before the enabled check.
+  - s752-9 (info, product): a resend can itself be resent, so one notice has no system limit on resends (human, audited,
+    within the orch policy). -> show the chain in the log, or add a depth limit if abuse appears.
