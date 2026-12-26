@@ -1423,3 +1423,15 @@
 - Mock: `withBalanceDetail(db, employee, items, asOf)` on the list route only (service year, cap `MOCK_CARRY_CAP_DAYS` 30);
   `seed` is exported from leaveHandlers for tests.
 - `breakdown.availableHint` is «الرصيد المتاح اليوم» on purpose: "Available balance now" is the take-back dialog's label.
+
+## 2026-12-26 — T-0249 S1 screen: business units and grades (IN REVIEW, PR #699, branch `task/T-0249-s1-web` from 700c3850)
+- `people/catalogues/`: `cataloguesApi` (PUT full replace, DELETE 204 via local `callNoContent`, `waitingChanges` = SCHEDULED
+  changes), `cataloguesModel` (`offeredValues` = on + his current, `nextGradeOrder`, validate/toInput, `catalogueServerErrors`,
+  `waitingNaming`), `useCatalogues` (both lists, `listOf/find/name`), `CatalogueParts` (card, status badge, `SwitchDialog` with the
+  q689-6 waiting count over ≤5 pages, `DeleteDialog` IN_USE → switch off instead), `BusinessUnitsPage`, `GradesPage` (`<ol>` ladder).
+- Company-wide writer = `can(employeeWrite) && limited === false`; settings links use `needs: 'people.employee.write'`.
+- Fields added to jobForm `JOB_FIELDS` (`placed()` treats an absent key as null), JobChangeDialog `CatalogueField`, AssignDialog
+  `CatalogueValueField` (on only), EmployeeSections `CatalogueSelect`, drafts, list columns/filters/chips/sort.
+- Mock: `mocks/catalogueHandlers.ts`, seeded per employee by `seededCatalogueValues(db, i)`; employee PUT with a differing value
+  → 409 USE_EMPLOYMENT_CHANGE, create with a switched-off value → 400 INACTIVE; job change → 409 VALUE_INACTIVE.
+- Trap: Python text writes on Windows produce CRLF — always `newline=''`.
