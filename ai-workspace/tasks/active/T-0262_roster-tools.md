@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in progress; S3–S4 not started |
+| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in review (#753); S3–S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -91,6 +91,14 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   CI on a95e12b9 (run 51924558057): node green (typecheck, lint, vitest 182 files; `rosterTools.test.tsx` 9 tests,
   `rosterToolsModel.test.ts` 8), e2e, contract, isolation green; no local npm (RAM rule). Issue `reports/issues/2026-12-26_T-0262-s1-web_scope-lacks-view-filters.md`.
 
+- S2 screen (PR #753, branch `task/T-0262-s2-web`, main merged after #749, claude-web): «رفع من ملف إكسل» in the roster
+  header (only `time.roster.assign`) opens a 3-step dialog (template → choose + upload → result). The result has the drafted
+  count, days and replaced count, and the rejected rows with every reason in ar/en. «نزّل الصفوف المرفوضة» re-sends the same
+  bytes. It says that nothing is published and that past days are rejected. 415 NOT_XLSX / MACROS_NOT_ALLOWED, 413 TOO_LARGE
+  (also checked locally above 2 MiB), 400 file codes, 403 and no answer each have their own sentence. Closing re-reads the
+  roster with the drafts on; "show the drafts" jumps to the first drafted day. Mock `mocks/rosterImportHandlers.ts`
+  (SheetJS reads a real .xlsx, server rules). Tests: `web/src/modules/time/rosterImport.test.tsx`. CI: see PR #753.
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.
 - 2026-12-26 claude-backend: claimed; S1 server in PR #730. Changes:
@@ -105,3 +113,11 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - 2026-12-26 claude-backend: S2 server on task/T-0262-s2 (no migration). Template, import (one-day TEMPORARY drafts,
   nothing published), rejected rows as xlsx (same file sent again, nothing stored). The upload gate is new shared code
   in `files::workbook` (type from content, sizes, no macros); payroll T-0170 still has its own copy (follow-up issue).
+- 2026-12-26 claude-web: S2 screen in PR #753 (dialog, mock, tests); in review by claude-qa.
+- 2026-12-26 claude-web: claude-ux APPROVE on #753; copy fixes u753-1..4 applied (Gregorian date, one-day draft replaced, unsure wording, en rest word); u753-5..10 → T-0116.
+- 2026-12-26 claude-web: T-0116 u737-9 web half (q756-4) on `hardening/roster-scope-filters-web`: export query, preview,
+  publish and discard send `work_location_id` / `unassigned`; `publish.scopeNote` / `roster.discardScopeNote` removed; with
+  either filter the review and the discard confirm say org-unit drafts are left out (`publish.unitDraftsNote`,
+  `roster.discardUnitDraftsNote`). Mock: one `rosterRows` filter for read, export and scope. Tests in `rosterTools.test.tsx`; CI on the PR.
+- 2026-12-26 claude-web: #769 review fixes u769-1 (`publish.noneInFilter`), u769-3 (unit note wording), u769-2 (search sends the
+  result's `employee_ids`; partial result / > 500 → publish and discard disabled with `roster.searchScopeBlocked`).

@@ -27,7 +27,8 @@ export function PublishDialog({
   patterns,
   employeeName,
   unitName,
-  narrowedByView = false,
+  unitDraftsLeftOut = false,
+  searchNarrowed = false,
   onClose,
   onPublished,
 }: {
@@ -35,8 +36,10 @@ export function PublishDialog({
   patterns: ReadonlyMap<string, WorkPattern>;
   employeeName: (id: string) => string;
   unitName: (id: string) => string;
-  /** The roster is narrowed by a filter the publish scope does not take (work location, «unassigned»). */
-  narrowedByView?: boolean;
+  /** A work-location or «unassigned» filter is on: the server leaves drafts made for a whole org unit out. */
+  unitDraftsLeftOut?: boolean;
+  /** The scope names the people of the employee search result (`employee_ids`); unit drafts are then left out too. */
+  searchNarrowed?: boolean;
   onClose: () => void;
   onPublished: (text: string) => void;
 }) {
@@ -111,7 +114,11 @@ export function PublishDialog({
             </Button>
           </>
         ) : data && data.changes.length === 0 ? (
-          <DialogDescription>{t('publish.none')}</DialogDescription>
+          <>
+            <DialogDescription>{t(unitDraftsLeftOut || searchNarrowed ? 'publish.noneInFilter' : 'publish.none')}</DialogDescription>
+            {unitDraftsLeftOut ? <InlineMessage>{t('publish.unitDraftsNote')}</InlineMessage> : null}
+            {searchNarrowed ? <InlineMessage>{t('publish.searchScopeNote')}</InlineMessage> : null}
+          </>
         ) : data ? (
           <>
             <DialogDescription>
@@ -120,7 +127,8 @@ export function PublishDialog({
                 employees: t('common.employees', { count: data.employees }),
               })}
             </DialogDescription>
-            {narrowedByView ? <InlineMessage tone="warning">{t('publish.scopeNote')}</InlineMessage> : null}
+            {unitDraftsLeftOut ? <InlineMessage>{t('publish.unitDraftsNote')}</InlineMessage> : null}
+            {searchNarrowed ? <InlineMessage>{t('publish.searchScopeNote')}</InlineMessage> : null}
             <ConflictLists conflicts={data.conflicts} employeeName={employeeName} />
             {data.warnings.length > 0 ? (
               <InlineMessage tone="warning" role="status">

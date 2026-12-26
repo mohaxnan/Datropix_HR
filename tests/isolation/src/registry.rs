@@ -250,6 +250,21 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000 FROM e"
         ),
     },
+    // T-0211 S1 (0094): a probation end of its own contract, with the opinion heard (marker in the note).
+    TenantTable {
+        name: "public.contract_reviews",
+        insert: with_params!(
+            employee_cte!(),
+            ", c AS (INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, probation_end_date, \
+                 weekly_hours, basic_salary) \
+                 SELECT tenant_id, id, 'INDEFINITE', DATE '2026-01-01', DATE '2026-03-31', 48, 100000 FROM e \
+                 RETURNING tenant_id, employee_id, id) \
+             INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, opinion, \
+                 opinion_note, opinion_at) \
+             SELECT c.tenant_id, c.employee_id, c.id, 'PROBATION_END', 0, DATE '2026-03-31', 'CONFIRM', \
+                 left(p.marker, 500), now() FROM c, p"
+        ),
+    },
     TenantTable {
         name: "public.demo_notes",
         insert: with_params!(
@@ -1614,6 +1629,9 @@ pub enum FkTarget {
     /// T-0173 S2: a notification of B and a mail of B.
     Notification,
     EmailOutbox,
+    /// T-0211 S1: a contract of B's employee and a line of his employment history.
+    Contract,
+    EmploymentEvent,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -3128,6 +3146,69 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::ExitCase,
         statement: "UPDATE eos_settlements SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0211 S1 (0094): a renewal points at a contract of the same company; a review at an employee, a
+    // contract, a next contract, an exit case, a history line and members of the same company. A's seeded
+    // review (undecided) is changed for the columns written only later.
+    FkProbe {
+        constraint: "public.contracts.contracts_renewed_from_fk",
+        target: FkTarget::Contract,
+        statement: "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+                    renewed_from_contract_id, renewal_no, first_term_start_date) \
+                    SELECT $2, id, 'INDEFINITE', DATE '2026-01-01', 48, 100000, $1::uuid, 1, DATE '2025-01-01' \
+                    FROM employees WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date) \
+                    SELECT $2, $1::uuid, id, 'CONTRACT_END', 0, DATE '2026-12-31' FROM contracts \
+                    WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_contract_fk",
+        target: FkTarget::Contract,
+        statement: "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date) \
+                    SELECT $2, id, $1::uuid, 'CONTRACT_END', 0, DATE '2026-12-31' FROM employees \
+                    WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_next_contract_fk",
+        target: FkTarget::Contract,
+        statement: "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, decision, \
+                    reason, decided_on, decided_at, next_contract_id) \
+                    SELECT $2, employee_id, id, 'CONTRACT_END', 0, DATE '2026-12-31', 'RENEW', 'x', DATE '2026-12-01', \
+                    now(), $1::uuid FROM contracts WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_exit_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, decision, \
+                    reason, decided_on, decided_at, last_working_day, exit_case_id) \
+                    SELECT $2, employee_id, id, 'CONTRACT_END', 0, DATE '2026-12-31', 'NOT_RENEW', 'x', DATE '2026-12-01', \
+                    now(), DATE '2026-12-31', $1::uuid FROM contracts WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_history_event_fk",
+        target: FkTarget::EmploymentEvent,
+        statement: "INSERT INTO contract_reviews (tenant_id, employee_id, contract_id, subject, stage, due_date, decision, \
+                    reason, decided_on, decided_at, last_working_day, history_event_id) \
+                    SELECT $2, employee_id, id, 'CONTRACT_END', 0, DATE '2026-12-31', 'NOT_RENEW', 'x', DATE '2026-12-01', \
+                    now(), DATE '2026-12-31', $1::uuid FROM contracts WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_opinion_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE contract_reviews SET opinion_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM contract_reviews WHERE tenant_id = $2 AND decision IS NULL ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.contract_reviews.contract_reviews_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE contract_reviews SET decision = 'CONFIRM', reason = 'x', decided_on = DATE '2026-12-01', \
+                    decided_at = now(), decided_by_membership_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM contract_reviews WHERE tenant_id = $2 AND decision IS NULL \
+                    AND subject = 'PROBATION_END' ORDER BY id LIMIT 1)",
     },
     // T-0123 letters (A's own employee / PENDING letter next to the attacked FK; the columns that
     // are only UPDATE-able are probed with an UPDATE of A's rows).

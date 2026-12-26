@@ -4,6 +4,7 @@ import {
   ChevronRightIcon,
   EllipsisVerticalIcon,
   FileDownIcon,
+  FileSpreadsheetIcon,
   PrinterIcon,
   SendIcon,
   Trash2Icon,
@@ -28,9 +29,10 @@ import { reportsApi } from '@/modules/reports/reportsApi';
 import { AssignDialog, type AssignTarget } from './AssignDialog';
 import { TIME_PATHS, readRosterLink } from './paths';
 import { PublishDialog } from './PublishDialog';
+import { RosterImportDialog } from './RosterImportDialog';
 import { DayCounts, RosterViewFields, useGroupHeader, useGroupName, useWorkLocations } from './RosterTools';
 import { type RosterSection, dayCountsByDate, rosterSections } from './rosterToolsModel';
-import { type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
+import { MAX_SCOPE_EMPLOYEES, type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
 import {
   NO_ROSTER_FILTERS,
   ROSTER_VIEWS,
@@ -109,6 +111,7 @@ export function RosterPage() {
   const [assign, setAssign] = useState<AssignTarget | null>(null);
   const [publishScope, setPublishScope] = useState<{ from: string; to: string; employee_ids?: string[] } | null>(null);
   const [pending, setPending] = useState<Pending>(null);
+  const [importOpen, setImportOpen] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [loaded, setLoaded] = useState<Loaded | null>(null);
@@ -135,16 +138,22 @@ export function RosterPage() {
     org_unit_id: filters.org_unit_id || undefined,
     shift_id: filters.shift_id || undefined,
     q: query || undefined,
-  };
-  // The roster read alone takes the work location, «unassigned» and the grouping (T-0262 S1).
-  const viewFilters: RosterViewFilters = {
-    ...rosterFilters,
     work_location_id: filters.work_location_id || undefined,
     unassigned: filters.unassigned || undefined,
-    group_by: filters.group_by || undefined,
   };
-  const narrowedByView = Boolean(filters.work_location_id || filters.unassigned);
-  const anyFilter = Boolean(filters.legal_entity_id || filters.org_unit_id || filters.shift_id || narrowedByView);
+  // The roster read alone takes the grouping (T-0262 S1).
+  const viewFilters: RosterViewFilters = { ...rosterFilters, group_by: filters.group_by || undefined };
+  // Publish and discard cover the drafts of the filter the roster shows (the search box is not a scope).
+  const scopeFilters = {
+    legal_entity_id: rosterFilters.legal_entity_id ?? null,
+    org_unit_id: rosterFilters.org_unit_id ?? null,
+    shift_id: rosterFilters.shift_id ?? null,
+    work_location_id: rosterFilters.work_location_id ?? null,
+    unassigned: rosterFilters.unassigned ?? null,
+  };
+  // With either filter the server leaves drafts made for a whole org unit out of the scope.
+  const unitDraftsLeftOut = Boolean(filters.work_location_id || filters.unassigned);
+  const anyFilter = Boolean(filters.legal_entity_id || filters.org_unit_id || filters.shift_id || unitDraftsLeftOut);
   const includeDrafts = canAssign && showDraft;
   const first = useApiLoad(
     () => scheduleApi.roster(client, { ...viewFilters, ...range, include_drafts: includeDrafts }),
@@ -188,6 +197,12 @@ export function RosterPage() {
   const employeeName = (id: string) => names.get(id) ?? t('common.unknownEmployee');
   const unitName = (id: string) => unitList.find((unit) => unit.id === id)?.name ?? t('common.unknownEmployee');
   const rangeLabel = t('common.range', { from: dates.civil(range.from), to: dates.civil(range.to) });
+  // The scope has no `q`: with a search, publish and discard name the people of the whole search result (u769-2).
+  // Not all of it loaded, or more than the server takes → neither, until the rest is shown or the search cleared.
+  const searching = Boolean(query);
+  const searchIds = searching ? rows.map((row) => row.employee_id) : undefined;
+  const searchScopeBlocked =
+    searching && (first.state.status !== 'ready' || !loaded || Boolean(loaded.cursor) || rows.length > MAX_SCOPE_EMPLOYEES);
   const reload = () => setVersion((n) => n + 1);
 
   function changed(text: string) {
@@ -250,24 +265,32 @@ export function RosterPage() {
       title={t('roster.title')}
       subtitle={t('roster.subtitle')}
       actions={
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button type="button" variant="outline" aria-label={t('roster.menu.page')}>
-              <EllipsisVerticalIcon aria-hidden="true" />
-              <span className="sm:hidden">{t('roster.menu.page')}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          {canAssign ? (
+            <Button type="button" variant="outline" onClick={() => setImportOpen(true)}>
+              <FileSpreadsheetIcon aria-hidden="true" />
+              {t('roster.menu.import')}
             </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
-            <DropdownMenuItem onSelect={() => void exportCsv()}>
-              <FileDownIcon aria-hidden="true" />
-              {t('roster.menu.export')}
-            </DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => window.print()}>
-              <PrinterIcon aria-hidden="true" />
-              {t('roster.menu.print')}
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+          ) : null}
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" variant="outline" aria-label={t('roster.menu.page')}>
+                <EllipsisVerticalIcon aria-hidden="true" />
+                <span className="sm:hidden">{t('roster.menu.page')}</span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void exportCsv()}>
+                <FileDownIcon aria-hidden="true" />
+                {t('roster.menu.export')}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => window.print()}>
+                <PrinterIcon aria-hidden="true" />
+                {t('roster.menu.print')}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
       }
     />
   );
@@ -457,7 +480,7 @@ export function RosterPage() {
       )}
 
       {includeDrafts && draftChanges > 0 ? (
-        <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-2 rounded-card border border-dashed border-primary bg-card px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between print:hidden" role="region" aria-label={t('roster.cell.draft')}>
+        <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-2 rounded-card border border-dashed border-primary bg-card px-4 py-3 shadow-lg sm:flex-row sm:flex-wrap sm:items-center sm:justify-between print:hidden" role="region" aria-label={t('roster.cell.draft')}>
           <p className="text-sm font-medium">
             {t('roster.draft_bar', {
               changes: t('roster.draftChanges', { count: draftChanges }),
@@ -467,16 +490,17 @@ export function RosterPage() {
           </p>
           <div className="flex flex-wrap gap-2">
             {canPublish ? (
-              <Button type="button" onClick={() => setPublishScope({ from: range.from, to: range.to })}>
+              <Button type="button" disabled={searchScopeBlocked} onClick={() => setPublishScope({ from: range.from, to: range.to })}>
                 <SendIcon aria-hidden="true" />
                 {t('roster.review_publish')}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => setPending({ kind: 'discard' })}>
+            <Button type="button" variant="outline" disabled={searchScopeBlocked} onClick={() => setPending({ kind: 'discard' })}>
               <Trash2Icon aria-hidden="true" />
               {t('roster.discard')}
             </Button>
           </div>
+          {searchScopeBlocked ? <p className="text-xs text-muted-foreground sm:basis-full">{t('roster.searchScopeBlocked')}</p> : null}
         </div>
       ) : null}
 
@@ -526,15 +550,30 @@ export function RosterPage() {
       ) : null}
       {publishScope ? (
         <PublishDialog
-          scope={{ ...publishScope, legal_entity_id: rosterFilters.legal_entity_id ?? null, org_unit_id: rosterFilters.org_unit_id ?? null, shift_id: rosterFilters.shift_id ?? null }}
+          scope={{ ...publishScope, ...scopeFilters, employee_ids: publishScope.employee_ids ?? searchIds }}
           patterns={patterns.byId}
           employeeName={employeeName}
           unitName={unitName}
-          narrowedByView={narrowedByView}
+          unitDraftsLeftOut={unitDraftsLeftOut}
+          searchNarrowed={searching && !publishScope.employee_ids}
           onClose={() => setPublishScope(null)}
           onPublished={(text) => {
             setPublishScope(null);
             changed(text);
+          }}
+        />
+      ) : null}
+      {importOpen ? (
+        <RosterImportDialog
+          canPublish={canPublish}
+          onClose={(end) => {
+            setImportOpen(false);
+            if (end.goTo) setAnchor(end.goTo);
+            if (end.reread) {
+              // The file's rows are drafts: they show only with the draft on.
+              setShowDraft(true);
+              changed(t('rosterImport.inRoster'));
+            }
           }}
         />
       ) : null}
@@ -546,7 +585,7 @@ export function RosterPage() {
           onClose={() => setPending(null)}
           onConfirm={async () => {
             const outcome = await callApi(() =>
-              scheduleApi.discardDrafts(client, { ...range, legal_entity_id: rosterFilters.legal_entity_id ?? null, org_unit_id: rosterFilters.org_unit_id ?? null, shift_id: rosterFilters.shift_id ?? null }),
+              scheduleApi.discardDrafts(client, { ...range, ...scopeFilters, employee_ids: searchIds }),
             );
             if (!outcome.ok) return outcome.failure;
             setPending(null);
@@ -555,11 +594,10 @@ export function RosterPage() {
           }}
         >
           <p>{t('roster.discardConfirm')}</p>
-          {narrowedByView ? (
-            <InlineMessage tone="warning" role="status">
-              {t('roster.discardScopeNote')}
-            </InlineMessage>
+          {unitDraftsLeftOut ? (
+            <InlineMessage role="status">{t('roster.discardUnitDraftsNote')}</InlineMessage>
           ) : null}
+          {searching ? <InlineMessage>{t('roster.discardSearchScopeNote')}</InlineMessage> : null}
         </ConfirmDialog>
       ) : null}
       {pending?.kind === 'remove' ? (

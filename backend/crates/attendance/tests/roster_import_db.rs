@@ -358,6 +358,8 @@ async fn a_mixed_file_drafts_the_good_rows_and_returns_the_bad_ones() {
         org_unit_id: None,
         shift_id: None,
         employee_ids: None,
+        work_location_id: None,
+        unassigned: None,
     };
     let preview = attendance::roster::preview(&module, &owner, &scope)
         .await

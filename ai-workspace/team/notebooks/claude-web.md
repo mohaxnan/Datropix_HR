@@ -1551,3 +1551,30 @@
   options are `port_recommended` / `port_other` with Arabic words; language names come from `common:language.*`.
 - Gap: me page cannot say company on/off, digest time, company language → issue 2026-12-26_T-0173-s5_my-email-preferences-gaps.
 - Not built: mail log (S2), `/open/notifications/:id` (E6).
+
+## 2026-12-26 — T-0262 S2 screen: roster upload from Excel (IN REVIEW, PR #753, branch `task/T-0262-s2-web`, main merged after #749)
+- `time/RosterImportDialog.tsx` (template → choose + upload → result; rejected rows list, "show all" after 20),
+  `useRosterImport.ts` (file bytes kept from the choice; `touched` = drafts written or maybe written → page re-reads),
+  `rosterImportModel.ts` (`fileRefusalOf`: `file` detail code, or bare 413/415 from a proxy; `localRefusal` > 2 MiB;
+  `draftedRange`, `rejectedRows`, `problemKeys`). Strings `schedule:rosterImport.*`, `roster.menu.import`.
+- RosterPage: header button (only `timeRosterAssign`) beside the page menu; on close `goTo` → anchor, `reread` → draft on + notice.
+- No answer on upload → "upload the same file again" (safe: the server replaces the file's own one-day drafts).
+- Mock `mocks/rosterImportHandlers.ts` registered inside `createScheduleHandlers`: SheetJS reads/writes real .xlsx; gate
+  (PK + `[Content_Types].xml` + `xl/workbook.xml`, macro part names, 2 MiB), server aliases, `match_key`, REST_WORDS.
+- FilePicker is a copy of payroll's private one → follow-up: shared `components/common/FilePicker`.
+
+## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
+- `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only
+  `group_by`. RosterPage `scopeFilters` (entity, unit, pattern, location, unassigned; never `q`) go to preview / publish / discard.
+- Server rule (#756): either filter set → drafts made for a whole org unit are out of preview / publish / discard. Screen says so:
+  `publish.unitDraftsNote` (also under «لا توجد تغييرات», since a unit-only draft then shows none) and
+  `roster.discardUnitDraftsNote`. Old `publish.scopeNote` / `roster.discardScopeNote` removed.
+- Mock `scheduleHandlers.ts`: `rosterRows(db, RosterQuery)` = one filter for read, export (CSV now per filtered employee) and
+  `scopeDrafts` (filtered → only employee drafts of the filter). `queryOf(url)` parses the read / export query.
+- Watch: assign-then-publish of a unit-wide change with a location filter on previews "none" + the note (by design of the rule).
+- Review fixes on #769 (claude-ux APPROVE; orch decision for u769-2): `publish.noneInFilter` replaces `publish.none` when the
+  scope is narrowed; notes say «مسودات تعيين الوحدة» / "org unit assignment drafts". Search box: the scope has no `q`, so with
+  a search RosterPage sends the loaded result's `employee_ids` (`searchIds`) on preview / publish / discard; if the result is
+  not all loaded (cursor) or > `MAX_SCOPE_EMPLOYEES` (500 = server `MAX_CHANGE_EMPLOYEES`), both buttons are disabled with
+  `roster.searchScopeBlocked`. Notes `publish.searchScopeNote`, `roster.discardSearchScopeNote`. Mock `drafts()`: an empty
+  `employee_ids` now names nobody (server rule).

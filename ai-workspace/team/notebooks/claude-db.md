@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0092)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0094)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -11,6 +11,8 @@
 - Work happens in a git worktree per card (`C:\dev\Datropix_HR-wt\T-XXXX`), never in `C:\dev\Datropix_HR`.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26: SQL sign-off of 0094 (#747, T-0211 S1 contracts probation / renewal columns + contract_reviews, stripped hash 50f901c6), APPROVE, no blocker; d747-1..4; record PR on `records/db-pr747`.
+  Lesson: a CHECK that reads array elements by subscript (`a[1] + a[2] + a[3]`) is blind to 2-D arrays and to lower bounds other than 1, because those subscripts give NULL. Pin `array_ndims = 1` and `array_lower = 1` first.
 - 2026-12-26: SQL sign-off of 0092 (#727, T-0173 S1 email_preferences + email_transports + worker-only door alerts_member_email, stripped hash 2b427629), APPROVE, no blocker; d727-1..6; record PR on `records/db-pr727`.
   Lesson: a grant kept "for the tests" should be traced to the exact harness check that needs it. Here the I-SQL-7 FK probe expects 23503 from every runtime role, so removing a worker write needs a change to the probe first.
 - 2026-12-26: SQL sign-off of 0091 (#723, T-0254 S2 leave_requests.counted_dates, stripped hash cf346395), APPROVE, no blocker; d723-1..4; record PR on `records/db-pr723`.
@@ -431,3 +433,5 @@
 - 2026-12-26: signed off 0093 (leave_holidays ranges + scope + PROPOSED/CONFIRMED, leave_requests recount UPDATE grant; PR #736, head 9cd92165), hash 90394540c1bf85d2, comment 8090232192. Hardening d736-1..6.
   Lesson: a NO FORCE / FORCE backfill is safe only when the file runs in one transaction (no `-- no-transaction` marker). Check that marker before you accept the window.
   Lesson: an id array without an FK is safe for isolation when every reader only compares it with a tenant-filtered value and never joins out through it. Check the readers, not just the writers.
+- 2026-12-26: signed off 0096 (email outbox, once-per-notice items, hashed suppressions; PR #752, head d2411e71), hash c64dda2e591452263c0a4fd5ebddb143e0d8e9ee484af629016e10f475ce3413, comment 8092322539. Hardening d752-1..6. For the gapless check I recommended renumbering 0096 to 0095 (and #750 0097 to 0096), not a placeholder.
+  Lesson: the stripped hash ignores comments, so a renumber that only touches the header keeps a sign-off valid. Also check that every collector scan has an index that starts with `(tenant_id, created_at)` on the source table, not only indexes on the new tables.

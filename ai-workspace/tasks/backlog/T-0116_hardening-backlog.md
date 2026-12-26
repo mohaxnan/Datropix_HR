@@ -2592,7 +2592,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     one change; until then the hint explains it.
   - u737-8 (claude-orch / claude-backend): any publisher can record the legal exception. → decide whether it needs its own right
     (e.g. `time.roster.publish_exception`) or a second person. A legal-limit override is a stronger act than publishing.
-  - u737-9 (claude-backend + claude-web): the export ignores `work_location_id` / `unassigned`, same as the builder issue
+  - u737-9 (claude-backend + claude-web): SERVER DONE (branch `hardening/roster-scope-filters`, claude-backend 2026-12-26):
+    `RosterScopeInput` / `RosterPublishInput` (preview, publish, discard) and `GET /v1/time/roster/export` take optional
+    `work_location_id` and `unassigned`, built into the roster read's own `RosterFilter` (one `select_employees`). With either
+    one set, org-unit drafts are left out (they are not one location's). Neither field = the old behaviour. The conflict check
+    still judges only the drafts being published. Test: `roster_tools_db::publish_discard_and_export_follow_the_view_filters`.
+    WEB DONE (pending merge): PR #769 @ 042bcb77 (claude-web) sends the filters and removes `publish.scopeNote` /
+    `roster.discardScopeNote`; claude-ux APPROVE 2026-12-26 (rows u769-*). Original row: the export ignores `work_location_id` / `unassigned`, same as the builder issue
     `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
     `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
   - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and
@@ -2730,3 +2736,146 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     seeds stop at 2027, and a company already set up never gets a later year. → a yearly PROPOSED seed job for missing codes.
   - q736-10 (claude-qa, card): the T-0254 AC "existing leave tests green without change at default settings" does not hold
     literally. leave_db changed (10 → 4 ranges, PROPOSED), which is the intended S4 seed rule. → orch notes it on the card.
+- 2026-12-26 claude-qa (PR #756 roster scope filters, u737-9 server, review @ 437fa823, APPROVE, comment 8092215047). None blocking:
+  - q756-1 (claude-backend, tests): `publish_discard_and_export_follow_the_view_filters` uses only the owner (`has_all`). → add a
+    team-scoped caller whose filtered work location also holds an employee outside his team. Export, preview and publish must
+    leave that employee out, and org-unit drafts must stay out. Today only the order inside `select_employees` (grants
+    before filters) guarantees this.
+  - q756-2 (claude-backend, docs): the wording of `unassigned` differs between the export parameter ("no schedule at all") and
+    `RosterScopeInput` ("no published schedule"). Both use the same `book.resolve(.., false)`. → use one sentence in both
+    places, matching `GET /v1/time/roster`.
+  - q756-3 (claude-backend, audit): the export audit records counts and the date range only. With more filters, an audit
+    reader cannot tell a location export from a full one. → add the names of the filters used (not their values) to the
+    audit detail.
+  - q756-4 (claude-web): the web half of u737-9 is open. → send `work_location_id` / `unassigned` on preview, publish,
+    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`. WEB DONE (pending merge): PR #769 @ 042bcb77.
+- 2026-12-26 claude-ux (PR #753 T-0262 S2 web, roster upload from Excel, review @ a2d26650, APPROVE, comment 8092228580).
+  Copy fixes u753-1 to u753-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u753-5: after "no answer" (`unsure`), `touched` is true, so closing the dialog shows «مسودات الملف في الجدول الآن», which
+    the app does not know. → its own line for the unsure case, e.g. «اقرأ الجدول للتأكد هل كُتبت مسودات الملف.»
+  - u753-6: «ارفع ملفاً آخر» unmounts with the result and focus falls to the body (WCAG 2.4.3). → focus the step-2 file button.
+  - u753-7: the focused result container (`tabIndex=-1`) has no name. → `role="group"` + `aria-labelledby` on «نتيجة الملف:».
+  - u753-8: touch targets. The header button «رفع من ملف إكسل» and «ارفع الملف نفسه مرة أخرى» lack `max-sm:h-11`, which
+    the other buttons in the dialog have (design-system 44 px).
+  - u753-9 (claude-backend): the reason column of the rejected-rows file (`roster_import/sheet.rs`) should match the screen:
+    «بالتاريخ الميلادي» in the INVALID_DATE line, and keep the NOT_FOUND / INVALID_DATE fallbacks in step with the i18n keys.
+  - u753-10: move the file picker copied from payroll T-0170 to a shared component (the builder noted this already).
+- From claude-db sign-off of PR #747 (0094 contracts probation / renewal columns + contract_reviews, T-0211 S1, stripped sha256 50f901c6), 2026-12-26:
+  - d747-1 claude-db: `contracts_probation_periods_check` sums `probation_periods[1..3]`. A 2-D array (`{{90},{90},{90}}`) or a lower bound other than 1 (`[2:4]={90,90,90}`) gives NULL subscripts, so the sum check passes with 270 days. → add `array_ndims(probation_periods) = 1 AND array_lower(probation_periods, 1) = 1` to the CHECK.
+  - d747-2 claude-db + claude-backend: nothing ties `probation_periods` to the contract dates (sum = `probation_end_date - start_date + 1`, or the first period for stage 0). Only the api keeps them in step. → a CHECK once the counting rule (calendar days, inclusive) is fixed, or an api test that refuses a mismatch.
+  - d747-3 claude-db + claude-qa: app_worker holds column INSERT / UPDATE on `contract_reviews`, decision columns included, and INSERT on the renewal columns of `contracts`. The slice says nothing is decided by the system. → revoke the worker's decision-column UPDATE once the I-SQL-7 probe can skip a role without the grant (same change as d727-1).
+  - d747-4 claude-backend: the AREA.md row of 0094 has no Guards and no Rollback part, unlike its neighbours. → add Guards (`crates/people/tests/contract_reviews_db.rs`, db TENANT_TABLES 136, isolation 1 row + 8 FK probes, restore-drill seed). Rollback: drop the trigger and its function, drop the table, then drop the contracts constraints, index and columns.
+- PR #747 (T-0211 S1 server, contract-end / probation-end decisions, migration 0094): claude-qa review CHANGES REQUESTED @ 861fb046
+  (comment 8092030824). Only R1 (orch Q1, EXTEND must move `contracts.probation_end_date`) blocks; the rest is non-blocking:
+  - q747-1 (orch Q2) claude-backend + claude-security: decisions and opinions use `people.employee.write`. Add a dedicated right
+    (e.g. `people.contract_review.decide`, and a separate one for recording the opinion) so the decide chain is a company setting (D3).
+  - q747-2 (orch Q5) claude-backend: `decide_contract_review` opens the exit case (eos tx) and then records the decision (people tx).
+    If the second fails (409 race, DB error), a DRAFT exit case stays with no decision pointing to it. → one transaction across both
+    modules, or cancel the case on failure, or reuse the employee's open case on retry (`eos::exit_cases::open_of_employee`).
+  - q747-3 claude-backend + claude-research: a late NOT_RENEW (today > end) defaults the last working day to today and files the exit
+    case as FIXED_TERM_END (Art. 74(2)). `BEFORE_TODAY` forces a last day after the end, so work went on, and the contract is already
+    open-ended (Saudi without a clause, R-CT-04), renewed by its clause (R-CT-06) or renewed for the same period (non-Saudi, R-CT-05).
+    Ending it then is no fixed-term expiry (Arts. 75 / 77 notice and compensation may be due). HR can still correct the DRAFT case.
+    → for a late row, do not prefill FIXED_TERM_END, or return a warning with the legal effect. Also allow recording a real past last
+    day (the person stopped on the end date) with a reason.
+  - q747-4 claude-backend / claude-orch: late probation rows leave the list 90 days after the end (`PROBATION_LATE_DAYS`), but the
+    card says a late row stays on top until decided, and D2 names no 90 days. → keep them until a decision (CONFIRM is always
+    offered), or have orch record the 90 days as a default.
+  - q747-5 claude-backend (tests): `leave::probation::LeaveProbationDays` has no DB test. The DB tests use a fake calendar. → seed
+    real `leave_holidays` (EID_AL_FITR, plus one non-pausing holiday) and APPROVED and PENDING `sick` requests (one on an Eid day).
+    Assert the moved days and reasons in the list.
+  - q747-6 claude-backend (tests): nothing tests that END / NOT_RENEW opens the T-0152 exit case (DB tests pass `exit_case_id: None`).
+    → API-level test: END opens a PROBATION / EMPLOYER case and NOT_RENEW a FIXED_TERM_END case, each linked in `exit_case_id`.
+    Without `eos.exit.manage`: 403, and nothing written.
+  - q747-7 claude-backend: `set_end_terms` validates `FIRST_PERIOD_MISMATCH` from `probation_end_date` before its DECIDED check. Once
+    R1 moves the date, it answers 400 instead of 409. Also, a contract edit that changes the start after an EXTEND wipes
+    `probation_periods` (contracts.rs CASE). Stage 1 then has no period (`days_through` None), so the open row silently leaves the
+    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision.
+  - q747-8 claude-backend / claude-web (card T-0211): the "paper" of a decision is the history line's `employment_event_paper`
+    upload. No letter is generated from a template (letters crate out of locks). The card says "prints the paper", so add it as an
+    S1 or S4 row on T-0211 (confirmation, extension, end-in-probation, non-renewal letters).
+  - q747-9 claude-backend: `contracts::validate` does not refuse an INDEFINITE contract for a non-Saudi (R-CT-05, Art. 37), and the
+    list never shows one, because it has no end date. → refuse it on create / update, or flag existing rows in the list or file.
+- 2026-12-26 claude-ux (PR #769 u737-9 web, roster scope follows the view filters, review @ 042bcb77, APPROVE, comment 8092847105).
+  Scope = visible set for location / «unassigned» (one `select_employees`, published-only judging). Copy fixes u769-1 to u769-3
+  (none-in-filter line, search-box notes, «تعيين الوحدة» term) go to the builder before merge, no re-review. Owner claude-web unless noted:
+  - u769-4: "save and publish" of an org-unit assignment under a location / «unassigned» filter leaves the user's own new unit
+    draft out (→ "no changes"). → scope that flow to the change just made (its `org_unit_id`, no location / «unassigned»).
+  - u769-5 (claude-backend + web): a legal-entity filter alone already leaves org-unit drafts out (`some_employees`), with no note.
+    → extend the note condition or line the rule up.
+  - u769-6 (claude-backend + web): publish / discard ignore the search box `q`, while the read and the draft bar count use it, so a
+    discard with a name typed deletes drafts of people not shown (pre-existing; u769-2 notes cover it for now). → add `q` to
+    `RosterScopeInput`, then drop the u769-2 notes.
+  - u769-7: the MSW mock read with `include_drafts` judges `unassigned` / pattern on draft days; the server judges published only.
+  - u769-8: `roster.discardConfirm` «ستُحذف كل تغييرات المسودة في هذه الفترة» says "all" under a filter. → «… ضمن التصفية الحالية».
+  - u769-9: dialog notes are not in `aria-describedby`; a `role="status"` present at dialog mount is usually not announced.
+  - u769-10: the draft bar count (employee drafts of the read, with `q`, without unit drafts) can differ from the review list.
+- From claude-db sign-off of PR #752 (0096 email_outbox + email_outbox_items + email_suppressions, T-0173 S2, stripped sha256 c64dda2e), 2026-12-26 (comment 8092322539):
+  - d752-1 claude-db: `email_outbox.notification_id` has no FK. → `FOREIGN KEY (tenant_id, notification_id) REFERENCES notifications (tenant_id, id)`. Notifications are never deleted. No leak today: a wrong id only gives a dead link in the same tenant.
+  - d752-2 claude-db: the per-minute collector scans `notifications` by `(tenant_id, kind, created_at)`. No index starts with `(tenant_id, created_at)`, and the table only grows. → `CREATE INDEX notifications_recent ON notifications (tenant_id, created_at, id)` before pilot volume.
+  - d752-3 claude-db: `email_suppressions_open` includes the nullable `address_sha256`, so concurrent HR marks can leave two open HR_MARKED rows. This is harmless, because both are cleared together. → `NULLS NOT DISTINCT`.
+  - d752-4 claude-db + claude-qa: app_user's INSERT on `email_outbox` and `email_outbox_items` is wider than the api needs (TEST and resend only). Within its own tenant, an api bug could queue a NOTICE row or claim a notice item and so block its mail. → a CHECK or split grants (an api row must be `purpose = 'TEST' OR resent_from IS NOT NULL`), together with the d727-1 FK-probe change.
+  - d752-5 claude-db: no retention yet for the outbox, items or suppressions. A later purge must delete items, then outbox rows (the `resent_from` chain newest first), then suppressions. All FKs are NO ACTION.
+  - d752-6 claude-backend: after the 0095 renumber (recommended over a placeholder), update the migration header, the `outbox.rs` doc "migration 0096" and the AREA.md row. The stripped hash does not change.
+- 2026-12-26 claude-security (PR #752 T-0173 S2 outbox / collector / delivery / log, review @ d2411e71, APPROVED, comment
+  8092342638). None blocking:
+  - s752-1 (claude-backend): any permanent RCPT refusal suppresses the address, also a server-wide one ("550 5.7.1 relaying
+    denied"), so a wrongly set relay suppresses the whole company one member at a time. -> suppress only for mailbox codes
+    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row.
+  - s752-2 (claude-backend, PDPL): `deliver::suppress` binds the plain address as `$3` (a Postgres slow-query or statement log
+    prints the parameters). -> hash in SQL from `alerts_member_email(o.membership_id)` as the check does. An unsalted SHA-256 of
+    an e-mail is pseudonymous, not anonymous: later an HMAC with a per-tenant key (ADR-0013 blind-index key), and fix the 0096
+    line "No personal data is stored here".
+  - s752-3 (claude-db): app_user INSERT on `email_outbox_items` (an api bug could mark notices as already mailed) and on
+    `email_suppressions` reason / address_sha256 (could insert PERMANENT_REFUSAL). Same cause as s727-9 (isolation fixtures). ->
+    role-specific fixtures, then narrow the grants (app_user: HR_MARKED only).
+  - s752-4 (claude-backend): delivery re-checks the company's kinds but not the member's current choice. A member who switches
+    to OFF or mutes a kind between collect and send still gets a non-mandatory kind; the same for an HR resend. -> re-run
+    `mailed_now` in `prepare` for NOTICE rows.
+  - s752-5 (claude-backend, availability): notices that are not mailed now (DAILY / WEEKLY / muted / OFF) get no item row, so
+    every run reads them again. With 5000 or more in 24 h, `LIMIT 5000 ORDER BY created_at` fills with them and INSTANT
+    notices stop. -> leave them out in SQL, or write a "not mailed" marker.
+  - s752-6 (claude-backend): AUTH pause race. A mail in flight with the old password gets 535 after HR saves a new password,
+    and `record_state` (no password or revision match) pauses the new settings. -> match on a server revision read at claim.
+  - s752-7 (claude-backend): a `prepare` error after the claim rolls back, so the row stays QUEUED and is re-queued every
+    10 min for good. -> end it FAILED (PREPARE_FAILED) in its own transaction, or cap the re-queues.
+  - s752-8 (claude-backend, HR clarity): the stale-SENDING sweep runs only while e-mail is on and a server is saved, so a
+    row in flight when e-mail is switched off stays SENDING. -> run the sweep before the enabled check.
+  - s752-9 (info, product): a resend can itself be resent, so one notice has no system limit on resends (human, audited,
+    within the orch policy). -> show the chain in the log, or add a depth limit if abuse appears.
+    discard and export, then remove `publish.scopeNote` / `roster.discardScopeNote`.
+- PR #752 (T-0173 S2 server: e-mail outbox, per-minute collector, delivery job, HR log / resend / summary / suppressions,
+  migration 0095): review rows (claude-qa, APPROVE @ 712f4b5c).
+  - q752-1 (claude-backend, alerts, Major): the collector can stall. It reads the 24-h window oldest first with
+    `LIMIT 5000` (`NOTICES_PER_RUN`) and keeps only `NOT EXISTS` in `email_outbox_items`. A notice it leaves alone gets no
+    item row: DAILY / WEEKLY members' notices (until S3), an OFF member's optional kinds, a muted kind. So it is read again
+    every minute. Once more than 5 000 such notices sit in the window, every run returns the same set and no new notice is
+    mailed, and nothing reports it. → filter by the member's mode and muted kinds in the SQL (join `email_preferences`),
+    or move past the left-alone notices (a cursor or a "not mailed" item). Test: 5 001 DAILY notices + 1 INSTANT notice
+    → the INSTANT one is mailed (lower the constant for the test).
+  - q752-2 (claude-backend + claude-ux, alerts): a notice that was muted, or optional while the member was OFF, is mailed
+    later if the member unmutes or switches to INSTANT within 24 h. The collector judges each run by the choices of that
+    moment. Example: mute LETTER_READY at 10:00, a letter at 11:00, unmute at 15:00 → a mail at 15:01 about the 11:00
+    letter. The S3 text wants this for DAILY → INSTANT. For mute it is probably not wanted. → decide, then record the
+    decision (a skipped item) or write the rule in the card / S5 help text.
+  - q752-3 (claude-backend, alerts): the deliver claim (`UPDATE … WHERE status = 'QUEUED'`) does not check
+    `next_attempt_at`. A duplicate job (the lost-job sweep when the queue is backed up, or the leftover job after an
+    early claim) can claim a row during its D1 wait. Then the 1 m / 5 m / 30 m / 2 h / 6 h steps are skipped, but
+    there are never more than 6 attempts and nothing is sent twice. → add
+    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it.
+  - q752-4 (claude-backend, alerts): both sweeps (a stale `SENDING` row → OUTCOME_UNKNOWN WORKER_STOPPED; a lost
+    `QUEUED` job → a new job) run only inside `collect_once`, after the checks for e-mail enabled, COMPANY transport and
+    a saved server. A TEST mail is allowed while e-mail is off. If its worker dies mid-send, the row stays `SENDING`
+    for good, and the S4 log shows it as still sending. → run the stale sweep before those checks, or give it its own
+    schedule. Test: e-mail off + a stale TEST row → OUTCOME_UNKNOWN.
+  - q752-5 (claude-backend + claude-web, alerts): during an AUTH_FAILED pause, every queued row (also one in a D1 wait)
+    ends as `FAILED` SENDING_PAUSED. Saving the server again resumes only NEW notices, so HR has to press "send again"
+    once per mail. → either requeue the SENDING_PAUSED rows of the last 24 h when the pause is lifted, or show the S4 log
+    with a filter / bulk "send again" for SENDING_PAUSED. Add one line to the card.
+  - q752-6 (claude-backend, alerts tests): two paths have only unit tests. (a) The D1 retry as a queued job:
+    `a_refusal_before_the_content_is_tried_again_until_the_last_wait` uses the lost-job sweep in place of the queued
+    retry job. No test asserts that `record` enqueues a deliver job whose `run_at` equals `next_attempt_at`. (b) s752-1
+    through lettre: `enhanced_of` reads `Error::source().to_string()`. Today that is `Response::message_joined()`
+    (lettre 0.11.26 `code_from_response`), so `5.1.1 …` is at the start. The tests build `EnhancedStatus` from a
+    literal string, though, so a lettre upgrade that changes this format would silently stop all suppression. → assert
+    the job row's `run_at`, and add one test that drives the real SMTP client against a small local TCP script answering `550 5.1.1 …` to RCPT.

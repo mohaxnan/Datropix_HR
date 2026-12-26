@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #746 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #769 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -38,6 +38,16 @@
 
 - 2026-12-12: area sign-off PR #343 (T-0133, EOS custody / carried-forward / Art. 69) on c1689e46 → APPROVE (UX),
   6 lines → T-0116 ux343-1…6. Recurring: Arabic count agreement + tanween style — propose a copy-style card.
+
+- 2026-12-26: UX review PR #753 (T-0262 S2 web, roster upload from Excel) @ a2d26650 → APPROVE, comment 8092228580.
+  Copy fixes u753-1..4 (the date is Gregorian; warn that a row replaces a one-day draft of its day; `unsure` wording; en step1Text)
+  go to the builder before merge, with no re-review. u753-5..10 → T-0116. Lesson: check the server's replace/match rules
+  (here `roster_import.rs`) before trusting copy such as «يستبدل مسوداته».
+- 2026-12-26: UX review PR #769 (u737-9 web, roster publish / discard / export follow the location and «unassigned» filters)
+  @ 042bcb77 → APPROVE, comment 8092847105. Copy fixes u769-1..3 to the builder (none-in-filter line, search-box notes,
+  «تعيين الوحدة» term); u769-4..10 → T-0116. T-0116 u737-9 / q756-4 marked WEB DONE (pending merge).
+  Lesson: check every narrowing of the read (here the search `q`) against the server scope, not only the ones the PR names;
+  and walk the "add + publish now" path, it reuses the view scope.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
