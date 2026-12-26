@@ -2944,3 +2944,31 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     - publish without `people.personal.write` while ADDRESS is accepted → 403 and nothing written;
     - after DROP, the person's existing session gets 401;
     - after publish, the new hire gets 404 on a moved file through `/v1/files`.
+- PR #766 (T-0173 S3 server: daily and weekly e-mail digest, no migration): review rows (claude-qa, APPROVE @ e3547213).
+  - q766-1 (claude-backend, alerts): two clocks decide "this period is done". The period end comes from the worker's
+    `Utc::now()`; the guard compares it with `email_outbox.created_at`, which is the database `now()` (transaction start).
+    A run that starts a few ms before the digest time by the DB clock but after it by the app clock writes a row that the
+    next run does not count. That run then mails a second digest of the same period, holding only the stragglers (no notice
+    is mailed twice). → take the run time from the transaction (`SELECT now()`) or write `created_at` = the run's `now`.
+    Test: a digest row created 1 s before the period end does not count, and the guard uses the same clock.
+  - q766-2 (claude-backend + claude-ux, alerts): when HR moves `digest_hour` later on the same day (07 → 09 at 08:00) or
+    moves `weekly_day` mid-week, the member gets a second digest in that day or week, with different notices. This is
+    allowed, but nothing says so. → write the rule in the card / S4 help text, or skip a period when a DIGEST row is
+    younger than about 20 h (daily) or 6 days (weekly).
+  - q766-3 (claude-backend, alerts tests): `the_digest_follows_the_choices_at_build_time` checks "back on INSTANT" inside
+    `if now - (end - 30 min) < 24 h`. Every day from 06:30 to 07:00 Riyadh that branch is skipped, and the waiting-approval
+    count passes either way. → make the case fixed (backdate to a time that is always within the collector's 24 h, or put
+    it in its own test), so the assertion always runs.
+  - q766-4 (claude-backend, alerts tests): gaps. (a) No unit test on a DST change day: the doc says a local hour in the
+    gap is read as the hour after, and a repeated hour as the first one (jiff "compatible"). Test Europe/London
+    2027-03-28 01:00 and 2027-10-31 01:00. (b) WEEKLY + mandatory kind at once has a unit test only; the DB test uses
+    DAILY. (c) No cross-company digest case in `another_company_sees_and_changes_nothing`. RLS covers it and no table is
+    new, but one line keeps it covered.
+  - q766-5 (claude-backend, alerts, closed in the PR): q752-1 is fixed at e3547213. The collector SQL now reads only the
+    notices that go now (a company-on mandatory kind, or INSTANT and not muted, = `mailed_now`). Test
+    `skipped_notices_never_block_a_new_instant_one`. Left open: `mailed_now` (Rust) and the SQL filter state the same
+    rule twice. → a unit test or a comment that ties them, so one does not change without the other.
+  - q766-6 (claude-backend, alerts): a digest row does not store its period (deviation 2). Delivery reads the member's
+    mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
+    sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration
+    with the T-0116 digest_period row.
