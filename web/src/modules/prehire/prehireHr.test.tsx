@@ -42,7 +42,7 @@ beforeEach(() => {
 describe('sending a draft to its new hire (Arabic)', () => {
   it('sends the chosen parts to an address, then sends a new link and cancels', async () => {
     const { user, db, panel } = await openDraft();
-    expect(await panel.findByText('لم تُرسل')).toBeInTheDocument();
+    expect(await panel.findByText('لم تُرسل الدعوة')).toBeInTheDocument();
     await user.click(panel.getByRole('button', { name: 'إرسال للموظف الجديد' }));
 
     const dialog = within(await screen.findByRole('dialog', { name: 'إرسال للموظف الجديد' }));
@@ -73,7 +73,7 @@ describe('sending a draft to its new hire (Arabic)', () => {
     const cancel = within(await screen.findByRole('dialog', { name: 'إلغاء الدعوة' }));
     expect(cancel.getByText('يتوقف الرابط فلا يمكن استخدامه.')).toBeInTheDocument();
     await user.click(cancel.getByRole('button', { name: 'إلغاء الدعوة' }));
-    expect(await panel.findByText('أُلغيت')).toBeInTheDocument();
+    expect(await panel.findByText('أُلغيت الدعوة')).toBeInTheDocument();
     expect(space.status).toBe('CLOSED');
     expect(panel.getByRole('button', { name: 'إرسال مرة أخرى' })).toBeInTheDocument();
   });

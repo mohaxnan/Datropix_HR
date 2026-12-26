@@ -1918,7 +1918,7 @@
       "PERSONAL": "Names, nationality, date of birth, ID numbers, mobile and personal e-mail.",
       "ADDRESS": "The national address in Saudi Arabia and the address in the home country.",
       "BANK": "The IBAN of the account the salary is paid into.",
-      "EMERGENCY_CONTACTS": "Who to call if there is an accident at work.",
+      "EMERGENCY_CONTACTS": "Who to call in an emergency.",
       "DEPENDANTS": "Family members whose data the company needs, with the reason it is kept.",
       "EDUCATION": "Degrees, professional licences and courses.",
       "PAPERS": "Uploading the documents on the company's list."
@@ -1959,7 +1959,7 @@
       "description": "He gets an e-mail with a link that works for 48 hours. He signs in with it, reads the privacy notice, then fills the parts you choose.",
       "changeDescription": "He has not accepted yet, so the e-mail or the parts can change. The earlier link stops and a new one is sent.",
       "email": "His e-mail",
-      "emailHint": "Only the invitation goes there; it is not kept on the draft.",
+      "emailHint": "Used only to send the invitation; it is not kept on the draft.",
       "sections": "Parts he fills",
       "sectionsHint": "The fields and documents of each part come from the company's new-hire form.",
       "formLink": "Open the form",
@@ -2032,7 +2032,7 @@
     },
     "list": {
       "emergency_contacts": {
-        "about": "Who we call if you have an accident at work. At most 5.",
+        "about": "Who we call in an emergency. At most 5.",
         "empty": "Nobody added yet.",
         "add": "Add a contact"
       },
@@ -2054,7 +2054,7 @@
       "title": "Privacy notice",
       "who": {
         "title": "Who collects your data",
-        "text": "The company that invited you to join it, through the HR system it uses."
+        "text": "The company that invited you to join it (its name is at the top of the page), through the HR system it uses."
       },
       "what": {
         "title": "What you are asked",
@@ -2062,11 +2062,11 @@
       },
       "why": {
         "title": "Why",
-        "text": "To prepare your employee file before your first day, instead of someone else entering it for you."
+        "text": "To prepare your employee file at the company before your first day."
       },
       "who_sees": {
         "title": "Who sees it",
-        "text": "The company HR staff who are allowed to. What you enter is kept beside the draft of your file and does not enter your file before they review it."
+        "text": "The company's HR staff who are allowed to see it. What you enter is kept beside the draft of your file and does not enter your file before they review it."
       },
       "until": {
         "title": "How long your access lasts",
@@ -2089,7 +2089,7 @@
       "birthCalendar": "Calendar of the date of birth",
       "nationalHint": "The short address is enough if you know it.",
       "abroadHint": "If you have an address outside Saudi Arabia.",
-      "papersHint": "A clear photo or a PDF for each document. Every file is checked before it counts.",
+      "papersHint": "A clear photo or a PDF for each document. Every file is checked before it is accepted.",
       "noPapers": "No documents are asked.",
       "paper": {
         "required": "Upload this document before sending.",
@@ -2098,7 +2098,7 @@
       "error": {
         "tooMany": "There are more entries than allowed.",
         "entry": "One entry has a value that is not accepted. Open it and check it.",
-        "notOnForm": "This field is not on your form."
+        "notOnForm": "This field is no longer on your form. Load the page again."
       },
       "problems": "Check the marked fields.",
       "save": "Save",
@@ -2118,7 +2118,7 @@
       },
       "confirm": {
         "title": "Send your file?",
-        "text": "After sending you cannot change it until HR answers.",
+        "text": "After sending you cannot change what you entered unless HR sends it back to you.",
         "back": "Back",
         "send": "Send"
       },
@@ -2129,7 +2129,7 @@
       },
       "hired": {
         "title": "You are an employee of the company now",
-        "text": "Your file is complete. Sign out and sign in again to open your employee pages."
+        "text": "Your file is complete. Sign out, then sign in again to open your employee pages."
       },
       "gone": {
         "title": "Nothing to fill here",
