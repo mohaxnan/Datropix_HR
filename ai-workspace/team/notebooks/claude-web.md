@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-25 (T-0247 S2 private leave labels)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0093 p3 web: users screen, invite link page)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1467,3 +1467,24 @@
   (d700-3). Roles: `usePermissionNote()` → `roles:permNote.<code>` under the row.
 - Board: `work_location_id` select (closed places "(closed)"); mock `SheetDb.placeOf` (wired to `people.job.places`).
 - Mock leave: `db.requestWindow`, `db.outsideWindow`, `db.windowReasons`, exported `startWindow(db, type)`.
+
+## 2026-12-26 — T-0093 part 3 web half: users screen + invite link (IN REVIEW, PR #714, branch `task/T-0093-p3-web` from 91f67d1d)
+- `/admin/users` = `roles/users/UsersPage.tsx` (lazy chunk; strings `roles:members.*`): users table (roles, status badge,
+  suspended hint "this company only"), invitations table (open first, state + when + sender), actions only with
+  `platform.role.assign`; no deactivate on one's own row. `UserDialogs.tsx`: `InviteDialog`, `MemberStatusDialog`,
+  `InviteActionDialog`, `isolate()` (FSI/PDI around Latin names/addresses inside Arabic sentences).
+- `usersModel.ts`: `normalizedEmail` (= server `normalized_email`), `validateInvite`, `invitableRoles(roles, mine)` (every
+  permission held with an ALL effective scope; never owner; mine unknown → all but owner), `usersRefusal` (one key per refusal),
+  `afterCreate` / `withInvite` (mirror P3-D4 revocations without reload), `sortInvites`.
+- Own effective permissions: `rolesApi.effective(client, me)` (always allowed for one's own membership).
+- `/invite/accept` = `auth/AcceptInvitePage.tsx`, routed in `App` BEFORE `SessionProvider` (like `/verify`): token read in a
+  `useState` initializer, `history.replaceState` at once, one POST per token (module Map), 404/400/403 → one generic sentence,
+  429 → locked, 5xx/network → retry. `authFlow.openInvite` / `continueInvite` (leaves with returnTo `/`).
+- Settings hub: USERS card now shown (`settingsSections.ts`), so `/admin/settings` route perms gained `platform.role.assign` +
+  `platform.user.read` (a test compares them with `HUB_MENU_CODES`).
+- Audit: `KNOWN_ACTIONS` + `KNOWN_ENTITY_TYPES` (`user_invite`, `user_membership`). Keep entity and action words different
+  (an Arabic row showed «دعوة مستخدم» twice → entity is «دعوة»).
+- Mock `mocks/usersHandlers.ts` (`createUsersDb`, `createUsersHandlers`): server rules incl. grant ≤ own via `myCodes`,
+  `identityDown` 503, LAST_OWNER, OWN_MEMBERSHIP, P3-D4 one open invite per address, `POST /v1/auth/invite` by `tokens`.
+  Demo: shares the approvals mock's members/roles and registers after it; `myCodes: null` → no effective answer (menu unchanged).
+- Trap: `type="email"` inputs + user-event in jsdom are fragile → invite address is `type="text"` + `inputMode="email"`.

@@ -29,8 +29,28 @@ export const KNOWN_ACTIONS = [
   'security_alert.role_assignment.update',
   'security_alert.role_assignment.delete',
   'security_alert.role_assignment.denied',
+  // Invitations and deactivate / reactivate (T-0093 part 3, backend identity::service::invites + access::change_log).
+  'identity.invite.create',
+  'identity.invite.resend',
+  'identity.invite.revoke',
+  'identity.invite.accept',
+  'access.membership.deactivate',
+  'access.membership.reactivate',
+  'security_alert.user_invite.create',
+  'security_alert.user_invite.resend',
+  'security_alert.membership.deactivate',
+  'security_alert.membership.reactivate',
 ] as const;
-export const KNOWN_ENTITY_TYPES = ['company_profile', 'legal_entity', 'tenant_setting', 'role', 'membership_role', 'permission'] as const;
+export const KNOWN_ENTITY_TYPES = [
+  'company_profile',
+  'legal_entity',
+  'tenant_setting',
+  'role',
+  'membership_role',
+  'permission',
+  'user_invite',
+  'user_membership',
+] as const;
 
 /**
  * Company time zone for date filters: Saudi time (UTC+3, no DST) until the screen reads the

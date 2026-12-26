@@ -44,7 +44,7 @@ const S = '/admin/settings';
 /**
  * Every section the hub can show, in display order (spec 08 §2.1). The server says WHICH of them the
  * caller may open (`GET /v1/settings/hub`); a section whose page is not built is left out here (D1).
- * `USERS` has no list page yet (only `/admin/users/<id>/access`) → not shown (card T-0146w).
+ * `USERS` opens the users list (`/admin/users`, T-0093 part 3: invitations, deactivate / reactivate).
  */
 export const SECTIONS: readonly SectionDef[] = [
   {
@@ -233,6 +233,16 @@ export const SECTIONS: readonly SectionDef[] = [
     changeCode: 'custody.asset.manage',
     readCodes: ['custody.asset.read', 'custody.asset.manage'],
     links: [{ id: 'custody_types', href: '/custody/types' }],
+  },
+  {
+    section: 'USERS',
+    slug: 'users',
+    cluster: 'security',
+    href: '/admin/users',
+    groups: [],
+    changeCode: 'platform.role.assign',
+    readCodes: ['platform.user.read', 'platform.role.assign'],
+    links: [],
   },
   {
     section: 'ROLES',

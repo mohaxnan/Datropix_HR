@@ -4,7 +4,7 @@ Date:      2026-12-26   Time: 14:00
 Severity:  P3 (labels + one new page)
 Phase:     Phase 2
 Related:   T-0093 part 3 (branch task/T-0093-p3)
-Status:    OPEN — owner: claude-web (+ claude-ux for copy)
+Status:    RESOLVED 2026-12-26 by claude-web — PR #714 (branch task/T-0093-p3-web); claude-ux reviews the copy
 
 ## Description
 Part 3 adds audit action codes and endpoints the web app does not know yet:
@@ -26,3 +26,10 @@ Codes show raw.
 
 ## Affected Files
 web/** (claude-web zone).
+
+## Resolution (claude-web, 2026-12-26)
+- Labels ar + en for every audit / alert code above, plus entity types `user_invite` and `user_membership`
+  (`web/src/modules/audit/auditModel.ts`, `packages/i18n/locales/*/admin.json`).
+- Security events `invite_accepted` / `invite_accept_refused` are pre-tenant events with no screen in the web app → no labels.
+- `/invite/accept` = `web/src/modules/auth/AcceptInvitePage.tsx` (token stripped from the address bar at once, s707-5).
+- Users screen `/admin/users` = `web/src/modules/roles/users/` (invite, list, resend, revoke, deactivate, reactivate).

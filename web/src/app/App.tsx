@@ -2,7 +2,7 @@ import { type ComponentType, Suspense, lazy, useEffect } from 'react';
 import { LoadingState } from '@/components/states';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
-import { AUTH_PATHS, isAuthPath } from '@/modules/auth/returnTo';
+import { AUTH_PATHS, isAuthPath, isInvitePath } from '@/modules/auth/returnTo';
 import { SessionProvider } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
@@ -224,6 +224,7 @@ const RolesRoutePage = lazy(() =>
 const UserAccessRoutePage = lazy(() =>
   import('@/modules/roles/RolesRoutePage').then((module) => ({ default: module.UserAccessRoutePage })),
 );
+const UsersPage = lazy(() => import('@/modules/roles/users/UsersPage').then((module) => ({ default: module.UsersPage })));
 const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
 const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
 const RulesPage = lazy(() => import('@/modules/tasks/admin/RulesPage').then((module) => ({ default: module.RulesPage })));
@@ -239,6 +240,9 @@ const SignedOutPage = lazy(() =>
 );
 const ChooseCompanyPage = lazy(() =>
   import('@/modules/auth/ChooseCompanyPage').then((module) => ({ default: module.ChooseCompanyPage })),
+);
+const AcceptInvitePage = lazy(() =>
+  import('@/modules/auth/AcceptInvitePage').then((module) => ({ default: module.AcceptInvitePage })),
 );
 
 /** Path → page. Admin pages: ux/02-company-admin.md (users + roles come with T-0096 part B). */
@@ -345,6 +349,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/notifications': NotificationsPage,
   '/admin/alerts': AlertSettingsPage,
   '/admin/roles': RolesPage,
+  '/admin/users': UsersPage,
   '/me/access': MyAccessPage,
   '/tasks': TasksPage,
   '/tasks/rules': RulesPage,
@@ -433,9 +438,22 @@ function PublicRoute() {
   );
 }
 
+/**
+ * The invite link (`/invite/accept?token=…`, T-0093 part 3): no session request and no app shell — the person
+ * is not a user of the company yet. The page starts a fresh sign-in; the callback page opens the session.
+ */
+function InviteRoute() {
+  return (
+    <Suspense fallback={<LoadingState />}>
+      <AcceptInvitePage />
+    </Suspense>
+  );
+}
+
 export function App() {
   const pathname = usePathname();
   if (isPublicPath(pathname)) return <PublicRoute />;
+  if (isInvitePath(pathname)) return <InviteRoute />;
   return (
     <SessionProvider>
       <Routes />
