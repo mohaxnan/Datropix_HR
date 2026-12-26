@@ -1502,3 +1502,24 @@
   `createCatalogueDb(manager, areaDb)`; `namesRefusal` exported from catalogueHandlers.
 - Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
 
+
+## 2026-12-26 — T-0262 S1 screen: roster tools (IN REVIEW, PR #737, branch `task/T-0262-s1-web` from 0369d590)
+- `time/rosterToolsModel.ts` (pure): `rosterSections(rows, groups, groupBy)` (consecutive rows by `org_unit_id` /
+  `work_location_id`, size = server `groups[].employees`), `dayCountsByDate`, `splitConflicts` (blocking vs warnings, by date,
+  person), `refusedConflicts(failure)` (409 detail `{employee}: CODE_yyyymmdd`), `exceptionReasonProblem` (1–300 chars by code
+  point), `exceptionRefusal` (400 detail `legal_exception_reason`), `mayPublish`, `publishInput` (exception only while
+  blocked + switched on: the server refuses a reason without the switch, ONLY_WITH_ACCEPT).
+- `time/RosterTools.tsx`: `useWorkLocations` (archived marked), `useGroupName`/`useGroupHeader`, `RosterViewFields`
+  (location select hidden when none + grouping select), `DayCounts` (4 lines; «بلا دوام» > 0 = `text-warning-fg`).
+- `time/PublishConflicts.tsx`: `ConflictLists` (danger box + OctagonAlert + «يمنع النشر» / warning box + «تنبيه»),
+  `LegalExceptionFields` (fieldset, switch, reason textarea maxLength 300 + counter), `RefusedConflictsMessage`.
+- `RosterPage`: `SavedRosterFilters` gained `work_location_id`, `unassigned`, `group_by` (`NO_ROSTER_FILTERS`); the roster
+  read takes `RosterViewFilters` (scheduleApi), export / discard / publish scope keep `RosterFilters` (contract has no
+  location there → issue `2026-12-26_T-0262-s1-web_scope-lacks-view-filters.md`, `publish.scopeNote` in the review).
+  Grid: one `<tbody>` per group with a `th scope=rowgroup` header row; counters = a second `thead` row of `th` (gridcell
+  count unchanged). Phone: counters under the day heading, `h4` per group, `optgroup` in the employee picker.
+- Mock `scheduleHandlers.ts`: filters (unit with sub-units via `db.units`, location via `db.places` = `people.job.places`,
+  pattern, unassigned), group order null last, `day_counts` buckets, cursor = offset; preview/publish via `previewOf`
+  (drafts in scope win: `planned()`), `conflictsOf` (Sunday weeks, whole weeks, 48 h blocks Art. 98, 12 h rest + overlap +
+  leave warn), 409 / 400 / `db.exceptions`. Seed: pattern SIX (6 × 9 h) as a draft for employee 3.
+- Server reason errors are 400 VALIDATION_FAILED (not 422).
