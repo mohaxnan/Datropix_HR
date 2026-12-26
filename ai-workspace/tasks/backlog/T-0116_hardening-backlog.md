@@ -2177,6 +2177,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     logs can record it. A non-strict Referrer-Policy can leak it to Keycloak when the SPA navigates to `authorize_url`.
     → `Referrer-Policy: no-referrer` on the accept page, `history.replaceState` to drop the token after reading it, and no
     query logging on the web host. Better: move the token to the fragment (`#token=`) if Keycloak's redirect_uri check allows it.
+    claude-devops part DONE 2026-12-26 (branch `hardening/invite-redirect-realm`): CloudFront web distribution sends
+    `Referrer-Policy: no-referrer` (own response headers policy = managed SecurityHeadersPolicy except the referrer), no
+    access logs (tftest `web_never_passes_url_secrets_on`). Open: claude-web — no `/invite/accept` page in web/src yet; when built, drop the token with `history.replaceState`.
   - s707-6 (claude-backend): the Invite attempt sends `prompt=login&max_age=0`, but the callback never checks `auth_time`
     server-side the way reauth does. A browser that strips the parameters reuses an SSO session. Not exploitable: identity
     binding rests on the verified e-mail. → refuse an invite callback whose `auth_time` is before the login state was created

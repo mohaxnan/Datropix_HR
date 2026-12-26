@@ -150,6 +150,19 @@ run "ecr_lifecycle_never_expires_the_pinned_image" {
   }
 }
 
+# T-0116 s707-5: the login callback (?code=) and the invite page (?token=) carry secrets in the URL.
+run "web_never_passes_url_secrets_on" {
+  command = plan
+  assert {
+    condition     = module.platform.web_url_secret_facts.referrer_policy == "no-referrer"
+    error_message = "the web distribution must send Referrer-Policy: no-referrer"
+  }
+  assert {
+    condition     = !module.platform.web_url_secret_facts.access_logs
+    error_message = "web access logs would record the query string (invite token, login code)"
+  }
+}
+
 run "plans_in_uae_by_default" {
   command = plan
   assert {

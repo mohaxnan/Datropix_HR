@@ -303,6 +303,35 @@
       "optionalClientScopes": []
     },
     {
+      "clientId": "datropix-invite",
+      "name": "Datropix invite link (action e-mail only)",
+      "description": "ADR-0017 D4.5: only the client_id + redirect of the invite action e-mail. Every flow and the service account are off (no code, no token). datropix-api keeps its one exact redirect URI (D2.1).",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "bearerOnly": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "authorizationServicesEnabled": false,
+      "frontchannelLogout": false,
+      "consentRequired": false,
+      "fullScopeAllowed": false,
+      "redirectUris": ["${DATROPIX_WEB_ORIGIN}/invite/accept*"],
+      "webOrigins": [],
+      "attributes": {
+        "oauth2.device.authorization.grant.enabled": "false",
+        "oidc.ciba.grant.enabled": "false",
+        "standard.token.exchange.enabled": "false",
+        "use.refresh.tokens": "false",
+        "client_credentials.use_refresh_token": "false"
+      },
+      "defaultClientScopes": [],
+      "optionalClientScopes": []
+    },
+    {
       "clientId": "datropix-provisioning",
       "name": "Datropix provisioning (Admin API)",
       "description": "ADR-0017 D4.6: users, required actions, action e-mails, session delete, enabled/e-mail from the platform door. Residual R3: manage-users also allows credential writes (password set verified on 26.8.2).",
