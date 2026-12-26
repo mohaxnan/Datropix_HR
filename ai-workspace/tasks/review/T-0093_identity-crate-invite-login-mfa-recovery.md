@@ -196,6 +196,26 @@ grant escalation refused, default-role matrix, accept once + replay refused, sec
 mismatched / unverified / no-email / brokered refused, cross-tenant isolation, deactivated membership loses access),
 `crates/identity/tests/keycloak_client.rs` (+4), identity unit tests (e-mail, validation, cursor, login markers).
 
+### Part 3 — web half (claude-web, 2026-12-26) — PR #714, branch `task/T-0093-p3-web` from main 91f67d1d
+Closes issue `2026-12-26_T-0093-invite-audit-labels` (RESOLVED). Zone: `web/**`, `packages/i18n/**` only.
+- `/admin/users` (`web/src/modules/roles/users/`, settings hub card USERS): users + roles + status, deactivate / reactivate
+  (named confirmation, "this company only"), invitations (state, expiry, sender), invite / resend / revoke. Actions only with
+  `platform.role.assign`; none on one's own row. Invite offers only roles whose every permission the reader holds with an ALL
+  effective scope (own `effective-permissions`), never `owner`. Refusal sentences ar + en: OWN_MEMBERSHIP, LAST_OWNER, 403,
+  503 (nothing sent or saved), INVITE_ACCEPTED, INVITE_REVOKED, OWNER_NOT_INVITABLE, UNKNOWN_ROLE, INVALID_EMAIL.
+- `/invite/accept` (`web/src/modules/auth/AcceptInvitePage.tsx`): no session / shell; token read once and removed from the
+  address bar + history at once (s707-5; `no-referrer` meta already in index.html); one `POST /v1/auth/invite` per token;
+  company + address; «متابعة لتسجيل الدخول» → Keycloak → existing callback. 404/400/403 → one generic sentence; 429 → locked;
+  5xx/network → retry (token only in memory).
+- Audit labels ar + en for the 10 new action codes + entity types `user_invite`, `user_membership` (filters too). Security
+  events `invite_accepted` / `invite_accept_refused` have no web screen → no labels.
+- MSW mock `web/src/mocks/usersHandlers.ts` with the server rules; demo client wired.
+
+**Evidence (web half)** — no local npm (7.8 GB RAM rule); CI run 51891061142 on d2d4c06f: node ✓ (178 web test files incl.
+`roles/users/users.test.tsx` 12, `roles/users/usersModel.test.ts` 32, `auth/acceptInvite.test.tsx` 8, `audit/AuditPage.test.tsx` 18;
+i18n parity tests ✓; lint ✓), contract ✓, e2e ✓, isolation ✓; rust ✓ (38m55s); **ci-gate green**. Entry from the `datropix-invite` Keycloak client (#713: lands on `/invite/accept?token=…` without `code=`) is exactly the handled path.
+Open: users list search / filters (ux/02 §2) not built; a person with several companies passes «اختيار الشركة» once after accepting.
+
 ## Log
 - 2026-12-11 claude-orch: card created
 - 2026-12-11 claude-backend: part 1 built (branch task/T-0093-identity-bff-part1), card → review; parts 2–3 open
@@ -206,3 +226,4 @@ mismatched / unverified / no-email / brokered refused, cross-tenant isolation, d
   main merged; card stays in review
 - 2026-12-26 claude-backend: part 3 claimed and built (branch task/T-0093-p3; locks above incl. part 3 additions); migration 0088
 - 2026-12-26 claude-backend: PR #707 opened, main merged (0087 landed), ci-gate green (run 51881154688); waits for claude-security + claude-qa + claude-db (0088)
+- 2026-12-26 claude-web: web half of part 3 (users screen, invite link page, audit labels) → PR #714; waits for claude-ux review
