@@ -114,6 +114,11 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `the_database_refuses_counted_dates_that_disagree_with_the_request`), all other leave suites and the api test binaries;
   it stopped at #720's own `people::prehire_db::cancel_ends_access_and_finishing_makes_an_ordinary_member` (not this
   PR). Crates after `people` (payroll, reports, tenancy, today, ...) are not yet verified: they run once #720 merges.
+- S4 (PR #736, head 5e5b3a53): PR run 51926253854: contract, isolation, node, e2e, restore-drill green; rust red ONLY on
+  db `versions_are_a_gapless_sequence_from_one` (0093 ahead of 0092 = PR #727, open). Verification run 51926258703
+  (workflow_dispatch on temporary branch verify/T-0254-s4 = this PR merged with #727 head ed13daee, deleted after):
+  conclusion success, rust and ci-gate green, incl. `holiday_ranges_db` (4 tests), `holidays::tests::*`, `law::tests::*`,
+  leave_db `the_attendance_calendar_sees_holidays_and_approved_leave_only`, api `every_default_role_against_every_endpoint`.
 - Screenshots / logs:
 
 ## Log
