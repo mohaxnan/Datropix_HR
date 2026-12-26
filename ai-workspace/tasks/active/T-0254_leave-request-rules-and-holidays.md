@@ -78,7 +78,12 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - [ ] Contract first, client regenerated, ar / en in step, Hijri and Gregorian shown on holidays, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: S1 (PR #700) CI run 51871962618 on 33d3b8bd: every test in the rust job log passed, incl.
+  leave_db `the_company_window_holds_for_the_employee_and_is_shown_per_type`, `hr_passes_the_window_only_with_the_right_and_a_reason_audited`,
+  `a_type_window_replaces_the_company_window`; `window::tests::*` (3); tenancy `leave_request_window_defaults_and_choices`;
+  attendance board_db `the_location_filter_keeps_the_people_of_that_place`. ci-gate was NOT green on that run: the rust job
+  was cancelled at its 40-minute limit while building the api smoke step, and restore-drill failed on Docker
+  `toomanyrequests`. A new run follows this commit; its result is reported on the PR, not here.
 - Screenshots / logs:
 
 ## Log

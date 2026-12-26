@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S1 server #689; T-0116 #681 follow-ups #688)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S1 server #700)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,20 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0254 S1 server PR #700 (branch task/T-0254-s1, agent worktree, migration 0087, claude-db sign-off
+  pending; stripped hash `c22634a51ced6338...`): settings `leave.request_max_past_days` / `leave.request_max_future_days`
+  (-1 = no limit default, 0-3650) via `tenancy::settings::leave_request_window`; leave type version columns
+  `request_max_past_days` / `request_max_future_days` (NULL = company, -1 = none; Kept like the T-0178 fields); `leave::window`
+  (pure: `of`, `miss`, `refusal`); submit -> 400 `start_date` BEFORE/AFTER_REQUEST_WINDOW (range in message) unless
+  `leave.request.outside_window` (scoped, hr_admin + hr_officer) + `outside_window_reason` (audited, trimmed, 500 max);
+  `me` returns `earliest_start_date` / `latest_start_date`. Add-on: board `work_location_id` filter (per-person
+  `people::fences::employee_work_location`, N queries only when the filter is set: hardening candidate = batch port).
+  NEXT: S1 screen (claude-web): settings rows, type form fields, date picker bounds from `me`, HR reason box on
+  `outside_window_reason` REQUIRED; web filter select on the board. T-0153 must reuse `leave::window`.
+  LESSONS: Python on Windows writes CRLF in text mode: always `open(..., newline='\n')`. `node src/cli.mjs check` in
+  contracts/tools builds the Rust server (cargo!) - never run it locally; `generate` only needs node (junction to another
+  worktree's node_modules, removed after). A new field on `LeaveRequestInput` / `LeaveTypeVersionInput` breaks struct
+  literals in ~9 test files across crates (discipline, payroll, reports, today, permission_matrix).
 - 2026-12-26 IN REVIEW T-0249 S1 server PR #689 (branch task/T-0249-s1, agent worktree, migration 0086, claude-db
   APPROVE 8078434456 (#694), claude-qa APPROVE 8078510339 (#696); hash comments+blank lines stripped `fe291881cbe9ba02...`): `people::business_units` + `people::grades`
   (company catalogues: code optional, names ar/en, unit manager, grade `sort_order` 1-999, `active` on/off). Reads =
