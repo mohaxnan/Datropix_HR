@@ -519,11 +519,7 @@ fn in_window(due: &Due, today: NaiveDate, within_days: Option<i64>) -> bool {
         ReviewSubject::ProbationEnd => PROBATION_WINDOW_DAYS,
         ReviewSubject::ContractEnd => CONTRACT_WINDOW_DAYS,
     });
-    let days_left = (due.due - today).num_days();
-    if days_left > ahead {
-        return false;
-    }
-    true
+    (due.due - today).num_days() <= ahead
 }
 
 /// Late rows on top (the oldest first), then the soonest date, then the code and the subject.
