@@ -28,6 +28,7 @@ export function PublishDialog({
   employeeName,
   unitName,
   unitDraftsLeftOut = false,
+  searchNarrowed = false,
   onClose,
   onPublished,
 }: {
@@ -37,6 +38,8 @@ export function PublishDialog({
   unitName: (id: string) => string;
   /** A work-location or «unassigned» filter is on: the server leaves drafts made for a whole org unit out. */
   unitDraftsLeftOut?: boolean;
+  /** The scope names the people of the employee search result (`employee_ids`); unit drafts are then left out too. */
+  searchNarrowed?: boolean;
   onClose: () => void;
   onPublished: (text: string) => void;
 }) {
@@ -112,8 +115,9 @@ export function PublishDialog({
           </>
         ) : data && data.changes.length === 0 ? (
           <>
-            <DialogDescription>{t('publish.none')}</DialogDescription>
+            <DialogDescription>{t(unitDraftsLeftOut || searchNarrowed ? 'publish.noneInFilter' : 'publish.none')}</DialogDescription>
             {unitDraftsLeftOut ? <InlineMessage>{t('publish.unitDraftsNote')}</InlineMessage> : null}
+            {searchNarrowed ? <InlineMessage>{t('publish.searchScopeNote')}</InlineMessage> : null}
           </>
         ) : data ? (
           <>
@@ -124,6 +128,7 @@ export function PublishDialog({
               })}
             </DialogDescription>
             {unitDraftsLeftOut ? <InlineMessage>{t('publish.unitDraftsNote')}</InlineMessage> : null}
+            {searchNarrowed ? <InlineMessage>{t('publish.searchScopeNote')}</InlineMessage> : null}
             <ConflictLists conflicts={data.conflicts} employeeName={employeeName} />
             {data.warnings.length > 0 ? (
               <InlineMessage tone="warning" role="status">

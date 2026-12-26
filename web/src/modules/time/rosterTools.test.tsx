@@ -237,13 +237,13 @@ describe('Publish review with conflicts across days', () => {
 
     await user.click(await screen.findByRole('button', { name: 'تجاهل المسودة' }));
     const discard = await screen.findByRole('dialog', { name: 'تجاهل المسودة؟' });
-    expect(within(discard).getByRole('status')).toHaveTextContent('مع تصفية موقع العمل أو «من ليس له دوام فقط» تُحذف مسودات موظفي التصفية فقط، وتبقى المسودات المعمولة لوحدة كاملة.');
+    expect(within(discard).getByRole('status')).toHaveTextContent('مع تصفية موقع العمل أو «من ليس له دوام فقط» تُحذف مسودات موظفي التصفية فقط، وتبقى مسودات تعيين الوحدة.');
     await user.click(within(discard).getByRole('button', { name: 'تجاهل المسودة' }));
     await waitFor(() => expect(requests.find((request) => request.path === '/v1/time/roster/discard')?.body).toMatchObject({ from: WEEK.from, to: WEEK.to, ...filters }));
 
     await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
     const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
-    expect(await within(review).findByText(/^مع تصفية موقع العمل أو «من ليس له دوام فقط» تُنشر مسودات موظفي التصفية فقط/)).toBeInTheDocument();
+    expect(await within(review).findByText('مع تصفية موقع العمل أو «من ليس له دوام فقط» تُنشر مسودات موظفي التصفية فقط، ولا تدخل مسودات تعيين الوحدة. أزل التصفية لنشرها.')).toBeInTheDocument();
     expect(requests.find((request) => request.path === '/v1/time/roster/publish/preview')!.body).toMatchObject(filters);
     await user.click(within(review).getByRole('button', { name: 'نشر تغيير واحد' }));
     await screen.findByText('نُشر تغيير واحد. أُشعر موظف واحد.');
@@ -264,6 +264,55 @@ describe('Publish review with conflicts across days', () => {
     const body = requests.find((request) => request.path === '/v1/time/roster/publish/preview')!.body as Record<string, unknown>;
     expect(body.work_location_id ?? null).toBeNull();
     expect(body.unassigned ?? null).toBeNull();
+  });
+
+  it('says «no drafts for the people in this filter» when the filtered scope has none', async () => {
+    window.localStorage.setItem(ROSTER_FILTERS_KEY, JSON.stringify({ work_location_id: PLACE }));
+    const { client } = rosterApi({ 'POST /v1/time/roster/publish/preview': () => jsonResponse(200, { ...cleanPreview, changes: [], employees: 0 }) });
+    const { user } = renderScreen(<RosterPage />, { client });
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    expect(await within(review).findByText('لا توجد مسودات لموظفي التصفية في هذه الفترة.')).toBeInTheDocument();
+    expect(within(review).queryByText('لا توجد تغييرات في المسودة لهذه الفترة.')).toBeNull();
+    expect(within(review).getByText(/^مع تصفية موقع العمل/)).toBeInTheDocument();
+  });
+
+  it('with a search, publishes and discards only the people of the search result', async () => {
+    const { client, requests } = rosterApi({
+      'POST /v1/time/roster/discard': () => jsonResponse(200, { discarded: 1 }),
+      'POST /v1/time/roster/publish/preview': () => jsonResponse(200, cleanPreview),
+      'POST /v1/time/roster/publish': () => jsonResponse(200, { batch_id: 'dddddddd-0000-4000-8000-000000000001', published: 1, notified: 1 }),
+    });
+    const { user } = renderScreen(<RosterPage />, { client });
+    await user.type(await screen.findByRole('searchbox', { name: 'بحث عن موظف' }), 'نورة');
+    await waitFor(() => expect(lastRosterQuery(requests).get('q')).toBe('نورة'));
+
+    await user.click(await screen.findByRole('button', { name: 'تجاهل المسودة' }));
+    const discard = await screen.findByRole('dialog', { name: 'تجاهل المسودة؟' });
+    expect(within(discard).getByText('مع البحث عن موظف تُحذف مسودات من في نتيجة البحث فقط، وتبقى مسودات تعيين الوحدة.')).toBeInTheDocument();
+    await user.click(within(discard).getByRole('button', { name: 'تجاهل المسودة' }));
+    await waitFor(() => expect(requests.find((request) => request.path === '/v1/time/roster/discard')?.body).toMatchObject({ employee_ids: [E1, E2] }));
+
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    expect(await within(review).findByText('مع البحث عن موظف تُنشر مسودات من في نتيجة البحث فقط، ولا تدخل مسودات تعيين الوحدة.')).toBeInTheDocument();
+    expect(requests.find((request) => request.path === '/v1/time/roster/publish/preview')!.body).toMatchObject({ employee_ids: [E1, E2] });
+    await user.click(within(review).getByRole('button', { name: 'نشر تغيير واحد' }));
+    await screen.findByText('نُشر تغيير واحد. أُشعر موظف واحد.');
+    expect(requests.find((request) => request.path === '/v1/time/roster/publish')!.body).toMatchObject({ employee_ids: [E1, E2] });
+  });
+
+  it('with a search whose result is not all shown, neither publishes nor discards until it is', async () => {
+    const { client, requests } = rosterApi({
+      'GET /v1/time/roster': (request) =>
+        jsonResponse(200, { ...roster(false), page: request.query.get('q') ? { has_more: true, next_cursor: '2' } : { has_more: false, next_cursor: null } }),
+    });
+    const { user } = renderScreen(<RosterPage />, { client });
+    await user.type(await screen.findByRole('searchbox', { name: 'بحث عن موظف' }), 'فهد');
+    await waitFor(() => expect(lastRosterQuery(requests).get('q')).toBe('فهد'));
+    expect(await screen.findByText('لنشر مسودات نتيجة البحث أو تجاهلها اعرض النتيجة كاملة أولاً (حتى 500 موظف)، أو امسح البحث.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'مراجعة ونشر' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'تجاهل المسودة' })).toBeDisabled();
   });
 
   it('marks the legal conflict as blocking, keeps the warning apart, and publishes only with the recorded exception', async () => {

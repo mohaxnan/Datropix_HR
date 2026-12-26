@@ -32,7 +32,7 @@ import { PublishDialog } from './PublishDialog';
 import { RosterImportDialog } from './RosterImportDialog';
 import { DayCounts, RosterViewFields, useGroupHeader, useGroupName, useWorkLocations } from './RosterTools';
 import { type RosterSection, dayCountsByDate, rosterSections } from './rosterToolsModel';
-import { type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
+import { MAX_SCOPE_EMPLOYEES, type RosterFilters, type RosterViewFilters, scheduleApi } from './scheduleApi';
 import {
   NO_ROSTER_FILTERS,
   ROSTER_VIEWS,
@@ -197,6 +197,12 @@ export function RosterPage() {
   const employeeName = (id: string) => names.get(id) ?? t('common.unknownEmployee');
   const unitName = (id: string) => unitList.find((unit) => unit.id === id)?.name ?? t('common.unknownEmployee');
   const rangeLabel = t('common.range', { from: dates.civil(range.from), to: dates.civil(range.to) });
+  // The scope has no `q`: with a search, publish and discard name the people of the whole search result (u769-2).
+  // Not all of it loaded, or more than the server takes → neither, until the rest is shown or the search cleared.
+  const searching = Boolean(query);
+  const searchIds = searching ? rows.map((row) => row.employee_id) : undefined;
+  const searchScopeBlocked =
+    searching && (first.state.status !== 'ready' || !loaded || Boolean(loaded.cursor) || rows.length > MAX_SCOPE_EMPLOYEES);
   const reload = () => setVersion((n) => n + 1);
 
   function changed(text: string) {
@@ -474,7 +480,7 @@ export function RosterPage() {
       )}
 
       {includeDrafts && draftChanges > 0 ? (
-        <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-2 rounded-card border border-dashed border-primary bg-card px-4 py-3 shadow-lg sm:flex-row sm:items-center sm:justify-between print:hidden" role="region" aria-label={t('roster.cell.draft')}>
+        <div className="sticky bottom-0 z-10 mt-4 flex flex-col gap-2 rounded-card border border-dashed border-primary bg-card px-4 py-3 shadow-lg sm:flex-row sm:flex-wrap sm:items-center sm:justify-between print:hidden" role="region" aria-label={t('roster.cell.draft')}>
           <p className="text-sm font-medium">
             {t('roster.draft_bar', {
               changes: t('roster.draftChanges', { count: draftChanges }),
@@ -484,16 +490,17 @@ export function RosterPage() {
           </p>
           <div className="flex flex-wrap gap-2">
             {canPublish ? (
-              <Button type="button" onClick={() => setPublishScope({ from: range.from, to: range.to })}>
+              <Button type="button" disabled={searchScopeBlocked} onClick={() => setPublishScope({ from: range.from, to: range.to })}>
                 <SendIcon aria-hidden="true" />
                 {t('roster.review_publish')}
               </Button>
             ) : null}
-            <Button type="button" variant="outline" onClick={() => setPending({ kind: 'discard' })}>
+            <Button type="button" variant="outline" disabled={searchScopeBlocked} onClick={() => setPending({ kind: 'discard' })}>
               <Trash2Icon aria-hidden="true" />
               {t('roster.discard')}
             </Button>
           </div>
+          {searchScopeBlocked ? <p className="text-xs text-muted-foreground sm:basis-full">{t('roster.searchScopeBlocked')}</p> : null}
         </div>
       ) : null}
 
@@ -543,11 +550,12 @@ export function RosterPage() {
       ) : null}
       {publishScope ? (
         <PublishDialog
-          scope={{ ...publishScope, ...scopeFilters }}
+          scope={{ ...publishScope, ...scopeFilters, employee_ids: publishScope.employee_ids ?? searchIds }}
           patterns={patterns.byId}
           employeeName={employeeName}
           unitName={unitName}
           unitDraftsLeftOut={unitDraftsLeftOut}
+          searchNarrowed={searching && !publishScope.employee_ids}
           onClose={() => setPublishScope(null)}
           onPublished={(text) => {
             setPublishScope(null);
@@ -577,7 +585,7 @@ export function RosterPage() {
           onClose={() => setPending(null)}
           onConfirm={async () => {
             const outcome = await callApi(() =>
-              scheduleApi.discardDrafts(client, { ...range, ...scopeFilters }),
+              scheduleApi.discardDrafts(client, { ...range, ...scopeFilters, employee_ids: searchIds }),
             );
             if (!outcome.ok) return outcome.failure;
             setPending(null);
@@ -589,6 +597,7 @@ export function RosterPage() {
           {unitDraftsLeftOut ? (
             <InlineMessage role="status">{t('roster.discardUnitDraftsNote')}</InlineMessage>
           ) : null}
+          {searching ? <InlineMessage>{t('roster.discardSearchScopeNote')}</InlineMessage> : null}
         </ConfirmDialog>
       ) : null}
       {pending?.kind === 'remove' ? (

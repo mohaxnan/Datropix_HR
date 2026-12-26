@@ -28,6 +28,8 @@ export interface RosterViewFilters extends RosterFilters {
 export type RosterGroupBy = 'ORG_UNIT' | 'WORK_LOCATION';
 
 export const ROSTER_PAGE_SIZE = 50;
+/** Most `employee_ids` one scope names: the server's `MAX_CHANGE_EMPLOYEES` (attendance `roster.rs`). */
+export const MAX_SCOPE_EMPLOYEES = 500;
 
 /** The contract types binary content as `string`; the browser sends the bytes themselves. */
 const excelBody = (content: ArrayBuffer) => ({

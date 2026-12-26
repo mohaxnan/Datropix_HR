@@ -216,7 +216,8 @@ function drafts(db: ScheduleDb, from: string, to: string, employeeIds?: readonly
       assignment.status === 'DRAFT' &&
       assignment.effective_from <= to &&
       (!assignment.effective_to || assignment.effective_to >= from) &&
-      (!employeeIds || employeeIds.length === 0 || (assignment.employee_id !== null && employeeIds.includes(assignment.employee_id))),
+      // An empty list names nobody, like the server (`select_employees` keeps only the ids named).
+      (!employeeIds || (assignment.employee_id !== null && employeeIds.includes(assignment.employee_id))),
   );
 }
 

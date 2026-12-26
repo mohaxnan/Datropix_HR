@@ -1572,3 +1572,9 @@
 - Mock `scheduleHandlers.ts`: `rosterRows(db, RosterQuery)` = one filter for read, export (CSV now per filtered employee) and
   `scopeDrafts` (filtered → only employee drafts of the filter). `queryOf(url)` parses the read / export query.
 - Watch: assign-then-publish of a unit-wide change with a location filter on previews "none" + the note (by design of the rule).
+- Review fixes on #769 (claude-ux APPROVE; orch decision for u769-2): `publish.noneInFilter` replaces `publish.none` when the
+  scope is narrowed; notes say «مسودات تعيين الوحدة» / "org unit assignment drafts". Search box: the scope has no `q`, so with
+  a search RosterPage sends the loaded result's `employee_ids` (`searchIds`) on preview / publish / discard; if the result is
+  not all loaded (cursor) or > `MAX_SCOPE_EMPLOYEES` (500 = server `MAX_CHANGE_EMPLOYEES`), both buttons are disabled with
+  `roster.searchScopeBlocked`. Notes `publish.searchScopeNote`, `roster.discardSearchScopeNote`. Mock `drafts()`: an empty
+  `employee_ids` now names nobody (server rule).

@@ -119,3 +119,5 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   publish and discard send `work_location_id` / `unassigned`; `publish.scopeNote` / `roster.discardScopeNote` removed; with
   either filter the review and the discard confirm say org-unit drafts are left out (`publish.unitDraftsNote`,
   `roster.discardUnitDraftsNote`). Mock: one `rosterRows` filter for read, export and scope. Tests in `rosterTools.test.tsx`; CI on the PR.
+- 2026-12-26 claude-web: #769 review fixes u769-1 (`publish.noneInFilter`), u769-3 (unit note wording), u769-2 (search sends the
+  result's `employee_ids`; partial result / > 500 → publish and discard disabled with `roster.searchScopeBlocked`).

@@ -463,7 +463,9 @@
       "unassigned": "No schedule: {{n}}",
       "note": "Counts come from the published roster (drafts not included) and cover every employee of the filter, not only the page shown."
     },
-    "discardUnitDraftsNote": "With the work location or \"only people without a schedule\" filter on, only the drafts of the people in the filter are deleted. Drafts made for a whole unit stay."
+    "discardUnitDraftsNote": "With the work location or \"Only people without a schedule\" filter on, only the drafts of the people in the filter are deleted; org unit assignment drafts stay.",
+    "discardSearchScopeNote": "With an employee search, only the drafts of the people in the search result are deleted; org unit assignment drafts stay.",
+    "searchScopeBlocked": "To publish or discard the drafts of a search result, show all of it first (up to 500 people), or clear the search."
   },
   "rosterImport": {
     "title": "Upload the roster from Excel",
@@ -682,7 +684,9 @@
       "title": "Nothing was published: the draft changed after the review opened and is now over a legal limit. Check the updated list, then confirm the exception or change the draft.",
       "line": "{{name}} — {{date}}: {{reason}}"
     },
-    "unitDraftsNote": "With the work location or \"only people without a schedule\" filter on, only the drafts of the people in the filter are published. Drafts made for a whole unit are left out: clear the filter to publish them."
+    "unitDraftsNote": "With the work location or \"Only people without a schedule\" filter on, only the drafts of the people in the filter are published; org unit assignment drafts are left out. Clear the filter to publish them.",
+    "searchScopeNote": "With an employee search, only the drafts of the people in the search result are published; org unit assignment drafts are left out.",
+    "noneInFilter": "There are no drafts for the people in this filter in this period."
   },
   "special": {
     "title": "Special cases",
