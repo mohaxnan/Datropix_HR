@@ -21,7 +21,7 @@
 //!   employee's file, the papers to his file (files module), all in the draft's finish. HR decides
 //!   there whether the person's sign-in becomes the employee's (s720-5). A draft whose person has
 //!   joined is finished only by publishing (or after cancelling); cancelling ends his access at once.
-//! - The database keeps the statuses forward-only and final rows frozen (migration 0097).
+//! - The database keeps the statuses forward-only and final rows frozen (migration 0096).
 //! - The audit keeps sections, field codes and counts, never a value.
 
 pub mod data;

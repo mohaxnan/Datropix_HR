@@ -35,9 +35,9 @@ use crate::roster_view::{RosterDayCount, RosterGroup, RosterGroupBy, day_counts,
 use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::zones::LocationZones;
 use crate::{
-    ATTENDANCE_READ, Attendance, LeaveSpan, ROSTER_ASSIGN, ROSTER_CHANGE_PAST, ROSTER_PUBLISH,
-    ROSTER_READ, SHIFT_MANAGE, employee_target, ensure_setup, field_error, invalid, query_failed,
-    require_on_employee,
+    ATTENDANCE_READ, Attendance, HolidayDates, LeaveSpan, ROSTER_ASSIGN, ROSTER_CHANGE_PAST,
+    ROSTER_PUBLISH, ROSTER_READ, SHIFT_MANAGE, employee_target, ensure_setup, field_error, invalid,
+    query_failed, require_on_employee,
 };
 
 pub const ROSTER_CHANGE: Action = Action::new("time.roster.change");
@@ -599,7 +599,7 @@ fn schedule_day(
     employee: Uuid,
     units: &[Uuid],
     date: NaiveDate,
-    holidays: &BTreeSet<NaiveDate>,
+    holidays: &HolidayDates,
     leaves: &[LeaveSpan],
     with_draft: bool,
 ) -> ScheduleDay {
@@ -648,7 +648,7 @@ fn schedule_day(
         open_required_minutes,
         late_grace_minutes: fixed.map(|p| p.settings.late_grace_minutes),
         check_in_opens_before: fixed.map(|p| p.settings.check_in_opens_before),
-        holiday: holidays.contains(&date),
+        holiday: holidays.on(employee, date),
         leave: leave.is_some(),
         leave_type_code: leave.map(|l| l.leave_type_code.clone()),
         exempt: book.exempt(employee, date),
@@ -723,7 +723,7 @@ pub async fn get(
     let chosen: Vec<&Selected> = remaining.into_iter().take(limit).collect();
     // Leave of every employee of the filter: the counters cover all pages.
     let ids: Vec<Uuid> = selected.iter().map(|s| s.facts.id).collect();
-    let holidays = module.calendar.holidays(&mut tx, from, to).await?;
+    let holidays = module.calendar.holidays_of(&mut tx, &ids, from, to).await?;
     let mut leaves = module
         .calendar
         .approved_leave(&mut tx, &ids, from, to)
@@ -828,7 +828,7 @@ pub async fn export(
     let book = load_book(&mut tx).await?;
     let selected = select_employees(&mut tx, caller, &grants, &book, from, to, filter).await?;
     let ids: Vec<Uuid> = selected.iter().map(|s| s.facts.id).collect();
-    let holidays = module.calendar.holidays(&mut tx, from, to).await?;
+    let holidays = module.calendar.holidays_of(&mut tx, &ids, from, to).await?;
     let mut leaves = module
         .calendar
         .approved_leave(&mut tx, &ids, from, to)
@@ -927,7 +927,10 @@ pub async fn my_schedule(
     let book = load_book(&mut tx).await?;
     let units = unit_chains(&mut tx, std::slice::from_ref(&facts)).await?;
     let chain = units.get(&employee).cloned().unwrap_or_default();
-    let holidays = module.calendar.holidays(&mut tx, from, to).await?;
+    let holidays = module
+        .calendar
+        .holidays_of(&mut tx, &[employee], from, to)
+        .await?;
     let leaves = module
         .calendar
         .approved_leave(&mut tx, &[employee], from, to)
@@ -1634,7 +1637,7 @@ async fn check_conflicts(
         .calendar
         .approved_leave(tx, &ids, first, last)
         .await?;
-    let holidays = module.calendar.holidays(tx, first, last).await?;
+    let holidays = module.calendar.holidays_of(tx, &ids, first, last).await?;
     let mut out = Vec::new();
     for s in employees {
         let days: Vec<PlannedDay> = dates(first, last)
@@ -1652,7 +1655,7 @@ async fn check_conflicts(
                     date,
                     plan: zones.day(employee, plan, date).0,
                     ramadan,
-                    holiday: holidays.contains(&date),
+                    holiday: holidays.on(employee, date),
                     on_leave: leaves
                         .iter()
                         .any(|l| l.employee_id == employee && l.start <= date && date <= l.end),

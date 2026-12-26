@@ -1,7 +1,7 @@
 //! T-0264 S2: HR reviews a sent pre-hire file and publishes it, on a real PostgreSQL (TestDb, RLS,
 //! real roles) with a synthetic key. Send back with a reason and send again; HR's own values never
 //! reach the new hire; publish writes only the accepted sections (into the draft, the employee file
-//! and his papers), links or drops his sign-in; a final space does not change (0097 trigger and
+//! and his papers), links or drops his sign-in; a final space does not change (0096 trigger and
 //! CHECKs); deleting a draft closes its space; another company and a member without the right reach
 //! nothing. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]

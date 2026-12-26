@@ -83,6 +83,8 @@ contract block in `contracts/openapi.yaml`).
   in the area of his work location (no own field, no dated change). Switched off = a location keeps it, a location moved
   to it is refused (400 `area_id` INACTIVE); in use by a location = 409 IN_USE. Employee list: column `AREA`, filter
   `area_id` (list, counts, Excel file, saved views). Same rights and audit as above (`people.area.*`).
+- `places` (T-0254 S4, read only): `work_places(tx, employees)` = work location + its area per employee; `known_areas`,
+  `known_org_units` (ids of this company); read by the holidays of chosen places in `leave`.
 - `areas::manager_for(tx, employee)` = the org role «manager of his area» (for T-0258 S2): the manager as recorded, or
   none; the caller decides what a role that resolves to nobody or to the employee does.
 - A work location's `time_zone` (IANA id, checked against `jiff`'s bundled database; null = the company's, which

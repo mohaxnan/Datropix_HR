@@ -6,10 +6,8 @@
 //! time zone (`crate::zones`). After his midnight a night shift that began yesterday no longer
 //! counts here.
 
-use std::collections::BTreeSet;
-
 use access::Caller;
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Duration, Utc};
 use kernel::{AppError, Timestamp};
 use serde::Serialize;
 use uuid::Uuid;
@@ -75,7 +73,10 @@ pub async fn of_employee(
     let zones = LocationZones::of(&mut tx, &ids).await?;
     let today = zones.local_date(employee_id, module.now());
     let book = load_book(&mut tx).await?;
-    let holidays: BTreeSet<NaiveDate> = module.calendar.holidays(&mut tx, today, today).await?;
+    let holidays = module
+        .calendar
+        .holidays_of(&mut tx, &ids, today, today)
+        .await?;
     let leaves = module
         .calendar
         .approved_leave(&mut tx, &ids, today, today)
@@ -105,7 +106,7 @@ pub async fn of_employee(
     let result = compute_day(&DayFacts {
         date: today,
         employed: employee.hire_date <= today && employee.end_date.is_none_or(|end| today <= end),
-        holiday: holidays.contains(&today),
+        holiday: holidays.on(employee_id, today),
         leave: !leaves.is_empty(),
         exempt: book.exempt(employee_id, today),
         plan: plan.as_ref(),
@@ -165,7 +166,7 @@ fn still_in(day: &DayResult, punches: &[Punch]) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use chrono::NaiveTime;
+    use chrono::{NaiveDate, NaiveTime};
 
     use super::*;
     use crate::compute::{ShiftRule, local_instant};

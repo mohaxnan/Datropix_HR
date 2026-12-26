@@ -152,6 +152,10 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 
 ## Ports
 `AbsenceCalendar` (holidays, approved and waiting leave; implemented by `leave`) and `PayrollLocks` (implemented by `payroll`).
+Holidays (T-0254 S4): `holidays_of(tx, employees, from, to)` → `HolidayDates` (`on(employee, date)`) = the company's and each person's
+own (work location, area, org unit); the judged days, the live board, short absences, overtime requests and payroll's sheet read it.
+`holidays(tx, from, to)` = the company's only (the roster and its checks, the demo; to move to `holidays_of` after T-0262 S1).
+`sheet::holiday_changed(calendar, tx, from, to)` takes the days of a range.
 `AbsenceCalendar::leave_mask` (T-0247) is the reader's view of the leave types: a private type shows as `private` to a reader outside
 the employee and the holders of `leave.paper.open` with her in scope. It is applied at the read edge only (roster and its export,
 `report::employee_days`, the sheet rows, its files and its differences); `LeaveSpan`, `PendingLeave`, `time_sheet_days` and what payroll

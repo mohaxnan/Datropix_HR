@@ -45,6 +45,7 @@ pub mod overview;
 pub mod papers;
 pub mod payroll;
 mod personal;
+pub mod places;
 pub mod positions;
 pub mod prehire;
 pub mod qualifications;

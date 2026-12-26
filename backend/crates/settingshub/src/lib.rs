@@ -500,7 +500,12 @@ pub async fn setup(
     push(
         SetupStep::Holidays,
         SettingsSection::Calendar,
-        holidays.map(|list| !list.items.is_empty()),
+        // T-0254 S4: the seeded holidays are only proposed until HR confirms one.
+        holidays.map(|list| {
+            list.items
+                .iter()
+                .any(|holiday| holiday.status == leave::holidays::HolidayStatus::Confirmed)
+        }),
     );
     let units = if visible.contains(&SettingsSection::Org) {
         optional(people::org_units::list(&module.people(caller)).await)?
