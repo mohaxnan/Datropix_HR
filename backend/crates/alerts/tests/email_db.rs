@@ -158,6 +158,31 @@ async fn the_address_door_answers_the_worker_for_an_active_member_of_the_same_co
     assert_eq!(door(&w, &w.tenant, stranger.membership_id).await, None);
     assert_eq!(door(&w, &other, w.staff.membership_id).await, None);
 
+    // A pre-hire membership (0090: a new hire filling his own file, not an employee yet): nothing.
+    let prehire_user = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, 'synthetic-not-a-hash')",
+    )
+    .bind(prehire_user)
+    .bind(format!("prehire-{}@example.test", prehire_user.simple()))
+    .execute(w.db.migrator())
+    .await
+    .unwrap();
+    let mut owner = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    let prehire: Uuid = sqlx::query_scalar(
+        "INSERT INTO user_memberships (tenant_id, user_id, status, kind) VALUES ($1, $2, 'active', 'prehire') \
+         RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(prehire_user)
+    .fetch_one(&mut *owner)
+    .await
+    .unwrap();
+    owner.commit().await.unwrap();
+    assert_eq!(door(&w, &w.tenant, prehire).await, None);
+
     // A suspended member, then a disabled user: nothing.
     set_membership_status(w.db.app_user(), &w.staff, "suspended").await;
     assert_eq!(door(&w, &w.tenant, w.staff.membership_id).await, None);
