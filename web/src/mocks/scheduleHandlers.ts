@@ -13,6 +13,8 @@ type WorkPattern = Schemas['WorkPattern'];
 type Assignment = Schemas['RosterAssignment'];
 type ScheduleDay = Schemas['ScheduleDay'];
 type Rule = Schemas['EmployeeRule'];
+type Conflict = Schemas['RosterConflict'];
+type DayCount = Schemas['RosterDayCount'];
 
 export interface ScheduleDb {
   patterns: WorkPattern[];
@@ -23,7 +25,18 @@ export interface ScheduleDb {
   me: string | null;
   /** Approved leave by `employee_id|date` → the type code as the reader sees it (`private`: T-0247). */
   leave?: Map<string, string>;
+  /** Org units (for the `org_unit_id` filter with its sub-units). */
+  units?: ReadonlyArray<{ id: string; parent_id: string | null }>;
+  /** Work location per employee (`work_location_id` filter and grouping, T-0262 S1). */
+  places?: ReadonlyMap<string, string | null>;
+  /** Every publish that recorded an approved exception, as the server audits it. */
+  exceptions: Array<{ reason: string; conflicts: Conflict[] }>;
 }
+
+/** Labor Law Art. 98: 48 hours a week (the server also knows the 36-hour Ramadan week; the mock does not). */
+export const MOCK_WEEKLY_LIMIT_MINUTES = 48 * 60;
+/** Under 12 hours between two shifts only warns (after Art. 101). */
+export const MOCK_DAILY_REST_MINUTES = 12 * 60;
 
 const WEEK = [1, 2, 3, 4, 7];
 let sequence = 0;
@@ -82,6 +95,11 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
     open_required_minutes: 480,
     ot_mode: 'AFTER_TARGET',
   };
+  // Six 9-hour days = 54 hours a week: a draft with it shows the legal block (Art. 98) in the publish review.
+  const longWeek = fixed('5c4e0000-0000-4000-8000-0000000000a5', 'SIX', 'أسبوع ستة أيام (مثال)', 'Six-day week (sample)', 5, [], {
+    work_days: [1, 2, 3, 4, 6, 7],
+    periods: [1, 2, 3, 4, 6, 7].map((weekday) => ({ weekday, seq: 1, start_time: '07:00', end_time: '17:00', ends_next_day: false, unpaid_break_minutes: 60 })),
+  });
   const employees = people.employees.slice(0, 12);
   const assignments: Assignment[] = employees.slice(0, 4).map((employee, index) => ({
     id: uuid(),
@@ -112,8 +130,9 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
     effective_to: addDays(today, 4),
     note: 'جرد (مثال)',
   });
+  assignments.push({ ...assignments[3]!, id: uuid(), status: 'DRAFT', shift_id: longWeek.id, effective_from: addDays(today, 1), note: null });
   return {
-    patterns: [office, split, night, flex],
+    patterns: [office, split, night, flex, longWeek],
     assignments,
     rules: [
       {
@@ -129,6 +148,9 @@ export function createScheduleDb({ people, today = todayCivilDate() }: { people:
     ],
     employees,
     me: employees[0]?.id ?? null,
+    units: people.orgUnits,
+    places: people.job.places,
+    exceptions: [],
   };
 }
 
@@ -195,6 +217,94 @@ function drafts(db: ScheduleDb, from: string, to: string, employeeIds?: readonly
       (!assignment.effective_to || assignment.effective_to >= from) &&
       (!employeeIds || employeeIds.length === 0 || (assignment.employee_id !== null && employeeIds.includes(assignment.employee_id))),
   );
+}
+
+function unitAndBelow(units: ScheduleDb['units'], id: string): Set<string> {
+  const ids = new Set([id]);
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const unit of units ?? []) {
+      if (unit.parent_id && ids.has(unit.parent_id) && !ids.has(unit.id)) {
+        ids.add(unit.id);
+        grew = true;
+      }
+    }
+  }
+  return ids;
+}
+
+/** Each employed person counts once a day, in the first bucket that fits: on leave, unassigned, off, planned. */
+function bucketOf(day: ScheduleDay): keyof Omit<DayCount, 'date'> {
+  if (day.leave) return 'on_leave';
+  if (day.source === 'NONE') return 'unassigned';
+  if (day.rest_day || day.holiday) return 'off';
+  return 'planned';
+}
+
+/** The schedule as it would be after publishing `publishing` (those drafts win over what is published). */
+function planned(db: ScheduleDb, publishing: readonly Assignment[]): ScheduleDb {
+  const ids = new Set(publishing.map((assignment) => assignment.id));
+  const others = db.assignments.filter((assignment) => !ids.has(assignment.id));
+  return { ...db, assignments: [...publishing.map((assignment) => ({ ...assignment, status: 'PUBLISHED' as const })), ...others] };
+}
+
+const minutesOf = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
+
+/** A work day's span from the day's midnight (end may pass 24:00) and its worked minutes; null = no work. */
+function workOf(day: ScheduleDay): { start: number; end: number; worked: number } | null {
+  if (day.leave || day.holiday || day.rest_day || day.source === 'NONE') return null;
+  if (day.periods.length === 0) return day.open_required_minutes ? { start: Number.NaN, end: Number.NaN, worked: day.open_required_minutes } : null;
+  const spans = day.periods.map((period) => {
+    const start = minutesOf(period.start_time);
+    const end = minutesOf(period.end_time) + (period.ends_next_day ? 24 * 60 : 0);
+    return { start, end, worked: end - start - period.unpaid_break_minutes };
+  });
+  return { start: Math.min(...spans.map((span) => span.start)), end: Math.max(...spans.map((span) => span.end)), worked: spans.reduce((sum, span) => sum + span.worked, 0) };
+}
+
+/** Sunday-first weeks (the mock company's week). */
+function weekStartOf(date: string): string {
+  return addDays(date, -(isoWeekday(date) % 7));
+}
+
+/**
+ * The conflicts of one employee in `from..to` (T-0262 S1, simplified like the server): weekly hours over Art. 98
+ * (whole weeks, blocks), under 12 h rest between two work days and overlapping shifts (warn), a work day on approved
+ * leave (warn). Leave and holidays add no hours.
+ */
+function conflictsOf(db: ScheduleDb, employeeId: string, from: string, to: string): Conflict[] {
+  const out: Conflict[] = [];
+  const day = (date: string) => resolve(db, employeeId, date, false);
+  for (const date of dates(from, to)) {
+    const today = day(date);
+    const work = workOf(today);
+    if (today.leave && !today.rest_day && today.source !== 'NONE' && (today.periods.length > 0 || today.open_required_minutes)) {
+      out.push({ employee_id: employeeId, date, code: 'SHIFT_ON_LEAVE', blocking: false, law_article: null, minutes: null, limit_minutes: null });
+    }
+    const before = workOf(day(addDays(date, -1)));
+    if (work && before && Number.isFinite(work.start) && Number.isFinite(before.end)) {
+      const gap = work.start + 24 * 60 - before.end;
+      if (gap < 0) out.push({ employee_id: employeeId, date, code: 'OVERLAPPING_SHIFTS', blocking: false, law_article: null, minutes: -gap, limit_minutes: null });
+      else if (gap < MOCK_DAILY_REST_MINUTES) out.push({ employee_id: employeeId, date, code: 'SHORT_DAILY_REST', blocking: false, law_article: null, minutes: gap, limit_minutes: MOCK_DAILY_REST_MINUTES });
+    }
+  }
+  for (let start = weekStartOf(from); start <= to; start = addDays(start, 7)) {
+    const worked = dates(start, addDays(start, 6)).reduce((sum, date) => sum + (workOf(day(date))?.worked ?? 0), 0);
+    if (worked > MOCK_WEEKLY_LIMIT_MINUTES) {
+      out.push({ employee_id: employeeId, date: start < from ? from : start, code: 'WEEKLY_HOURS_OVER_LEGAL', blocking: true, law_article: 98, minutes: worked, limit_minutes: MOCK_WEEKLY_LIMIT_MINUTES });
+    }
+  }
+  return out;
+}
+
+/** The preview of a publish of `scope`: its drafts and the conflicts of the employees they touch. */
+function previewOf(db: ScheduleDb, scope: Schemas['RosterScopeInput']) {
+  const changes = drafts(db, scope.from, scope.to, scope.employee_ids);
+  const after = planned(db, changes);
+  const affected = [...new Set(changes.map((change) => change.employee_id).filter((id): id is string => id !== null))];
+  const conflicts = affected.flatMap((id) => conflictsOf(after, id, scope.from, scope.to));
+  return { changes, affected, conflicts, blocked: conflicts.some((conflict) => conflict.blocking) };
 }
 
 export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
@@ -266,27 +376,64 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       const to = url.searchParams.get('to')!;
       const withDraft = url.searchParams.get('include_drafts') === 'true';
       const q = (url.searchParams.get('q') ?? '').toLowerCase();
-      const items = db.employees
+      const unit = url.searchParams.get('org_unit_id');
+      const units = unit ? unitAndBelow(db.units, unit) : null;
+      const place = url.searchParams.get('work_location_id');
+      const shift = url.searchParams.get('shift_id');
+      const entity = url.searchParams.get('legal_entity_id');
+      const unassigned = url.searchParams.get('unassigned') === 'true';
+      const groupBy = url.searchParams.get('group_by');
+      const placeOf = (id: string) => db.places?.get(id) ?? null;
+      const groupOf = (row: { org_unit_id: string | null; work_location_id: string | null }) =>
+        groupBy === 'ORG_UNIT' ? row.org_unit_id : groupBy === 'WORK_LOCATION' ? row.work_location_id : null;
+      // Group order like the server: by id, people without one last; then by employee code (plain text order).
+      const order = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1);
+      const all = db.employees
         .filter((employee) => !q || `${employee.full_name_ar} ${employee.full_name_en} ${employee.employee_code}`.toLowerCase().includes(q))
+        .filter((employee) => !entity || employee.legal_entity_id === entity)
+        .filter((employee) => !units || (employee.org_unit_id !== null && units.has(employee.org_unit_id)))
+        .filter((employee) => !place || placeOf(employee.id) === place)
         .map((employee) => ({
           employee_id: employee.id,
           employee_code: employee.employee_code,
           full_name_ar: employee.full_name_ar,
           full_name_en: employee.full_name_en,
-          org_unit_id: null,
-          work_location_id: null,
+          org_unit_id: employee.org_unit_id,
+          work_location_id: placeOf(employee.id),
           days: dates(from, to).map((date) => resolve(db, employee.id, date, withDraft)),
-        }));
-      const pending = withDraft ? drafts(db, from, to) : [];
+        }))
+        .filter((row) => !shift || row.days.some((day) => day.shift_id === shift))
+        .filter((row) => !unassigned || row.days.some((day) => day.source === 'NONE'))
+        .sort((a, b) => (groupBy ? order(groupOf(a), groupOf(b)) : 0) || order(a.employee_code, b.employee_code));
+      const day_counts: DayCount[] = dates(from, to).map((date, index) => {
+        const count: DayCount = { date, planned: 0, off: 0, on_leave: 0, unassigned: 0 };
+        for (const row of all) count[bucketOf(row.days[index]!)] += 1;
+        return count;
+      });
+      const groups: Schemas['RosterGroup'][] = [];
+      if (groupBy) {
+        for (const row of all) {
+          const id = groupOf(row);
+          const last = groups.at(-1);
+          if (last && last.id === id) last.employees += 1;
+          else groups.push({ id, employees: 1 });
+        }
+      }
+      const limit = Math.min(200, Math.max(1, Number(url.searchParams.get('limit') ?? 50) || 50));
+      const offset = Number(url.searchParams.get('cursor') ?? 0) || 0;
+      const items = all.slice(offset, offset + limit);
+      const hasMore = offset + limit < all.length;
+      const inFilter = new Set(all.map((row) => row.employee_id));
+      const pending = withDraft ? drafts(db, from, to).filter((assignment) => assignment.employee_id === null || inFilter.has(assignment.employee_id)) : [];
       return HttpResponse.json({
         from,
         to,
         items,
-        page: { has_more: false, next_cursor: null },
+        page: { has_more: hasMore, next_cursor: hasMore ? String(offset + limit) : null },
         draft_changes: pending.length,
         draft_employees: new Set(pending.map((assignment) => assignment.employee_id)).size,
-        day_counts: [],
-        groups: [],
+        day_counts,
+        groups,
       });
     }),
     http.get('*/v1/time/roster/export', ({ request }) => {
@@ -335,15 +482,29 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     }),
     http.post('*/v1/time/roster/publish/preview', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterScopeInput'];
-      const changes = drafts(db, body.from, body.to, body.employee_ids);
+      const { changes, affected, conflicts, blocked } = previewOf(db, body);
       const warnings = changes
         .filter((change) => change.shift_id === db.patterns[1]?.id && change.employee_id)
         .map((change) => ({ employee_id: change.employee_id!, date: change.effective_from, code: 'SPAN_OVER_12' as const }));
-      return HttpResponse.json({ changes, employees: new Set(changes.map((change) => change.employee_id)).size, warnings, conflicts: [], blocked: false });
+      return HttpResponse.json({ changes, employees: affected.length, warnings, conflicts, blocked });
     }),
     http.post('*/v1/time/roster/publish', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterPublishInput'];
-      const changes = drafts(db, body.from, body.to, body.employee_ids);
+      const reason = body.legal_exception_reason?.trim() || null;
+      const accept = body.accept_legal_conflicts === true;
+      if (!accept && reason) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'ONLY_WITH_ACCEPT' }]);
+      if (accept && !reason) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'REQUIRED' }]);
+      if (reason && [...reason].length > 300) return errorBody(400, 'VALIDATION_FAILED', [{ field: 'legal_exception_reason', code: 'TOO_LONG' }]);
+      const { changes, conflicts } = previewOf(db, body);
+      const legal = conflicts.filter((conflict) => conflict.blocking);
+      if (legal.length > 0 && !accept) {
+        return errorBody(
+          409,
+          'CONFLICT',
+          legal.map((conflict) => ({ field: conflict.employee_id, code: `${conflict.code}_${conflict.date.replaceAll('-', '')}` })),
+        );
+      }
+      if (legal.length > 0 && reason) db.exceptions.push({ reason, conflicts: legal });
       const batch = uuid();
       for (const change of changes) Object.assign(change, { status: 'PUBLISHED', publish_batch_id: batch, published_at: new Date().toISOString() });
       const notified = body.notify === false ? 0 : new Set(changes.map((change) => change.employee_id)).size;

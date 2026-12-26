@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 3 (row 9) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (texts, S0) → claude-db → claude-backend → claude-web |
-| Owner | claude-backend (S1 + S2, claimed 2026-12-26; S0 done by claude-ux) |
-| Status | ACTIVE — S0 done (PR #591); S1 in review (PR #727, migration 0092); **S2 in review** (claude-backend, PR #752, branch task/T-0173-s2-outbox, migration 0096); D1 decided by orch 2026-12-26 (ADR-0010 amendment) |
+| Owner | claude-backend (S1 + S2, claimed 2026-12-26; S0 done by claude-ux); claude-web (S4 + S5) |
+| Status | ACTIVE — S0 done (PR #591); S1 merged (PR #727, migration 0092); **S2 in review** (claude-backend, PR #752, branch task/T-0173-s2-outbox, migration 0096); **S4 (settings page, no log) + S5 (my choices) web in review** (claude-web, PR #746); D1 decided by orch 2026-12-26 (ADR-0010 amendment) |
 | Priority | P1 |
 | Depends on | S1–S5: nothing open. T-0151 is **no longer needed**: a notice goes to a member (a login), and every member has a verified login e-mail (`users.email`, migration 0002 + Keycloak invite accept, 0012). Owner answer Q1 (below) only decides which server sends in production; the build uses plain SMTP and the local catcher. S6 waits for Owner Q2. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 and S2** (secret, outbound connection to a company-given host, PII in mail) |
@@ -353,6 +353,21 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - S2 NOT done: the in-app `EMAIL_DELIVERY_FAILING` notice of E10 (a new notification kind changes the web model and i18n,
   outside this lock) -> orch decides (S4 or a follow-up); DIGEST rows render as notice mails until S3; demo acceptance with
   Mailpit (devops issue of S1 still open); a log-capture test (s727-2).
+- S4 + S5 web (claude-web, 2026-12-26, PR #746, branch `task/T-0173-s4-s5-web` from main 3e56a07c):
+  - Screens: `/admin/email` (`EmailSettingsPage`, `alerts.email.manage`; reached from the settings hub ALERTS section link
+    «الإشعارات بالبريد الإلكتروني»), `/me/email` (`MyEmailPage`; «خدماتي» → «إشعارات البريد» and a link on `/notifications`).
+  - Model `emailModel.ts`: `passwordState` (none / keep / again / dropped; `again` = host, port, security or user name changed
+    while a password is saved → warning + required box before save, s727-1), `parseEmailDraft` (server checks, password
+    absent when empty, transport always COMPANY), `emailServerErrors` (every S1 field code → its field), `toMyUpdate` (never a
+    mandatory kind), `myEmailRefusal` (MANDATORY_KIND names the kind).
+  - Mock `web/src/mocks/emailHandlers.ts`: the S1 rules (400 VALIDATION_FAILED field codes, E9 names, s727-1 password rule,
+    UNTESTED reset only when the server changed, 409 NOT_CONFIGURED, 429 after 5, MANDATORY_KIND / UNKNOWN_KIND / DUPLICATE).
+  - Tests: `web/src/modules/notifications/email.test.tsx` (model + both pages, ar and en). Run: CI only (no local npm).
+    CI result: see the PR checks (filled at hand-off in the daily report).
+  - Not done here: the log / resend / suppressions / summary (S2 not built); `/open/notifications/:id` (E6, needs S2 links);
+    three facts the me page cannot say yet → issue `reports/issues/2026-12-26_T-0173-s5_my-email-preferences-gaps.md`.
+  - Lock extensions (card S5 lists the router file and one menu link): `web/src/app/App.tsx` (two routes),
+    `web/src/app/layout/NavLinks.tsx` (one item), `packages/i18n/locales/*/{admin,common}.json` (link + menu words).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -372,3 +387,6 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   grant change (needs role-specific fixtures) → stays on T-0116.
 - 2026-12-26 claude-backend: S2 built (orch brief, migration 0096, D1 decided by orch and written into ADR-0010 as an
   amendment). PR #752. EMAIL_DELIVERY_FAILING left open for orch.
+- 2026-12-26 claude-web: S4 (settings page without the log) + S5 (my e-mail choices) built against the S1 contract, PR #746.
+  Copy from spec 17 §5; new lines written by claude-web (password again / dropped, UNRESOLVABLE, username / password codes,
+  test refresh, DAILY / WEEKLY without the hour) wait for claude-ux.

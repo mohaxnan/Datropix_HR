@@ -7093,6 +7093,80 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/roster/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2 of the roster file: every good row becomes a TEMPORARY DRAFT change of one day, in one transaction;
+         *     nothing is published (publish it with publishRoster after its preview and conflict check). The file is
+         *     read in memory and not kept. A row is: the employee code; the date (a date cell, or 2027-01-31 /
+         *     2027/01/31, today up to 366 days ahead); the pattern (its code, or its name when only one active pattern
+         *     has it, or the rest word راحة / rest). A one-day draft of the same employee and date is replaced; a draft
+         *     of several days that covers the date rejects the row (DRAFT_EXISTS). An employee outside the caller's
+         *     reach is rejected exactly like an unknown code (NOT_FOUND).
+         *     Needs `time.roster.assign` (403 before the file is read). The file as a whole: 413 `file` TOO_LARGE
+         *     (more than 2 MiB, or more once unpacked); 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or
+         *     MACROS_NOT_ALLOWED (macros, macro sheets, ActiveX or embedded objects); 400 `file` EMPTY_FILE,
+         *     TOO_MANY_ROWS (more than 1000 filled rows), MISSING_COLUMNS or REPEATED_COLUMNS (with the field of each
+         *     column). Audited (counts and ids).
+         */
+        post: operations["importRosterFile"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/import/rejected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3 of the roster file: the rejected rows of the same file as a new Excel file, as they were typed, each
+         *     with its reason in Arabic in the last column; corrected, it is sent like any other file. The same check as
+         *     importRosterFile, so after an import of the same file these are the rows it did not write; with no
+         *     rejected row the file has the headers only. Nothing is written. Needs `time.roster.assign`; the same
+         *     refusals of the file as a whole.
+         */
+        post: operations["downloadRejectedRosterRows"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/roster/import/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of the roster file (T-0262 S2): the Excel template with the columns employee code, date and
+         *     pattern; a second sheet lists the company's active patterns (code, Arabic and English name) and the
+         *     rest word. Needs `time.roster.assign`.
+         */
+        get: operations["downloadRosterImportTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/roster/publish": {
         parameters: {
             query?: never;
@@ -17832,6 +17906,58 @@ export interface components {
              */
             id: string | null;
         };
+        /** @description What one file did. The drafts are not published: they wait in the roster like any other draft. */
+        RosterImportResult: {
+            /** Format: int64 */
+            drafted: number;
+            /** Format: int64 */
+            rejected: number;
+            /**
+             * Format: int64
+             * @description Replaced one-day drafts of the same employee and date (part of `drafted`).
+             */
+            replaced: number;
+            rows: components["schemas"]["RosterImportRow"][];
+        };
+        /** @description One filled row of the file. */
+        RosterImportRow: {
+            /**
+             * Format: uuid
+             * @description The draft change written for the row (DRAFTED only).
+             */
+            assignment_id: string | null;
+            date: null | components["schemas"]["CivilDate"];
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null when the row is rejected.
+             */
+            employee_id: string | null;
+            /**
+             * @description Empty unless REJECTED. `field`: employee_code (REQUIRED, NOT_FOUND = unknown or outside the caller's
+             *     reach, NOT_EMPLOYED), date (REQUIRED, INVALID_DATE, PAST_DATE, OUT_OF_RANGE), pattern (REQUIRED,
+             *     NOT_FOUND, AMBIGUOUS), row (REPEATED_IN_FILE, DRAFT_EXISTS).
+             */
+            problems: components["schemas"]["FieldError"][];
+            rest_day: boolean;
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            /**
+             * Format: uuid
+             * @description The pattern of the day; null for a rest day and when the pattern was not understood.
+             */
+            shift_id: string | null;
+            status: components["schemas"]["RosterImportRowStatus"];
+        };
+        /**
+         * @description DRAFTED: the row is a draft change now. REJECTED: nothing was written for it, `problems` says why.
+         * @enum {string}
+         */
+        RosterImportRowStatus: "DRAFTED" | "REJECTED";
         RosterPublishInput: {
             /** @description Publish although legal conflicts are listed - the company holds an exception the system cannot see (Labor Law Arts. 99, 100, 106, 108). Needs `legal_exception_reason`; audited. */
             accept_legal_conflicts?: boolean | null;
@@ -39553,6 +39679,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RosterExport"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    importRosterFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description Every good row is now a DRAFT change of one day (a one-day draft of the same employee and date is replaced); nothing is published. Rejected rows are listed with their problems; downloadRejectedRosterRows gives them as a file. Needs time.roster.assign (403 before the file is read). The file as a whole: 413 `file` TOO_LARGE; 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or MACROS_NOT_ALLOWED (macros, ActiveX or embedded objects); 400 `file` EMPTY_FILE, TOO_MANY_ROWS (more than 1000 rows), MISSING_COLUMNS or REPEATED_COLUMNS. Audited (counts). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RosterImportResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRejectedRosterRows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The rejected rows of this file as an Excel file, as typed, each with its reason in Arabic as the last column (attachment, not cached). The same check as importRosterFile, so after an import of the same file these are the rows it did not write. Nothing is written. Needs time.roster.assign; the same refusals of the file as a whole. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRosterImportTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Excel template of the roster: the columns employee code, date and pattern, and the company's active patterns as a list (attachment, not cached). Needs time.roster.assign. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -37,7 +37,8 @@
       "schedule": "دوامي",
       "payslips": "قسائم راتبي",
       "violations": "مخالفاتي",
-      "access": "صلاحياتي"
+      "access": "صلاحياتي",
+      "email": "إشعارات البريد"
     },
     "people": {
       "group": "الموظفون",
