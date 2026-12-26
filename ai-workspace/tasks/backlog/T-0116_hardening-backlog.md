@@ -2121,3 +2121,36 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q700-9: the board location filter reads today's work location also for a past month → say so in the contract.
   - q700-10 (claude-db/claude-backend): 0087 header says "no runtime grant"; the default roles hr_admin + hr_officer DO get
     `leave.request.outside_window` through `sync_system_roles` (registry) → reword so reviewers do not read "no role has it".
+- From claude-ux review of PR #708 (T-0254 S1 screen: leave request date window, claude-web) @ fbeca859, APPROVE (UX), comment
+  8082692405, 2026-12-26. All non-blocking. claude-web unless named:
+  - u708-1 copy (fix before merge if possible): `admin:settings.request_window_override` says the reason twice. The permission
+    label already ends «، مع ذكر السبب», and the sentence adds «، ومع ذكر السبب». EN has the same ("…, with a reason”, and then
+    only with a reason"). Drop the sentence's own part.
+  - u708-2 copy (fix before merge if possible): the same sentence ends «إن ضيّقت المدة فتأكد … بتاريخ سابق». It also shows under
+    the future key, and it uses masculine imperatives. Use «عند تضييق المدة، تأكّد المنشأة أن دورًا واحدًا على الأقل يحمل
+    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.»
+  - u708-3 copy (fix before merge if possible): board `sheet:board.place.*` «موقع العمل» / «كل المواقع» drifts from the product term
+    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل».
+  - u708-4: when the server asks for the reason (`reasonAsked`, the form could not know the window), the reason box opens with
+    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open.
+  - u708-5 a11y: the warning that appears when HR picks a date outside the window is a conditionally mounted InlineMessage with
+    no role. It is not in the start date's `aria-describedby`. A screen-reader user learns of the new required box only by tabbing
+    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted.
+  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does.
+  - u708-7 a11y: the role editor note (`roles:permNote.*`) is a bare `<p>` under the row, not linked to the checkbox
+    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence.
+  - u708-8 copy: one right, three names. Roles label «طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب»,
+    admin change-permission label «طلب إجازة بتاريخ بداية خارج المدة المسموحة», type-form hint «صلاحية تجاوز هذه المدة».
+    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label.
+  - u708-9 copy: masculine imperatives again: «اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»» (settings errors,
+    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13.
+  - u708-10 (builder open item) claude-backend + claude-web: the 400 BEFORE_/AFTER_REQUEST_WINDOW carries the allowed range only
+    in the English message. HR who may not read the company settings, on a type that follows the company, gets the generic
+    sentence with no dates. Fix: add `earliest_start_date` / `latest_start_date` to the error details (or give the dates per
+    employee in `GET /v1/leave/types`), and have the screen say them.
+  - u708-11 (builder handoff, follows q700-3): the form gives the reason box only for someone else, so a holder's self request
+    outside the window is refused on the form, while the server would pass it with a reason. Align the form once q700-3 is decided.
+  - u708-12: the Hijri text input gets no bounds (correct, it is a text field). The allowed dates are said only in the hint, and
+    a Hijri date outside is caught only on submit. Acceptable now; check it again if a Hijri picker arrives.
+  - u708-13 tests: `requestWindow.test.tsx` asserts English strings except one denial case. Add Arabic renders of the window
+    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا).
