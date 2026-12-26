@@ -39,7 +39,7 @@ impl EmailMode {
         }
     }
 
-    fn from_db(value: &str) -> Option<Self> {
+    pub(crate) fn from_db(value: &str) -> Option<Self> {
         [
             EmailMode::Instant,
             EmailMode::Daily,

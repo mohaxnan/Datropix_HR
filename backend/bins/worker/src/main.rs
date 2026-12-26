@@ -87,18 +87,18 @@ fn files_handlers(
     }))
 }
 
-/// The test mail job (T-0173 S1): the real SMTP client, the E9 policy, and the key that opens the stored
-/// SMTP password (none without `SECRETS_KEK=local`: a server with a password then cannot be tested).
+/// The notice e-mail sender (T-0173): the real SMTP client, the E9 policy, and the key that opens the stored
+/// SMTP password (none without `SECRETS_KEK=local`: a server with a password then cannot be used).
 fn mail_handler(
     config: &WorkerProcessConfig,
-) -> Result<alerts::email::test_mail::TestMailHandler, Box<dyn std::error::Error>> {
+) -> Result<alerts::email::deliver::DeliverHandler, Box<dyn std::error::Error>> {
     let keyring = match &config.local_kek_file {
         Some(key_file) => Some(Arc::new(secrets::Keyring::new(Arc::new(
             secrets::LocalKek::from_key_file(key_file)?,
         )))),
         None => None,
     };
-    Ok(alerts::email::test_mail::TestMailHandler {
+    Ok(alerts::email::deliver::DeliverHandler {
         keyring,
         transport: Arc::new(alerts::email::smtp::LettreTransport),
         policy: config.mail_policy,
@@ -113,13 +113,20 @@ fn registry(
     database: &db::Database,
     web_origin: &str,
     files: Option<files::jobs::ScanHandler>,
-    mail: alerts::email::test_mail::TestMailHandler,
+    mail: alerts::email::deliver::DeliverHandler,
 ) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
-    // Notice e-mails (T-0173 S1): one test mail, sent once (an external write, ADR-0010).
+    // Notice e-mails (T-0173): every mail is sent by one job per outbox row, once (an external write; a retry
+    // allowed by D1 / ADR-0010 is a new job with its own time), and the per-minute collector of each company
+    // groups new notices into one mail per person (idempotent).
     registry.register_job(
-        alerts::email::test_mail::TEST_JOB,
+        alerts::email::outbox::DELIVER_JOB,
         mail,
+        JobOptions::default(),
+    )?;
+    registry.register_job(
+        alerts::email::outbox::COLLECT_JOB,
+        alerts::email::collect::CollectHandler,
         JobOptions::default(),
     )?;
     // Uploaded files (T-0111): check a quarantined file, delete bytes that may go. Not set up =
@@ -312,7 +319,7 @@ mod tests {
             &db::Database::connect_lazy(&config),
             "https://hr.example",
             None,
-            alerts::email::test_mail::TestMailHandler {
+            alerts::email::deliver::DeliverHandler {
                 keyring: None,
                 transport: Arc::new(alerts::email::smtp::LettreTransport),
                 policy: alerts::email::MailPolicy::default(),

@@ -433,3 +433,5 @@
 - 2026-12-26: signed off 0093 (leave_holidays ranges + scope + PROPOSED/CONFIRMED, leave_requests recount UPDATE grant; PR #736, head 9cd92165), hash 90394540c1bf85d2, comment 8090232192. Hardening d736-1..6.
   Lesson: a NO FORCE / FORCE backfill is safe only when the file runs in one transaction (no `-- no-transaction` marker). Check that marker before you accept the window.
   Lesson: an id array without an FK is safe for isolation when every reader only compares it with a tenant-filtered value and never joins out through it. Check the readers, not just the writers.
+- 2026-12-26: signed off 0096 (email outbox, once-per-notice items, hashed suppressions; PR #752, head d2411e71), hash c64dda2e591452263c0a4fd5ebddb143e0d8e9ee484af629016e10f475ce3413, comment 8092322539. Hardening d752-1..6. For the gapless check I recommended renumbering 0096 to 0095 (and #750 0097 to 0096), not a placeholder.
+  Lesson: the stripped hash ignores comments, so a renumber that only touches the header keeps a sign-off valid. Also check that every collector scan has an index that starts with `(tenant_id, created_at)` on the source table, not only indexes on the new tables.

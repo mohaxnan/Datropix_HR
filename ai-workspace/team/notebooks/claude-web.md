@@ -1579,3 +1579,31 @@
 - Server facts: late probation rows never leave the list (q747-4) → a migrated company sees every old probation as late
   (issue 2026-12-26_T-0211-s1-web_review-row-gaps.md, item 3). The row has no next period end (item 1). No exit-case screen (item 2).
 
+## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
+- `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only
+  `group_by`. RosterPage `scopeFilters` (entity, unit, pattern, location, unassigned; never `q`) go to preview / publish / discard.
+- Server rule (#756): either filter set → drafts made for a whole org unit are out of preview / publish / discard. Screen says so:
+  `publish.unitDraftsNote` (also under «لا توجد تغييرات», since a unit-only draft then shows none) and
+  `roster.discardUnitDraftsNote`. Old `publish.scopeNote` / `roster.discardScopeNote` removed.
+- Mock `scheduleHandlers.ts`: `rosterRows(db, RosterQuery)` = one filter for read, export (CSV now per filtered employee) and
+  `scopeDrafts` (filtered → only employee drafts of the filter). `queryOf(url)` parses the read / export query.
+- Watch: assign-then-publish of a unit-wide change with a location filter on previews "none" + the note (by design of the rule).
+- Review fixes on #769 (claude-ux APPROVE; orch decision for u769-2): `publish.noneInFilter` replaces `publish.none` when the
+  scope is narrowed; notes say «مسودات تعيين الوحدة» / "org unit assignment drafts". Search box: the scope has no `q`, so with
+  a search RosterPage sends the loaded result's `employee_ids` (`searchIds`) on preview / publish / discard; if the result is
+  not all loaded (cursor) or > `MAX_SCOPE_EMPLOYEES` (500 = server `MAX_CHANGE_EMPLOYEES`), both buttons are disabled with
+  `roster.searchScopeBlocked`. Notes `publish.searchScopeNote`, `roster.discardSearchScopeNote`. Mock `drafts()`: an empty
+  `employee_ids` now names nobody (server rule).
+## 2026-12-26 — T-0254 S4 screen: holidays as ranges with scope (IN REVIEW, branch `task/T-0254-s4-web` from main 536e5af8)
+- `leave/holidaysModel.ts` (pure): `HolidayValues` / `EMPTY_HOLIDAY` / `holidayValuesOf` (old-server defaults), `validateHoliday`
+  (server `Clean::of`: end ≥ start, ≤ 60 days incl., names 1–100, description ≤ 500, CHOSEN needs a place, ≤ 200 per list),
+  `toHolidayInput(values, {confirm})` = the WHOLE holiday every time (PUT is a full replacement, q736-7; lists only with CHOSEN),
+  `holidayServerErrors` (`<list>[i]` NOT_FOUND → under the list, 409 `holiday_date` DUPLICATE), `holidaysByDay` (confirmed only;
+  everyone = COMPANY), `touches`, `proposedCount`.
+- `HolidaysPanel.tsx` (moved out of LeaveAdminPage): table (range, name + code + description + probation note, scope names, status
+  badge), add / edit / confirm / delete only with `leave.type.manage`; `HolidayEditResult.tsx` shows `HolidayEdit` lists.
+  `HolidayPlaces.tsx`: `useHolidayPlaces` (work locations, areas, org units), `useScopeText`, `HolidayScopeFields`.
+  `useHolidayDates.ts` separate so the team calendar chunk does not pull the admin panel.
+- Approvals `standIn.refusalOf`: 409 `request_id` INSUFFICIENT_BALANCE → `approvals:decide.insufficientBalance`.
+- Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
+  employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.

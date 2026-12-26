@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #753 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #769 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -43,6 +43,11 @@
   Copy fixes u753-1..4 (the date is Gregorian; warn that a row replaces a one-day draft of its day; `unsure` wording; en step1Text)
   go to the builder before merge, with no re-review. u753-5..10 → T-0116. Lesson: check the server's replace/match rules
   (here `roster_import.rs`) before trusting copy such as «يستبدل مسوداته».
+- 2026-12-26: UX review PR #769 (u737-9 web, roster publish / discard / export follow the location and «unassigned» filters)
+  @ 042bcb77 → APPROVE, comment 8092847105. Copy fixes u769-1..3 to the builder (none-in-filter line, search-box notes,
+  «تعيين الوحدة» term); u769-4..10 → T-0116. T-0116 u737-9 / q756-4 marked WEB DONE (pending merge).
+  Lesson: check every narrowing of the read (here the search `q`) against the server scope, not only the ones the PR names;
+  and walk the "add + publish now" path, it reuses the view scope.
 
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
@@ -333,3 +338,13 @@
   for failing states; password-box change silent; focus lost; live regions again; three names, one from MY spec §5.2).
   Lesson: when a page reads a shared state field as the result of "my" action, check that the action resets it, or the
   first read shows the old answer.
+- 2026-12-26 one-round review of PR #764 (T-0254 S4 web, holidays as ranges + scope, claude-web) @ 5106a843 → **APPROVE (UX)**,
+  comment 8092610427; records branch `records/ux-pr764`. Special check q736-7 (the PUT is a full replacement) holds: edit and
+  confirm send `toHolidayInput(holidayValuesOf(...))`, chosen ids are kept even when a place list fails or the place is gone, and
+  both screen tests check the body. Copy fixes before merge: C1 `approvals:decide.insufficientBalance` (any shortfall, not only
+  holidays; «لم يُحفظ قرارك»), C2 `extendsProbationHint` (stored only, does not move the probation end yet), C3
+  `effects.approved_*` (no T-0153 path exists; «راجعه مع الموظف»), C4 `calendar.somePlaces` → «لبعض الموظفين فقط».
+  10 → T-0116 u764-1..10 (focus after save, refused confirm, lost update, no lists on create / delete, team calendar greys
+  company days only).
+  Lessons: (1) a hint that promises a legal effect must be checked against what the server does today ("stored only" fields).
+  (2) a "do it from X" pointer must name a path that exists, not a backlog card.

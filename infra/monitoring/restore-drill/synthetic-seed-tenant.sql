@@ -542,6 +542,17 @@ SELECT tenant_id, id, 'AR', 'DAILY' FROM user_memberships WHERE tenant_id = :'te
 INSERT INTO email_transports (tenant_id, host, port, security, username, from_address, from_name_ar, from_name_en)
 VALUES (:'tenant'::uuid, 'smtp.example.test', 587, 'STARTTLS', 'synthetic', 'hr@example.test', 'الموارد البشرية',
         'Synthetic HR');
+-- T-0173 S2 (migration 0095): one mail per notice of the tenant (each with its item), and one refused address of a
+-- member (a hash of a synthetic value, never an address).
+INSERT INTO email_outbox (tenant_id, membership_id, purpose, kind_counts, notification_id)
+SELECT n.tenant_id, n.recipient_membership_id, 'NOTICE', jsonb_build_object(n.kind, 1), n.id
+FROM notifications AS n WHERE n.tenant_id = :'tenant'::uuid;
+INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id)
+SELECT o.tenant_id, o.id, o.notification_id FROM email_outbox AS o
+WHERE o.tenant_id = :'tenant'::uuid AND o.notification_id IS NOT NULL;
+INSERT INTO email_suppressions (tenant_id, membership_id, reason, address_sha256)
+SELECT tenant_id, id, 'PERMANENT_REFUSAL', sha256(convert_to('drill-' || id::text, 'UTF8'))
+FROM user_memberships WHERE tenant_id = :'tenant'::uuid;
 -- T-0148 tasks (migration 0035): a template, a rule, a series with its first task, the counter, and the task's
 -- checklist item, comment and timeline event.
 INSERT INTO task_templates (tenant_id, name_ar, name_en, title_pattern)
