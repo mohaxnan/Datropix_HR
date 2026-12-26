@@ -7,7 +7,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
-import { companyName, currentMembership, useSession } from '@/modules/auth/session';
+import { companyName, currentMembership, useOptionalSession } from '@/modules/auth/session';
 import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
 import { type PrehireOwn, prehireApi } from './prehireApi';
 import {
@@ -76,11 +76,12 @@ function Gone() {
 /** Who collects his data: the company's display name, else the name of his sign-in (the one at the top of the page). */
 function useCompanyName(own: PrehireOwn): string {
   const { i18n } = usePeopleTranslation();
-  const session = useSession();
+  const session = useOptionalSession();
   const english = i18n.language === 'en';
   const named = (english ? own.company_name_en || own.company_name_ar : own.company_name_ar || own.company_name_en)?.trim();
   if (named) return named;
-  const membership = session.state.status === 'signed-in' ? currentMembership(session.state.session) : undefined;
+  const state = session?.state;
+  const membership = state?.status === 'signed-in' ? currentMembership(state.session) : undefined;
   return membership ? companyName(membership, i18n.language) : '';
 }
 
