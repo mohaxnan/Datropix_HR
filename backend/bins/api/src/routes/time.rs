@@ -770,6 +770,10 @@ pub struct RosterExportQuery {
     pub org_unit_id: Option<Uuid>,
     pub shift_id: Option<Uuid>,
     pub q: Option<String>,
+    /// The work location on the employee's record (same as the roster read).
+    pub work_location_id: Option<Uuid>,
+    /// Only employees with no schedule at all on at least one employed date of the range.
+    pub unassigned: Option<bool>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -1004,6 +1008,8 @@ pub async fn export_roster(
         shift_id: query.shift_id,
         q: query.q.clone(),
         employee_ids: None,
+        work_location_id: query.work_location_id,
+        unassigned: query.unassigned.unwrap_or(false),
         ..RosterFilter::default()
     };
     Ok(ApiJson(

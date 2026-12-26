@@ -946,6 +946,8 @@ async fn a_draft_changes_nothing_until_published_and_publish_is_audited() {
             org_unit_id: None,
             shift_id: None,
             employee_ids: None,
+            work_location_id: None,
+            unassigned: None,
             notify: None,
             accept_legal_conflicts: None,
             legal_exception_reason: None,
@@ -1143,6 +1145,8 @@ async fn a_team_manager_sees_only_his_team_and_exempt_days_are_not_judged() {
         org_unit_id: None,
         shift_id: None,
         employee_ids: None,
+        work_location_id: None,
+        unassigned: None,
     };
     let denied = attendance::roster::preview(&w.module, &caller(&w.manager), &scope)
         .await

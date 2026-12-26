@@ -9886,6 +9886,19 @@ paths:
           required: false
           schema:
             type: string
+        - name: work_location_id
+          in: query
+          description: The work location on the employee's record (same as the roster read).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: unassigned
+          in: query
+          description: Only employees with no schedule at all on at least one employed date of the range.
+          required: false
+          schema:
+            type: boolean
       responses:
         "200":
           description: The CSV file.
@@ -31700,6 +31713,15 @@ components:
           items:
             type: string
             format: uuid
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+          description: The work location on the employee's record (same as the roster read). Org-unit drafts
+            are then left out - they are not one location's.
+        unassigned:
+          type: [boolean, "null"]
+          description: Only employees with no published schedule on at least one employed date of the range
+            (same as the roster read). Org-unit drafts are then left out.
       additionalProperties: false
     RosterPublishInput:
       type: object
@@ -31723,6 +31745,13 @@ components:
           items:
             type: string
             format: uuid
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+          description: As in `RosterScopeInput`.
+        unassigned:
+          type: [boolean, "null"]
+          description: As in `RosterScopeInput`.
         notify:
           type: [boolean, "null"]
           description: Default true (and only when the setting `time.notify_on_publish` is on).

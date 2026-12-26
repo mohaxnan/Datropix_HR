@@ -250,6 +250,35 @@ pub struct RosterScopeInput {
     pub org_unit_id: Option<Uuid>,
     pub shift_id: Option<Uuid>,
     pub employee_ids: Option<Vec<Uuid>>,
+    /// The work location on the employee's record (same as the roster read). Org-unit drafts are
+    /// then left out - they are not one location's.
+    pub work_location_id: Option<Uuid>,
+    /// Only employees with no published schedule on at least one employed date of the range (same
+    /// as the roster read). Org-unit drafts are then left out.
+    pub unassigned: Option<bool>,
+}
+
+impl RosterScopeInput {
+    /// The employee filter of the scope: the roster read's own filter, so both mean the same.
+    /// The pattern is matched on the drafts themselves, not on the employees.
+    fn filter(&self) -> RosterFilter {
+        RosterFilter {
+            legal_entity_id: self.legal_entity_id,
+            org_unit_id: self.org_unit_id,
+            employee_ids: self.employee_ids.clone(),
+            work_location_id: self.work_location_id,
+            unassigned: self.unassigned.unwrap_or(false),
+            ..RosterFilter::default()
+        }
+    }
+
+    /// True when the scope narrows to some employees, so drafts of a whole org unit are not in it.
+    fn some_employees(&self) -> bool {
+        self.employee_ids.is_some()
+            || self.legal_entity_id.is_some()
+            || self.work_location_id.is_some()
+            || self.unassigned == Some(true)
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -262,6 +291,10 @@ pub struct RosterPublishInput {
     pub org_unit_id: Option<Uuid>,
     pub shift_id: Option<Uuid>,
     pub employee_ids: Option<Vec<Uuid>>,
+    /// As in `RosterScopeInput`.
+    pub work_location_id: Option<Uuid>,
+    /// As in `RosterScopeInput`.
+    pub unassigned: Option<bool>,
     /// Default true (and only when the setting `time.notify_on_publish` is on).
     pub notify: Option<bool>,
     /// Publish although legal conflicts are listed: the company holds an exception the system cannot
@@ -280,6 +313,8 @@ impl RosterPublishInput {
             org_unit_id: self.org_unit_id,
             shift_id: self.shift_id,
             employee_ids: self.employee_ids.clone(),
+            work_location_id: self.work_location_id,
+            unassigned: self.unassigned,
         }
     }
 }
@@ -1463,15 +1498,7 @@ async fn scoped_drafts(
     scope: &RosterScopeInput,
 ) -> Result<(NaiveDate, NaiveDate, ScopedDrafts), AppError> {
     let (from, to) = check_range(scope.from, scope.to)?;
-    let filter = RosterFilter {
-        legal_entity_id: scope.legal_entity_id,
-        org_unit_id: scope.org_unit_id,
-        shift_id: None,
-        q: None,
-        employee_ids: scope.employee_ids.clone(),
-        ..RosterFilter::default()
-    };
-    let selected = select_employees(tx, caller, grants, book, from, to, &filter).await?;
+    let selected = select_employees(tx, caller, grants, book, from, to, &scope.filter()).await?;
     let mut rows = Vec::new();
     let mut affected = HashSet::new();
     for s in &selected {
@@ -1484,7 +1511,7 @@ async fn scoped_drafts(
         }
     }
     // Org-unit drafts: company-wide holders only, never filtered to some employees.
-    if grants.has_all() && scope.employee_ids.is_none() && scope.legal_entity_id.is_none() {
+    if grants.has_all() && !scope.some_employees() {
         for row in book.unit_rows() {
             let in_filter = scope
                 .org_unit_id
