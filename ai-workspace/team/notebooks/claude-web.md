@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S4/S5 web: e-mail settings, my e-mail choices)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 web: contract and probation decisions)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1562,6 +1562,22 @@
 - Mock `mocks/rosterImportHandlers.ts` registered inside `createScheduleHandlers`: SheetJS reads/writes real .xlsx; gate
   (PK + `[Content_Types].xml` + `xl/workbook.xml`, macro part names, 2 MiB), server aliases, `match_key`, REST_WORDS.
 - FilePicker is a copy of payroll's private one → follow-up: shared `components/common/FilePicker`.
+
+## 2026-12-26 — T-0211 S1 screen: contract and probation decisions (IN REVIEW, PR #771, branch `task/T-0211-s1-web` from 2fd351b5)
+- Folder `people/reviews/`: `reviewsApi.ts`, `reviewsModel.ts` (pure: `decisionsFor` hides END / NOT_RENEW without
+  `eos.exit.manage`, `nextPeriodPreview` = start + named periods - 1 + days already moved = "at the earliest",
+  `defaultRenewalEnd` clause months via `addMonthsClamped` (chrono clamp) else same length, `defaultLastDay`,
+  `toDecisionInput` sends only changed renewal terms, `decisionRefusal` / `endTermsRefusal` one key per refusal),
+  `ContractReviewsPage` (`/people/contract-reviews`, People menu), `DecideDialog` (reads the contract + end terms first),
+  `OpinionDialog`, `EndTermsBlock` (on each contract in the file's contract tab), `reviewsUi.tsx` (`DueBadge`,
+  `useSubjectLabel`), `ReasonField`. Strings `people:review.*`; `contractForm.hint.nonSaudi`, `error.nonSaudiFixed`.
+- `PERMISSION.eosExitManage = 'eos.exit.manage'` (the api opens the exit case with it before recording END / NOT_RENEW).
+- Mock `mocks/contractReviewHandlers.ts` (`createReviewDb`, `seedContractReviews`: 7 people, everything older marked
+  decided; employees 3, 9, 10 get a new hire date = their new contract). `db.reviews ??=` in `createPeopleHandlers`;
+  contract PUT clears named periods when start / probation end change (server `contracts::update`); non-Saudi INDEFINITE
+  → 400 NON_SAUDI_FIXED_ONLY on create / update.
+- Server facts: late probation rows never leave the list (q747-4) → a migrated company sees every old probation as late
+  (issue 2026-12-26_T-0211-s1-web_review-row-gaps.md, item 3). The row has no next period end (item 1). No exit-case screen (item 2).
 
 ## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
 - `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only

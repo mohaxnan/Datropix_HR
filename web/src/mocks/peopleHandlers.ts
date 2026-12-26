@@ -28,6 +28,7 @@ import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
 import { createChartHandlers } from './chartHandlers';
+import { createContractReviewHandlers, createReviewDb } from './contractReviewHandlers';
 import { createStructureHandlers } from './structureHandlers';
 import { countsFor, employeeViewsHandlers, listCells, listProblem, meetsListFilters, sorted } from './employeeListMock';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
@@ -316,8 +317,10 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
   const prehire = (db.prehire ??= createPrehireDb({ draftIds: () => db.drafts.drafts.map(({ id }) => id), files: db.files ?? null, today: db.today }));
+  const reviews = (db.reviews ??= createReviewDb());
   return [
     ...createPrehireHandlers(prehire),
+    ...createContractReviewHandlers(db, reviews),
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
     ...createStructureHandlers(db),
@@ -437,8 +440,12 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       find(params.id) ? HttpResponse.json({ items: db.contracts.get(String(params.id)) ?? [] }) : notFound(),
     ),
     http.post('*/v1/people/employees/:id/contracts', async ({ params, request }) => {
-      if (!find(params.id)) return notFound();
-      const contract = toContract(String(params.id), `0f200000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, (await request.json()) as ContractInput);
+      const employee = find(params.id);
+      if (!employee) return notFound();
+      const input = (await request.json()) as ContractInput;
+      // R-CT-05 (Art. 37): a non-Saudi's contract is always fixed term (q747-9).
+      if (input.contract_type === 'INDEFINITE' && employee.nationality !== 'SAU') return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'NON_SAUDI_FIXED_ONLY' }]);
+      const contract = toContract(String(params.id), `0f200000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, input);
       if (contract instanceof Response) return contract;
       db.contracts.set(contract.employee_id, [contract, ...(db.contracts.get(contract.employee_id) ?? [])]);
       return HttpResponse.json(contract, { status: 201 });
@@ -446,10 +453,18 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     http.put('*/v1/people/employees/:id/contracts/:contractId', async ({ params, request }) => {
       const list = db.contracts.get(String(params.id)) ?? [];
       const base = list.find((c) => c.id === params.contractId);
-      if (!find(params.id) || !base) return notFound();
-      const contract = toContract(base.employee_id, base.id, (await request.json()) as ContractInput, base.created_at);
+      const employee = find(params.id);
+      if (!employee || !base) return notFound();
+      const input = (await request.json()) as ContractInput;
+      if (input.contract_type === 'INDEFINITE' && employee.nationality !== 'SAU') return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'NON_SAUDI_FIXED_ONLY' }]);
+      const contract = toContract(base.employee_id, base.id, input, base.created_at);
       if (contract instanceof Response) return contract;
       db.contracts.set(base.employee_id, list.map((c) => (c.id === base.id ? contract : c)));
+      // `contracts::update` forgets the named probation periods when the start or the probation end changes.
+      const terms = reviews.terms.get(base.id);
+      if (terms && (contract.start_date !== base.start_date || contract.probation_end_date !== base.probation_end_date)) {
+        reviews.terms.set(base.id, { ...terms, probation_periods: null });
+      }
       const raised = contract.total_salary !== base.total_salary;
       const changes = (['basic_salary', 'housing_allowance', 'other_allowances', 'end_date', 'weekly_hours'] as const)
         .filter((field) => contract[field] !== base[field])
