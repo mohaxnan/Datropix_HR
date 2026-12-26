@@ -1096,13 +1096,12 @@ async fn private_fields_of_a_review_need_the_personal_rights_and_their_opening_i
         let after: serde_json::Value = serde_json::from_str(text).unwrap();
         assert_eq!(
             after["fields"],
-            serde_json::json!([
-                "personal_email",
-                "national_address",
-                "emergency_contacts"
-            ])
+            serde_json::json!(["personal_email", "national_address", "emergency_contacts"])
         );
-        assert!(!text.contains("own-address") && !text.contains("Riyadh"), "{text}");
+        assert!(
+            !text.contains("own-address") && !text.contains("Riyadh"),
+            "{text}"
+        );
     }
     db.drop_database().await;
 }

@@ -38,8 +38,8 @@ use crate::drafts::{self, EmployeeDraftData};
 use crate::emergency;
 use crate::employees::Employee;
 use crate::home::{self, EmployeeHomeInput};
-use crate::qualifications;
 use crate::personal;
+use crate::qualifications;
 use crate::{Ctx, EMPLOYEE_WRITE, PERSONAL_READ, PERSONAL_WRITE};
 
 /// HR's reason when it sends a file back, at most this many characters.
