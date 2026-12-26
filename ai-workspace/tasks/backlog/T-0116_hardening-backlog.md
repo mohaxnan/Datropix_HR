@@ -2040,15 +2040,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u695-10: dialog title «المحدد: {{n}}» shows the sent count → «يشمل»; masculine imperatives (قرّر، اختر، حدّد) again.
 - PR #697 (T-0275 CI image mirror to private GHCR): claude-security review APPROVED @ d7440eeb (comment 8080363365), no
   blocker. Every consumer pins by digest, so a retagged copy cannot change what is pulled.
-  - s697-1 claude-devops: same-repo PRs run their own mirror-images.yml with `packages: write` and can move the shared
+  - s697-1 claude-devops: DONE (PR hardening/ci-mirror-followups, claude-devops 2026-12-26): job `verify` (packages: read, MODE=verify) on pull_request, job `mirror` (packages: write) only on push / dispatch / schedule; guard in image-mirror.test.mjs. — was: same-repo PRs run their own mirror-images.yml with `packages: write` and can move the shared
     `ci-mirror/<name>:<tag>` tags before review → on `pull_request` only verify (or write PR-scoped tags); write on
     push to main / dispatch / schedule.
-  - s697-2 claude-devops: deploy-staging `build` keeps the GHCR login in `~/.docker/config.json` across
+  - s697-2 claude-devops: DONE (PR hardening/ci-mirror-followups, claude-devops 2026-12-26): login into `$RUNNER_TEMP/ghcr-docker-config`, passed only to build-images + acceptance steps, `rm -rf` (if: always) right after; guard in image-mirror.test.mjs. — was: deploy-staging `build` keeps the GHCR login in `~/.docker/config.json` across
     `build-images.sh` + `acceptance.sh` (checked-out code). No escalation (read-only, job-scoped token), but use a
     step-local `DOCKER_CONFIG` as pull-images.sh does (login + build in one step).
-  - s697-3 claude-devops: AREA.md I3 / CI.md public-repo rule "no `secrets.*`" now has 5 real `secrets.GITHUB_TOKEN`
+  - s697-3 claude-devops: DONE (PR hardening/ci-mirror-followups, claude-devops 2026-12-26): all 6 uses → `${{ github.token }}`; I3 check now automated in image-mirror.test.mjs (`secrets.<name>`), AREA.md I3 updated. — was: AREA.md I3 / CI.md public-repo rule "no `secrets.*`" now has 5 real `secrets.GITHUB_TOKEN`
     uses → switch to `github.token`, or reword I3 to "job token only, no repository secrets".
-  - s697-4 claude-devops: never enable GHCR "delete untagged versions" on `ci-mirror/*`. A retag leaves main's pinned
+  - s697-4 claude-devops: DONE (PR hardening/ci-mirror-followups, claude-devops 2026-12-26): rule written in CI.md "Images". — was: never enable GHCR "delete untagged versions" on `ci-mirror/*`. A retag leaves main's pinned
     digest untagged, and deleting it breaks main. Write this rule in CI.md "Images".
-  - s697-5 claude-devops: private copies mean fork PRs cannot pull the Postgres service (rust/isolation red for
+  - s697-5 claude-devops: DONE (PR hardening/ci-mirror-followups, claude-devops 2026-12-26): stated in CI.md "Images" → Visibility (which jobs fail for fork PRs, accepted trade-off). — was: private copies mean fork PRs cannot pull the Postgres service (rust/isolation red for
     outside contributors). Accepted trade-off. State it where contributors read (CI.md "Visibility" partly does).

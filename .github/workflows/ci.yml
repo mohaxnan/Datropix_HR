@@ -223,7 +223,7 @@ jobs:
         # Private GHCR copy (T-0275): the job's own token pulls it (job permissions: packages: read).
         credentials:
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-throwaway
@@ -411,7 +411,7 @@ jobs:
         # Private GHCR copy (T-0275): the job's own token pulls it (job permissions: packages: read).
         credentials:
           username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+          password: ${{ github.token }}
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: ci-throwaway
@@ -735,7 +735,7 @@ jobs:
       # (throwaway docker config, removed at the end of the script).
       - name: Pull the Alpine test image (GHCR copy, retries)
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ github.token }}
         run: bash .github/scripts/pull-images.sh ghcr.io/mohaxnan/ci-mirror/alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f
 
       - name: Keycloak dev stack checks (static + up.sh, offline)
@@ -999,7 +999,7 @@ jobs:
       # The token lives in this step only (throwaway docker config, removed at the end of the script).
       - name: Pull the drill image (GHCR copy, retries)
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GHCR_TOKEN: ${{ github.token }}
           IMAGE: ${{ steps.image.outputs.image }}
         run: bash .github/scripts/pull-images.sh "$IMAGE"
 

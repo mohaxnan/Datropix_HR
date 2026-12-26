@@ -165,21 +165,33 @@ jobs:
         run: bash infra/deploy/test-deploy.sh
 
       # T-0275: BuildKit pulls the base images (and the # syntax= frontend) from GHCR with this read-only token.
-      # The image builds run their code inside build containers, which never see the host's docker config; the
-      # login is removed again before npm ci (the next third-party code on the host).
-      - name: Log in to GHCR (read-only, for the base images)
+      # The login lives in its own docker config under RUNNER_TEMP (never ~/.docker/config.json), passed only to the
+      # two image-build steps below and deleted right after them (T-0116 s697-2). The image builds run their code
+      # inside build containers, which never see the host's docker config.
+      - name: Log in to GHCR (read-only, for the base images; step-local docker config)
         env:
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          GHCR_TOKEN: ${{ github.token }}
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr-docker-config
+        run: |
+          mkdir -p "$DOCKER_CONFIG"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
 
       - name: Build api + worker + bootstrap-migrate images (linux/amd64, user 65532, APP_VERSION=<sha>) and check them
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr-docker-config
         run: bash infra/deploy/build-images.sh "${{ needs.plan.outputs.sha }}"
 
       # T-0075: the exact bootstrap image this release pushes, against a throwaway TLS Postgres. The script creates
       # its own network + container (dxhr-t0072-acc-*, no published port), random synthetic passwords (never
       # printed) and removes everything at the end. A failure stops the release before anything is saved or pushed.
       - name: bootstrap-migrate image acceptance test (throwaway TLS Postgres, own network, no published port)
+        env:
+          DOCKER_CONFIG: ${{ runner.temp }}/ghcr-docker-config
         run: sh backend/bins/bootstrap-migrate/tests/acceptance.sh "dxhr/bootstrap-migrate:${{ needs.plan.outputs.sha }}"
+
+      - name: Remove the GHCR login (its docker config)
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/ghcr-docker-config"
 
       - name: Save the images (image ids recorded for the deploy job)
         id: save
@@ -195,10 +207,6 @@ jobs:
           done
           echo "image_ids=${ids% }" >> "$GITHUB_OUTPUT"
           echo "images: ${ids% }"
-
-      - name: Log out of GHCR (before npm ci)
-        if: always()
-        run: docker logout ghcr.io
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
