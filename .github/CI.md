@@ -206,22 +206,37 @@ public sources without login). On 2026-12-26 those anonymous sources failed seve
 
 | Where | Source |
 |-------|--------|
-| ci.yml service containers (`rust`, `isolation`), restore-drill, the Alpine image of `iac`; `backend/Dockerfile` (`# syntax=` frontend, rust builder, distroless runtime) and the bootstrap acceptance Dockerfile (deploy-staging `build`) | this repo's GHCR copies `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:<digest>`, pulled with the job's own `GITHUB_TOKEN` (`packages: read`) |
+| ci.yml service containers (`rust`, `isolation`), restore-drill, the Alpine image of `iac`; `backend/Dockerfile` (`# syntax=` frontend, rust builder, distroless runtime) and the bootstrap acceptance Dockerfile (deploy-staging `build`) | this repo's GHCR copies `ghcr.io/mohaxnan/ci-mirror/<name>:<tag>@sha256:<digest>`, pulled with the job's own token `github.token` (`packages: read`) |
 | keycloak-live (compose stacks that are also the local dev / demo stacks), perf.yml | public sources as before (T-0224 table below), pre-pulled with retries in keycloak-live |
 
 - **List**: `.github/image-mirror.txt`, one `<source>/<name>:<tag>@sha256:<digest>` per line. Workflow
-  `mirror-images.yml` copies each line (push to main / PR touching the list, weekly, by hand) and fails unless the copy
-  answers with the same digest (sha256 of the raw manifest). Same digest = same bytes, so every digest pin is unchanged.
+  `mirror-images.yml` (logic `.github/scripts/mirror-images.sh`) copies each line on push to main, by hand
+  (`workflow_dispatch`) and weekly, and fails unless the copy answers with the same digest (sha256 of the raw
+  manifest). Same digest = same bytes, so every digest pin is unchanged. On a pull request it only **verifies**
+  (job `verify`, `packages: read`, nothing pushed): each copy answers with its digest, or its source serves that digest
+  (the copy is then made after the merge). PR code never moves the shared tags (T-0116 s697-1).
 - **Guard** (repo-guards, `.github/scripts/image-mirror.test.mjs`): every reference to a copy is pinned and equals its
   list line; every `image:` of ci.yml / deploy-staging.yml and every FROM / `# syntax=` of the CI-built Dockerfiles
-  uses a copy.
-- **Token**: a service container gets `credentials:`; a `docker pull` goes through `.github/scripts/pull-images.sh`
-  (throwaway docker config, removed at the end, 5 attempts with waits 15/30/60/120 s); the deploy `build` job logs in
-  for the image builds and logs out before `npm ci`.
-- **New or bumped image**: change the list line first (the mirror workflow runs on that PR and makes the copy), then
-  the references, in the same PR. Check the source first: `docker buildx imagetools inspect <source>:<tag>`.
+  uses a copy; no workflow has `secrets.<name>`; a job with `packages: write` runs only on push / dispatch / schedule;
+  every `docker login` step sets its own `DOCKER_CONFIG`.
+- **Token**: always `${{ github.token }}` (the job token), never `secrets.*` (public-repo rule, AREA.md I3). A service
+  container gets `credentials:`; a `docker pull` goes through `.github/scripts/pull-images.sh` (throwaway docker
+  config, removed at the end, 5 attempts with waits 15/30/60/120 s); the deploy `build` job logs in to its own docker
+  config under `RUNNER_TEMP` (never `~/.docker/config.json`), passes it only to the two image-build steps and deletes
+  it right after them (`if: always()`, before `npm ci`).
+- **New or bumped image**: check the source first (`docker buildx imagetools inspect <source>:<tag>`). Either (a) one
+  PR with the list line only (its `verify` job checks the source digest), merge, the push to main makes the copy, then
+  a second PR changes the references; or (b) one PR with both, and a maintainer runs mirror-images by hand on that PR
+  branch (Actions → mirror-images → Run workflow → the branch) before its CI is re-run. Without (a) or (b) the PR's
+  jobs that pull the new copy fail.
+- **Never enable GHCR "delete untagged versions"** (package settings or a cleanup action) on `ci-mirror/*`. A bumped
+  or re-copied tag leaves the previous digest untagged while main (or an open PR) still pins it by digest; deleting
+  it breaks every job that pulls it (T-0116 s697-4). Remove an old version only after no tracked file pins its digest.
 - **Visibility**: new GHCR packages are private; the packages are linked to this repo, so only its workflows (same-repo
-  branches) can pull them. A fork PR cannot. Making the packages public (Owner decision) would allow anonymous
+  branches) can pull them. **Outside contributors (fork PRs) cannot**: their `rust` and `isolation` jobs (Postgres
+  service), the restore drill and the `iac` Alpine step fail at the image pull, and mirror-images `verify` is skipped.
+  Accepted trade-off while the repo has no outside contributors (T-0116 s697-5): a maintainer re-runs such a change
+  from a same-repo branch. Making the packages public (Owner decision) would allow anonymous
   pulls, fork PRs, local builds without `docker login ghcr.io`, and perf.yml without a token.
 
 Public sources (T-0224) — still used by the local files and as the copies' sources; no source needs a login:
