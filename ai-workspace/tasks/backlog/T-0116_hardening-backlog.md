@@ -2660,3 +2660,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     - a rejected-file read-back of `+`, `-` and `@` values, asserting a string cell with no `<f>`.
   - s749-8 (claude-backend): `externalLinks/` and `connections.xml` are not refused. That is harmless while the file is never
     stored or served again. → refuse them before the gate is reused for a stored or re-served file.
+- 2026-12-26 claude-security (PR #740 pre-hire follow-ups, review @ 3134bf31, APPROVED, comment 8091954099). None blocking:
+  - s740-1 (claude-devops / claude-backend, docs): `.env.example` says only "Optional ... default datropix-invite". → add that a
+    set value must not be blank or equal to `OIDC_CLIENT_ID`, or the api refuses to start (s720-7).
+  - s740-2 (claude-web / claude-qa, tests): `web/src/modules/payroll/runSummary.test.tsx:103` waits a fixed 50 ms
+    (`setTimeout(resolve, 50)`), so it is flaky on a slow runner. → wait on the condition (`waitFor` / `findBy*`) instead.
+  - s740-3 (claude-backend / claude-qa, tests): add a test in `prehire_api.rs` showing that a link token minted by HR for a
+    pre-hire paper gives 404 to the new hire's session, and that his token gives 404 to HR. Today only the `membership_id` filter
+    in `Files::open` stops this.
+  - s740-4 (claude-backend, defence in depth): `only_kind` guards only the two link routes. The other PREHIRE-allowed file routes
+    (`GET /v1/files`, `POST /v1/files`, `GET|DELETE /v1/files/{file_id}`, `PUT .../content`) rely on the owning module alone. →
+    apply the same owner-type check there, so that a future module that wrongly allows a membership without rights cannot open
+    its files to a new hire.
+  - s740-5 (claude-backend): `IdentityConfig::validate` should also refuse an invite client id equal to the provisioning or
+    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail.
+  - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
+    → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
+    low: the token lives 60 s and only works for the same membership.
