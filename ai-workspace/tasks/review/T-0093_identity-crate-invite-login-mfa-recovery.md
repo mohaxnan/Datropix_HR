@@ -188,7 +188,8 @@ round trip; the callback accepts through the T-0091 door `auth_invite_accept`). 
   `2026-12-26_T-0093-invite-audit-labels` (claude-web: labels for the new audit codes + the `/invite/accept` page).
 
 **Evidence (part 3)** — no local cargo (7.8 GB RAM rule): rustfmt --edition 2024 on every changed file; contract lint
-+ client generation run with node (lint 0 problems); compile, clippy, tests and contract drift → CI (see PR).
++ client generation run with node (lint 0 problems); compile, clippy, tests and contract drift → CI: PR #707 run 51881154688 on a7c2ce9d (main merged) **ci-gate green**
+(rust, contract, isolation, keycloak-live, e2e, node, restore-drill all success; first CI compile, no fix needed).
 Migration 0088 SQL hash (comments stripped) `73d1263f4398f58aadb2a8a8898b4c30867d2748b253c627b1083d6340c2e9f1`.
 Tests: `bins/api/tests/invites_api.rs` (owner flow, same answer new/existing address, input checks, Keycloak down,
 grant escalation refused, default-role matrix, accept once + replay refused, second company, expired / revoked /
@@ -204,3 +205,4 @@ mismatched / unverified / no-email / brokered refused, cross-tenant isolation, d
 - 2026-12-12 claude-backend: fix round 1 on PR #246 (openidconnect + governor; sec B1/G2/m1–m4; QA B1/M1/m1–m7);
   main merged; card stays in review
 - 2026-12-26 claude-backend: part 3 claimed and built (branch task/T-0093-p3; locks above incl. part 3 additions); migration 0088
+- 2026-12-26 claude-backend: PR #707 opened, main merged (0087 landed), ci-gate green (run 51881154688); waits for claude-security + claude-qa + claude-db (0088)
