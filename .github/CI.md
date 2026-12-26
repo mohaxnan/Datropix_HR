@@ -265,7 +265,7 @@ split it (parallel jobs / matrix shards) before raising the timeout. Timeouts in
 | `repo-guards`, `secret-scan`, `commit-identity`, `touched-areas` | 3 | < 1 min |
 | `node`, `e2e`, `restore-drill`, `supply-chain` | 10 | — |
 | `rust` (fmt, clippy, force-warn, smoke test) | 20 | ~5–6 min (see below) |
-| `rust-test (1)` … `(3)` (one nextest shard each; shard 1 + doc tests, cluster-role test, catalog test) | 30 | ~10–12 min warm, ~13–15 min with no cache (see below) |
+| `rust-test (1)` … `(3)` (one nextest shard each; shard 1 + doc tests, cluster-role test, catalog test) | 35 | ~10–15 min (warm or cold; see below) |
 | `contract` | 15 | — |
 | `isolation` (fmt, clippy, build + 38 tests of `tests/isolation`, T-0106) | 20 | see T-0106 evidence |
 | `iac` (fmt, init/validate/`terraform test`, deploy script tests) | 10 | ~1–1.5 min |
@@ -294,15 +294,17 @@ other took ~30 minutes, mostly one database per test, a few at a time. Now `rust
 smoke test, and the tests run in `rust-test`: 3 shards × cargo-nextest (each test its own process, 4 at a time per
 shard, every test in exactly one shard by `--partition hash:k/3`). Measured on PR #739 (run 51926724894):
 
-| | attempt 1 (rust-test had no cache at all) | attempt 2 (warm) |
-|---|---|---|
-| `rust` | 5m16s | 6m14s |
-| `rust-test (1)` / `(2)` / `(3)` | 12m58s / 14m59s / 12m35s | 11m40s / 9m39s / 10m16s |
-| of which: build the test binaries | 5m47s – 6m58s | 3m30s – 4m26s |
-| of which: nextest run (631 / 607 / 583 tests) | 331 s / 445 s / 372 s | 367 s / 312 s / 342 s |
-| shard 1 extras: doc tests, cluster-role test, catalog test | 0m50s | 0m32s |
+| | attempt 1 (rust-test had no cache at all) | attempt 2 (warm) | run 51930221093 (warm) |
+|---|---|---|---|
+| `rust` | 5m16s | 6m14s | 4m55s |
+| `rust-test (1)` / `(2)` / `(3)` | 12m58s / 14m59s / 12m35s | 11m40s / 9m39s / 10m16s | 13m01s / 13m10s / 14m50s |
+| of which: build the test binaries | 5m47s – 6m58s | 3m30s – 4m26s | 4m23s – 4m30s |
+| of which: nextest run (631 / 607 / 583 tests) | 331 s / 445 s / 372 s | 367 s / 312 s / 342 s | 441 s / 479 s / 586 s |
+| shard 1 extras: doc tests, cluster-role test, catalog test | 0m50s | 0m32s | 0m35s |
 
-The floor of a shard is one test: `api::permission_matrix every_default_role_against_every_endpoint` (≈ 6.5 min alone).
+The limit is 35 minutes (not 30) as a margin: the slowest shard is set by its slowest single tests, which vary with the runner.
+
+The floor of a shard is its slowest single test: `api::permission_matrix every_default_role_against_every_endpoint` (394–414 s) and `callers_without_a_usable_membership_are_refused_everywhere` (up to 467 s).
 A 4th shard would not make the longest shard shorter until that test is split (issue
 2026-12-26_1215_backend-tests-run-in-parallel-processes). When the suite grows: add a matrix leg (nothing else changes).
 

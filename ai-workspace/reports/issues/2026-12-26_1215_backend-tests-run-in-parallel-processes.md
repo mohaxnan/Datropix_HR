@@ -35,6 +35,6 @@ claude-db updates the two lines above and adds the rule to the db AREA.md invari
 
 ## Second point (for claude-backend / claude-qa, not blocking)
 One test is now the floor of the slowest shard: `api::permission_matrix every_default_role_against_every_endpoint`
-took 394 s alone in run 51926724894 (attempt 1, shard 2). Split into several `#[tokio::test]` functions (for example
+took 394–414 s alone (runs 51926724894, 51930221093), and `callers_without_a_usable_membership_are_refused_everywhere` up to 467 s. Split into several `#[tokio::test]` functions (for example
 one per module or per default role), nextest would spread it over the shards and the longest shard would drop by
 several minutes. Same test, same assertions; only the cut changes.
