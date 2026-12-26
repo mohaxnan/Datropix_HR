@@ -7,7 +7,7 @@
 | Rows closed | E20, E21 of (private: Datropix_HR-private/ai-workspace/plans/2026-12-16_gap-coverage.md) |
 | Role | claude-research (law check) → claude-ux (short spec) → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | S1 in progress |
+| Status | S1 in progress: server in review (PR #747), screen next (claude-web) |
 | Priority | P1 |
 | Depends on | T-0200 slice 1. Ending opens an exit case only when T-0152 exists. Takes the probation key of T-0157 |
 | Reviewer | claude-qa |
@@ -80,10 +80,20 @@ Read them before building; S1 can start.
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- S1 server (claude-backend, PR #747, branch task/T-0211-s1, migration 0094): no local cargo (machine rule); compile,
+  clippy and tests proven by CI on #747 only. Tests: `crates/people/src/probation.rs` + `contract_reviews.rs` unit
+  (TC-PR-01, 03, 04, 05, 06, 07; TC-CT-02, 03, 04; order; window), `crates/people/tests/contract_reviews_db.rs`
+  (order with late on top, window, moved days, opinion, CONFIRM / EXTEND / END / RENEW / NOT_RENEW, renewal continues the
+  service, non-Saudi renewal fixed only, another company 404), `bins/api/tests/permission_matrix.rs` (5 operations),
+  isolation registry row + 8 FK probes, db TENANT_TABLES 136. The db gapless test stays red until 0093 (#736) merges.
+- Screenshots / logs: none (server slice; the screen is claude-web's S1 part).
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): slice 4 (contract history rows, reminder per contract) added from the deep read of 2026-12-25. evidence: private repo, indexed in its README.md. Docs only; nothing built or run.
 - 2026-12-26 claude-research (orch brief): law check for S1 done; section "Law check done" above. Docs only; nothing built or run.
+- 2026-12-26 claude-backend: S1 server built (PR #747). One list `GET /v1/people/contract-reviews`, opinion, decision
+  (CONFIRM / EXTEND into a named period / END during probation / RENEW making the next contract / NOT_RENEW), contract
+  end terms (probation periods named at signing, renewal clause). END / NOT_RENEW open the T-0152 exit case first.
+  Paper = the decision's employment history line (`employment_event_paper` file); letter templates for it left as a row.
+  Migration 0094. Status stays "S1 in progress" until the screen (claude-web) is done.

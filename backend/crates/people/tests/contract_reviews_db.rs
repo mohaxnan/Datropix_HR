@@ -166,7 +166,7 @@ impl World {
         self.decide_as(self.hr, input).await
     }
 
-    async fn scalar_i64(&self, sql: &str, id: Uuid) -> i64 {
+    async fn scalar_i64(&self, sql: &'static str, id: Uuid) -> i64 {
         let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
         let value: i64 = sqlx::query_scalar(sql)
             .bind(self.tenant.tenant_id.as_uuid())
@@ -437,7 +437,6 @@ async fn extend_only_into_a_named_period() {
         list.items.is_empty(),
         "the second period ends in more than 30 days"
     );
-    let caller = caller(w.hr);
     let wide = contract_reviews::list(&ctx(&w.db, &caller), &w.calendar, Some(120))
         .await
         .unwrap();

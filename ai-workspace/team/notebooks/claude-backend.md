@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 server #747)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
@@ -15,6 +16,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0211 S1 server PR #747 (branch task/T-0211-s1, agent worktree, migration 0094 reserved by orch
+  (0093 = #736: gapless test red until it merges); claude-db sign-off needed; stripped hash in the AREA row). `people::probation`
+  (calendar days, day N = start + N - 1, pauses of R-PR-09 only, port `ProbationCalendar`, `leave::probation::LeaveProbationDays`
+  implements it: holiday codes EID_AL_FITR / EID_AL_ADHA / NATIONAL_DAY / FOUNDING_DAY + APPROVED `sick`). `people::contract_reviews`:
+  list of the latest contract of ACTIVE people (D1 90 / D2 30 days, probation late <= 90 days, contract late until decided),
+  opinion (HR records it), decision once (UNIQUE contract + subject + stage; stage = EXTEND count), RENEW = `contracts::insert_with`
+  + `Renewal` (renewal_no, first_term_start_date, clause kept), END / NOT_RENEW: route does `plan_end` -> `eos::exit_cases::create`
+  -> `decide(.., Some(case))` (two transactions; DRAFT case can stay if the second fails). Paper = history line
+  (`employment_event_paper`). End terms GET / PUT (`probation_periods`, `renewal_clause_months`). NEXT: CI green, claude-qa,
+  claude-db; S1 screen (claude-web); S2 company values + manager task. OPEN: other readers (employee list "in probation", alerts,
+  groups) still read `probation_end_date` = end of the first period; no dedicated decide right (uses people.employee.write);
+  T-0157 "default probation length" key not built (no port needed yet).
+  LESSONS: a CHECK with `x BETWEEN a AND b` inside an AND chain does not survive dump / restore byte-equal (the restore
+  drill fingerprints differ): write `x >= a AND x <= b`. `Check::finish` takes self: return early with
+  `AppError::validation(vec![field_error(..)])` instead.
 - 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
   #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
   review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
