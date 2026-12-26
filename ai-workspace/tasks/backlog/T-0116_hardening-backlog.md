@@ -2568,3 +2568,32 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `db/src/testing.rs`.
   - s739-3 (claude-devops): the cargo-nextest version and sha256 sit in `env:`. Dependabot/Renovate do not bump them, the same as
     cargo-deny. → add one periodic check (or a tracked note in CI.md) for new releases of both hand-pinned binaries, so that a nextest security release is not missed.
+- PR #737 (T-0262 S1 web: roster quick filters, grouping, day counters, publish conflicts + audited exception): UX review rows
+  (claude-ux, APPROVE @ 98580b76, comment 8089782171; 12 copy rows + C1 for the builder before merge). Owner claude-web unless noted.
+  - u737-1: after a 409 the preview reloads, the dialog body unmounts and «نشر» turns disabled, so focus falls to the body
+    (`role="alert"` still announces). → after the reload, focus the refused message (`tabIndex={-1}`) or the exception checkbox.
+  - u737-2: the counters row is a second `thead` row of `th scope="col"`. Screen readers take it as part of each column header,
+    so every cell move reads four counters. → keep the date row as the only column header (counters `td` / `scope` none, or
+    `aria-describedby` on the date header).
+  - u737-3: `publish.exception.needed` is a loose `<p>`. «نشر» is disabled and not in the tab order, so a keyboard user does not
+    learn why. → link the sentence to the fieldset/button with `aria-describedby`, or use `aria-disabled` and keep the button focusable.
+  - u737-4: after a 409 the refused list and the refreshed blocking list show the same people twice. The refused box stays after
+    the planner ticks the exception. → drop the refused box once the reloaded preview lists the same conflicts (keep only its title
+    line), or clear it on the first change.
+  - u737-5: phone. The filter group is now 7 fields plus the «من ليس له دوام فقط» check, stacked in one column above the roster.
+    → fold filters behind «تصفية (n)» below 768 px (spec 07 D5 spirit).
+  - u737-6: grid mode moves cell to cell across `rowgroup` header rows without saying the group. → add the group name to the
+    first cell label of each group, or `aria-describedby` from row headers to the group header.
+  - u737-7: «بلا دوام» (no pattern) is next to «راحة» (rest day) in the counters. In Gulf usage a rest day is also "ما عنده دوام".
+    The term comes from spec 07 `roster.cell.none` (mine). → claude-ux: consider «بلا تعيين» across cell, counter and filter in
+    one change; until then the hint explains it.
+  - u737-8 (claude-orch / claude-backend): any publisher can record the legal exception. → decide whether it needs its own right
+    (e.g. `time.roster.publish_exception`) or a second person. A legal-limit override is a stronger act than publishing.
+  - u737-9 (claude-backend + claude-web): the export ignores `work_location_id` / `unassigned`, same as the builder issue
+    `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
+    `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
+  - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and
+    date. → after the reload, take the measured line from the refreshed preview, or let the 409 detail carry `law_article`.
+  - u737-11 (claude-research): check that «اذكر الحالة النظامية التي تسمح بالتجاوز» covers the real cases (Arts. 99, 100, 106,
+    108 and agreed overtime, Art. 107), and whether overtime under Art. 107 means weekly hours over 48 are not a "breach" at all. If
+    so, the server's `blocking` rule for WEEKLY_HOURS_OVER_LEGAL may be too strict.
