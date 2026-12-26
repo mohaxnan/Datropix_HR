@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S2 server #709)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
+  #720 and 0091 = #723: gapless test red until both merge; stripped hash `7f0fadbaac5f5eb6...`; claude-db sign-off + claude-security
+  review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
+  `git diff M..B -- . ':!ai-workspace' | git apply --3way` (conflicts only in counts, AREA.md, openapi.yaml), then renumbered.
+  `alerts::email` = settings / preferences / address (E9, + 6to4) / render (S0 templates) / smtp (lettre steps, `MailTransport`) /
+  test_mail (job `alerts.email.test`, Retry::Never, 5/hour). `alerts.email.*` keys = hidden COMPANY group of tenancy
+  (`own_endpoint_values` now accepts ONLY OWN_ENDPOINT_KEYS; mail names via `company_display_names`). NOT carried over from the WIP:
+  its ADR-0010 note and "D1 DECIDED" card text (today's orch brief says D1 still gates S2). NEXT: CI green, reviews; S2 after D1.
+  LESSONS: check `git branch -a | grep <card>` before starting — an older session may have left a full unpushed WIP branch;
+  openapi-typescript's entry is `dist/index.mjs` (not index.js) when importing it by file URL.
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location

@@ -8,8 +8,11 @@
 | Blocks | the S1 demo acceptance only (HR saves the Mailpit server and presses "test") |
 
 ## What
-S1 publishes Mailpit's SMTP port on the host loopback (`infra/docker/demo/compose.yml`, `127.0.0.1:2525:1025`, inside
-the card's locks). Mailpit speaks plain SMTP on a loopback address. The api (saving the server: E9 address check) and
+The host api/worker must reach Mailpit's SMTP port, which the demo compose does not publish today. Publishing it
+(`infra/docker/demo/compose.yml`, mail service, `"127.0.0.1:2525:1025"` — 2525 is one of the four ports the app
+allows) breaks `infra/docker/demo/tests/static.test.mjs` ("every published port …", expects exactly 4), so S1 left
+both files untouched: please add the port and bump the test to 5 (mail SMTP). Mailpit speaks plain SMTP on a
+loopback address. The api (saving the server: E9 address check) and
 the worker (sending) refuse both unless `MAIL_ALLOW_PLAINTEXT=true`, which the binaries accept only with
 `APP_ENV=local` or `test` (they refuse to start with it anywhere else).
 

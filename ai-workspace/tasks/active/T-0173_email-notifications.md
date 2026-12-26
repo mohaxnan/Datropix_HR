@@ -131,7 +131,7 @@ nothing private away.
   - Door `alerts_member_email(p_membership_id uuid) RETURNS text`, SECURITY DEFINER, owner `app_definer`, EXECUTE to
     **app_worker only**: the lower-cased `users.email` of an ACTIVE membership of the CURRENT tenant
     (`app.tenant_id` setting) whose user is active; NULL otherwise. Same pattern and tests as the 0012 doors.
-  - Permission catalog rows: `alerts.email.manage` ("Set the company's email sending and read its log",
+  - Permission catalog rows: `alerts.email.manage` ("Configure the company's email sending and read its log",
     HR_ADMIN). The person's own choices use the existing `alerts.notification.read_own`.
 - **Company settings** (`tenancy::settings`, audited by tenancy like the other keys): `alerts.email.enabled` (bool,
   default false), `alerts.email.kinds` (list from E3, default all of them), `alerts.email.transport` (`COMPANY` |

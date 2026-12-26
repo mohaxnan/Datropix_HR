@@ -66,7 +66,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: EMAIL_MANAGE,
-        description: "Set the company's email sending and read its log",
+        description: "Configure the company's email sending and read its log",
         roles: &[DefaultRole::HrAdmin],
     },
 ];

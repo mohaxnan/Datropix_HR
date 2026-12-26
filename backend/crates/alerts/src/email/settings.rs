@@ -404,6 +404,17 @@ struct CheckedServer {
     reply_to: Option<String>,
 }
 
+/// Never prints the password.
+impl std::fmt::Debug for CheckedServer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CheckedServer")
+            .field("port", &self.port)
+            .field("security", &self.security)
+            .field("password", &self.password.as_ref().map(|_| "<redacted>"))
+            .finish_non_exhaustive()
+    }
+}
+
 fn field(field: impl Into<String>, code: &str) -> FieldError {
     FieldError {
         field: field.into(),

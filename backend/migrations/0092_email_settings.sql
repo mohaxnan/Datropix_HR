@@ -122,5 +122,5 @@ SELECT migration_assign_definer('alerts_member_email(uuid)', ARRAY['app_worker']
 -- (4) -------------------------------------------------------------------------------------------
 
 INSERT INTO permissions (code, module, description)
-VALUES ('alerts.email.manage', 'alerts', 'Set the company''s email sending and read its log')
+VALUES ('alerts.email.manage', 'alerts', 'Configure the company''s email sending and read its log')
 ON CONFLICT (code) DO NOTHING;
