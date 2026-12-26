@@ -1551,3 +1551,17 @@
   options are `port_recommended` / `port_other` with Arabic words; language names come from `common:language.*`.
 - Gap: me page cannot say company on/off, digest time, company language → issue 2026-12-26_T-0173-s5_my-email-preferences-gaps.
 - Not built: mail log (S2), `/open/notifications/:id` (E6).
+
+## 2026-12-26 — T-0254 S4 screen: holidays as ranges with scope (IN REVIEW, branch `task/T-0254-s4-web` from main 536e5af8)
+- `leave/holidaysModel.ts` (pure): `HolidayValues` / `EMPTY_HOLIDAY` / `holidayValuesOf` (old-server defaults), `validateHoliday`
+  (server `Clean::of`: end ≥ start, ≤ 60 days incl., names 1–100, description ≤ 500, CHOSEN needs a place, ≤ 200 per list),
+  `toHolidayInput(values, {confirm})` = the WHOLE holiday every time (PUT is a full replacement, q736-7; lists only with CHOSEN),
+  `holidayServerErrors` (`<list>[i]` NOT_FOUND → under the list, 409 `holiday_date` DUPLICATE), `holidaysByDay` (confirmed only;
+  everyone = COMPANY), `touches`, `proposedCount`.
+- `HolidaysPanel.tsx` (moved out of LeaveAdminPage): table (range, name + code + description + probation note, scope names, status
+  badge), add / edit / confirm / delete only with `leave.type.manage`; `HolidayEditResult.tsx` shows `HolidayEdit` lists.
+  `HolidayPlaces.tsx`: `useHolidayPlaces` (work locations, areas, org units), `useScopeText`, `HolidayScopeFields`.
+  `useHolidayDates.ts` separate so the team calendar chunk does not pull the admin panel.
+- Approvals `standIn.refusalOf`: 409 `request_id` INSUFFICIENT_BALANCE → `approvals:decide.insufficientBalance`.
+- Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
+  employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.
