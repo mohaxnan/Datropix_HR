@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S1 server #700)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S2 server #709)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0088, claude-db sign-off
+  pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
+  `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location
+  `area_id` / `time_zone` (`Option<Option<_>>` + `present`: left out = unchanged), `work_locations::time_zones`, list
+  column AREA + filter `area_id` ($27; list params now $28-$33). Attendance: `DayPlan.offset`, `day_window_at`,
+  `PeriodRule::bounds_at`, `compute::zone_offset` (jiff, offset at local noon), `report::LocationZones` in `compute_days`
+  + `punch_spans` only (punch fetch widened to -2/+3 days). NEXT: S2 screen (claude-web): areas page, location form
+  area + zone select, list column/filter. OPEN: now.rs board, short_absence, self_punch, corrections/reconcile
+  `local_date` still Saudi; attendance ignores `general.timezone` for the default (pre-existing).
+  LESSONS: openapi.yaml is hand-written and must match utoipa's structure (normalizer drops descriptions/examples, keeps
+  patterns/required/formats); lint can be run with node by importing `contracts/tools/src/lint.mjs` + `yaml` by file URL.
+  A new crate dependency needs a hand edit of `backend/Cargo.lock` (CI runs `--locked`).
 - 2026-12-26 IN REVIEW T-0254 S1 server PR #700 (branch task/T-0254-s1, agent worktree, migration 0087, claude-db sign-off
   pending; stripped hash `c22634a51ced6338...`): settings `leave.request_max_past_days` / `leave.request_max_future_days`
   (-1 = no limit default, 0-3650) via `tenancy::settings::leave_request_window`; leave type version columns
