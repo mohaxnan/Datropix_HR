@@ -32,3 +32,6 @@ export type EmployeeRuleReason = Schemas['EmployeeRuleReason'];
 
 export const EMPLOYEE_RULE_REASONS: readonly EmployeeRuleReason[] = ['SENIOR', 'FIELD', 'ARRANGEMENT', 'OTHER'];
 export const PATTERN_COLORS: readonly number[] = [1, 2, 3, 4, 5, 6, 7, 8];
+
+export type RosterImportResult = Schemas['RosterImportResult'];
+export type RosterImportRow = Schemas['RosterImportRow'];
