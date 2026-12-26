@@ -129,6 +129,12 @@ fn registry(
         alerts::email::collect::CollectHandler,
         JobOptions::default(),
     )?;
+    // The daily and weekly digest (T-0173 S3): one mail per DAILY / WEEKLY member and period, idempotent.
+    registry.register_job(
+        alerts::email::outbox::DIGEST_JOB,
+        alerts::email::digest::DigestHandler,
+        JobOptions::default(),
+    )?;
     // Uploaded files (T-0111): check a quarantined file, delete bytes that may go. Not set up =
     // no handler: the jobs wait in the queue until a worker has the settings.
     if let Some(scan) = files {
