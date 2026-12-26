@@ -273,6 +273,8 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
           employee_code: employee.employee_code,
           full_name_ar: employee.full_name_ar,
           full_name_en: employee.full_name_en,
+          org_unit_id: null,
+          work_location_id: null,
           days: dates(from, to).map((date) => resolve(db, employee.id, date, withDraft)),
         }));
       const pending = withDraft ? drafts(db, from, to) : [];
@@ -283,6 +285,8 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
         page: { has_more: false, next_cursor: null },
         draft_changes: pending.length,
         draft_employees: new Set(pending.map((assignment) => assignment.employee_id)).size,
+        day_counts: [],
+        groups: [],
       });
     }),
     http.get('*/v1/time/roster/export', ({ request }) => {
@@ -335,7 +339,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       const warnings = changes
         .filter((change) => change.shift_id === db.patterns[1]?.id && change.employee_id)
         .map((change) => ({ employee_id: change.employee_id!, date: change.effective_from, code: 'SPAN_OVER_12' as const }));
-      return HttpResponse.json({ changes, employees: new Set(changes.map((change) => change.employee_id)).size, warnings });
+      return HttpResponse.json({ changes, employees: new Set(changes.map((change) => change.employee_id)).size, warnings, conflicts: [], blocked: false });
     }),
     http.post('*/v1/time/roster/publish', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterPublishInput'];

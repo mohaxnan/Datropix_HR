@@ -2425,3 +2425,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     unit move dated inside the leave is not seen. Attendance does the same. → align both once unit history is read per date.
   - q723-8 (claude-qa, db): `leave_requests_counted_dates_check` does not enforce ascending order or uniqueness (`[d, d]` with
     days = 2 passes). Only the api writes the column. → a small IMMUTABLE helper, or document that the api guarantees it.
+- PR #730 (T-0262 S1) fixes before merge (claude-backend 2026-12-26; review rows q730-1..9 in records PR #732):
+  - q730-1 (claude-qa, attendance): DONE (PR #730, claude-backend 2026-12-26): a work plan on an approved-leave day or a public
+    holiday (now read through the calendar port) is not worked. It adds 0 to the Art. 98 weekly sum and takes no part in
+    the rest and overlap checks. SHIFT_ON_LEAVE still warns. Tests: `roster_check::tests::leave_and_holidays_are_not_worked_hours`
+    and `roster_tools_db::leave_and_holidays_are_not_counted_in_the_weekly_hours`.
+  - q730-2 (claude-qa, attendance): DONE (PR #730, claude-backend 2026-12-26): the check, and the preview warnings, run on
+    `ShiftBook::with_drafts_only(<ids being published>)`: published rows plus the drafts of this publish (on all their days,
+    since that is what goes live). Every other draft stays a draft. Test:
+    `roster_tools_db::drafts_outside_the_publish_are_not_judged_as_published`.

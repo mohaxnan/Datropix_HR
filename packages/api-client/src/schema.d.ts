@@ -6882,7 +6882,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** @description Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are listed. The resolved published schedule of each date, plus the draft change of each date when `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order). */
+        /** @description Needs `time.roster.read`; only employees inside the caller's reach (SELF / TEAM / scope) are listed. The resolved published schedule of each date, plus the draft change of each date when `include_drafts` is set (needs `time.roster.assign`). Paged by employee (code order; with `group_by` by group, then code). `day_counts` and `groups` cover every employee of the filter, not only the page (T-0262 S1). */
         get: operations["getRoster"];
         put?: never;
         post?: never;
@@ -6969,7 +6969,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -6986,7 +6986,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, and the labour-law warnings of the resulting schedule (never blocking). */
+        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. */
         post: operations["previewRosterPublish"];
         delete?: never;
         options?: never;
@@ -17312,6 +17312,8 @@ export interface components {
             version: number;
         };
         Roster: {
+            /** @description The counters of each date over every employee of the filter (all pages; published schedule). */
+            day_counts: components["schemas"]["RosterDayCount"][];
             /**
              * Format: int64
              * @description Draft changes in the range and filter (all pages; 0 without include_drafts).
@@ -17320,6 +17322,8 @@ export interface components {
             /** Format: int64 */
             draft_employees: number;
             from: components["schemas"]["CivilDate"];
+            /** @description The groups in row order when `group_by` is set (all pages); empty otherwise. */
+            groups: components["schemas"]["RosterGroup"][];
             items: components["schemas"]["RosterRow"][];
             page: components["schemas"]["PageInfo"];
             to: components["schemas"]["CivilDate"];
@@ -17390,6 +17394,60 @@ export interface components {
         RosterChangeResult: {
             items: components["schemas"]["RosterAssignment"][];
         };
+        /** @description One conflict of the schedule of one employee. */
+        RosterConflict: {
+            /** @description True - breaks the law and blocks publishing unless an approved exception is recorded. */
+            blocking: boolean;
+            code: components["schemas"]["RosterConflictCode"];
+            /** @description The day of the later shift; for weekly hours the first day of the week inside the range. */
+            date: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: int32
+             * @description The Saudi Labor Law article of a legal conflict; null for a warning.
+             */
+            law_article: number | null;
+            /**
+             * Format: int64
+             * @description The limit the minutes are measured against; null for an overlap or a leave day.
+             */
+            limit_minutes: number | null;
+            /**
+             * Format: int64
+             * @description The measured minutes - the week's hours, the rest, or the overlap; null for a leave day.
+             */
+            minutes: number | null;
+        };
+        /**
+         * @description WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with reduced hours) and blocks publishing; SHORT_DAILY_REST (under 12 h between two shifts, after Art. 101), OVERLAPPING_SHIFTS and SHIFT_ON_LEAVE (a work day on approved leave) warn.
+         * @enum {string}
+         */
+        RosterConflictCode: "OVERLAPPING_SHIFTS" | "SHORT_DAILY_REST" | "WEEKLY_HOURS_OVER_LEGAL" | "SHIFT_ON_LEAVE";
+        /** @description The counters of one date over every employee of the filter (all pages). Each employed person counts once a day, in the first bucket that fits - on leave, unassigned, off, planned. */
+        RosterDayCount: {
+            date: components["schemas"]["CivilDate"];
+            /**
+             * Format: int64
+             * @description A rest day or a public holiday.
+             */
+            off: number;
+            /**
+             * Format: int64
+             * @description Approved leave.
+             */
+            on_leave: number;
+            /**
+             * Format: int64
+             * @description A work day of a pattern.
+             */
+            planned: number;
+            /**
+             * Format: int64
+             * @description No pattern at all (no own, org unit or company default schedule).
+             */
+            unassigned: number;
+        };
         RosterDiscardResult: {
             /** Format: int64 */
             discarded: number;
@@ -17412,11 +17470,28 @@ export interface components {
             /** Format: int64 */
             row_count: number;
         };
+        /** @description One group of the roster, in the order of the rows. */
+        RosterGroup: {
+            /**
+             * Format: int64
+             * @description Employees of the group in the filter (all pages).
+             */
+            employees: number;
+            /**
+             * Format: uuid
+             * @description The org unit or work location; null = employees without one.
+             */
+            id: string | null;
+        };
         RosterPublishInput: {
+            /** @description Publish although legal conflicts are listed - the company holds an exception the system cannot see (Labor Law Arts. 99, 100, 106, 108). Needs `legal_exception_reason`; audited. */
+            accept_legal_conflicts?: boolean | null;
             employee_ids?: string[] | null;
             from: components["schemas"]["CivilDate"];
             /** Format: uuid */
             legal_entity_id?: string | null;
+            /** @description 1–300 characters, only with `accept_legal_conflicts`. No personal data. */
+            legal_exception_reason?: string | null;
             /** @description Default true (and only when the setting `time.notify_on_publish` is on). */
             notify?: boolean | null;
             /** Format: uuid */
@@ -17426,7 +17501,11 @@ export interface components {
             to: components["schemas"]["CivilDate"];
         };
         RosterPublishPreview: {
+            /** @description A legal conflict is listed - publish is refused unless an exception is recorded. */
+            blocked: boolean;
             changes: components["schemas"]["RosterAssignment"][];
+            /** @description The conflicts across days of the affected employees (T-0262) - legal ones block publishing. */
+            conflicts: components["schemas"]["RosterConflict"][];
             /**
              * Format: int64
              * @description Distinct employees affected (an org-unit change counts its unit's employees in reach).
@@ -17456,6 +17535,16 @@ export interface components {
             employee_id: string;
             full_name_ar: string;
             full_name_en: string;
+            /**
+             * Format: uuid
+             * @description The employee's own org unit (the `ORG_UNIT` group). Always sent.
+             */
+            org_unit_id: string | null;
+            /**
+             * Format: uuid
+             * @description The work location on the employee's record (the `WORK_LOCATION` group). Always sent.
+             */
+            work_location_id: string | null;
         };
         /** @description The draft changes that overlap `from..=to` (at most 62 days) of the employees in the filter and the caller's reach. */
         RosterScopeInput: {
@@ -38551,6 +38640,8 @@ export interface operations {
                 /** @description `page.next_cursor` of the previous page; omit for the first page. */
                 cursor?: string;
                 from: string;
+                /** @description Rows ordered by group, then employee code; the response lists the groups. */
+                group_by?: "ORG_UNIT" | "WORK_LOCATION";
                 include_drafts?: boolean;
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
@@ -38563,6 +38654,10 @@ export interface operations {
                 shift_id?: string;
                 /** @description Inclusive; at most 62 days after `from`. */
                 to: string;
+                /** @description Only employees with no schedule at all on at least one employed date of the range. */
+                unassigned?: boolean;
+                /** @description The work location on the employee's record. */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;

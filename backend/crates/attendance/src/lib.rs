@@ -41,6 +41,9 @@
 //! Card T-0249 S2 (+ hardening of #709): `zones`, the time zone of each person's work location; every local
 //! date of a person (the judged day, the live board, short absences, corrections, self check-in, sheet
 //! differences) is read through it.
+//!
+//! Card T-0262 S1: [`roster_view`], the planner's filters, grouping and day counters of the roster;
+//! [`roster_check`], the conflict check across days before publishing (legal conflicts block).
 
 pub mod book;
 pub mod compute;
@@ -59,6 +62,8 @@ pub mod punches;
 pub mod report;
 pub mod retention;
 pub mod roster;
+pub mod roster_check;
+pub mod roster_view;
 pub mod rules;
 pub mod self_punch;
 pub mod sheet;

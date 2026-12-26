@@ -1468,3 +1468,10 @@
   (`load_book`, `unit_chains`, `ShiftBook::resolve`); no new attendance reader was needed. A snapshot column with a
   CHECK tying it to `days` is safe only because nothing updates `days`. `x <= ALL(arr)` is NULL for a NULL element: add
   `array_position(arr, NULL) IS NULL`. Raw `time_shifts` inserts need an `^[A-Z][A-Z0-9_]*$` code.
+- 2026-12-26 T-0262 S1 (PR #730, no migration): a check "as if published" = `book.resolve(.., true)` + `book.plan`
+  + `LocationZones::day` per date. Judge whole weeks (`week_of` with the company `week_start`) and the day before the
+  range, but report only days in it. A grouped, paged list needs the group in the cursor: a fixed-length key
+  (32 hex, or 32 `z` for none) + `_` + code keeps the string order equal to the tuple order. A legal "block" that
+  overrides a spec "warnings only" decision gets an audited exception switch + reason, and an issue for the spec owner.
+  No law source = warning only, constant named in one place. `#[param(inline)]` on `Option<Enum>` in IntoParams =
+  `type: string, enum` in the YAML, with no component. Run `rustfmt --edition 2024 <file>` (no cargo) before pushing.

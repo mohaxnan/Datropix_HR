@@ -140,6 +140,8 @@ function roster(): Roster {
         employee_code: 'E-001',
         full_name_ar: 'نورة (تجريبي)',
         full_name_en: 'Noura (sample)',
+        org_unit_id: null,
+        work_location_id: null,
         days: DATES.map((date) =>
           date === DRAFT_DATE ? day(date, { draft: { assignment_id: 'cccccccc-0000-4000-8000-000000000001', kind: 'TEMPORARY', shift_id: SPLIT_ID, rest_day: false } }) : day(date),
         ),
@@ -149,12 +151,16 @@ function roster(): Roster {
         employee_code: 'E-002',
         full_name_ar: 'فهد (تجريبي)',
         full_name_en: 'Fahad (sample)',
+        org_unit_id: null,
+        work_location_id: null,
         days: DATES.map((date, index) => (index === 1 ? day(date, { leave: true }) : index === 5 ? day(date, { rest_day: true }) : day(date))),
       },
     ],
     page: { has_more: false, next_cursor: null },
     draft_changes: 1,
     draft_employees: 1,
+    day_counts: [],
+    groups: [],
   };
 }
 
@@ -386,7 +392,7 @@ describe('Roster (desktop grid)', () => {
   it('reviews the draft with warnings and their reason, then publishes without notifying', async () => {
     const { client, requests } = rosterApi({
       'POST /v1/time/roster/publish/preview': () =>
-        jsonResponse(200, { changes: [DRAFT_CHANGE], employees: 1, warnings: [{ employee_id: E1, date: DRAFT_DATE, code: 'SPAN_OVER_12' }] }),
+        jsonResponse(200, { changes: [DRAFT_CHANGE], employees: 1, warnings: [{ employee_id: E1, date: DRAFT_DATE, code: 'SPAN_OVER_12' }], conflicts: [], blocked: false }),
       'POST /v1/time/roster/publish': () => jsonResponse(200, { batch_id: 'dddddddd-0000-4000-8000-000000000001', published: 1, notified: 0 }),
     });
     const { user } = renderScreen(<RosterPage />, { client });

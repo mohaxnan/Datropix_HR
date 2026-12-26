@@ -30,7 +30,10 @@ use crate::patterns::{
     generated_code, insert, normalize,
 };
 use crate::punches::check_range;
+use crate::roster_check::{PlannedDay, RosterConflict, conflicts_of, needed_range};
+use crate::roster_view::{RosterDayCount, RosterGroup, RosterGroupBy, day_counts, group_key};
 use crate::sheet::{Affected, refuse_confirmed_days};
+use crate::zones::LocationZones;
 use crate::{
     ATTENDANCE_READ, Attendance, LeaveSpan, ROSTER_ASSIGN, ROSTER_CHANGE_PAST, ROSTER_PUBLISH,
     ROSTER_READ, SHIFT_MANAGE, employee_target, ensure_setup, field_error, invalid, query_failed,
@@ -43,6 +46,8 @@ pub const ROSTER_DISCARD: Action = Action::new("time.roster.discard");
 pub const ROSTER_PUBLISHED: Action = Action::new("time.roster.publish");
 pub const ROSTER_UNPUBLISH: Action = Action::new("time.roster.unpublish");
 pub const ROSTER_EXPORT: Action = Action::new("time.roster.export");
+/// The reason of an approved exception to a legal conflict (characters).
+pub const MAX_EXCEPTION_REASON: usize = 300;
 /// Employees in one change.
 pub const MAX_CHANGE_EMPLOYEES: usize = 500;
 /// Longest temporary change (days).
@@ -115,6 +120,12 @@ pub struct RosterRow {
     pub employee_code: String,
     pub full_name_ar: String,
     pub full_name_en: String,
+    /// The employee's own org unit (the `ORG_UNIT` group). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub org_unit_id: Option<Uuid>,
+    /// The work location on the employee's record (the `WORK_LOCATION` group). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub work_location_id: Option<Uuid>,
     pub days: Vec<ScheduleDay>,
 }
 
@@ -128,6 +139,10 @@ pub struct Roster {
     /// Draft changes in the range and filter (all pages; 0 without include_drafts).
     pub draft_changes: i64,
     pub draft_employees: i64,
+    /// The counters of each date over every employee of the filter (all pages; published schedule).
+    pub day_counts: Vec<RosterDayCount>,
+    /// The groups in row order when `group_by` is set (all pages); empty otherwise.
+    pub groups: Vec<RosterGroup>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -249,6 +264,11 @@ pub struct RosterPublishInput {
     pub employee_ids: Option<Vec<Uuid>>,
     /// Default true (and only when the setting `time.notify_on_publish` is on).
     pub notify: Option<bool>,
+    /// Publish although legal conflicts are listed: the company holds an exception the system cannot
+    /// see (Labor Law Arts. 99, 100, 106, 108). Needs `legal_exception_reason`; audited.
+    pub accept_legal_conflicts: Option<bool>,
+    /// 1–300 characters, only with `accept_legal_conflicts`. No personal data.
+    pub legal_exception_reason: Option<String>,
 }
 
 impl RosterPublishInput {
@@ -280,6 +300,10 @@ pub struct RosterPublishPreview {
     /// Distinct employees affected (an org-unit change counts its unit's employees in reach).
     pub employees: i64,
     pub warnings: Vec<RosterPublishWarning>,
+    /// The conflicts across days of the affected employees (T-0262): legal ones block publishing.
+    pub conflicts: Vec<RosterConflict>,
+    /// A legal conflict is listed: publish is refused unless an exception is recorded.
+    pub blocked: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -326,6 +350,12 @@ pub struct RosterFilter {
     pub shift_id: Option<Uuid>,
     pub q: Option<String>,
     pub employee_ids: Option<Vec<Uuid>>,
+    /// The work location on the employee's record.
+    pub work_location_id: Option<Uuid>,
+    /// Only employees with no schedule at all on at least one employed date of the range.
+    pub unassigned: bool,
+    /// Rows ordered by group, then employee code (the roster only).
+    pub group_by: Option<RosterGroupBy>,
 }
 
 // --- helpers ------------------------------------------------------------------------------------
@@ -432,6 +462,32 @@ struct Selected {
     facts: EmployeeFacts,
     reference: EmployeeRef,
     units: Vec<Uuid>,
+    work_location: Option<Uuid>,
+}
+
+impl Selected {
+    fn employed(&self, date: NaiveDate) -> bool {
+        self.facts.hire_date <= date && self.facts.end_date.is_none_or(|end| date <= end)
+    }
+
+    fn group(&self, by: RosterGroupBy) -> Option<Uuid> {
+        match by {
+            RosterGroupBy::OrgUnit => self.facts.org_unit_id,
+            RosterGroupBy::WorkLocation => self.work_location,
+        }
+    }
+
+    /// The row order and the page cursor: the employee code, after the group key when grouped.
+    fn sort_key(&self, by: Option<RosterGroupBy>) -> String {
+        match by {
+            None => self.reference.employee_code.clone(),
+            Some(by) => format!(
+                "{}_{}",
+                group_key(self.group(by)),
+                self.reference.employee_code
+            ),
+        }
+    }
 }
 
 async fn select_employees(
@@ -495,6 +551,25 @@ async fn select_employees(
             }
         }
         let chain = units.get(&facts.id).unwrap_or(&no_units).clone();
+        let work_location = people::fences::employee_work_location(tx, facts.id).await?;
+        if filter
+            .work_location_id
+            .is_some_and(|place| work_location != Some(place))
+        {
+            continue;
+        }
+        if filter.unassigned {
+            let employed = |date: NaiveDate| {
+                facts.hire_date <= date && facts.end_date.is_none_or(|end| date <= end)
+            };
+            let without = dates(from, to).any(|date| {
+                employed(date)
+                    && book.resolve(facts.id, &chain, date, false).source == ScheduleSource::None
+            });
+            if !without {
+                continue;
+            }
+        }
         if let Some(shift) = filter.shift_id {
             let mut date = from;
             let mut uses = false;
@@ -510,9 +585,10 @@ async fn select_employees(
             facts,
             reference,
             units: chain,
+            work_location,
         });
     }
-    out.sort_by(|a, b| a.reference.employee_code.cmp(&b.reference.employee_code));
+    out.sort_by_cached_key(|s| s.sort_key(filter.group_by));
     Ok(out)
 }
 
@@ -636,19 +712,17 @@ pub async fn get(
         }
         None => (0, 0),
     };
+    let by = filter.group_by;
     let after = page.cursor.clone();
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let remaining: Vec<&Selected> = selected
         .iter()
-        .filter(|s| {
-            after
-                .as_deref()
-                .is_none_or(|c| s.reference.employee_code.as_str() > c)
-        })
+        .filter(|s| after.as_deref().is_none_or(|c| s.sort_key(by).as_str() > c))
         .collect();
     let more = remaining.len() > limit;
     let chosen: Vec<&Selected> = remaining.into_iter().take(limit).collect();
-    let ids: Vec<Uuid> = chosen.iter().map(|s| s.facts.id).collect();
+    // Leave of every employee of the filter: the counters cover all pages.
+    let ids: Vec<Uuid> = selected.iter().map(|s| s.facts.id).collect();
     let holidays = module.calendar.holidays(&mut tx, from, to).await?;
     let mut leaves = module
         .calendar
@@ -656,6 +730,29 @@ pub async fn get(
         .await?;
     crate::mask_spans(module.calendar.as_ref(), &mut tx, caller, &mut leaves).await?;
     tx.commit().await?;
+    let counted: Vec<ScheduleDay> = selected
+        .iter()
+        .flat_map(|s| {
+            dates(from, to)
+                .filter(|date| s.employed(*date))
+                .map(|date| {
+                    schedule_day(&book, s.facts.id, &s.units, date, &holidays, &leaves, false)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let counts = day_counts(from, to, &counted);
+    let groups = by.map_or_else(Vec::new, |by| {
+        let mut groups: Vec<RosterGroup> = Vec::new();
+        for s in &selected {
+            let id = s.group(by);
+            match groups.last_mut() {
+                Some(last) if last.id == id => last.employees += 1,
+                _ => groups.push(RosterGroup { id, employees: 1 }),
+            }
+        }
+        groups
+    });
     let items: Vec<RosterRow> = chosen
         .iter()
         .map(|s| RosterRow {
@@ -663,6 +760,8 @@ pub async fn get(
             employee_code: s.reference.employee_code.clone(),
             full_name_ar: s.reference.full_name_ar.clone(),
             full_name_en: s.reference.full_name_en.clone(),
+            org_unit_id: s.facts.org_unit_id,
+            work_location_id: s.work_location,
             days: dates(from, to)
                 .map(|date| {
                     schedule_day(
@@ -678,9 +777,9 @@ pub async fn get(
                 .collect(),
         })
         .collect();
-    let page = match (more, items.last()) {
+    let page = match (more, chosen.last()) {
         (true, Some(last)) => {
-            PageInfo::more(last.employee_code.clone()).map_err(|_| AppError::internal())?
+            PageInfo::more(last.sort_key(by)).map_err(|_| AppError::internal())?
         }
         _ => PageInfo::last(),
     };
@@ -691,6 +790,8 @@ pub async fn get(
         page,
         draft_changes,
         draft_employees,
+        day_counts: counts,
+        groups,
     })
 }
 
@@ -1365,6 +1466,7 @@ async fn scoped_drafts(
         shift_id: None,
         q: None,
         employee_ids: scope.employee_ids.clone(),
+        ..RosterFilter::default()
     };
     let selected = select_employees(tx, caller, grants, book, from, to, &filter).await?;
     let mut rows = Vec::new();
@@ -1509,6 +1611,98 @@ fn publish_warnings(
     out
 }
 
+/// The conflicts across days (T-0262) of `employees` as if the drafts of `book` were published (the
+/// caller keeps only the drafts being published, q730-2): each person's plans in his own zone,
+/// approved leave and public holidays read through the calendar port (only whether a day is one).
+async fn check_conflicts(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    book: &ShiftBook,
+    employees: &[Selected],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<Vec<RosterConflict>, AppError> {
+    if employees.is_empty() {
+        return Ok(Vec::new());
+    }
+    let week_start = tenancy::current_settings(tx).await?.week_start;
+    let (first, last) = needed_range(from, to, week_start);
+    let facts: Vec<EmployeeFacts> = employees.iter().map(|s| s.facts.clone()).collect();
+    let zones = LocationZones::read(tx, &facts).await?;
+    let ids: Vec<Uuid> = facts.iter().map(|f| f.id).collect();
+    let leaves = module
+        .calendar
+        .approved_leave(tx, &ids, first, last)
+        .await?;
+    let holidays = module.calendar.holidays(tx, first, last).await?;
+    let mut out = Vec::new();
+    for s in employees {
+        let days: Vec<PlannedDay> = dates(first, last)
+            .map(|date| {
+                let employee = s.facts.id;
+                let ramadan = book.ramadan(employee, date);
+                let plan = s
+                    .employed(date)
+                    .then(|| {
+                        let resolved = book.resolve(employee, &s.units, date, true);
+                        book.plan(&resolved, date, ramadan)
+                    })
+                    .flatten();
+                PlannedDay {
+                    date,
+                    plan: zones.day(employee, plan, date).0,
+                    ramadan,
+                    holiday: holidays.contains(&date),
+                    on_leave: leaves
+                        .iter()
+                        .any(|l| l.employee_id == employee && l.start <= date && date <= l.end),
+                }
+            })
+            .collect();
+        out.extend(conflicts_of(s.facts.id, &days, from, to, week_start));
+    }
+    Ok(out)
+}
+
+/// The reason of an approved exception: `None` without `accept_legal_conflicts`.
+fn legal_exception(input: &RosterPublishInput) -> Result<Option<String>, AppError> {
+    let reason = trimmed(input.legal_exception_reason.as_deref());
+    match (input.accept_legal_conflicts == Some(true), reason) {
+        (false, None) => Ok(None),
+        (false, Some(_)) => Err(invalid("legal_exception_reason", "ONLY_WITH_ACCEPT")),
+        (true, None) => Err(invalid("legal_exception_reason", "REQUIRED")),
+        (true, Some(reason)) if reason.chars().count() > MAX_EXCEPTION_REASON => {
+            Err(invalid("legal_exception_reason", "TOO_LONG"))
+        }
+        (true, Some(reason)) => Ok(Some(reason)),
+    }
+}
+
+/// 409 naming the articles and, per conflict, `{employee_id}`: `{CODE}_{yyyymmdd}`.
+fn legal_conflict_error(legal: &[&RosterConflict]) -> AppError {
+    let articles: BTreeSet<i32> = legal.iter().filter_map(|c| c.law_article).collect();
+    let named = articles
+        .iter()
+        .map(|a| format!("Art. {a}"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    AppError {
+        code: ErrorCode::Conflict,
+        message: format!(
+            "The roster breaks the Saudi Labor Law ({named}); see the publish preview, or record an approved exception."
+        ),
+        details: legal
+            .iter()
+            .map(|c| {
+                field_error(
+                    c.employee_id.to_string(),
+                    &format!("{}_{}", c.code.as_str(), c.date.as_naive().format("%Y%m%d")),
+                )
+            })
+            .collect(),
+    }
+}
+
 /// Needs `time.roster.publish`. The drafts a publish of the scope would make effective + warnings.
 pub async fn preview(
     module: &Attendance,
@@ -1525,11 +1719,15 @@ pub async fn preview(
     let (from, to, drafts) = scoped_drafts(&mut tx, caller, &grants, &book, scope).await?;
     let ids: Vec<Uuid> = drafts.rows.iter().map(|r| r.id).collect();
     let changes = wire_rows(&mut tx, &ids).await?;
+    let judged = book.with_drafts_only(&ids.iter().copied().collect());
+    let conflicts = check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?;
     tx.commit().await?;
     Ok(RosterPublishPreview {
         changes,
         employees: i64::try_from(drafts.employees.len()).unwrap_or(0),
-        warnings: publish_warnings(&book, &drafts.employees, from, to),
+        warnings: publish_warnings(&judged, &drafts.employees, from, to),
+        blocked: conflicts.iter().any(|c| c.blocking),
+        conflicts,
     })
 }
 
@@ -1540,6 +1738,7 @@ pub async fn publish(
     meta: &RequestMeta,
     input: &RosterPublishInput,
 ) -> Result<RosterPublishResult, AppError> {
+    let exception = legal_exception(input)?;
     let mut tx = module
         .database
         .begin_tenant(&caller.principal.tenant)
@@ -1570,6 +1769,22 @@ pub async fn publish(
         };
         refuse_confirmed_days(&mut tx, affected, first, last).await?;
     }
+    let conflicts = if ids.is_empty() {
+        Vec::new()
+    } else {
+        let judged = book.with_drafts_only(&ids.iter().copied().collect());
+        check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?
+    };
+    let legal: Vec<&RosterConflict> = conflicts.iter().filter(|c| c.blocking).collect();
+    if !legal.is_empty() && exception.is_none() {
+        return Err(legal_conflict_error(&legal));
+    }
+    let legal_audit: Vec<serde_json::Value> = legal
+        .iter()
+        .map(|c| json!({"employee_id": c.employee_id, "date": c.date, "code": c.code, "law_article": c.law_article}))
+        .collect();
+    // The reason is kept only when it covered a legal conflict.
+    let exception_reason = if legal.is_empty() { None } else { exception };
     let batch = Uuid::now_v7();
     let now = module.now();
     let published = if ids.is_empty() {
@@ -1631,7 +1846,8 @@ pub async fn publish(
             after: Some(json!({
                 "from": from, "to": to, "published": published, "employees": drafts.employees.len(),
                 "assignment_ids": ids, "drafted_by": drafted_by, "published_by": caller.principal.membership_id,
-                "notified": notified,
+                "notified": notified, "legal_conflicts": legal_audit,
+                "legal_exception_reason": exception_reason,
             })),
         },
     )

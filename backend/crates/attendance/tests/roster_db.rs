@@ -947,6 +947,8 @@ async fn a_draft_changes_nothing_until_published_and_publish_is_audited() {
             shift_id: None,
             employee_ids: None,
             notify: None,
+            accept_legal_conflicts: None,
+            legal_exception_reason: None,
         },
     )
     .await
