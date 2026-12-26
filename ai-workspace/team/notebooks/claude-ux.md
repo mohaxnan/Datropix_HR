@@ -311,3 +311,13 @@
   12 -> T-0116 u731-1..12 (no "how to come back" for a first-time user, summary without count/links, focus lost after notice
   accept / panel action / paper move, list-dialog «حفظ» only keeps the entry, cannot open own paper, gendered copy again).
   Lesson: a privacy notice must name who collects. If the text cannot carry the name yet, point to where the name is on screen.
+- 2026-12-26 one-round review of PR #737 (T-0262 S1 web, roster filters / grouping / day counters / publish conflicts + audited
+  exception, claude-web) @ 98580b76 -> **APPROVE (UX)**, comment 8089782171; records branch `records/ux-pr737`.
+  - 12 copy rows + C1 (discard confirm scope note, scope note tone warning).
+  - Main change: «مخالفة» -> «تجاوز للحد النظامي», tick = «أؤكد أن…», «تنبيه» -> «تحذير».
+  - Counters are published-only, and the note now says so.
+  - Spec 07 v1.1: D7 revised (pattern limits warn; legal conflict at publish blocks unless an audited exception).
+  - 11 -> T-0116 u737-1..11: focus after 409, counters row read as a column header, needed-text not described-by, refused + blocking
+    shown twice, phone filter stack, own right for the exception?, Art. 107 check.
+  - Lesson: when an "override" exists because the law has exceptions, the copy must not call the case a breach. Otherwise the
+    override reads as "break the law knowingly".
