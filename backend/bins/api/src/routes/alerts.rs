@@ -1,14 +1,19 @@
-//! `/v1/me/notifications/*` and `/v1/alerts/settings` (T-0130). Thin HTTP layer: every rule lives
-//! in the `alerts` crate. Notifications are the caller's own (`alerts.notification.read_own`, own rows only); the
-//! settings need `platform.settings.read` / `platform.settings.update`. Every endpoint needs an
-//! authenticated caller.
+//! `/v1/me/notifications/*`, `/v1/alerts/settings` (T-0130) and the notice e-mails (T-0173 S1):
+//! `/v1/alerts/email/settings`, `/v1/alerts/email/test` (`alerts.email.manage`) and
+//! `/v1/me/email-preferences` (own choices, `alerts.notification.read_own`). Thin HTTP layer: every rule
+//! lives in the `alerts` crate. Every endpoint needs an authenticated caller.
 
 use std::sync::Arc;
 
 use access::Caller;
 use alerts::Alerts;
+use alerts::email::MailPolicy;
+use alerts::email::preferences::{MyEmailPreferences, MyEmailPreferencesUpdate};
+use alerts::email::settings::{EmailSettings, EmailSettingsUpdate};
+use alerts::email::test_mail::EmailTestQueued;
 use alerts::inbox::{NotificationFilter, NotificationPage, NotificationUnreadCount};
 use alerts::settings::AlertSettings;
+use axum::Extension;
 use axum::extract::State;
 use axum::http::StatusCode;
 use kernel::{PageRequest, SystemClock};
@@ -194,4 +199,125 @@ async fn register_daily_scan(
         .register_schedule(&principal.tenant)
         .await?;
     Ok(())
+}
+
+// --- notice e-mails (T-0173 S1) ------------------------------------------------------------------
+
+/// The E9 policy set by `main` (`MAIL_ALLOW_PLAINTEXT`); strict when the layer is missing (tests).
+fn mail_policy(policy: Option<Extension<MailPolicy>>) -> MailPolicy {
+    policy.map(|Extension(policy)| policy).unwrap_or_default()
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/alerts/email/settings",
+    tag = "alerts",
+    operation_id = "getEmailSettings",
+    responses(
+        (status = 200, description = "The company's e-mail settings. The SMTP password is never returned (`smtp.password_set` only).", body = EmailSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_email_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<EmailSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::settings::get(&state.database, &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/alerts/email/settings",
+    tag = "alerts",
+    operation_id = "updateEmailSettings",
+    request_body = EmailSettingsUpdate,
+    responses(
+        (status = 200, description = "The e-mail settings after the change. 400 field errors: `smtp.host` FORBIDDEN_ADDRESS / UNRESOLVABLE / INVALID / REQUIRED, `smtp.port` NOT_ALLOWED, `smtp.from_address` / `smtp.reply_to` INVALID, `smtp.password` INVALID / REQUIRED (no new password while host, port, security or username changes), `smtp.username` REQUIRED / INVALID, `kinds[i].kind` UNKNOWN_KIND / DUPLICATE, `transport` NOT_AVAILABLE, `digest_hour` / `weekly_day` OUT_OF_RANGE, `smtp` REQUIRED (sending on without a server).", body = EmailSettings),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_email_settings(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    policy: Option<Extension<MailPolicy>>,
+    ApiJson(input): ApiJson<EmailSettingsUpdate>,
+) -> Result<ApiJson<EmailSettings>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::settings::update(
+            &state.database,
+            state.keyring.as_deref(),
+            mail_policy(policy),
+            &caller,
+            &meta,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/alerts/email/test",
+    tag = "alerts",
+    operation_id = "sendEmailTest",
+    responses(
+        (status = 202, description = "A test mail to your own sign-in address is queued; the worker sends it with the SAVED settings and writes the result into `smtp.transport_state`. 409 `smtp` NOT_CONFIGURED without a saved server; 429 after 5 tests in an hour.", body = EmailTestQueued),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn send_email_test(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+) -> Result<(StatusCode, ApiJson<EmailTestQueued>), ApiError> {
+    let caller = caller(&state, principal);
+    let queued = alerts::email::test_mail::request(&state.database, &caller, &meta).await?;
+    Ok((StatusCode::ACCEPTED, ApiJson(queued)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/me/email-preferences",
+    tag = "alerts",
+    operation_id = "getMyEmailPreferences",
+    responses(
+        (status = 200, description = "Your own e-mail choices and the kinds the company sends by e-mail.", body = MyEmailPreferences),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_my_email_preferences(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<MyEmailPreferences>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::preferences::get(&state.database, &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/me/email-preferences",
+    tag = "alerts",
+    operation_id = "updateMyEmailPreferences",
+    request_body = MyEmailPreferencesUpdate,
+    responses(
+        (status = 200, description = "Your e-mail choices after the change. 400 `muted_kinds[i]` MANDATORY_KIND / UNKNOWN_KIND / DUPLICATE. The in-app notices are never affected.", body = MyEmailPreferences),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_my_email_preferences(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiJson(input): ApiJson<MyEmailPreferencesUpdate>,
+) -> Result<ApiJson<MyEmailPreferences>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::preferences::update(&state.database, &caller, &input).await?,
+    ))
 }

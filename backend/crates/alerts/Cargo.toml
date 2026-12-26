@@ -1,6 +1,6 @@
 [package]
 name = "alerts"
-description = "Layer 2 shared service, module `alerts`: in-app notifications per user (kind + entity reference + minimal params, no text), the recipient rules of proactive alerts and the company's alert settings."
+description = "Layer 2 shared service, module `alerts`: in-app notifications per user (kind + entity reference + minimal params, no text), the recipient rules of proactive alerts, the company's alert settings and notice e-mails (settings, choices, SMTP sending)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -16,19 +16,26 @@ access = { workspace = true }
 audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
+jobs = { workspace = true }
 kernel = { workspace = true }
+lettre = { workspace = true }
+minijinja = { workspace = true }
+secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
 tenancy = { workspace = true }
+tokio = { workspace = true }
 tracing = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
 uuid = { workspace = true }
+zeroize = "1.9.2"
 
 [dev-dependencies]
 access = { workspace = true, features = ["test-util"] }
 db = { workspace = true, features = ["test-util"] }
 kernel = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true }
 
 [lints]

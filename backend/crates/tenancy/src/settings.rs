@@ -54,7 +54,8 @@ pub enum SettingGroup {
     Setup,
     /// The company loan policy (card T-0154, spec 13 §9).
     Loans,
-    /// Company profile values: changed through the company-profile endpoint, not listed here.
+    /// Values with their own endpoint and permission, not listed here: the company profile
+    /// (company-profile endpoint) and the notice e-mail keys (`alerts.email.*`, T-0173).
     #[serde(skip)]
     Company,
 }
@@ -273,6 +274,33 @@ pub const PRIVACY_CONTACT_MAX: usize = 200;
 pub const SETUP_CHECKLIST_HIDDEN: &str = "setup.checklist_hidden";
 pub const COMPANY_DISPLAY_NAME_AR: &str = "company.display_name_ar";
 pub const COMPANY_DISPLAY_NAME_EN: &str = "company.display_name_en";
+// Notice e-mails (card T-0173 S1). Group COMPANY: changed only through `PUT /v1/alerts/email/settings`
+// (permission `alerts.email.manage`, alerts crate) with [`write_own_endpoint_keys`], never listed.
+/// E-mails are sent at all (default off).
+pub const EMAIL_ENABLED: &str = "alerts.email.enabled";
+/// The notification kinds that also go by e-mail (default: every kind of [`EMAIL_KINDS`]).
+pub const EMAIL_KIND_LIST: &str = "alerts.email.kinds";
+/// Which server sends: `COMPANY` (its own SMTP account) or `PLATFORM` (refused while the environment
+/// has no platform sender, orch Q1 2026-12-21: none is planned).
+pub const EMAIL_TRANSPORT: &str = "alerts.email.transport";
+/// Hour of the daily / weekly digest, Asia/Riyadh (default 7).
+pub const EMAIL_DIGEST_HOUR: &str = "alerts.email.digest_hour";
+pub const EMAIL_DIGEST_HOUR_RANGE: (i64, i64) = (0, 23);
+/// Day of the weekly digest, 0 = Sunday … 6 = Saturday (default 0).
+pub const EMAIL_WEEKLY_DAY: &str = "alerts.email.weekly_day";
+pub const EMAIL_WEEKLY_DAY_RANGE: (i64, i64) = (0, 6);
+/// The notification kinds that may go by e-mail (card T-0173 E3); any other stays in-app only.
+pub const EMAIL_KINDS: [&str; 9] = [
+    "APPROVAL_WAITING",
+    "APPROVAL_REMINDER",
+    "REQUEST_APPROVED",
+    "REQUEST_REJECTED",
+    "LETTER_READY",
+    "PAYSLIP_AVAILABLE",
+    "TASK_DUE_TODAY",
+    "TASK_OVERDUE",
+    "DOCUMENT_EXPIRING",
+];
 // The loan policy (card T-0154, spec 13 §9). Every default keeps the behaviour before T-0154; a
 // change applies to new requests only.
 /// Smallest loan, halalas (default 1 SAR).
@@ -347,7 +375,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 70] = [
+pub const SETTINGS: [SettingDef; 75] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -970,7 +998,64 @@ pub const SETTINGS: [SettingDef; 70] = [
         default: || Value::Null,
         check: check_display_name,
     },
+    SettingDef {
+        key: EMAIL_ENABLED,
+        group: SettingGroup::Company,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
+    },
+    SettingDef {
+        key: EMAIL_KIND_LIST,
+        group: SettingGroup::Company,
+        value_type: ValueType::StringList,
+        default: || json!(EMAIL_KINDS),
+        check: check_email_kinds,
+    },
+    SettingDef {
+        key: EMAIL_TRANSPORT,
+        group: SettingGroup::Company,
+        value_type: ValueType::String,
+        default: || json!("COMPANY"),
+        check: |v| one_of(v, &["COMPANY", "PLATFORM"]),
+    },
+    SettingDef {
+        key: EMAIL_DIGEST_HOUR,
+        group: SettingGroup::Company,
+        value_type: ValueType::Integer,
+        default: || json!(7),
+        check: |v| {
+            let (min, max) = EMAIL_DIGEST_HOUR_RANGE;
+            int_in(v, min, max)
+        },
+    },
+    SettingDef {
+        key: EMAIL_WEEKLY_DAY,
+        group: SettingGroup::Company,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: |v| {
+            let (min, max) = EMAIL_WEEKLY_DAY_RANGE;
+            int_in(v, min, max)
+        },
+    },
 ];
+
+/// A list of distinct [`EMAIL_KINDS`] codes (empty allowed).
+fn check_email_kinds(value: &Value) -> Result<(), &'static str> {
+    let items = value.as_array().ok_or("INVALID_VALUE")?;
+    let mut seen = HashSet::new();
+    for item in items {
+        let code = item.as_str().ok_or("INVALID_VALUE")?;
+        if !EMAIL_KINDS.contains(&code) {
+            return Err("INVALID_VALUE");
+        }
+        if !seen.insert(code) {
+            return Err("DUPLICATE");
+        }
+    }
+    Ok(())
+}
 
 pub fn definition(key: &str) -> Option<&'static SettingDef> {
     SETTINGS.iter().find(|def| def.key == key)
@@ -1920,6 +2005,79 @@ pub async fn update_settings(
     Ok(views(&stored))
 }
 
+/// The keys another module changes through its own endpoint and permission (card T-0173 S1). They
+/// are in group COMPANY, so the settings API neither lists nor changes them.
+pub const OWN_ENDPOINT_KEYS: [&str; 5] = [
+    EMAIL_ENABLED,
+    EMAIL_KIND_LIST,
+    EMAIL_TRANSPORT,
+    EMAIL_DIGEST_HOUR,
+    EMAIL_WEEKLY_DAY,
+];
+
+/// The values of `keys` (stored, or the default) in the transaction's tenant, in the same order.
+/// Only [`OWN_ENDPOINT_KEYS`]; the owning module checks its own permission first.
+pub async fn own_endpoint_values(tx: &mut TenantTx, keys: &[&str]) -> Result<Vec<Value>, AppError> {
+    if !keys.iter().all(|key| OWN_ENDPOINT_KEYS.contains(key)) {
+        tracing::error!("read of a key that has no own endpoint");
+        return Err(AppError::internal());
+    }
+    let stored = load_stored(tx).await?;
+    Ok(keys.iter().map(|key| effective(&stored, key)).collect())
+}
+
+/// Writes [`OWN_ENDPOINT_KEYS`] for the module that owns them, AFTER it checked its own
+/// permission, in its transaction. Each value is checked by its definition (400 with the key as the
+/// field); a value equal to the default restores the default. One `tenancy.setting.update` audit
+/// event per changed key, like every other setting.
+pub async fn write_own_endpoint_keys(
+    tx: &mut TenantTx,
+    actor: &Actor,
+    meta: &RequestMeta,
+    changes: &[(&str, Value)],
+) -> Result<(), AppError> {
+    let mut problems = Vec::new();
+    for (key, value) in changes {
+        match definition(key).filter(|_| OWN_ENDPOINT_KEYS.contains(key)) {
+            None => {
+                tracing::error!("write of a key that has no own endpoint");
+                return Err(AppError::internal());
+            }
+            Some(def) => {
+                if let Err(code) = def.check(value) {
+                    problems.push(field_error(*key, code));
+                }
+            }
+        }
+    }
+    if !problems.is_empty() {
+        return Err(AppError::validation(problems));
+    }
+    let before = load_stored_for_update(tx).await?;
+    for (key, value) in changes {
+        let new = Some(value.clone())
+            .filter(|value| Some(value) != definition(key).map(SettingDef::default_value).as_ref());
+        if before.get(*key) == new.as_ref() {
+            continue;
+        }
+        write_value(tx, key, new.as_ref()).await?;
+        audit::record(
+            tx,
+            actor,
+            meta,
+            AuditEvent {
+                action: SETTING_UPDATE,
+                entity_type: "tenant_setting",
+                entity_id: None,
+                before: Some(single(key, effective(&before, key))),
+                after: Some(single(key, value.clone())),
+            },
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 /// The audit action of a change to `key`: a security alert for security settings.
 pub fn audit_action(key: &str) -> Action {
     match definition(key) {
@@ -2416,12 +2574,42 @@ mod tests {
     fn every_default_passes_its_own_check_except_unset_profile_names() {
         for def in SETTINGS {
             let default = def.default_value();
-            if def.group == SettingGroup::Company {
+            if def.key.starts_with("company.") {
                 assert_eq!(default, Value::Null);
             } else {
                 assert_eq!(def.check(&default), Ok(()), "{}", def.key);
             }
         }
+    }
+
+    /// T-0173: the e-mail keys have their own endpoint (group COMPANY), and their checks.
+    #[test]
+    fn email_keys_are_own_endpoint_keys_with_checks() {
+        for key in OWN_ENDPOINT_KEYS {
+            assert_eq!(
+                definition(key).unwrap().group,
+                SettingGroup::Company,
+                "{key}"
+            );
+        }
+        let kinds = definition(EMAIL_KIND_LIST).unwrap();
+        assert_eq!(kinds.check(&json!([])), Ok(()));
+        assert_eq!(kinds.check(&json!(["LETTER_READY"])), Ok(()));
+        assert_eq!(kinds.check(&json!(["NOPE"])), Err("INVALID_VALUE"));
+        assert_eq!(
+            kinds.check(&json!(["LETTER_READY", "LETTER_READY"])),
+            Err("DUPLICATE")
+        );
+        let hour = definition(EMAIL_DIGEST_HOUR).unwrap();
+        assert_eq!(hour.check(&json!(23)), Ok(()));
+        assert_eq!(hour.check(&json!(24)), Err("OUT_OF_RANGE"));
+        let day = definition(EMAIL_WEEKLY_DAY).unwrap();
+        assert_eq!(day.check(&json!(6)), Ok(()));
+        assert_eq!(day.check(&json!(7)), Err("OUT_OF_RANGE"));
+        assert_eq!(
+            definition(EMAIL_TRANSPORT).unwrap().check(&json!("SMTP")),
+            Err("INVALID_VALUE")
+        );
     }
 
     /// T-0149: nothing is deducted until the company chooses, and every stored value is read back.
