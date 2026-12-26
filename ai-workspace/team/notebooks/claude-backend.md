@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0249 S2 server #709)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-12 (T-0130 notifications + alerts)
 
 ## 1. My area (what I own, what I must not touch)
@@ -12,6 +12,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN PR T-0254 S2 server (branch task/T-0254-s2, agent worktree, migration 0091 reserved by orch (0090 = #720,
+  gapless test red until it merges), claude-db sign-off pending; stripped hash `cf346395e4fe8024...`): `leave::counting`
+  (`DayCounter`: weekend + the employee's published schedule via `attendance::book` resolve, read once; `counted_days`
+  convenience), `law::working_dates` (pure), submit stores `leave_requests.counted_dates`, `LeaveRequest.counted_dates`
+  optional, preview counts with the employee's schedule, R10 reads stored dates across years. PENDING not recounted
+  (d-S2-1). NEXT: S2 screen (claude-web), S3 after T-0211, S4 holidays (recount PENDING: extend to roster publishes).
 - 2026-12-26 IN REVIEW T-0249 S2 server PR #709 (branch task/T-0249-s2, agent worktree, migration 0089 (renumbered after #707 took 0088), claude-db sign-off
   pending; stripped hash `bbfe106e6af7781c...`): `people::areas` (S1 pattern; country = ISO alpha-3 from `people::countries`
   `is_known_country`, NOT alpha-2: the repo's only list), `areas::manager_for` (org role for T-0258 S2), work location
@@ -1430,3 +1436,7 @@
   matrix wants a 2xx for allowed roles, so "mark ready" skips days with open rows instead of refusing. Client
   generation without npm install: a temporary junction to another worktree's node_modules, removed right after.
   A migration number ahead of an open PR keeps the db gapless test red until that PR merges.
+- 2026-12-26 T-0254 S2 (migration 0091): the attendance schedule is read from leave through the public `attendance::book`
+  (`load_book`, `unit_chains`, `ShiftBook::resolve`); no new attendance reader was needed. A snapshot column with a
+  CHECK tying it to `days` is safe only because nothing updates `days`. `x <= ALL(arr)` is NULL for a NULL element: add
+  `array_position(arr, NULL) IS NULL`. Raw `time_shifts` inserts need an `^[A-Z][A-Z0-9_]*$` code.

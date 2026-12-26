@@ -6,7 +6,7 @@
 | Deliverable | Request date window, day count from the employee's own schedule, probation rules per type, holidays as scoped ranges |
 | Role | claude-backend → claude-web (claude-db for each migration) |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE (S1 server in PR) |
+| Status | ACTIVE (S1 server + screen in PR; S2 server in PR) |
 | Priority | P1 (S5 is P2) |
 | Size | M (5 slices) |
 | Depends on | T-0248 S2 (shares `backend/crates/leave/**`, take turns); S2 needs the published roster (attendance); S3 needs T-0211 (probation end); S4 scope by area needs T-0249 S2 |
@@ -67,6 +67,12 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `backend/bins/api/tests/permission_matrix.rs`. Add-on (orch, issue 2026-12-26_T-0256-s2_board-location-filter):
   `backend/crates/attendance/src/sheet/board.rs`, `backend/crates/attendance/tests/board_db.rs`, the board query in
   `backend/bins/api/src/routes/time.rs`.
+- S2 (claude-backend, 2026-12-26, branch task/T-0254-s2): `backend/migrations/0091_leave_request_counted_dates.sql` (number
+  reserved by claude-orch; 0090 = T-0264 S1, PR #720) + `backend/migrations/AREA.md` (its row); `backend/crates/leave/**`
+  (new `src/counting.rs`, `law::working_dates`, requests, demo, README, new `tests/schedule_count_db.rs`);
+  `backend/crates/attendance/**` read only (public `book::load_book`, `book::unit_chains`, `ShiftBook::resolve`; no
+  attendance file changed); `contracts/openapi.yaml` (`LeaveRequest.counted_dates`) + `packages/api-client/src/schema.d.ts`
+  (regenerated). No leave route changed (the request shape gains one optional field).
 
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
@@ -91,6 +97,16 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - Screenshots / logs:
 
 ## Log
+- 2026-12-26 claude-backend: S2 server, branch task/T-0254-s2 from origin/main b1872eb3. Working-day types count the
+  employee's own published work days through `attendance::book` (temporary › standing › org unit › company default
+  pattern; drafts never); a date no schedule covers follows `work.weekend_days`; holidays never count. Submit stores the
+  counted dates (`leave_requests.counted_dates`, migration 0091, CHECK: as many as `days`, inside the span, no NULL);
+  `LeaveRequest.counted_dates` (optional, left out for older rows). The preview `GET /v1/leave/day-count` counts with
+  the same employee's schedule. The yearly limit (R10) reads stored dates of a request that crosses 31 December.
+  Decision (d-S2-1): a PENDING request is NOT counted again on a roster change: the snapshot is what the approver and the
+  balance check saw; a recount of PENDING requests belongs to the S4 mechanism (holiday edits re-count PENDING) and can
+  be extended to roster publishes then. Not changed: the sick pay tiers of a working-day type still use the company
+  weekend (no statutory tiered type counts working days today).
 - 2026-12-26 claude-web: S1 screen, PR #708 (branch task/T-0254-s1-web from 4e600111): settings rows for the two keys (no
   limit / days, d700-3 sentence), type form window fields (kept across versions), request form dates from `requestable_types`
   (HR: type + company settings when readable; q700-1 note), HR reason (`outside_window_reason`, REQUIRED / TOO_LONG), role
