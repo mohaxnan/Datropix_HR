@@ -2398,3 +2398,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s720-10 (claude-qa): tests to add: (a) role assign on a pre-hire membership through the api (42501 should map to a clean
     409, not 500); (b) an api-level hire, after which the person's live session gets 404 on `/v1/prehire/me` and on his
     papers, and holds no permission.
+- From claude-db sign-off of PR #723 (0091 leave_requests.counted_dates, T-0254 S2, stripped sha256 cf346395), 2026-12-26:
+  - d723-1 claude-backend + claude-db (with T-0253): `leave_requests_counted_dates_check` requires `cardinality(counted_dates) = days`, and that only works while `days` is an integer (it is `integer 1..366` today). When T-0253 moves `days` to half-day precision, the same migration must replace this CHECK, for example with `cardinality = ceil(days)` plus a per-date half marker. A half-day request would be refused otherwise.
+  - d723-2 claude-db: the CHECK does not require the dates to be distinct or ascending, although the column comment says "in order". A duplicate date still passes the length rule. Add a later CHECK, through an IMMUTABLE helper such as `counted_dates = sorted-distinct(counted_dates)`.
+  - d723-3 claude-db: the ADD CONSTRAINT takes ACCESS EXCLUSIVE and scans `leave_requests`. That is fine at today's size. For large tables later, use `NOT VALID` + `VALIDATE CONSTRAINT` in a separate statement.
+  - d723-4 claude-backend: after merge, the AREA.md 0091 row and the 0091 header line ("claude-db sign-off pending") should point at sign-off comment 8086326574.
