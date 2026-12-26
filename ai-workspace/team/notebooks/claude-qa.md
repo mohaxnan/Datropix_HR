@@ -1586,3 +1586,10 @@
   migration. Review `reports/reviews/2026-12-26_1200_claude-qa_PR700_T-0254-s1.md`, branch records/qa-pr700. Lessons: when a
   rule is "from today", check which type VERSION each reader picks; default-role grants live in each crate's `PERMISSIONS`
   (`roles:`) and reach tenants via `access::roles::sync_system_roles`, never in migrations.
+- 2026-12-26 PR #709 (T-0249 S2 server: areas 0089, location time zone, attendance borders per zone) @ 3a3e048a: one round
+  **APPROVE**, not merged. CI run 51889381664 green (location_zone_db 1, areas_db 4, compute zone unit test `ok`). q709-1..7 →
+  T-0116 (q709-1 DST: one offset per day gives a 1-hour overlap / gap at the border; q709-2 "yesterday" is the Saudi date).
+  Review `reports/reviews/2026-12-26_1500_claude-qa_PR709_T-0249-s2.md`, branch records/qa-pr709. Lesson: when a day border
+  moves to a per-place zone, list EVERY function that turns an instant into a date or a date into an instant (grep
+  `local_date(`, `local_instant(`, `day_window(`) and sort them into "pay reads it" vs "screen / validation"; only the first
+  group can block.
