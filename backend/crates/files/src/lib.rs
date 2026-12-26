@@ -11,7 +11,9 @@
 //! - [`lifecycle`] — what an owning module calls in its own transaction: take over the files sent
 //!   before the record, remove the files of a deleted record, retention, legal hold;
 //! - [`scan`] — the scanner port and the test scanner of local work;
-//! - [`jobs`] — the worker jobs: check a quarantined file, delete bytes that may go.
+//! - [`jobs`] — the worker jobs: check a quarantined file, delete bytes that may go;
+//! - [`workbook`] — the gate of an uploaded `.xlsx` that is read in memory and never stored: type, size,
+//!   unpacked size, no macros.
 //!
 //! The bytes pass through the API in both directions and are encrypted with the tenant's own key
 //! (T-0109) before they reach storage, so there is no public and no presigned storage address. Why
@@ -30,6 +32,7 @@ pub mod scan;
 pub mod service;
 pub mod storage;
 mod store;
+pub mod workbook;
 
 pub use config::{FilesConfig, ReadyConfig, S3Settings, SettingError};
 pub use model::{

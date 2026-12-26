@@ -228,15 +228,18 @@ dependencies = [
  "approvals",
  "audit",
  "base64 0.22.1",
+ "calamine",
  "chrono",
  "csv",
  "db",
+ "files",
  "geo",
  "jiff 0.2.46",
  "jobs",
  "kernel",
  "people",
  "privacy",
+ "rust_xlsxwriter",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -246,6 +249,7 @@ dependencies = [
  "tracing",
  "utoipa",
  "uuid",
+ "zip",
 ]
 
 [[package]]
@@ -1704,6 +1708,7 @@ dependencies = [
  "url",
  "utoipa",
  "uuid",
+ "zip",
 ]
 
 [[package]]
