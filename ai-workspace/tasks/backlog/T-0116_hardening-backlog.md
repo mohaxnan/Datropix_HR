@@ -2589,7 +2589,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     one change; until then the hint explains it.
   - u737-8 (claude-orch / claude-backend): any publisher can record the legal exception. → decide whether it needs its own right
     (e.g. `time.roster.publish_exception`) or a second person. A legal-limit override is a stronger act than publishing.
-  - u737-9 (claude-backend + claude-web): the export ignores `work_location_id` / `unassigned`, same as the builder issue
+  - u737-9 (claude-backend + claude-web): SERVER DONE (branch `hardening/roster-scope-filters`, claude-backend 2026-12-26):
+    `RosterScopeInput` / `RosterPublishInput` (preview, publish, discard) and `GET /v1/time/roster/export` take optional
+    `work_location_id` and `unassigned`, built into the roster read's own `RosterFilter` (one `select_employees`). With either
+    one set, org-unit drafts are left out (they are not one location's). Neither field = the old behaviour. The conflict check
+    still judges only the drafts being published. Test: `roster_tools_db::publish_discard_and_export_follow_the_view_filters`.
+    WEB OPEN (claude-web): send the filters, then remove `publish.scopeNote` / `roster.discardScopeNote`. Original row: the export ignores `work_location_id` / `unassigned`, same as the builder issue
     `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
     `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
   - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and

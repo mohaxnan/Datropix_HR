@@ -17774,6 +17774,13 @@ export interface components {
             /** Format: uuid */
             shift_id?: string | null;
             to: components["schemas"]["CivilDate"];
+            /** @description As in `RosterScopeInput`. */
+            unassigned?: boolean | null;
+            /**
+             * Format: uuid
+             * @description As in `RosterScopeInput`.
+             */
+            work_location_id?: string | null;
         };
         RosterPublishPreview: {
             /** @description A legal conflict is listed - publish is refused unless an exception is recorded. */
@@ -17832,6 +17839,13 @@ export interface components {
             /** Format: uuid */
             shift_id?: string | null;
             to: components["schemas"]["CivilDate"];
+            /** @description Only employees with no published schedule on at least one employed date of the range (same as the roster read). Org-unit drafts are then left out. */
+            unassigned?: boolean | null;
+            /**
+             * Format: uuid
+             * @description The work location on the employee's record (same as the roster read). Org-unit drafts are then left out - they are not one location's.
+             */
+            work_location_id?: string | null;
         };
         RosterUnpublishInput: {
             assignment_ids: string[];
@@ -39269,6 +39283,10 @@ export interface operations {
                 shift_id?: string;
                 /** @description Inclusive; at most 62 days after `from`. */
                 to: string;
+                /** @description Only employees with no schedule at all on at least one employed date of the range. */
+                unassigned?: boolean;
+                /** @description The work location on the employee's record (same as the roster read). */
+                work_location_id?: string;
             };
             header?: never;
             path?: never;
