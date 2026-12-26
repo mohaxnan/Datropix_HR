@@ -186,10 +186,11 @@ describe('grades (T-0249 S1)', () => {
     expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();
   });
 
-  it('refuses to delete a grade in a dated change, also a past one', async () => {
+  it('refuses to delete a switched-off grade in a dated change, also a past one, without offering to switch it off', async () => {
     const { user, db } = open(<GradesPage />, {
       prepare: (people) => {
         const grade = people.catalogues.grades[2]!;
+        grade.active = false;
         people.employees = people.employees.map((employee) => (employee.grade_id === grade.id ? { ...employee, grade_id: null } : employee));
         people.job.changes.push({
           ...people.job.changes[0]!,
@@ -204,6 +205,8 @@ describe('grades (T-0249 S1)', () => {
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'Yes, delete it' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent('It cannot be deleted');
+    expect(dialog.getByRole('alert')).toHaveTextContent('It is already switched off');
+    expect(dialog.queryByRole('button', { name: 'Switch it off instead' })).not.toBeInTheDocument();
     expect(db.catalogues.grades).toHaveLength(4);
   }, 40_000);
 });

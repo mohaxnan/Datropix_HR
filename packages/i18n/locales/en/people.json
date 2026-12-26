@@ -936,7 +936,7 @@
       "MANAGER_INACTIVE": "This manager no longer works here.",
       "MANAGER_CYCLE": "This manager reports to the employee, directly or through others.",
       "WORK_LOCATION_ARCHIVED": "This work location is closed.",
-      "VALUE_INACTIVE": "The chosen business unit or grade is switched off, so nobody is moved to it. Switch it on first or choose another.",
+      "VALUE_INACTIVE": "This value is switched off, so nobody gets it now. Switch it on first or choose another.",
       "NOT_SCHEDULED": "This change is no longer coming: it was done or cancelled. Reload the page."
     }
   },
@@ -1027,7 +1027,7 @@
       "off": "Switched off"
     },
     "offOption": "{{name}} (switched off)",
-    "limited": "You see only the employees in your reach: the counts and managers here cover only them. Adding and changing is for those who change files across the whole company.",
+    "limited": "You see only the employees in your reach: the counts and manager names here cover only them. Adding and changing is for those who change files across the whole company.",
     "unit": {
       "title": "Business units",
       "subtitle": "The company's sectors or lines of business, beside its departments. Each unit can have a manager.",
@@ -1079,6 +1079,7 @@
       "keep": "Keep it",
       "done": "Deleted.",
       "IN_USE": "It cannot be deleted: employee files or dated changes, also past ones, name it. Switch it off instead: it stays on the files and is not offered for anything new.",
+      "IN_USE_OFF": "It cannot be deleted: employee files or dated changes, also past ones, name it. It is already switched off: it stays on the files and is not offered for anything new.",
       "switchOffInstead": "Switch it off instead"
     },
     "error": {

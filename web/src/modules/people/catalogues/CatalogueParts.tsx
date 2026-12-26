@@ -288,7 +288,8 @@ export function DeleteDialog({
     >
       {inUse ? (
         <InlineMessage tone="danger" role="alert">
-          <p>{t('catalogue.delete.IN_USE')}</p>
+          {/* u699-2: a value already switched off is not told to be switched off. */}
+          <p>{t(item.active ? 'catalogue.delete.IN_USE' : 'catalogue.delete.IN_USE_OFF')}</p>
           {item.active ? (
             <Button type="button" variant="outline" size="sm" className="mt-2" onClick={onSwitchOff}>
               {t('catalogue.delete.switchOffInstead')}

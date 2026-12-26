@@ -75,7 +75,7 @@ describe('the employee file and his dated changes', () => {
     await user.type(dialog.getByLabelText(/^Reason/), 'New sector');
     db.catalogues.units[1]!.active = false;
     await user.click(dialog.getByRole('button', { name: 'Make the change' }));
-    expect(await dialog.findByText(/The chosen business unit or grade is switched off, so nobody is moved to it\./)).toBeInTheDocument();
+    expect(await dialog.findByText(/This value is switched off, so nobody gets it now\./)).toBeInTheDocument();
     expect(db.employees[4]!.business_unit_id).toBe(db.catalogues.units[0]!.id);
   }, 40_000);
 
