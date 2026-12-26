@@ -1,6 +1,13 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (T-0116 s697 mirror follow-ups, PR #702)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (invite redirect realm, branch hardening/invite-redirect-realm)
+
+- 2026-12-26: issue invite-redirect-uri-realm (P1) + T-0116 s707-5 (branch `hardening/invite-redirect-realm`). New realm client
+  `datropix-invite` (all flows + SA off, no scopes) with the only `*` redirect `${DATROPIX_WEB_ORIGIN}/invite/accept*`; login client
+  untouched (ADR-0017 D2.1 = exact, no wildcards → CONFLICT WARNING logged). Backend must send client_id=datropix-invite (issue
+  invite-client-id-backend). CloudFront own headers policy, Referrer-Policy no-referrer + tftest no access logs.
+  Lessons: Keycloak redirect with query matches only exactly unless entry ends in `*` (no `?`) → path-prefix compare;
+  realm README owner = claude-security (review there); staging has no Keycloak; prod ECS sets no DATROPIX_* env yet.
 
 - 2026-12-26: T-0116 s697-1..5 (PR #702, branch `hardening/ci-mirror-followups`). mirror-images = job `verify`
   (PRs, packages: read, MODE=verify) + job `mirror` (packages: write, push/dispatch/schedule), logic in
