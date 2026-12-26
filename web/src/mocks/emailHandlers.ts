@@ -1,10 +1,16 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type {
+  EmailLogEntry,
+  EmailPurpose,
+  EmailRecipientEmployee,
   EmailSettings,
   EmailSettingsUpdate,
+  EmailStatus,
+  EmailSuppression,
   MyEmailPreferences,
   MyEmailPreferencesUpdate,
   SmtpServer,
+  SuppressionReason,
   TransportState,
 } from '@/modules/notifications/emailApi';
 
@@ -13,7 +19,9 @@ import type {
  * rules of backend `alerts::email`): 400 VALIDATION_FAILED with the same field codes, the password write-only and
  * kept only while host, port, security and user name stay the same (s727-1), 409 `smtp` NOT_CONFIGURED and 429
  * after 5 tests an hour, MANDATORY_KIND for the approval kinds. The "worker" answers a test at once with
- * `testResult`. Synthetic data only.
+ * `testResult`. The mail log of S2 (`alerts::email::log`): filters by Saudi day, 400 `from` AFTER_TO, "send again"
+ * once (409 `status` NOT_RESENDABLE / ALREADY_RESENT, 404), the summary, mark (HR_MARKED, idempotent, 404 for a
+ * non-member) and clear (every open reason, 404 when none). Synthetic data only.
  */
 
 /** `alerts::email::EMAIL_KINDS`: the kinds that can go by e-mail, approvals first, mandatory flag. */
@@ -46,7 +54,17 @@ export interface EmailDb {
   mine: { language: MyEmailPreferences['language']; mode: MyEmailPreferences['mode']; muted: string[] };
   /** Every body the server received (tests read that no password goes back). */
   received: unknown[];
+  /** The outbox, newest first (`resendable` is worked out on every read, like the server). */
+  log: MockMailRow[];
+  /** Open suppressions, newest first. */
+  suppressions: Array<{ membership_id: string; reason: SuppressionReason; created_at: string }>;
+  /** The company's active members and their employee (null = none). */
+  members: Record<string, EmailRecipientEmployee | null>;
+  /** Of them, who chose OFF. */
+  membersOff: number;
 }
+
+export type MockMailRow = Omit<EmailLogEntry, 'resendable'>;
 
 export const MOCK_SMTP: SmtpServer = {
   host: 'smtp.example.com',
@@ -74,7 +92,74 @@ export function createEmailDb(over: Partial<EmailDb> = {}): EmailDb {
     testResult: 'OK',
     mine: { language: null, mode: 'INSTANT', muted: [] },
     received: [],
+    log: [],
+    suppressions: [],
+    members: { ...MOCK_MEMBERS },
+    membersOff: 0,
     ...over,
+  };
+}
+
+const employee = (n: number, ar: string, en: string): EmailRecipientEmployee => ({
+  id: `e0000000-0000-4000-8000-${n.toString().padStart(12, '0')}`,
+  employee_code: `EMP-${n.toString().padStart(4, '0')}`,
+  full_name_ar: ar,
+  full_name_en: en,
+});
+
+/** Synthetic members (membership id → employee). The last one has no employee record. */
+export const MOCK_MEMBER_IDS = {
+  sara: 'a0000000-0000-4000-8000-000000000001',
+  khalid: 'a0000000-0000-4000-8000-000000000002',
+  mona: 'a0000000-0000-4000-8000-000000000003',
+  noEmployee: 'a0000000-0000-4000-8000-000000000004',
+} as const;
+
+export const MOCK_MEMBERS: Record<string, EmailRecipientEmployee | null> = {
+  [MOCK_MEMBER_IDS.sara]: employee(1, 'سارة أحمد', 'Sara Ahmed'),
+  [MOCK_MEMBER_IDS.khalid]: employee(2, 'خالد علي', 'Khalid Ali'),
+  [MOCK_MEMBER_IDS.mona]: employee(3, 'منى سالم', 'Mona Salem'),
+  [MOCK_MEMBER_IDS.noEmployee]: null,
+};
+
+let mailCounter = 0;
+
+/** One outbox row; defaults = a notice sent a minute ago. */
+export function mockMail(over: Partial<MockMailRow> & { status: EmailStatus }): MockMailRow {
+  mailCounter += 1;
+  const created = over.created_at ?? new Date(Date.now() - 60_000).toISOString();
+  return {
+    id: `0b000000-0000-4000-8000-${mailCounter.toString(16).padStart(12, '0')}`,
+    recipient: { membership_id: MOCK_MEMBER_IDS.sara, employee: null },
+    purpose: 'NOTICE',
+    kind_counts: [{ kind: 'APPROVAL_WAITING', count: 1 }],
+    attempts: over.status === 'QUEUED' || over.status === 'SKIPPED' || over.status === 'SUPPRESSED' ? 0 : 1,
+    last_result: null,
+    smtp_code: null,
+    next_attempt_at: null,
+    sent_at: over.status === 'SENT' ? created : null,
+    resent_from: null,
+    ...over,
+    created_at: created,
+  };
+}
+
+/** The demo: one mail of each kind of outcome, and one member stopped by a permanent refusal. */
+export function demoEmailLog(): Partial<EmailDb> {
+  const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const { sara, khalid, mona, noEmployee } = MOCK_MEMBER_IDS;
+  return {
+    membersOff: 1,
+    suppressions: [{ membership_id: mona, reason: 'PERMANENT_REFUSAL', created_at: ago(300) }],
+    log: [
+      mockMail({ status: 'QUEUED', recipient: { membership_id: khalid, employee: null }, attempts: 1, last_result: 'TEMPORARY_REFUSAL', smtp_code: 451, next_attempt_at: ago(-4), created_at: ago(2) }),
+      mockMail({ status: 'SENT', recipient: { membership_id: sara, employee: null }, kind_counts: [{ kind: 'APPROVAL_WAITING', count: 3 }, { kind: 'LETTER_READY', count: 1 }], created_at: ago(20) }),
+      mockMail({ status: 'OUTCOME_UNKNOWN', recipient: { membership_id: khalid, employee: null }, last_result: 'CONNECTION_LOST', created_at: ago(60) }),
+      mockMail({ status: 'FAILED', recipient: { membership_id: mona, employee: null }, last_result: 'RECIPIENT_REFUSED', smtp_code: 550, created_at: ago(300) }),
+      mockMail({ status: 'SUPPRESSED', recipient: { membership_id: mona, employee: null }, last_result: 'ADDRESS_SUPPRESSED', kind_counts: [{ kind: 'TASK_OVERDUE', count: 1 }], created_at: ago(200) }),
+      mockMail({ status: 'SKIPPED', recipient: { membership_id: noEmployee, employee: null }, last_result: 'NOT_ACTIVE', created_at: ago(400) }),
+      mockMail({ status: 'SENT', recipient: { membership_id: sara, employee: null }, purpose: 'TEST', kind_counts: [], created_at: ago(600) }),
+    ].sort((a, b) => b.created_at.localeCompare(a.created_at)),
   };
 }
 
@@ -199,8 +284,109 @@ function saveServer(db: EmailDb, input: NonNullable<EmailSettingsUpdate['smtp']>
   return null;
 }
 
+function refused(status: number, code: string, details: Problem[], message = 'refused') {
+  return HttpResponse.json({ error: { code, message, request_id: null, details } }, { status });
+}
+
+const notFound = () => refused(404, 'NOT_FOUND', [], 'Not found.');
+
+/** The employee is read live, like the server's `MemberNames` port. */
+function logView(db: EmailDb, row: MockMailRow): EmailLogEntry {
+  const resent = db.log.some((other) => other.resent_from === row.id);
+  return {
+    ...row,
+    recipient: { membership_id: row.recipient.membership_id, employee: db.members[row.recipient.membership_id] ?? null },
+    resendable: (row.status === 'FAILED' || row.status === 'OUTCOME_UNKNOWN') && row.purpose !== 'TEST' && !resent,
+  };
+}
+
+function suppressionView(db: EmailDb, membershipId?: string): EmailSuppression[] {
+  return db.suppressions
+    .filter((one) => !membershipId || one.membership_id === membershipId)
+    .map((one) => ({ ...one, employee: db.members[one.membership_id] ?? null }));
+}
+
+/** The Saudi day (UTC+03:00) of an instant. */
+const saudiDay = (instant: string) => new Date(Date.parse(instant) + 3 * 3_600_000).toISOString().slice(0, 10);
+
+function logHandlers(db: EmailDb): RequestHandler[] {
+  return [
+    http.get('*/v1/alerts/email/log', ({ request }) => {
+      const query = new URL(request.url).searchParams;
+      const status = query.get('status') as EmailStatus | null;
+      const purpose = query.get('purpose') as EmailPurpose | null;
+      const from = query.get('from');
+      const to = query.get('to');
+      if (from && to && from > to) return invalid([{ field: 'from', code: 'AFTER_TO' }]);
+      const limit = Math.min(200, Math.max(1, Number(query.get('limit') ?? 50)));
+      const offset = Number(query.get('cursor') ?? 0);
+      const rows = db.log.filter(
+        (row) =>
+          (!status || row.status === status) &&
+          (!purpose || row.purpose === purpose) &&
+          (!from || saudiDay(row.created_at) >= from) &&
+          (!to || saudiDay(row.created_at) <= to),
+      );
+      const page = rows.slice(offset, offset + limit);
+      const more = offset + limit < rows.length;
+      return HttpResponse.json({
+        items: page.map((row) => logView(db, row)),
+        page: { has_more: more, next_cursor: more ? String(offset + limit) : null },
+      });
+    }),
+    http.post('*/v1/alerts/email/log/:id/resend', ({ params }) => {
+      const row = db.log.find((one) => one.id === params.id);
+      if (!row) return notFound();
+      if (!(row.status === 'FAILED' || row.status === 'OUTCOME_UNKNOWN') || row.purpose === 'TEST') {
+        return refused(409, 'CONFLICT', [{ field: 'status', code: 'NOT_RESENDABLE' }]);
+      }
+      if (db.log.some((one) => one.resent_from === row.id)) return refused(409, 'CONFLICT', [{ field: 'status', code: 'ALREADY_RESENT' }]);
+      const copy = mockMail({
+        status: 'QUEUED',
+        recipient: row.recipient,
+        purpose: row.purpose,
+        kind_counts: row.kind_counts,
+        attempts: 0,
+        resent_from: row.id,
+        next_attempt_at: new Date().toISOString(),
+        created_at: new Date().toISOString(),
+      });
+      db.log.unshift(copy);
+      return HttpResponse.json({ outbox_id: copy.id }, { status: 202 });
+    }),
+    http.get('*/v1/alerts/email/summary', () => {
+      const since = Date.now() - 24 * 3_600_000;
+      const recent = db.log.filter((row) => Date.parse(row.created_at) > since);
+      const count = (status: EmailStatus) => recent.filter((row) => row.status === status).length;
+      return HttpResponse.json({
+        members: Object.keys(db.members).length,
+        members_off: db.membersOff,
+        suppressed: new Set(db.suppressions.map((one) => one.membership_id)).size,
+        last_24h: { sent: count('SENT'), failed: count('FAILED'), unknown: count('OUTCOME_UNKNOWN') },
+      });
+    }),
+    http.get('*/v1/alerts/email/suppressions', () => HttpResponse.json({ items: suppressionView(db) })),
+    http.post('*/v1/alerts/email/suppressions', async ({ request }) => {
+      const body = (await request.json()) as { membership_id: string };
+      db.received.push(body);
+      if (!(body.membership_id in db.members)) return notFound();
+      if (!db.suppressions.some((one) => one.membership_id === body.membership_id && one.reason === 'HR_MARKED')) {
+        db.suppressions.unshift({ membership_id: body.membership_id, reason: 'HR_MARKED', created_at: new Date().toISOString() });
+      }
+      return HttpResponse.json({ items: suppressionView(db, body.membership_id) });
+    }),
+    http.delete('*/v1/alerts/email/suppressions/:membershipId', ({ params }) => {
+      const open = db.suppressions.filter((one) => one.membership_id === params.membershipId);
+      if (open.length === 0) return notFound();
+      db.suppressions = db.suppressions.filter((one) => one.membership_id !== params.membershipId);
+      return new HttpResponse(null, { status: 204 });
+    }),
+  ];
+}
+
 export function createEmailHandlers(db: EmailDb): RequestHandler[] {
   return [
+    ...logHandlers(db),
     http.get('*/v1/alerts/email/settings', () => HttpResponse.json(view(db))),
     http.put('*/v1/alerts/email/settings', async ({ request }) => {
       const body = (await request.json()) as EmailSettingsUpdate;

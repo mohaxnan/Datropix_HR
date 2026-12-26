@@ -16,7 +16,7 @@ import { createCustodyDb, createCustodyHandlers } from './custodyHandlers';
 import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
-import { configuredEmailDb, createEmailHandlers } from './emailHandlers';
+import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals } from './groupsHandlers';
@@ -200,8 +200,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createMeHandlers(createMeDb({ people, custody, letters, discipline })),
     ...createMePunchHandlers(createMePunchDb()),
     ...createNotificationsHandlers(createNotificationsDb([...consentNotifications(consents, people.employees[4]!), ...sampleNotifications()])),
-    // Notices by e-mail (T-0173 S4/S5): a saved, tested company server; the test mail is answered at once.
-    ...createEmailHandlers(configuredEmailDb()),
+    // Notices by e-mail (T-0173 S4/S5): a saved, tested company server; the test mail is answered at once;
+    // a mail log with one mail of each outcome.
+    ...createEmailHandlers(configuredEmailDb(demoEmailLog())),
     ...createTaskRulesHandlers(taskRules),
     ...createTasksHandlers(tasks),
     ...createReportsHandlers(createReportsDb({ people, payroll })),

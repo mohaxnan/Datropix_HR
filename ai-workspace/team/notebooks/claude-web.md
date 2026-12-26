@@ -1578,3 +1578,20 @@
   not all loaded (cursor) or > `MAX_SCOPE_EMPLOYEES` (500 = server `MAX_CHANGE_EMPLOYEES`), both buttons are disabled with
   `roster.searchScopeBlocked`. Notes `publish.searchScopeNote`, `roster.discardSearchScopeNote`. Mock `drafts()`: an empty
   `employee_ids` now names nobody (server rule).
+
+## 2026-12-26 — T-0173 S4 web: mail log (IN REVIEW, branch `task/T-0173-s4-web` from main 09e54709, S2 contract #752)
+- `/admin/email/log` = `notifications/EmailLogPage.tsx` (+ `EmailLogParts.tsx`: `LogRow`, `EmailStatusBadge`, `SuppressedList`,
+  `ResendDialog`, `MarkDialog`, `ClearDialog`; dialogs reuse approvals `FormDialog`). Path `NOTIFICATIONS_PATHS.emailLog`;
+  hub ALERTS link `email_log` (`needs: alerts.email.manage`); «سجل البريد» button in the `/admin/email` header.
+- `emailLogModel.ts` (pure): `KNOWN_RESULTS` = every `last_result` code the server writes (deliver.rs / smtp.rs / address.rs /
+  collect.rs WORKER_STOPPED) → `email.reason.<CODE>`, else `reason.unknown`; `explainDelivery` (QUEUED + `next_attempt_at`,
+  FAILED+TEMPORARY_REFUSAL → `TEMPORARY_REFUSAL_LAST`, OUTCOME_UNKNOWN always + `unknown_help`); `mayResend` (server
+  `resendable` AND status AND not TEST); `resendRefusal` / `suppressionRefusal`; `suppressedMembers` (one row per member,
+  server lists one per reason; DELETE clears all reasons); `withMemberSuppressions` (POST answers his open rows only).
+- Server facts: HR_MARKED has no address hash (stops all mail); PERMANENT_REFUSAL only for RCPT 5.1.x / 5.2.1 and only while
+  the login address hashes the same; the log has NO member filter (issue 2026-12-26_1620_T-0173-s4_mail-log-member-filter).
+- Mock `emailHandlers.ts`: `EmailDb.log/suppressions/members/membersOff`, `mockMail`, `MOCK_MEMBER_IDS`, `demoEmailLog()`
+  (demo in mockApiClient). Cursor = offset string; day filter = Saudi day of `created_at`.
+- i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
+  `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
+- Open: EMAIL_DELIVERY_FAILING in-app notice (needs a server kind).

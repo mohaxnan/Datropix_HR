@@ -222,6 +222,7 @@ const AlertSettingsPage = lazy(() =>
 const EmailSettingsPage = lazy(() =>
   import('@/modules/notifications/EmailSettingsPage').then((module) => ({ default: module.EmailSettingsPage })),
 );
+const EmailLogPage = lazy(() => import('@/modules/notifications/EmailLogPage').then((module) => ({ default: module.EmailLogPage })));
 const MyEmailPage = lazy(() => import('@/modules/notifications/MyEmailPage').then((module) => ({ default: module.MyEmailPage })));
 const MyHomePage = lazy(() => import('@/modules/me/MyHomePage').then((module) => ({ default: module.MyHomePage })));
 const MyPayslipsPage = lazy(() =>
@@ -364,6 +365,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/notifications': NotificationsPage,
   '/admin/alerts': AlertSettingsPage,
   '/admin/email': EmailSettingsPage,
+  '/admin/email/log': EmailLogPage,
   '/me/email': MyEmailPage,
   '/admin/roles': RolesPage,
   '/admin/users': UsersPage,

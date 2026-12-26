@@ -125,6 +125,8 @@ describe('resources', () => {
     'sheet:act.for',
     // The port number alone (T-0173 S4): the field label says «المنفذ».
     'notifications:email.settings.port_plain',
+    // "kind (count)" in the mail log (T-0173 S4): the kind's name comes from another string.
+    'notifications:email.log.content_item',
     'sheet:bulk.title',
   ]);
 
