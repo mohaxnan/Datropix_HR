@@ -30,6 +30,8 @@ pub const REALM: &str = "datropix";
 pub const LOGIN_CLIENT: &str = "datropix-api";
 pub const LOGIN_SECRET: &str = "synthetic-login-secret";
 pub const PROVISIONING_CLIENT: &str = "datropix-provisioning";
+/// The invite client of the fake realm (`execute-actions-email` refuses any other `client_id`).
+pub const INVITE_CLIENT: &str = crate::config::DEFAULT_INVITE_CLIENT_ID;
 pub const PROVISIONING_SECRET: &str = "synthetic-provisioning-secret";
 pub const WEB_ORIGIN: &str = "http://127.0.0.1:5173";
 pub const REDIRECT_URI: &str = "http://127.0.0.1:5173/auth/callback";
@@ -202,6 +204,7 @@ impl FakeKeycloak {
             redirect_uri: Url::parse(REDIRECT_URI).unwrap(),
             web_origin: WEB_ORIGIN.into(),
             client_kinds: ClientKinds::web_only(LOGIN_CLIENT),
+            invite_client_id: INVITE_CLIENT.into(),
         }
     }
 
@@ -506,6 +509,10 @@ fn users_api(
     {
         if !state.accounts.iter().any(|account| account.id == user_id) {
             return StatusCode::NOT_FOUND.into_response();
+        }
+        // Like the realm: the invite page is a redirect URI of the invite client only.
+        if params.get("client_id").map(String::as_str) != Some(INVITE_CLIENT) {
+            return StatusCode::BAD_REQUEST.into_response();
         }
         let actions: Vec<String> = serde_json::from_slice(body).unwrap();
         state.actions_emails.push(ActionsEmail {

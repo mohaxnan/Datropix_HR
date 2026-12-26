@@ -115,6 +115,33 @@ const INVITES_ELSEWHERE: [(&str, &str); 6] = [
     ("POST", "/v1/access/users/{membership_id}/reactivate"),
 ];
 
+/// T-0264 S1: the new hire's own file. The HR side per draft needs sign-in configured (the
+/// invitation goes through the Keycloak provisioning client) and a draft that is deleted by
+/// finishing; the company's form and the person's own routes need a pre-hire session (a member has
+/// no space: 404). Every default role, another company, another new hire and the session gate are
+/// tested in tests/prehire_api.rs; the DB rules in crates/people tests/prehire_db.rs.
+const PREHIRE_ELSEWHERE: [(&str, &str); 10] = [
+    ("GET", "/v1/people/prehire-form"),
+    ("PUT", "/v1/people/prehire-form"),
+    ("GET", "/v1/people/employee-drafts/{draft_id}/prehire"),
+    (
+        "POST",
+        "/v1/people/employee-drafts/{draft_id}/prehire/invite",
+    ),
+    (
+        "POST",
+        "/v1/people/employee-drafts/{draft_id}/prehire/resend",
+    ),
+    (
+        "POST",
+        "/v1/people/employee-drafts/{draft_id}/prehire/cancel",
+    ),
+    ("GET", "/v1/prehire/me"),
+    ("POST", "/v1/prehire/me/privacy"),
+    ("PUT", "/v1/prehire/me/submission"),
+    ("POST", "/v1/prehire/me/submit"),
+];
+
 /// T-0242 S2: the kept coordinates of ONE punch outside every fence (HR admin with `time.punch_position.read` and a
 /// reach on the employee; a manager without the right: 403; out of reach, other company, none kept: 404). The matrix
 /// fixture keeps no position; every role is tested in crates/attendance tests/self_punch_db.rs.
@@ -5667,6 +5694,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(PUNCH_POSITION_KEPT.iter())
         .chain(DEVICES_ELSEWHERE.iter())
         .chain(INVITES_ELSEWHERE.iter())
+        .chain(PREHIRE_ELSEWHERE.iter())
         .copied()
         .collect();
     assert_covers_every_operation(&cases(&fixture), &elsewhere);

@@ -38,6 +38,7 @@ pub mod people_file;
 pub mod people_groups;
 pub mod people_structure;
 pub mod people_views;
+pub mod prehire;
 pub mod privacy;
 pub mod punch_places;
 pub mod reports;
@@ -431,6 +432,19 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
             people_file::delete_employee_draft
         ))
         .routes(routes!(people_file::finish_employee_draft))
+        // T-0264 S1: the new hire fills his own file (HR side per draft, the company's form, his side).
+        .routes(routes!(
+            prehire::get_prehire_form,
+            prehire::update_prehire_form
+        ))
+        .routes(routes!(prehire::get_prehire_status))
+        .routes(routes!(prehire::invite_prehire))
+        .routes(routes!(prehire::resend_prehire_invite))
+        .routes(routes!(prehire::cancel_prehire))
+        .routes(routes!(prehire::get_own_prehire))
+        .routes(routes!(prehire::accept_own_prehire_privacy))
+        .routes(routes!(prehire::save_own_prehire))
+        .routes(routes!(prehire::submit_own_prehire))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

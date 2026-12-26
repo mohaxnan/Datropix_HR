@@ -6,7 +6,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
-use db::Database;
+use db::{Database, TenantTx};
 use kernel::{AppError, EmployeeRef, ErrorCode, PageInfo, PageRequest, Timestamp};
 use serde::Serialize;
 use serde_json::json;
@@ -292,6 +292,53 @@ pub async fn set_member_status(
     .await?;
     tx.commit().await?;
     Ok(after)
+}
+
+/// T-0264: ends the access of a pre-hire person (his space was cancelled or his draft discarded), in
+/// the caller's transaction; the owning module (people) has checked its own right. Only a
+/// membership of kind `prehire` that is active changes: it is suspended and every live session of
+/// it in this company ends now. Answers whether it changed. Never touches a member.
+pub async fn end_prehire_access(tx: &mut TenantTx, membership_id: Uuid) -> Result<bool, AppError> {
+    let changed = sqlx::query(
+        "UPDATE user_memberships SET status = 'suspended' \
+         WHERE tenant_id = $1 AND id = $2 AND kind = 'prehire' AND status = 'active'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("end pre-hire access"))?
+    .rows_affected()
+        > 0;
+    if changed {
+        sqlx::query("SELECT auth_revoke_membership_sessions($1)")
+            .bind(membership_id)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("revoke pre-hire sessions"))?;
+        crate::request_cache::clear();
+    }
+    Ok(changed)
+}
+
+/// T-0264: the pre-hire person is hired. His membership becomes an ordinary one (`member`) with no
+/// role: he sees nothing until somebody who may hand out roles gives him one. In the caller's
+/// transaction; answers whether it changed (only a `prehire` membership does).
+pub async fn prehire_to_member(tx: &mut TenantTx, membership_id: Uuid) -> Result<bool, AppError> {
+    let changed = sqlx::query(
+        "UPDATE user_memberships SET kind = 'member' WHERE tenant_id = $1 AND id = $2 AND kind = 'prehire'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(membership_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("make pre-hire a member"))?
+    .rows_affected()
+        > 0;
+    if changed {
+        crate::request_cache::clear();
+    }
+    Ok(changed)
 }
 
 impl MembershipStatus {
