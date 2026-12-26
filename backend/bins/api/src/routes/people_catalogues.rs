@@ -1,9 +1,10 @@
-//! `/v1/people/business-units*` and `/v1/people/grades*` — the company's own organization
-//! catalogues (card T-0249 S1). The rules live in `people::business_units` and `people::grades`;
-//! these handlers only translate HTTP.
+//! `/v1/people/business-units*`, `/v1/people/grades*` and `/v1/people/areas*` — the company's own
+//! organization catalogues (card T-0249 S1, S2). The rules live in `people::business_units`,
+//! `people::grades` and `people::areas`; these handlers only translate HTTP.
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use people::areas::{Area, AreaInput, AreaList};
 use people::business_units::{BusinessUnit, BusinessUnitInput, BusinessUnitList};
 use people::grades::{Grade, GradeInput, GradeList};
 use serde::Deserialize;
@@ -26,6 +27,12 @@ pub struct BusinessUnitPath {
 #[into_params(parameter_in = Path)]
 pub struct GradePath {
     pub grade_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct AreaPath {
+    pub area_id: Uuid,
 }
 
 // --- business units -------------------------------------------------------------------------------
@@ -206,5 +213,94 @@ pub async fn delete_grade(
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
     people::grades::delete(&ctx(&state, &caller), &meta, path.grade_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+// --- areas (T-0249 S2) ----------------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/areas",
+    tag = "people",
+    operation_id = "listAreas",
+    responses(
+        (status = 200, description = "Every area, switched-on ones first. Needs people.employee.read at any scope: the area manager is shown and the employees are counted only within the reader's reach (`limited`).", body = AreaList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_areas(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<AreaList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(people::areas::list(&ctx(&state, &caller)).await?))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/areas",
+    tag = "people",
+    operation_id = "createArea",
+    request_body = AreaInput,
+    responses(
+        (status = 201, description = "The created area. Needs people.employee.write for the whole company; 400 `country` INVALID_VALUE (not a known ISO 3166-1 alpha-3 code); 409 `code` DUPLICATE; 400 `manager_employee_id` INVALID_REFERENCE / INACTIVE. Audited.", body = Area),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_area(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<AreaInput>,
+) -> Result<(StatusCode, ApiJson<Area>), ApiError> {
+    let caller = caller(&state, principal);
+    let area = people::areas::create(&ctx(&state, &caller), &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(area)))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/areas/{area_id}",
+    tag = "people",
+    operation_id = "updateArea",
+    params(AreaPath),
+    request_body = AreaInput,
+    responses(
+        (status = 200, description = "The updated area (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes.", body = Area),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_area(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<AreaPath>,
+    ApiJson(input): ApiJson<AreaInput>,
+) -> Result<ApiJson<Area>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::areas::update(&ctx(&state, &caller), &meta, path.area_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/people/areas/{area_id}",
+    tag = "people",
+    operation_id = "deleteArea",
+    params(AreaPath),
+    responses(
+        (status = 204, description = "Deleted. 409 `id` IN_USE while a work location (also an archived one) is in the area: switch it off instead. Audited."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn delete_area(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<AreaPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    people::areas::delete(&ctx(&state, &caller), &meta, path.area_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

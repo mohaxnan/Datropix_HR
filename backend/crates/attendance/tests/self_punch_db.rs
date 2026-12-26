@@ -59,6 +59,8 @@ async fn site(w: &World, name: &str, centre: (&str, &str)) -> WorkLocation {
             name_en: name.into(),
             city: None,
             status: WorkLocationStatus::Active,
+            area_id: None,
+            time_zone: None,
         },
     )
     .await

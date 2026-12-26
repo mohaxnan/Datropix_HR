@@ -46,6 +46,8 @@ async fn location(w: &World, name: &str) -> WorkLocation {
             name_en: name.into(),
             city: None,
             status: WorkLocationStatus::Active,
+            area_id: None,
+            time_zone: None,
         },
     )
     .await
@@ -253,6 +255,8 @@ async fn an_archived_location_never_matches() {
             name_en: fenced.name_en.clone(),
             city: None,
             status: WorkLocationStatus::Archived,
+            area_id: None,
+            time_zone: None,
         },
     )
     .await

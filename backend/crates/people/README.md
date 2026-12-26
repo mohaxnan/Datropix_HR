@@ -72,7 +72,20 @@ contract block in `contracts/openapi.yaml`).
 - Rights: read with `people.employee.read` at any scope (names are configuration the list filters need); the manager is
   shown and the people are counted only within the reader's reach (`limited`). Changed with `people.employee.write` for the
   whole company. Every change is audited (`people.business_unit.*`, `people.grade.*`). Not here: group criteria on these
-  catalogues (T-0260); areas, employment types, supply companies (T-0249 S2/S3).
+  catalogues (T-0260); employment types, supply companies (T-0249 S3).
+- `areas` (T-0249 S2, migration 0088): names ar / en, optional code, `country` (ISO 3166-1 alpha-3, only a code of
+  `countries`, the same list as nationality), optional area manager, on / off. `/v1/people/areas` (list, create, replace,
+  delete). A work location belongs to at most one area (`WorkLocationInput.area_id`; left out = unchanged); an employee is
+  in the area of his work location (no own field, no dated change). Switched off = a location keeps it, a location moved
+  to it is refused (400 `area_id` INACTIVE); in use by a location = 409 IN_USE. Employee list: column `AREA`, filter
+  `area_id` (list, counts, Excel file, saved views). Same rights and audit as above (`people.area.*`).
+- `areas::manager_for(tx, employee)` = the org role «manager of his area» (for T-0258 S2): the manager as recorded, or
+  none; the caller decides what a role that resolves to nobody or to the employee does.
+- A work location's `time_zone` (IANA id, checked against `jiff`'s bundled database; null = the company's, which
+  attendance still reads as Saudi time, as before): attendance reads the day border and shift times of the people who
+  work there in it (`work_locations::time_zones`, read by
+  `attendance::report`). Only the attendance computation (days, monthly summary, sheets, punch spans) follows it; the live
+  board, short absences and self-punch days still use Saudi time.
 
 ## Employee groups (T-0172, migration 0068)
 - `groups`: a named group, DYNAMIC (include rule sets OR-ed, each an AND of conditions; exclude rule sets) or STATIC (a named

@@ -14,6 +14,13 @@ pub fn country_name(code: &str, arabic: bool) -> String {
     }
 }
 
+/// True for a code of the list (the country of an area, T-0249 S2: only a known country is stored).
+pub fn is_known_country(code: &str) -> bool {
+    NAMES
+        .binary_search_by(|(known, _, _)| (*known).cmp(code))
+        .is_ok()
+}
+
 /// (ISO 3166-1 alpha-3, Arabic, English), by code.
 const NAMES: [(&str, &str, &str); 250] = [
     ("ABW", "أروبا", "Aruba"),
@@ -326,5 +333,8 @@ mod tests {
         assert_eq!(country_name("SAU", false), "Saudi Arabia");
         assert_eq!(country_name("EGY", true), "مصر");
         assert_eq!(country_name("XYZ", true), "XYZ");
+        assert!(is_known_country("ARE"));
+        assert!(!is_known_country("XYZ"));
+        assert!(!is_known_country("are"));
     }
 }

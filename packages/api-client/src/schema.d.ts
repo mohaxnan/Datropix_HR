@@ -3988,6 +3988,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/areas": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAreas"];
+        put?: never;
+        post: operations["createArea"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/areas/{area_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["updateArea"];
+        post?: never;
+        delete: operations["deleteArea"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/business-units": {
         parameters: {
             query?: never;
@@ -7653,6 +7685,58 @@ export interface components {
              */
             taken_back_at?: null | components["schemas"]["Timestamp"];
         };
+        /** @description An area of the company, above its work locations (T-0249 S2). */
+        Area: {
+            active: boolean;
+            /**
+             * Format: int64
+             * @description ACTIVE employees who work in the area today, among those the reader may read.
+             */
+            active_employee_count: number;
+            code: string | null;
+            /** @description ISO 3166-1 alpha-3. */
+            country: string;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The area manager; null when there is none or when the reader may not read that employee. */
+            manager: null | components["schemas"]["EmployeeRef"];
+            name_ar: string;
+            name_en: string;
+            updated_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description Work locations in the area (also archived ones).
+             */
+            work_location_count: number;
+        };
+        /** @description The writable fields of an area (create and full replace). */
+        AreaInput: {
+            /** @description false = switched off: kept on the locations that have it, not offered for new ones. */
+            active: boolean;
+            /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
+            code?: string | null;
+            /**
+             * @description ISO 3166-1 alpha-3 code of a known country (for example SAU, ARE), as nationality.
+             * @example SAU
+             */
+            country: string;
+            /**
+             * Format: uuid
+             * @description An ACTIVE employee of the company (when set or changed); null = none.
+             */
+            manager_employee_id?: string | null;
+            /** @description 1–200 characters. */
+            name_ar: string;
+            /** @description 1–200 characters. */
+            name_en: string;
+        };
+        /** @description Every area of the company: switched-on ones first, then by Arabic name. */
+        AreaList: {
+            items: components["schemas"]["Area"][];
+            /** @description True when the reader may read only some employees: managers and counts cover only those. */
+            limited: boolean;
+        };
         /** @description A custody asset. */
         Asset: {
             asset_code: string;
@@ -10162,6 +10246,11 @@ export interface components {
         EmployeeListParams: {
             /**
              * Format: uuid
+             * @description T-0249 S2: employees whose work location is in this area.
+             */
+            area_id?: string | null;
+            /**
+             * Format: uuid
              * @description T-0249: employees of this business unit.
              */
             business_unit_id?: string | null;
@@ -10302,6 +10391,13 @@ export interface components {
          *     placed and the dates of his latest contract. The last fields are always sent (T-0210).
          */
         EmployeeSummary: {
+            /**
+             * Format: uuid
+             * @description T-0249 S2: the area of his work location. Always sent.
+             */
+            area_id?: string | null;
+            area_name_ar?: string | null;
+            area_name_en?: string | null;
             birth_date?: components["schemas"]["RecordedDate"] | null;
             /**
              * Format: uuid
@@ -20423,6 +20519,8 @@ export interface components {
              * @description Active employees who work there today.
              */
             active_employee_count: number;
+            /** @description The area of the location (T-0249 S2); null = none. Always sent. */
+            area?: null | components["schemas"]["WorkLocationArea"];
             city: string | null;
             code: string | null;
             /** @description The geofence for self check-in / check-out (T-0242); null = none, so self-punches never match it. Always sent. */
@@ -20434,11 +20532,23 @@ export interface components {
             name_ar: string;
             name_en: string;
             status: components["schemas"]["WorkLocationStatus"];
+            /** @description IANA time zone of the location (T-0249 S2); null = the company's. Attendance day borders of its people use it. Always sent. */
+            time_zone?: string | null;
             /**
              * Format: int32
              * @description +1 on every change (fields or manager). Always sent; a manager change names it.
              */
             version?: number;
+        };
+        /** @description The area of a work location, as its list shows it (T-0249 S2). */
+        WorkLocationArea: {
+            active: boolean;
+            /** @description ISO 3166-1 alpha-3. */
+            country: string;
+            /** Format: uuid */
+            id: string;
+            name_ar: string;
+            name_en: string;
         };
         /** @description The geofence of a work location (T-0242). */
         WorkLocationFence: {
@@ -20489,6 +20599,12 @@ export interface components {
         };
         /** @description The writable fields of a work location (create and full replace). */
         WorkLocationInput: {
+            /**
+             * Format: uuid
+             * @description One of the company's areas (switched on when it is set or changed); null = none. Left out =
+             *     unchanged (none on creation), so that older clients keep the area (T-0249 S2).
+             */
+            area_id?: string | null;
             /** @description 1–100 characters. */
             city?: string | null;
             /** @description 1–30 letters, digits, `_` or `-`; unique in the company. */
@@ -20499,6 +20615,12 @@ export interface components {
             name_en: string;
             /** @description ARCHIVED = nobody new can be moved there; people who are there stay. ACTIVE on creation. */
             status: components["schemas"]["WorkLocationStatus"];
+            /**
+             * @description IANA time zone id (for example `Asia/Dubai`); null = the company's. Left out = unchanged
+             *     (the company's on creation). Attendance day borders of the people who work there use it.
+             * @example Asia/Dubai
+             */
+            time_zone?: string | null;
         };
         /** @description Every work location, active ones first, then by Arabic name. */
         WorkLocationList: {
@@ -30083,6 +30205,132 @@ export interface operations {
             };
         };
     };
+    listAreas: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every area, switched-on ones first. Needs people.employee.read at any scope: the area manager is shown and the employees are counted only within the reader's reach (`limited`). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AreaList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createArea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AreaInput"];
+            };
+        };
+        responses: {
+            /** @description The created area. Needs people.employee.write for the whole company; 400 `country` INVALID_VALUE (not a known ISO 3166-1 alpha-3 code); 409 `code` DUPLICATE; 400 `manager_employee_id` INVALID_REFERENCE / INACTIVE. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Area"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateArea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                area_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AreaInput"];
+            };
+        };
+        responses: {
+            /** @description The updated area (switched off or on through `active`). Needs people.employee.write for the whole company. Audited when something changes. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Area"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    deleteArea: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                area_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Deleted. 409 `id` IN_USE while a work location (also an archived one) is in the area: switch it off instead. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listBusinessUnits: {
         parameters: {
             query?: never;
@@ -30850,6 +31098,8 @@ export interface operations {
     listEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose work location is in this area (T-0249 S2). */
+                area_id?: string;
                 /** @description Only employees of this business unit (T-0249). */
                 business_unit_id?: string;
                 /**
@@ -32186,6 +32436,8 @@ export interface operations {
     countEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose work location is in this area (T-0249 S2). */
+                area_id?: string;
                 /** @description Only employees of this business unit (T-0249). */
                 business_unit_id?: string;
                 /**
@@ -32297,6 +32549,8 @@ export interface operations {
     exportEmployees: {
         parameters: {
             query?: {
+                /** @description Only employees whose work location is in this area (T-0249 S2). */
+                area_id?: string;
                 /** @description Only employees of this business unit (T-0249). */
                 business_unit_id?: string;
                 /**

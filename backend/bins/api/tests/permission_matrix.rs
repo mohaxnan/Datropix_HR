@@ -534,6 +534,8 @@ struct FileIds {
     /// T-0249 S1: an unused business unit and grade (replaced with their own values, then deleted).
     business_unit: Uuid,
     grade: Uuid,
+    /// T-0249 S2: an unused area (replaced with its own values, then deleted).
+    area: Uuid,
 }
 
 #[derive(Clone, Copy)]
@@ -3929,6 +3931,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
         custom_field,
         business_unit,
         grade,
+        area,
         ..
     } = fixture.file;
     let case = |method, template: &'static str, row: Uuid, body| Case {
@@ -3943,7 +3946,8 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             .replace("{change_id}", &row.to_string())
             .replace("{field_id}", &row.to_string())
             .replace("{business_unit_id}", &row.to_string())
-            .replace("{grade_id}", &row.to_string()),
+            .replace("{grade_id}", &row.to_string())
+            .replace("{area_id}", &row.to_string()),
         body,
         allowed: HR,
     };
@@ -3954,6 +3958,7 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
     let location = json!({"name_ar": "موقع", "name_en": "Location", "status": "ACTIVE"});
     let unit_body = json!({"code": null, "name_ar": "وحدة عمل", "name_en": "Business unit", "manager_employee_id": null, "active": true});
     let grade_body = json!({"code": null, "name_ar": "درجة", "name_en": "Grade", "sort_order": 1, "active": true});
+    let area_body = json!({"code": null, "name_ar": "منطقة", "name_en": "Area", "country": "SAU", "manager_employee_id": null, "active": true});
     vec![
         case(
             "GET",
@@ -4111,6 +4116,11 @@ fn employee_file_cases(fixture: &Fixture) -> Vec<Case> {
             Some(grade_body),
         ),
         case("DELETE", "/v1/people/grades/{grade_id}", grade, None),
+        // T-0249 S2: the company's areas; the fixture row is unused, so DELETE removes it.
+        case("GET", "/v1/people/areas", none, None),
+        case("POST", "/v1/people/areas", none, Some(area_body.clone())),
+        case("PUT", "/v1/people/areas/{area_id}", area, Some(area_body)),
+        case("DELETE", "/v1/people/areas/{area_id}", area, None),
         // T-0238: the company's own fields. The PUT sends the fixture's values (version stays 1), the value makes the
         // DELETE archive the field; restoring an active field changes nothing.
         case("GET", "/v1/people/custom-fields", none, None),
@@ -4939,6 +4949,13 @@ async fn file_ids(
     .unwrap();
     ids.grade = sqlx::query_scalar(
         "INSERT INTO grades (tenant_id, name_ar, name_en, sort_order) VALUES ($1, 'درجة', 'Grade', 1) RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    ids.area = sqlx::query_scalar(
+        "INSERT INTO areas (tenant_id, name_ar, name_en, country) VALUES ($1, 'منطقة', 'Area', 'SAU') RETURNING id",
     )
     .bind(tenant.tenant_id.as_uuid())
     .fetch_one(&mut *tx)

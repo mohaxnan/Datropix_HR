@@ -2,11 +2,14 @@
 //! the punches, the approved corrections, and the leave module's approved leave and public
 //! holidays ([`crate::AbsenceCalendar`]). Days are computed up to YESTERDAY (Saudi date): today is
 //! still running, so a missing check-in is not an absence yet.
+//!
+//! The day borders and shift times of a person whose work location has its own time zone are read
+//! in that zone (T-0249 S2, [`LocationZones`]); everybody else's in Saudi time, as before.
 
 use std::collections::{BTreeSet, HashMap};
 
 use access::{Caller, Target};
-use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Datelike, Duration, FixedOffset, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
@@ -16,7 +19,7 @@ use uuid::Uuid;
 use crate::book::{load_book, unit_chains};
 use crate::compute::{
     AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
-    away_minutes, compute_day, day_window, local_instant,
+    away_minutes, compute_day, day_window_at, local_instant, saudi, zone_offset,
 };
 use crate::punches::{check_range, punches_between};
 use crate::{
@@ -246,14 +249,18 @@ pub async fn punch_spans(
 ) -> Result<HashMap<Uuid, (DateTime<Utc>, DateTime<Utc>)>, AppError> {
     let book = load_book(tx).await?;
     let units = unit_chains(tx, employees).await?;
+    let zones = LocationZones::read(tx, employees).await?;
     let read_from = week_start(from);
     let mut spans = HashMap::new();
     for employee in employees {
         let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let window = |date: NaiveDate| {
+            let offset = zones.offset(employee.id, date);
             let resolved = book.resolve(employee.id, chain, date, false);
-            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
-            day_window(plan.as_ref(), date)
+            let plan = book
+                .plan(&resolved, date, book.ramadan(employee.id, date))
+                .map(|plan| plan.at_offset(offset));
+            day_window_at(plan.as_ref(), date, offset)
         };
         // A night shift may reach past the window of the day after it, so every day is asked.
         let days = read_from.iter_days().take_while(|date| *date <= to);
@@ -265,6 +272,38 @@ pub async fn punch_spans(
         }
     }
     Ok(spans)
+}
+
+/// The time zones of the work locations of some employees (T-0249 S2): the zone of a location that
+/// has its own; Saudi time for everybody else and for a zone the bundled database does not know.
+pub(crate) struct LocationZones {
+    zones: HashMap<Uuid, jiff::tz::TimeZone>,
+}
+
+impl LocationZones {
+    pub(crate) async fn read(
+        tx: &mut TenantTx,
+        employees: &[EmployeeFacts],
+    ) -> Result<Self, AppError> {
+        let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
+        let names = people::work_locations::time_zones(tx, &ids).await?;
+        let zones = names
+            .into_iter()
+            .filter_map(|(employee, name)| {
+                jiff::tz::TimeZone::get(&name)
+                    .ok()
+                    .map(|zone| (employee, zone))
+            })
+            .collect();
+        Ok(LocationZones { zones })
+    }
+
+    /// The UTC offset of the employee's day `date`.
+    pub(crate) fn offset(&self, employee: Uuid, date: NaiveDate) -> FixedOffset {
+        self.zones
+            .get(&employee)
+            .map_or_else(saudi, |zone| zone_offset(zone, date))
+    }
 }
 
 /// The local days `from..=to` as instants, the end exclusive.
@@ -392,9 +431,11 @@ pub(crate) async fn compute_days(
     let holidays: BTreeSet<NaiveDate> = calendar.holidays(tx, read_from, to).await?;
     let leaves = calendar.approved_leave(tx, &ids, read_from, to).await?;
     let units = unit_chains(tx, employees).await?;
-    // Windows reach from 12 hours before the first day to 20 hours after the last day's start.
-    let start = local_instant(read_from, chrono::NaiveTime::MIN) - Duration::days(1);
-    let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(2);
+    let zones = LocationZones::read(tx, employees).await?;
+    // Windows reach from 12 hours before the first day to 20 hours after the last day's start, in
+    // a zone up to 15 hours away from Saudi time.
+    let start = local_instant(read_from, chrono::NaiveTime::MIN) - Duration::days(2);
+    let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(3);
     let punches = punches_between(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
     let absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
@@ -416,9 +457,12 @@ pub(crate) async fn compute_days(
         while date <= to {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
+            let offset = zones.offset(employee.id, date);
             let resolved = book.resolve(employee.id, chain, date, false);
-            let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
-            let (w0, w1) = day_window(plan.as_ref(), date);
+            let plan = book
+                .plan(&resolved, date, book.ramadan(employee.id, date))
+                .map(|plan| plan.at_offset(offset));
+            let (w0, w1) = day_window_at(plan.as_ref(), date, offset);
             let first = own.partition_point(|p| p.at < w0);
             let last = own.partition_point(|p| p.at < w1);
             let leave = leaves

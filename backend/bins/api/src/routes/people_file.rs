@@ -534,7 +534,7 @@ pub async fn list_work_locations(
     operation_id = "createWorkLocation",
     request_body = WorkLocationInput,
     responses(
-        (status = 201, description = "The created work location.", body = WorkLocation),
+        (status = 201, description = "The created work location. 400 `area_id` INVALID_REFERENCE / INACTIVE (an area that is switched off); 400 `time_zone` INVALID_FORMAT (not an IANA time zone id).", body = WorkLocation),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -557,7 +557,7 @@ pub async fn create_work_location(
     params(WorkLocationPath),
     request_body = WorkLocationInput,
     responses(
-        (status = 200, description = "The updated work location.", body = WorkLocation),
+        (status = 200, description = "The updated work location. `area_id` / `time_zone` left out = unchanged. 400 `area_id` INVALID_REFERENCE / INACTIVE when the area is set or changed; 400 `time_zone` INVALID_FORMAT.", body = WorkLocation),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

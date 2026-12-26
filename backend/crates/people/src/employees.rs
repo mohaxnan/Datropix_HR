@@ -333,6 +333,13 @@ pub struct EmployeeSummary {
     pub grade_name_ar: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub grade_name_en: Option<String>,
+    // T-0249 S2: the area of his work location; always sent (not required, as above).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub area_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub area_name_ar: Option<String>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub area_name_en: Option<String>,
 }
 
 /// A page of employees, by employee code.
@@ -392,6 +399,8 @@ pub struct EmployeeFilter {
     pub business_unit_id: Option<Uuid>,
     /// T-0249: employees of this grade.
     pub grade_id: Option<Uuid>,
+    /// T-0249 S2: employees whose work location is in this area.
+    pub area_id: Option<Uuid>,
 }
 
 impl EmployeeFilter {
@@ -522,7 +531,7 @@ pub const LIST_COLUMNS_READ: Action = Action::new("people.personal.list_view");
 /// from/to · $13 allowed ids (reach ∩ custom-field conditions ∩ group; NULL = all) · $14 today ·
 /// $15 employment state · $16 document expiry · $17 expiry document · $18 window days ·
 /// $19 payment details · $20 contract type · $21/$22 hire date from/to · $23 user account ·
-/// $24 days a hire is NEW · $25 business unit · $26 grade. Adding a filter = one line here and one
+/// $24 days a hire is NEW · $25 business unit · $26 grade · $27 area. Adding a filter = one line here and one
 /// bind in [`bind_filter!`] (and the list's own parameters after them move up by one).
 macro_rules! filtered {
     () => {
@@ -572,7 +581,9 @@ macro_rules! filtered {
              AND ($21::date IS NULL OR e.hire_date >= $21) AND ($22::date IS NULL OR e.hire_date <= $22) \
              AND ($23::text IS NULL OR ($23 = 'LINKED') = (e.membership_id IS NOT NULL)) \
              AND ($25::uuid IS NULL OR e.business_unit_id = $25) \
-             AND ($26::uuid IS NULL OR e.grade_id = $26)), \
+             AND ($26::uuid IS NULL OR e.grade_id = $26) \
+             AND ($27::uuid IS NULL OR e.work_location_id IN ( \
+                  SELECT id FROM work_locations WHERE tenant_id = $1 AND area_id = $27))), \
          s AS ( \
            SELECT f.*, \
              array_remove(ARRAY[ \
@@ -599,12 +610,12 @@ macro_rules! filtered {
     };
 }
 
-/// The text key of a sort by a text column ($30 = the column code); NULL for any other order. Every
+/// The text key of a sort by a text column ($31 = the column code); NULL for any other order. Every
 /// column of [`EmployeeColumn::sort_kind`] `Text` has its line (unit test). Grades sort by the
 /// company's ladder (`sort_order`, as three digits).
 macro_rules! text_sort_key {
     () => {
-        "CASE $30::text \
+        "CASE $31::text \
            WHEN 'EMPLOYEE_CODE' THEN e.employee_code \
            WHEN 'NAME_AR' THEN concat_ws(' ', e.first_name_ar, e.second_name_ar, e.third_name_ar, e.family_name_ar) \
            WHEN 'NAME_EN' THEN concat_ws(' ', e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en) \
@@ -616,6 +627,7 @@ macro_rules! text_sort_key {
            WHEN 'WORK_LOCATION' THEN w.name_ar \
            WHEN 'BUSINESS_UNIT' THEN bu.name_ar \
            WHEN 'GRADE' THEN lpad(gr.sort_order::text, 3, '0') \
+           WHEN 'AREA' THEN ar.name_ar \
            WHEN 'NATIONALITY' THEN e.nationality \
            WHEN 'GENDER' THEN e.gender \
            WHEN 'CONTRACT_TYPE' THEN m.contract_type \
@@ -623,10 +635,10 @@ macro_rules! text_sort_key {
     };
 }
 
-/// The date key of a sort by a date column ($30), as [`text_sort_key!`].
+/// The date key of a sort by a date column ($31), as [`text_sort_key!`].
 macro_rules! date_sort_key {
     () => {
-        "CASE $30::text \
+        "CASE $31::text \
            WHEN 'HIRE_DATE' THEN e.hire_date \
            WHEN 'END_DATE' THEN e.end_date \
            WHEN 'CONTRACT_END' THEN m.contract_end_date \
@@ -685,7 +697,7 @@ fn sort_text(sort: EmployeeSort) -> String {
     )
 }
 
-/// Binds the values of [`filtered!`] ($1–$26) in order.
+/// Binds the values of [`filtered!`] ($1–$27) in order.
 macro_rules! bind_filter {
     ($query:expr, $binds:expr) => {{
         let binds = &$binds;
@@ -716,6 +728,7 @@ macro_rules! bind_filter {
             .bind(binds.new_days)
             .bind(binds.business_unit_id)
             .bind(binds.grade_id)
+            .bind(binds.area_id)
     }};
 }
 
@@ -747,6 +760,7 @@ struct Binds {
     new_days: i32,
     business_unit_id: Option<Uuid>,
     grade_id: Option<Uuid>,
+    area_id: Option<Uuid>,
 }
 
 /// Needs `people.employee.read` at any scope: a reader of some employees sees only those
@@ -916,7 +930,8 @@ pub async fn matching(
                e.mobile, e.birth_date, e.birth_date_hijri, e.national_id_enc, e.iqama_number_enc, e.passport_number_enc, \
                pd.id AS private_id, pd.personal_email_enc, t.reason AS leaving_reason, \
                e.business_unit_id, bu.name_ar AS business_unit_name_ar, bu.name_en AS business_unit_name_en, \
-               e.grade_id, gr.name_ar AS grade_name_ar, gr.name_en AS grade_name_en \
+               e.grade_id, gr.name_ar AS grade_name_ar, gr.name_en AS grade_name_en, \
+               ar.id AS area_id, ar.name_ar AS area_name_ar, ar.name_en AS area_name_en \
              FROM m \
              JOIN employees e ON e.tenant_id = $1 AND e.id = m.id \
              LEFT JOIN org_units u ON u.tenant_id = e.tenant_id AND u.id = e.org_unit_id \
@@ -925,6 +940,7 @@ pub async fn matching(
              LEFT JOIN work_locations w ON w.tenant_id = e.tenant_id AND w.id = e.work_location_id \
              LEFT JOIN business_units bu ON bu.tenant_id = e.tenant_id AND bu.id = e.business_unit_id \
              LEFT JOIN grades gr ON gr.tenant_id = e.tenant_id AND gr.id = e.grade_id \
+             LEFT JOIN areas ar ON ar.tenant_id = w.tenant_id AND ar.id = w.area_id \
              LEFT JOIN employee_private_details pd ON pd.tenant_id = e.tenant_id AND pd.employee_id = e.id \
              LEFT JOIN LATERAL ( \
                SELECT coalesce(ev.reason, (SELECT ch ->> 'after' FROM jsonb_array_elements(ev.changes) AS ch \
@@ -932,22 +948,22 @@ pub async fn matching(
                FROM employment_events ev \
                WHERE ev.tenant_id = e.tenant_id AND ev.employee_id = e.id AND ev.event_type = 'TERMINATION' \
                ORDER BY ev.effective_date DESC, ev.created_at DESC, ev.id DESC LIMIT 1) t ON true \
-             WHERE ($27::text IS NULL OR (e.employee_code, e.id) > ($27::text, $28::uuid)) \
+             WHERE ($28::text IS NULL OR (e.employee_code, e.id) > ($28::text, $29::uuid)) \
              ORDER BY \
-               CASE WHEN NOT $31 THEN ",
+               CASE WHEN NOT $32 THEN ",
             text_sort_key!(),
             " END ASC NULLS LAST, \
-               CASE WHEN $31 THEN ",
+               CASE WHEN $32 THEN ",
             text_sort_key!(),
             " END DESC NULLS LAST, \
-               CASE WHEN NOT $31 THEN ",
+               CASE WHEN NOT $32 THEN ",
             date_sort_key!(),
             " END ASC NULLS LAST, \
-               CASE WHEN $31 THEN ",
+               CASE WHEN $32 THEN ",
             date_sort_key!(),
             " END DESC NULLS LAST, \
                e.employee_code, e.id \
-             OFFSET $32 LIMIT $29"
+             OFFSET $33 LIMIT $30"
         )),
         binds
     )
@@ -1029,7 +1045,7 @@ pub async fn matching(
     Ok(items)
 }
 
-/// The values of the list's filter part (`filtered!`, parameters $1–$26), or `None` when nobody
+/// The values of the list's filter part (`filtered!`, parameters $1–$27), or `None` when nobody
 /// can match (an empty reach, group or custom-field condition).
 async fn binds(
     tx: &mut TenantTx,
@@ -1091,6 +1107,7 @@ async fn binds(
         new_days: NEW_DAYS,
         business_unit_id: filter.business_unit_id,
         grade_id: filter.grade_id,
+        area_id: filter.area_id,
     };
     Ok(Some((binds, custom)))
 }
@@ -1889,6 +1906,9 @@ fn to_summary(row: &sqlx::postgres::PgRow) -> Result<EmployeeSummary, sqlx::Erro
         grade_id: row.try_get("grade_id")?,
         grade_name_ar: row.try_get("grade_name_ar")?,
         grade_name_en: row.try_get("grade_name_en")?,
+        area_id: row.try_get("area_id")?,
+        area_name_ar: row.try_get("area_name_ar")?,
+        area_name_en: row.try_get("area_name_en")?,
     })
 }
 

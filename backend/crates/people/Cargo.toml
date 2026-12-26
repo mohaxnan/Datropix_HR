@@ -21,6 +21,8 @@ db = { workspace = true }
 # The paper of a decision (T-0208).
 files = { workspace = true }
 jobs = { workspace = true }
+# IANA time zone ids of work locations (T-0249 S2), the bundled zone database of the workspace.
+jiff = { workspace = true }
 kernel = { workspace = true }
 secrets = { workspace = true }
 serde = { workspace = true }

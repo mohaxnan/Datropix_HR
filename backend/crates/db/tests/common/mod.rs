@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 128] = [
+pub const TENANT_TABLES: [TenantTable; 129] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -94,6 +94,11 @@ pub const TENANT_TABLES: [TenantTable; 128] = [
                  INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, \
                  chain_id, chain_version, steps, current_step, assignee_role_code) \
                  SELECT tenant_id, id, $3, $3, gen_random_uuid(), 1, '[]', 1, 'owner' FROM t",
+    },
+    // T-0249 S2: the company's own areas (no code: nothing unique to collide).
+    TenantTable {
+        name: "areas",
+        insert: "INSERT INTO areas (tenant_id, name_ar, name_en, country) VALUES ($1, 'منطقة', 'fixture', 'SAU')",
     },
     TenantTable {
         name: "audit_events",
@@ -1192,6 +1197,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO grades (tenant_id, code, name_ar, name_en, sort_order) VALUES ($1, 'SEED', 'درجة', 'Seed grade', 1)",
         // T-0200 employee file: one row per table, nothing encrypted.
         "INSERT INTO work_locations (tenant_id, name_ar, name_en) VALUES ($1, 'موقع تجريبي', 'Synthetic location')",
+        // T-0249 S2: an area managed by the seed employee, the location under it in its own time zone.
+        "INSERT INTO areas (tenant_id, code, name_ar, name_en, country, manager_employee_id) \
+         SELECT $1, 'SEED', 'منطقة تجريبية', 'Seed area', 'SAU', id FROM employees WHERE tenant_id = $1",
+        "UPDATE work_locations SET area_id = (SELECT id FROM areas WHERE tenant_id = $1), time_zone = 'Asia/Riyadh' \
+         WHERE tenant_id = $1",
         "INSERT INTO employee_private_details (tenant_id, employee_id) SELECT $1, id FROM employees WHERE tenant_id = $1",
         "INSERT INTO employee_emergency_contacts (tenant_id, employee_id, call_order, relationship) \
          SELECT $1, id, 1, 'SIBLING' FROM employees WHERE tenant_id = $1",

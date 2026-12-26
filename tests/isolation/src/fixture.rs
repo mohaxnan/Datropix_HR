@@ -102,6 +102,8 @@ pub struct Tenant {
     /// T-0249 S1: a business unit (managed by the tenant's employee) and a grade (catalogue FK probes).
     pub business_unit: Uuid,
     pub grade: Uuid,
+    /// T-0249 S2: an area (managed by the tenant's employee) above the work location (area FK probes).
+    pub area: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -566,6 +568,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         leave_entitlement: Uuid::nil(),
         business_unit: Uuid::nil(),
         grade: Uuid::nil(),
+        area: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -903,6 +906,24 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("grade");
+    // T-0249 S2: an area managed by the employee, with the work location under it.
+    tenant.area = sqlx::query_scalar(
+        "INSERT INTO areas (tenant_id, name_ar, name_en, country, manager_employee_id) \
+         VALUES ($1, 'منطقة', $2, 'SAU', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.employee)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("area");
+    sqlx::query("UPDATE work_locations SET area_id = $2 WHERE tenant_id = $1 AND id = $3")
+        .bind(id)
+        .bind(tenant.area)
+        .bind(tenant.work_location)
+        .execute(&mut *tx)
+        .await
+        .expect("work location area");
     // T-0242: a punch of the tenant's employee and a location group naming the work location.
     tenant.time_punch = sqlx::query_scalar(
         "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
