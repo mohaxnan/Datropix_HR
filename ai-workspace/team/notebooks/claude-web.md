@@ -1467,3 +1467,17 @@
   (d700-3). Roles: `usePermissionNote()` → `roles:permNote.<code>` under the row.
 - Board: `work_location_id` select (closed places "(closed)"); mock `SheetDb.placeOf` (wired to `people.job.places`).
 - Mock leave: `db.requestWindow`, `db.outsideWindow`, `db.windowReasons`, exported `startWindow(db, type)`.
+
+## 2026-12-26 — T-0249 S2 screen: areas, location area and time zone (IN REVIEW, PR #717, branch `task/T-0249-s2-web` from 33b2c55f)
+- `catalogues/AreasPage.tsx` (`/people/areas`), `areasModel.ts` (`areaValues` new = SAU, `validateArea`, `toAreaInput`,
+  `areaServerErrors` country INVALID_VALUE, `locationTimeZones` = PREFERRED_TIME_ZONES of settingsModel + Intl list + current,
+  `workLocationRefusals` area_id / time_zone), `CountrySelect.tsx` (COMMON_COUNTRIES then all, names = `nationalityName`),
+  `LocationAreaFields.tsx` (area + zone fields; `useZoneLabel` reads `people:area.tz.<Area_City>`), `useAreas.ts` (list filter/chip).
+- `cataloguesModel`: `validateNames`, `names`, `NameValues` exported. `SwitchDialog` `kind` optional + `texts {keep,on}`;
+  `DeleteDialog` `texts {description,inUse,inUseOff}`.
+- jobForm `WorkLocationValues` + `area_id` / `time_zone` ('' = none / company); always sent (server checks the area only on change).
+- Mock: `mocks/areaHandlers.ts` (`AreaDb` in `people.catalogues`: `areas`, `placeAreas` Map location→area; `seedPlaceAreas`
+  head office → Central, Jeddah → Western; `presentPlace`, `placeAreaRefusal`, `applyPlaceArea` used by jobChangeHandlers);
+  `createCatalogueDb(manager, areaDb)`; `namesRefusal` exported from catalogueHandlers.
+- Server: empty zone = fixed Saudi offset (not `general.timezone`) → copy says «توقيت الشركة (توقيت السعودية)». Label «التوقيت».
+
