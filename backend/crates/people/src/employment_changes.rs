@@ -9,8 +9,9 @@
 //!
 //! Not done here: pay and attendance that were already calculated do not move (card T-0200, P3),
 //! and nobody is notified (P5). One exception: a move to a work location in another time zone
-//! tells `follows` ([`ServiceDates`]) that every day of the person is read in another zone now
-//! (T-0249 S2, q709-3), so a confirmed attendance sheet gets differences instead of moving silently.
+//! tells `follows` ([`ServiceDates`]) that his days from the effective date on are read in another
+//! zone (T-0249 S2, q709-3, q722-2), so a confirmed attendance sheet gets differences instead of
+//! moving silently; days before the move are not judged again.
 
 use std::collections::HashMap;
 
@@ -34,7 +35,7 @@ use crate::common::{
 use crate::employees::ensure_exists;
 use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::papers::CHANGE_PAPER;
-use crate::service_dates::{ServiceDates, every_day};
+use crate::service_dates::{ServiceDates, days_from};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const CHANGE_CREATE: Action = Action::new("people.employment_change.create");
@@ -1082,7 +1083,8 @@ async fn waiting(
 
 /// Writes the employee row, the history lines and the APPLIED state. Values that are already in
 /// place are left out; when none is left the change is APPLIED with no line in the history. A new
-/// work location in another time zone: `follows` hears of every day of the person (q709-3).
+/// work location in another time zone: `follows` hears of his days from the effective date
+/// (q709-3, q722-2).
 async fn apply(
     tx: &mut TenantTx,
     wanted: &Wanted,
@@ -1124,7 +1126,8 @@ async fn apply(
         let was = crate::work_locations::zone_of(tx, state.placement.work_location_id).await?;
         let now = crate::work_locations::zone_of(tx, after.work_location_id).await?;
         if was != now {
-            follows.changed(tx, every_day(wanted.employee_id)).await?;
+            let days = days_from(wanted.employee_id, wanted.effective_date);
+            follows.changed(tx, days).await?;
         }
     }
     for kind in [

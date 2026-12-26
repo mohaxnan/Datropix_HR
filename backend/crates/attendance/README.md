@@ -125,9 +125,10 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   changes: an absence outside his service is given back, an absence inside it counts. A present day stays silent; payroll counts the days of
   service itself. NOT covered: somebody who is created late with a hire date inside a confirmed month.
 - `fact_changed` holds the employee rows, so a fact and a change of those dates are judged one after the other.
-- Another time zone of a person's days (his location's zone changes, or he moves to a location of another zone) reaches the same port
-  for ALL his days (`people::service_dates::every_day`, cause `EMPLOYMENT`, q709-3): past days are read in the zone of today until
-  b709-3 / d709-2 are decided.
+- Another time zone of a person's days reaches the same port (cause `EMPLOYMENT`, q709-3): his location's zone changes = ALL his days
+  (`people::service_dates::every_day`); he moves to a location of another zone = his days from the effective date only
+  (`days_from`, q722-2), so months before the move are not judged again. Until b709-3 / d709-2 are decided, an open month before a
+  move is still read in the zone of today.
 
 ## Time zones (`zones`, T-0249 S2 + hardening of #709)
 - One helper, `LocationZones`, answers every "which day is it for him": `offset` (the day's offset, read at local noon), `local_date` (his

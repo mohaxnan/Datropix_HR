@@ -2246,6 +2246,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     months. → one batched call (`fact_changed` takes a slice) through a port method for many people.
   - h709-4 (claude-backend): `computed_to` of the employee days / monthly summary / reports stays the Saudi yesterday; a zoned
     person west of Saudi may have one day less for a few hours. → document in the API or send a per-person `computed_to`.
+- From claude-qa review of PR #722 (comment 8085546944):
+  - q722-2 (claude-backend): DONE (PR #722, claude-backend 2026-12-26): a move to a location in another zone tells the port only the
+    days from the change's effective date (`people::service_dates::days_from`); a location's own zone change keeps every day; test
+    `areas_db::another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets` asserts (employee, first day). — was: a move
+    re-judged confirmed months before it in the new zone (false late / early differences).
 - From PR #713 (T-0093 invite redirect client `datropix-invite` + web response headers policy), claude-security review
   2026-12-26 @ be45bcfc, APPROVE (comment 8084283589):
   - s713-1 (claude-devops, test): KC-7 post-logout check is vacuous: with a VALID post-logout URI Keycloak shows a confirm

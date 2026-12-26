@@ -15,9 +15,10 @@ contract block in `contracts/openapi.yaml`).
 - `entities::entity_histories` tells which legal entity employed somebody on a day, from the TRANSFER events. A move is effective on the day
   it is entered; there is no way to give another date, and a row changed without its event is not seen (T-0149).
 - `employees::update` and `deactivate` call the port `service_dates::ServiceDates` in their transaction when a hire date or an end of service
-  changes; the api passes the implementation of `attendance`. The same port hears of every day of a person whose days are read in another
-  time zone now (q709-3, `service_dates::every_day`): `work_locations::update` with another `time_zone` (each person at the location) and an
-  employment change of WORK_LOCATION to a location of another zone (`employment_changes::create`, `structure::assign`, and the job
+  changes; the api passes the implementation of `attendance`. The same port hears of the days of a person that are read in another time
+  zone now (q709-3): every day (`service_dates::every_day`) for `work_locations::update` with another `time_zone` (each person at the
+  location); the days from the effective date (`service_dates::days_from`, q722-2) for an employment change of WORK_LOCATION to a location
+  of another zone (`employment_changes::create`, `structure::assign`, and the job
   `apply_due` / `ApplyHandler { follows }`, wired in the worker).
 - Employees and contracts are never deleted (deactivate = `INACTIVE` + `end_date` + TERMINATION event).
   Org units / positions / documents are deleted only when unused (409 `IN_USE`).

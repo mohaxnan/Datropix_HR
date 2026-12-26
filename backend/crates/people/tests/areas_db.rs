@@ -643,16 +643,14 @@ struct Heard {
 }
 
 impl Heard {
-    /// The employees heard of since the last call, sorted; every one for all of his days.
-    fn employees(&self) -> Vec<Uuid> {
+    /// What was heard since the last call: (employee, first day), sorted; always up to every later day.
+    fn heard(&self) -> Vec<(Uuid, NaiveDate)> {
         let days = std::mem::take(&mut *self.days.lock().unwrap());
-        assert!(
-            days.iter()
-                .all(|day| day.from == NaiveDate::MIN && day.to.is_none())
-        );
-        let mut employees: Vec<Uuid> = days.iter().map(|day| day.employee_id).collect();
-        employees.sort();
-        employees
+        assert!(days.iter().all(|day| day.to.is_none()));
+        let mut heard: Vec<(Uuid, NaiveDate)> =
+            days.iter().map(|day| (day.employee_id, day.from)).collect();
+        heard.sort();
+        heard
     }
 }
 
@@ -668,8 +666,9 @@ impl ServiceDates for Heard {
 }
 
 /// q709-3: attendance reads a person's days in the zone of his work location, so another zone of
-/// the location, or a move to a location in another zone, tells the confirmed attendance sheets
-/// about every day of each person concerned; a change that keeps the zone tells nothing.
+/// the location tells the confirmed attendance sheets about every day of each person there, a move
+/// to a location in another zone about his days from the effective date (q722-2); a change that
+/// keeps the zone tells nothing.
 #[tokio::test]
 async fn another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets() {
     let w = World::new().await;
@@ -691,14 +690,15 @@ async fn another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets()
     work_locations::update(&ctx, &meta(), dubai.id, &renamed, &heard)
         .await
         .unwrap();
-    assert!(heard.employees().is_empty(), "the zone stays");
+    assert!(heard.heard().is_empty(), "the zone stays");
     let karachi = location_input("DXB", None, Some(Some("Asia/Karachi")));
     work_locations::update(&ctx, &meta(), dubai.id, &karachi, &heard)
         .await
         .unwrap();
-    let mut both = vec![w.a1, w.a2];
+    // The location's own zone: every day of each person there.
+    let mut both = vec![(w.a1, NaiveDate::MIN), (w.a2, NaiveDate::MIN)];
     both.sort();
-    assert_eq!(heard.employees(), both);
+    assert_eq!(heard.heard(), both);
 
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let today: NaiveDate = sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
@@ -720,18 +720,19 @@ async fn another_time_zone_of_somebodys_days_is_heard_by_the_attendance_sheets()
             .await
             .unwrap();
     }
-    assert_eq!(heard.employees(), vec![w.a1]);
+    // A move (q722-2): only his days from the effective date, never the months before it.
+    assert_eq!(heard.heard(), vec![(w.a1, today)]);
     // A2 waits for tomorrow: heard when the job applies it.
     let tomorrow = today.succ_opt().unwrap();
     employment_changes::create(&ctx, &meta(), w.a2, &to_riyadh(tomorrow), &heard)
         .await
         .unwrap();
-    assert!(heard.employees().is_empty());
+    assert!(heard.heard().is_empty());
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
     let ran = employment_changes::apply_due(&mut tx, tomorrow, &heard)
         .await
         .unwrap();
     tx.commit().await.unwrap();
     assert_eq!(ran.applied, 1);
-    assert_eq!(heard.employees(), vec![w.a2]);
+    assert_eq!(heard.heard(), vec![(w.a2, tomorrow)]);
 }

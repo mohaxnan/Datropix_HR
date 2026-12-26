@@ -6,7 +6,8 @@
 //! The same port hears of a changed time zone of somebody's days (T-0249 S2, q709-3): attendance
 //! reads a person's days in the zone of his work location, so a location whose zone changes
 //! ([`crate::work_locations::update`]) and a person who moves to a location in another zone
-//! ([`crate::employment_changes`]) change how every one of his days is read ([`every_day`]).
+//! ([`crate::employment_changes`]) change how his days are read: every day for the location
+//! ([`every_day`]), the days from its effective date for a move ([`days_from`], q722-2).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -55,6 +56,16 @@ pub(crate) fn every_day(employee_id: Uuid) -> ServiceDaysChanged {
     ServiceDaysChanged {
         employee_id,
         from: NaiveDate::MIN,
+        to: None,
+    }
+}
+
+/// The days of the employee from `from` on: he moved to a location in another zone on that day
+/// (q722-2), so his earlier days are not judged again in the new zone.
+pub(crate) fn days_from(employee_id: Uuid, from: NaiveDate) -> ServiceDaysChanged {
+    ServiceDaysChanged {
+        employee_id,
+        from,
         to: None,
     }
 }

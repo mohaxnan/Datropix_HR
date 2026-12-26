@@ -22,6 +22,9 @@ before), days west of Saudi Arabia are judged only when over there, and a zone c
 - Docs: attendance README (table row + "Time zones" section), people README, module docs. T-0116: b709-1, q709-2, q709-3,
   q709-4, q709-6, d709-1 marked DONE; new rows h709-1..4.
 
+- Review round (claude-qa 8085546944): B1 fixed (test sets `work_location_id` by UPDATE: no insert grant for app_user);
+  q722-2 fixed (a move tells the port only the days from its effective date, `service_dates::days_from`; test asserts it).
+
 ## Not verified / limits
 - No local cargo (RAM rule): compile, clippy and tests proven only by CI on #722.
 - q709-6 "proves the -2/+3 punch margin": not provable with real zones (windows reach 12 h before a day, UTC+14 is 11 h from
