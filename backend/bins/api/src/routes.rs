@@ -845,6 +845,14 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
             alerts::update_email_settings
         ))
         .routes(routes!(alerts::send_email_test))
+        .routes(routes!(alerts::list_email_log))
+        .routes(routes!(alerts::resend_email))
+        .routes(routes!(alerts::get_email_summary))
+        .routes(routes!(
+            alerts::list_email_suppressions,
+            alerts::suppress_email_member
+        ))
+        .routes(routes!(alerts::clear_email_suppression))
         .routes(routes!(
             alerts::get_my_email_preferences,
             alerts::update_my_email_preferences

@@ -216,7 +216,8 @@ function drafts(db: ScheduleDb, from: string, to: string, employeeIds?: readonly
       assignment.status === 'DRAFT' &&
       assignment.effective_from <= to &&
       (!assignment.effective_to || assignment.effective_to >= from) &&
-      (!employeeIds || employeeIds.length === 0 || (assignment.employee_id !== null && employeeIds.includes(assignment.employee_id))),
+      // An empty list names nobody, like the server (`select_employees` keeps only the ids named).
+      (!employeeIds || (assignment.employee_id !== null && employeeIds.includes(assignment.employee_id))),
   );
 }
 
@@ -299,13 +300,77 @@ function conflictsOf(db: ScheduleDb, employeeId: string, from: string, to: strin
   return out;
 }
 
+/** The roster filters, as the read, the export and the draft scope take them (null / empty = not set). */
+interface RosterQuery {
+  from: string;
+  to: string;
+  q?: string | null;
+  legal_entity_id?: string | null;
+  org_unit_id?: string | null;
+  work_location_id?: string | null;
+  shift_id?: string | null;
+  unassigned?: boolean | null;
+  /** The days with the drafts (the read with the draft on); the export and the scope judge the published roster. */
+  withDraft?: boolean;
+}
+
+const placeOf = (db: ScheduleDb, id: string) => db.places?.get(id) ?? null;
+
+/** Every row of the filter, in no order (one filter for the read, the export and the scope, like the server). */
+function rosterRows(db: ScheduleDb, query: RosterQuery) {
+  const q = (query.q ?? '').toLowerCase();
+  const units = query.org_unit_id ? unitAndBelow(db.units, query.org_unit_id) : null;
+  return db.employees
+    .filter((employee) => !q || `${employee.full_name_ar} ${employee.full_name_en} ${employee.employee_code}`.toLowerCase().includes(q))
+    .filter((employee) => !query.legal_entity_id || employee.legal_entity_id === query.legal_entity_id)
+    .filter((employee) => !units || (employee.org_unit_id !== null && units.has(employee.org_unit_id)))
+    .filter((employee) => !query.work_location_id || placeOf(db, employee.id) === query.work_location_id)
+    .map((employee) => ({
+      employee_id: employee.id,
+      employee_code: employee.employee_code,
+      full_name_ar: employee.full_name_ar,
+      full_name_en: employee.full_name_en,
+      org_unit_id: employee.org_unit_id,
+      work_location_id: placeOf(db, employee.id),
+      days: dates(query.from, query.to).map((date) => resolve(db, employee.id, date, Boolean(query.withDraft))),
+    }))
+    .filter((row) => !query.shift_id || row.days.some((day) => day.shift_id === query.shift_id))
+    .filter((row) => !query.unassigned || row.days.some((day) => day.source === 'NONE'));
+}
+
+/**
+ * The drafts a preview / publish / discard covers. With `work_location_id` or `unassigned` set, only the drafts of the
+ * employees in that filter: org-unit drafts are left out (they are not one location's). Neither = the old behaviour.
+ */
+function scopeDrafts(db: ScheduleDb, scope: Schemas['RosterScopeInput']) {
+  const inPeriod = drafts(db, scope.from, scope.to, scope.employee_ids);
+  if (!scope.work_location_id && !scope.unassigned) return inPeriod;
+  const inFilter = new Set(rosterRows(db, scope).map((row) => row.employee_id));
+  return inPeriod.filter((assignment) => assignment.employee_id !== null && inFilter.has(assignment.employee_id));
+}
+
 /** The preview of a publish of `scope`: its drafts and the conflicts of the employees they touch. */
 function previewOf(db: ScheduleDb, scope: Schemas['RosterScopeInput']) {
-  const changes = drafts(db, scope.from, scope.to, scope.employee_ids);
+  const changes = scopeDrafts(db, scope);
   const after = planned(db, changes);
   const affected = [...new Set(changes.map((change) => change.employee_id).filter((id): id is string => id !== null))];
   const conflicts = affected.flatMap((id) => conflictsOf(after, id, scope.from, scope.to));
   return { changes, affected, conflicts, blocked: conflicts.some((conflict) => conflict.blocking) };
+}
+
+/** The read / export filters from the query string. */
+function queryOf(url: URL): RosterQuery {
+  const get = (name: string) => url.searchParams.get(name);
+  return {
+    from: get('from')!,
+    to: get('to')!,
+    q: get('q'),
+    legal_entity_id: get('legal_entity_id'),
+    org_unit_id: get('org_unit_id'),
+    work_location_id: get('work_location_id'),
+    shift_id: get('shift_id'),
+    unassigned: get('unassigned') === 'true',
+  };
 }
 
 export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
@@ -376,35 +441,12 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
       const from = url.searchParams.get('from')!;
       const to = url.searchParams.get('to')!;
       const withDraft = url.searchParams.get('include_drafts') === 'true';
-      const q = (url.searchParams.get('q') ?? '').toLowerCase();
-      const unit = url.searchParams.get('org_unit_id');
-      const units = unit ? unitAndBelow(db.units, unit) : null;
-      const place = url.searchParams.get('work_location_id');
-      const shift = url.searchParams.get('shift_id');
-      const entity = url.searchParams.get('legal_entity_id');
-      const unassigned = url.searchParams.get('unassigned') === 'true';
       const groupBy = url.searchParams.get('group_by');
-      const placeOf = (id: string) => db.places?.get(id) ?? null;
       const groupOf = (row: { org_unit_id: string | null; work_location_id: string | null }) =>
         groupBy === 'ORG_UNIT' ? row.org_unit_id : groupBy === 'WORK_LOCATION' ? row.work_location_id : null;
       // Group order like the server: by id, people without one last; then by employee code (plain text order).
       const order = (a: string | null, b: string | null) => (a === b ? 0 : a === null ? 1 : b === null ? -1 : a < b ? -1 : 1);
-      const all = db.employees
-        .filter((employee) => !q || `${employee.full_name_ar} ${employee.full_name_en} ${employee.employee_code}`.toLowerCase().includes(q))
-        .filter((employee) => !entity || employee.legal_entity_id === entity)
-        .filter((employee) => !units || (employee.org_unit_id !== null && units.has(employee.org_unit_id)))
-        .filter((employee) => !place || placeOf(employee.id) === place)
-        .map((employee) => ({
-          employee_id: employee.id,
-          employee_code: employee.employee_code,
-          full_name_ar: employee.full_name_ar,
-          full_name_en: employee.full_name_en,
-          org_unit_id: employee.org_unit_id,
-          work_location_id: placeOf(employee.id),
-          days: dates(from, to).map((date) => resolve(db, employee.id, date, withDraft)),
-        }))
-        .filter((row) => !shift || row.days.some((day) => day.shift_id === shift))
-        .filter((row) => !unassigned || row.days.some((day) => day.source === 'NONE'))
+      const all = rosterRows(db, { ...queryOf(url), withDraft })
         .sort((a, b) => (groupBy ? order(groupOf(a), groupOf(b)) : 0) || order(a.employee_code, b.employee_code));
       const day_counts: DayCount[] = dates(from, to).map((date, index) => {
         const count: DayCount = { date, planned: 0, off: 0, on_leave: 0, unassigned: 0 };
@@ -440,8 +482,9 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     // The roster from one Excel file (T-0262 S2): drafts only, like the server.
     ...createRosterImportHandlers(db),
     http.get('*/v1/time/roster/export', ({ request }) => {
-      const url = new URL(request.url);
-      const lines = ['employee_code,date,pattern', ...db.employees.slice(0, 3).map((employee) => `${employee.employee_code},${url.searchParams.get('from')},OFFICE`)];
+      const query = queryOf(new URL(request.url));
+      const rows = rosterRows(db, query).sort((a, b) => (a.employee_code < b.employee_code ? -1 : a.employee_code > b.employee_code ? 1 : 0));
+      const lines = ['employee_code,date,pattern', ...rows.map((row) => `${row.employee_code},${query.from},${row.days[0]?.shift_id ? 'OFFICE' : ''}`)];
       return HttpResponse.json({ file_name: 'roster.csv', content_type: 'text/csv', content: `${String.fromCharCode(0xfeff)}${lines.join('\r\n')}`, row_count: lines.length - 1 });
     }),
     http.post('*/v1/time/roster/changes', async ({ request }) => {
@@ -479,7 +522,7 @@ export function createScheduleHandlers(db: ScheduleDb): RequestHandler[] {
     }),
     http.post('*/v1/time/roster/discard', async ({ request }) => {
       const body = (await request.json()) as Schemas['RosterScopeInput'];
-      const gone = drafts(db, body.from, body.to, body.employee_ids);
+      const gone = scopeDrafts(db, body);
       db.assignments = db.assignments.filter((assignment) => !gone.includes(assignment));
       return HttpResponse.json({ discarded: gone.length });
     }),

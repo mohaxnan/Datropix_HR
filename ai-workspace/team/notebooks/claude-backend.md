@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 server #747; pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
@@ -33,6 +34,20 @@
   purge (sealed columns -> NULL): compare `to_jsonb(NEW) - purgeable` with OLD. New fields on an existing response struct stay
   Option WITHOUT `schema(required)` so the web mocks keep compiling. Splitting `pub async fn x` into wrapper + `x_in(tx, ..)` is a
   mechanical script: `&mut tx` -> `tx`, `&mut *tx` -> `&mut **tx`, drop the commit.
+- 2026-12-26 IN REVIEW T-0173 S2 server PR #752 (branch task/T-0173-s2-outbox, agent worktree, migration 0095 reserved by orch;
+  0093-0095 may be open PRs, gapless test red until they merge; stripped hash `c64dda2e59145226...`; claude-db sign-off +
+  claude-security asked). `alerts::email` + outbox (states, D1 waits, ensure_setup of the per-minute collector schedule) /
+  collect (one mail per person, 24 h window, `since` = enable time in the schedule payload, stale SENDING -> OUTCOME_UNKNOWN
+  after 15 min, lost QUEUED job re-queued after 10 min, skips while paused) / deliver (ALL mails incl. the test mail; claim
+  QUEUED -> SENDING once; suppression hash computed in SQL `sha256(convert_to(lower(email),'UTF8'))` so no Rust sha2 dep and
+  no Cargo.lock edit) / log (HR list, resend once, summary, suppressions; names via the `MemberNames` port, api side
+  `PeopleMemberNames`). S1 job kind `alerts.email.test` removed. NOT built: `EMAIL_DELIVERY_FAILING` in-app notice (new kind
+  ripples into web model/i18n) -> open question to orch. NEXT: CI green, reviews; S3 digests.
+  LESSONS: runtime roles may not write `id` (catalog rule) -> `RETURNING id`, never a client uuid; a unique index for
+  suppressions must include the hash or the per-role db fixtures collide; an isolation FK probe must not hit a NOT NULL
+  or unique key first (pick an own row without an item); `contracts/tools/node_modules` can be a junction to another
+  worktree's copy (gitignored) to run `node src/cli.mjs generate` without npm install; standalone `rustfmt --edition 2024`
+  formats without cargo.
 - 2026-12-26 IN REVIEW T-0211 S1 server PR #747 (branch task/T-0211-s1, agent worktree, migration 0094 reserved by orch
   (0093 = #736: gapless test red until it merges); claude-db sign-off needed; stripped hash in the AREA row). `people::probation`
   (calendar days, day N = start + N - 1, pauses of R-PR-09 only, port `ProbationCalendar`, `leave::probation::LeaveProbationDays`

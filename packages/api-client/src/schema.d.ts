@@ -459,6 +459,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/alerts/email/log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmailLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/email/log/{outbox_id}/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["resendEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/alerts/email/settings": {
         parameters: {
             query?: never;
@@ -472,6 +504,54 @@ export interface paths {
         put: operations["updateEmailSettings"];
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/email/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmailSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/email/suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listEmailSuppressions"];
+        put?: never;
+        post: operations["suppressEmailMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/alerts/email/suppressions/{membership_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete: operations["clearEmailSuppression"];
         options?: never;
         head?: never;
         patch?: never;
@@ -10484,12 +10564,30 @@ export interface components {
          * @enum {string}
          */
         EligibilityCode: "SERVICE_MONTHS" | "ONE_ACTIVE" | "MIN_AMOUNT" | "MAX_AMOUNT" | "MAX_WAGE_MULTIPLE" | "MAX_INSTALLMENTS" | "INSTALLMENT_SHARE" | "EXIT_DATE" | "PROBATION" | "ADVANCE_DISABLED" | "WAGE_UNKNOWN";
+        /** @description The mails of the last 24 hours, by result. */
+        EmailDayCounts: {
+            /** Format: int64 */
+            failed: number;
+            /** Format: int64 */
+            sent: number;
+            /**
+             * Format: int64
+             * @description OUTCOME_UNKNOWN ("may have been sent").
+             */
+            unknown: number;
+        };
         /** @description A kind and whether the company sends it by e-mail. `mandatory` is read-only, ignored. */
         EmailKindChoice: {
             enabled: boolean;
             /** @description A kind code of the e-mail list; another code → `kinds[i].kind` UNKNOWN_KIND. */
             kind: string;
             mandatory?: boolean | null;
+        };
+        /** @description One notice kind and how many of it a mail counted. */
+        EmailKindCount: {
+            /** Format: int64 */
+            count: number;
+            kind: components["schemas"]["NotificationKind"];
         };
         /** @description One kind of notice and whether it goes by e-mail. */
         EmailKindSetting: {
@@ -10498,11 +10596,69 @@ export interface components {
             /** @description The person cannot mute it (the approver's own queue). */
             mandatory: boolean;
         };
+        /** @description One mail of the log. */
+        EmailLogEntry: {
+            /**
+             * Format: int32
+             * @description Connections tried so far.
+             */
+            attempts: number;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The count per notice kind (empty for a test mail). */
+            kind_counts: components["schemas"]["EmailKindCount"][];
+            /** @description Why it ended this way, as a code (CONNECT_FAILED, RECIPIENT_REFUSED, AUTH_FAILED, NOT_ACTIVE, …). */
+            last_result: string | null;
+            /** @description When the next attempt runs (QUEUED after a refusal before the content). */
+            next_attempt_at: null | components["schemas"]["Timestamp"];
+            purpose: components["schemas"]["EmailPurpose"];
+            recipient: components["schemas"]["EmailRecipient"];
+            /** @description "Send again" is possible: FAILED or OUTCOME_UNKNOWN, not a test mail, not sent again already. */
+            resendable: boolean;
+            /**
+             * Format: uuid
+             * @description The mail this one sends again.
+             */
+            resent_from: string | null;
+            sent_at: null | components["schemas"]["Timestamp"];
+            /**
+             * Format: int32
+             * @description The mail server's reply code, when it answered (never its text).
+             */
+            smtp_code: number | null;
+            status: components["schemas"]["EmailStatus"];
+        };
+        /** @description A page of the log, newest first. */
+        EmailLogPage: {
+            items: components["schemas"]["EmailLogEntry"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /**
          * @description How a person gets notice e-mails: INSTANT (one mail a minute at most, grouping what is new), DAILY / WEEKLY (one digest), OFF (none, except the mandatory kinds).
          * @enum {string}
          */
         EmailMode: "INSTANT" | "DAILY" | "WEEKLY" | "OFF";
+        /**
+         * @description Why a mail is sent. NOTICE = new notices of one person (INSTANT), DIGEST = the daily or weekly digest, TEST = the test mail.
+         * @enum {string}
+         */
+        EmailPurpose: "NOTICE" | "DIGEST" | "TEST";
+        /** @description Who a mail went to (no address; the log never shows one). */
+        EmailRecipient: {
+            /** @description The member's employee record, read live; null when there is none. */
+            employee: null | components["schemas"]["NotificationEmployee"];
+            /** Format: uuid */
+            membership_id: string;
+        };
+        /** @description `202` of "send again". */
+        EmailResent: {
+            /**
+             * Format: uuid
+             * @description The new row in the log.
+             */
+            outbox_id: string;
+        };
         /** @description The company's notice e-mail settings (T-0173). */
         EmailSettings: {
             /**
@@ -10539,10 +10695,54 @@ export interface components {
             /** Format: int32 */
             weekly_day: number;
         };
+        /**
+         * @description The delivery state (E10). QUEUED = waiting for its (next) attempt; SENDING = the worker is talking to the server; SENT = accepted; FAILED = not delivered, not tried again; OUTCOME_UNKNOWN = the connection broke after the content went out, it may have been delivered (never sent again by the system, HR may); SKIPPED = nothing to send (member not active, e-mail off, kind off); SUPPRESSED = the member's address is suppressed.
+         * @enum {string}
+         */
+        EmailStatus: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "OUTCOME_UNKNOWN" | "SKIPPED" | "SUPPRESSED";
+        /** @description The summary line of the log page, how many people get mail and why some do not. */
+        EmailSummary: {
+            last_24h: components["schemas"]["EmailDayCounts"];
+            /**
+             * Format: int64
+             * @description Active members of the company.
+             */
+            members: number;
+            /**
+             * Format: int64
+             * @description Of them, who chose no e-mail (they still get the mandatory kinds).
+             */
+            members_off: number;
+            /**
+             * Format: int64
+             * @description Of them, whose address is suppressed (in-app only).
+             */
+            suppressed: number;
+        };
+        /** @description One suppressed member. */
+        EmailSuppression: {
+            created_at: components["schemas"]["Timestamp"];
+            employee: null | components["schemas"]["NotificationEmployee"];
+            /** Format: uuid */
+            membership_id: string;
+            reason: components["schemas"]["SuppressionReason"];
+        };
+        /** @description `POST /v1/alerts/email/suppressions`. */
+        EmailSuppressionInput: {
+            /**
+             * Format: uuid
+             * @description A member of the company.
+             */
+            membership_id: string;
+        };
+        /** @description The open suppressions, newest first. */
+        EmailSuppressionList: {
+            items: components["schemas"]["EmailSuppression"][];
+        };
         EmailTestQueued: {
             /**
              * Format: uuid
-             * @description The id of this send. It is the mail's `Message-ID`; from slice 2 on, its row in the e-mail log.
+             * @description The id of this send, its row in the e-mail log; its `Message-ID` is built from it.
              */
             outbox_id: string;
         };
@@ -20775,6 +20975,11 @@ export interface components {
          * @enum {string}
          */
         SummaryPart: "PERSONAL" | "IDENTITY_NUMBERS" | "JOB" | "CONTACT" | "CONTRACT" | "PAY" | "DOCUMENTS" | "QUALIFICATIONS" | "HOME" | "EMERGENCY" | "DEPENDANTS";
+        /**
+         * @description Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
+         * @enum {string}
+         */
+        SuppressionReason: "PERMANENT_REFUSAL" | "HR_MARKED";
         SwitchRequest: {
             /**
              * Format: uuid
@@ -23079,6 +23284,77 @@ export interface operations {
             };
         };
     };
+    listEmailLog: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Queued on or after this day (`YYYY-MM-DD`, Saudi time). */
+                from?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                purpose?: "NOTICE" | "DIGEST" | "TEST";
+                status?: "QUEUED" | "SENDING" | "SENT" | "FAILED" | "OUTCOME_UNKNOWN" | "SKIPPED" | "SUPPRESSED";
+                /** @description Queued on or before this day (`YYYY-MM-DD`, Saudi time). */
+                to?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's e-mails, newest first, with their delivery state as codes (never an address, a subject or the mail server's reply text). Needs `alerts.email.manage`. 400 `from` AFTER_TO. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailLogPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                outbox_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A new mail with the same content is queued (`resent_from` = this mail). Only a FAILED or OUTCOME_UNKNOWN mail, not a test mail: else 409 `status` NOT_RESENDABLE; once per mail: 409 `status` ALREADY_RESENT. Needs `alerts.email.manage`. Audited. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailResent"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEmailSettings: {
         parameters: {
             query?: never;
@@ -23129,6 +23405,126 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EmailSettings"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmailSummary: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How many members get e-mail and why some do not, and the mails of the last 24 hours. Needs `alerts.email.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSummary"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listEmailSuppressions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Members the system does not mail (a permanent refusal of the address, or marked by HR), newest first. Needs `alerts.email.manage`. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSuppressionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    suppressEmailMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailSuppressionInput"];
+            };
+        };
+        responses: {
+            /** @description The member is not mailed any more (HR_MARKED; marking him again changes nothing): his open suppressions. 404 when he is not a member of the company. Needs `alerts.email.manage`. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailSuppressionList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    clearEmailSuppression: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                membership_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The member is mailed again. 404 when he has no open suppression. Needs `alerts.email.manage`. Audited. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

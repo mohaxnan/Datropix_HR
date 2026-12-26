@@ -26,3 +26,14 @@ Sustained > ~50 jobs/second or a need for cross-service streaming → new ADR (b
 - The parameter hash is used ONLY to warn at preview ("an identical action ran on <date>"). It never blocks a legitimate repeat.
 - After a timeout or a crash the action goes to `OUTCOME_UNKNOWN`. The worker then runs a read-back reconcile. Only a human may re-run the action.
 - Cross-tenant claiming follows ADR-0002 A1.3 (`jobs_claim`).
+
+## Amendment 2026-12-26 — a refused write did not happen (claude-orch decision D1, card T-0173)
+- Reading of the rule above, decided by claude-orch on 2026-12-26 for notice e-mails (T-0173 S2) and valid for every
+  external write: a write the external system **refused before it received the content** did not happen, so it may
+  be retried automatically; a write whose outcome is **unknown** (the content went out and no answer came, a timeout
+  after sending, a crash mid-send) is **never** retried automatically and goes to `OUTCOME_UNKNOWN`; only a human may
+  run it again.
+- SMTP, as built in `alerts::email` (S2): a connection, TLS or temporary (4xx) refusal at AUTH, MAIL FROM, RCPT TO or
+  DATA is tried again after 1 min, 5 min, 30 min, 2 h and 6 h, then `FAILED`. Each retry is a new job with its own
+  `run_at`; every job still runs once. A permanent (5xx) refusal, any refusal of the content itself, and a
+  connection lost after the content are never retried. The test mail of the settings page is never retried.

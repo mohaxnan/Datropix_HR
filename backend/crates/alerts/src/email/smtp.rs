@@ -117,12 +117,68 @@ pub enum SendOutcome {
         code: Option<u16>,
         /// A 5xx reply (or a mail that can never be built or sent as it is).
         permanent: bool,
+        /// The enhanced status code at the start of the reply (RFC 3463, e.g. `5.1.1`), when the server
+        /// sent one. Only these digits are read from the reply; its text is never kept.
+        enhanced: Option<EnhancedStatus>,
     },
     /// The content went out and no reply came: it may have been delivered.
     OutcomeUnknown,
 }
 
+/// An RFC 3463 enhanced status code (`class.subject.detail`), e.g. `5.1.1` = no such mailbox.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EnhancedStatus {
+    pub class: u8,
+    pub subject: u16,
+    pub detail: u16,
+}
+
+impl EnhancedStatus {
+    /// Reads `X.Y.Z` at the start of a reply text (digits only; anything else is `None`).
+    pub fn parse_prefix(reply: &str) -> Option<Self> {
+        let token = reply.trim_start().split([' ', '\t', '\r', '\n']).next()?;
+        let mut parts = token.split('.');
+        let class: u8 = parts.next()?.parse().ok()?;
+        let subject: u16 = parts.next()?.parse().ok()?;
+        let detail: u16 = parts.next()?.parse().ok()?;
+        let in_range = matches!(class, 2 | 4 | 5) && subject <= 999 && detail <= 999;
+        (parts.next().is_none() && in_range).then_some(EnhancedStatus {
+            class,
+            subject,
+            detail,
+        })
+    }
+
+    /// The refusal is about this one mailbox (RFC 3463 X.1.* address status, or X.2.1 mailbox
+    /// disabled), not about the server, the sender or a policy (e.g. 5.7.1 relaying denied).
+    pub const fn is_about_the_mailbox(self) -> bool {
+        self.subject == 1 || (self.subject == 2 && self.detail == 1)
+    }
+}
+
+/// The enhanced status code of a server reply. The reply text is read only for its leading digits
+/// and dropped at once (s727-10: never logged or stored).
+fn enhanced_of(error: &lettre::transport::smtp::Error) -> Option<EnhancedStatus> {
+    let reply = std::error::Error::source(error)?.to_string();
+    EnhancedStatus::parse_prefix(&reply)
+}
+
 impl SendOutcome {
+    /// E10 + s752-1: a permanent refusal of the recipient's MAILBOX itself (5xx to RCPT with an
+    /// enhanced status 5.1.x or 5.2.1). Only this suppresses the address; a server-wide or policy
+    /// refusal (5.7.x, or no enhanced status at all) fails the mail and suppresses nothing.
+    pub fn mailbox_refused(&self) -> bool {
+        matches!(
+            self,
+            SendOutcome::Refused {
+                phase: SmtpPhase::Rcpt,
+                code: Some(500..=599),
+                permanent: true,
+                enhanced: Some(status),
+            } if status.class == 5 && status.is_about_the_mailbox()
+        )
+    }
+
     /// The `last_result` code (spec 17 §5.4, A1 confirmed; `MESSAGE_REFUSED` added for a permanent
     /// refusal of DATA or of the content). `None` for an accepted mail.
     pub fn result_code(&self) -> Option<&'static str> {
@@ -147,8 +203,8 @@ impl SendOutcome {
         })
     }
 
-    /// D1 (ADR-0010 note 2026-12-21): only a mail the server did not accept BEFORE receiving the
-    /// content may be tried again automatically, and only after a temporary refusal.
+    /// D1 (orch 2026-12-26, ADR-0010 amendment): only a mail the server did not accept BEFORE
+    /// receiving the content may be tried again automatically, and only after a temporary refusal.
     pub fn may_retry(&self) -> bool {
         matches!(
             self,
@@ -213,6 +269,7 @@ fn refused(phase: SmtpPhase, error: &lettre::transport::smtp::Error) -> SendOutc
         phase,
         code: error.status().map(u16::from),
         permanent: error.is_permanent(),
+        enhanced: enhanced_of(error),
     }
 }
 
@@ -222,6 +279,7 @@ fn not_sendable(phase: SmtpPhase) -> SendOutcome {
         phase,
         code: None,
         permanent: true,
+        enhanced: None,
     }
 }
 
@@ -363,6 +421,7 @@ mod tests {
             phase,
             code: Some(if permanent { 550 } else { 451 }),
             permanent,
+            enhanced: None,
         };
         for phase in [
             SmtpPhase::Connect,
@@ -381,11 +440,42 @@ mod tests {
     }
 
     #[test]
+    fn only_a_mailbox_refusal_of_the_recipient_suppresses() {
+        let rcpt = |code, enhanced: &str| SendOutcome::Refused {
+            phase: SmtpPhase::Rcpt,
+            code: Some(code),
+            permanent: code >= 500,
+            enhanced: EnhancedStatus::parse_prefix(enhanced),
+        };
+        assert!(rcpt(550, "5.1.1 <x@example.test>: user unknown").mailbox_refused());
+        assert!(rcpt(553, "5.1.3 bad address syntax").mailbox_refused());
+        assert!(rcpt(550, "5.2.1 mailbox disabled").mailbox_refused());
+        assert!(!rcpt(550, "5.7.1 relaying denied").mailbox_refused());
+        assert!(!rcpt(552, "5.2.2 mailbox full").mailbox_refused());
+        assert!(
+            !rcpt(550, "no such user here").mailbox_refused(),
+            "no enhanced status"
+        );
+        assert!(!rcpt(450, "4.1.1 try later").mailbox_refused());
+        let sender = SendOutcome::Refused {
+            phase: SmtpPhase::Mail,
+            code: Some(550),
+            permanent: true,
+            enhanced: EnhancedStatus::parse_prefix("5.1.1 x"),
+        };
+        assert!(!sender.mailbox_refused());
+        for bad in ["", "5.1", "5.1.1.1", "x.1.1", "3.1.1", "5.1.9999", "5.-1.1"] {
+            assert_eq!(EnhancedStatus::parse_prefix(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
     fn every_outcome_has_its_log_code() {
         let refused = |phase, permanent| SendOutcome::Refused {
             phase,
             code: None,
             permanent,
+            enhanced: None,
         };
         let table = [
             (refused(SmtpPhase::Connect, false), "CONNECT_FAILED"),
