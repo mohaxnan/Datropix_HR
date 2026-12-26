@@ -8,7 +8,7 @@
   invite-client-id-backend). CloudFront own headers policy, Referrer-Policy no-referrer + tftest no access logs.
   Lessons: Keycloak redirect with query matches only exactly unless entry ends in `*` (no `?`) → path-prefix compare;
   realm README owner = claude-security (review there); staging has no Keycloak; prod ECS sets no DATROPIX_* env yet.
-  Import sets post.logout.redirect.uris="+" when the attribute is missing → flow-less clients need it explicit ("").
+  Import sets post.logout.redirect.uris="+" when the attribute is missing → (also when blank) → flow-less clients need "-".
 
 - 2026-12-26: T-0116 s697-1..5 (PR #702, branch `hardening/ci-mirror-followups`). mirror-images = job `verify`
   (PRs, packages: read, MODE=verify) + job `mirror` (packages: write, push/dispatch/schedule), logic in
