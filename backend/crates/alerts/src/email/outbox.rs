@@ -69,9 +69,13 @@ impl EmailPurpose {
     }
 
     pub fn from_db(value: &str) -> Option<Self> {
-        [EmailPurpose::Notice, EmailPurpose::Digest, EmailPurpose::Test]
-            .into_iter()
-            .find(|purpose| purpose.db_value() == value)
+        [
+            EmailPurpose::Notice,
+            EmailPurpose::Digest,
+            EmailPurpose::Test,
+        ]
+        .into_iter()
+        .find(|purpose| purpose.db_value() == value)
     }
 }
 
@@ -283,7 +287,11 @@ mod tests {
             resendable,
             [EmailStatus::Failed, EmailStatus::OutcomeUnknown]
         );
-        for purpose in [EmailPurpose::Notice, EmailPurpose::Digest, EmailPurpose::Test] {
+        for purpose in [
+            EmailPurpose::Notice,
+            EmailPurpose::Digest,
+            EmailPurpose::Test,
+        ] {
             assert_eq!(EmailPurpose::from_db(purpose.db_value()), Some(purpose));
         }
     }
@@ -295,10 +303,7 @@ mod tests {
             (NotificationKind::ApprovalWaiting, 10),
             (NotificationKind::TaskOverdue, 0),
         ]);
-        assert_eq!(
-            stored,
-            json!({"LETTER_READY": 2, "APPROVAL_WAITING": 10})
-        );
+        assert_eq!(stored, json!({"LETTER_READY": 2, "APPROVAL_WAITING": 10}));
         assert_eq!(
             kind_counts_from_db(&stored),
             [
@@ -309,7 +314,11 @@ mod tests {
         assert!(kind_counts_from_db(&json!({"OTHER": 1, "LETTER_READY": "x"})).is_empty());
         assert!(kind_counts_from_db(&json!([1])).is_empty());
         assert!(CronSchedule::saudi(COLLECT_CRON).is_ok());
-        for name in [DELIVER_JOB.as_str(), COLLECT_JOB.as_str(), COLLECT_SCHEDULE.as_str()] {
+        for name in [
+            DELIVER_JOB.as_str(),
+            COLLECT_JOB.as_str(),
+            COLLECT_SCHEDULE.as_str(),
+        ] {
             assert!(jobs::is_valid_name(name), "{name}");
         }
     }

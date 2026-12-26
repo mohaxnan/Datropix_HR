@@ -718,7 +718,8 @@ async fn save_server(
     };
     // Saving the same server again also lifts a pause after a refused sign-in (E10: "until HR saves the
     // settings again").
-    let paused = saved.is_some_and(|row| row.transport_state == TransportState::AuthFailed.db_value());
+    let paused =
+        saved.is_some_and(|row| row.transport_state == TransportState::AuthFailed.db_value());
     if saved.is_some_and(|row| row.same_server(server)) && !password_changed && !paused {
         return Ok(false);
     }

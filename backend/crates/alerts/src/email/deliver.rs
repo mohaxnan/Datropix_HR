@@ -263,7 +263,11 @@ impl DeliverHandler {
         };
         let (Ok(from_address), Ok(reply_to)) = (
             server.from_address.parse::<Address>(),
-            server.reply_to.as_deref().map(str::parse::<Address>).transpose(),
+            server
+                .reply_to
+                .as_deref()
+                .map(str::parse::<Address>)
+                .transpose(),
         ) else {
             finish(tx, outbox_id, EmailStatus::Failed, "SENDER_INVALID").await?;
             return Ok(Step::Ended);

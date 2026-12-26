@@ -194,7 +194,12 @@ async fn notice(w: &World, kind: NotificationKind, to: &Principal) -> (Uuid, Uui
         .with(marked_params())
         .once_per(format!("{}-{}", MARKERS[4], entity.simple()));
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
-    assert_eq!(alerts::notify(&mut tx, &notice, &[to.membership_id]).await.unwrap(), 1);
+    assert_eq!(
+        alerts::notify(&mut tx, &notice, &[to.membership_id])
+            .await
+            .unwrap(),
+        1
+    );
     tx.commit().await.unwrap();
     (entity, employee)
 }
@@ -338,7 +343,10 @@ async fn ten_approvals_in_a_minute_are_one_mail_and_no_private_value_reaches_it(
         .iter()
         .find(|row| row.membership_id == w.hr.membership_id)
         .unwrap();
-    assert_eq!(to_hr.kind_counts, serde_json::json!({"APPROVAL_WAITING": 10}));
+    assert_eq!(
+        to_hr.kind_counts,
+        serde_json::json!({"APPROVAL_WAITING": 10})
+    );
     assert_eq!(to_hr.purpose, "NOTICE");
 
     let script = Script::answering(&[]);
@@ -357,7 +365,11 @@ async fn ten_approvals_in_a_minute_are_one_mail_and_no_private_value_reaches_it(
     tx.commit().await.unwrap();
     allowed.extend(ids.iter().map(Uuid::to_string));
     for mail in &sent {
-        for part in [&mail.rendered.subject, &mail.rendered.text, &mail.rendered.html] {
+        for part in [
+            &mail.rendered.subject,
+            &mail.rendered.text,
+            &mail.rendered.html,
+        ] {
             let mut lower = part.to_lowercase();
             for id in &allowed {
                 lower = lower.replace(id.as_str(), "");
@@ -371,7 +383,10 @@ async fn ten_approvals_in_a_minute_are_one_mail_and_no_private_value_reaches_it(
         .iter()
         .find(|mail| mail.message_id.contains(&to_hr.id.to_string()))
         .unwrap();
-    assert!(to_hr_mail.rendered.text.contains("10"), "the count is shown");
+    assert!(
+        to_hr_mail.rendered.text.contains("10"),
+        "the count is shown"
+    );
     // Grouped: the link opens the list, not one notice.
     assert!(to_hr_mail.rendered.text.contains("/notifications?company="));
     // One notice: the link opens it (an id, not personal data).
@@ -427,7 +442,11 @@ async fn a_restart_never_mails_a_notice_twice() {
     assert_eq!(collect(&w).await.requeued, 1);
     let script = Script::answering(&[]);
     deliver(&w, &script).await;
-    assert_eq!(script.sent().len(), 1, "the original job and the new one: one mail");
+    assert_eq!(
+        script.sent().len(),
+        1,
+        "the original job and the new one: one mail"
+    );
 
     // The worker died mid-send: the row stays SENDING until the sweep says "may have been sent".
     notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
@@ -482,16 +501,70 @@ async fn every_delivery_outcome_ends_in_its_e10_state() {
         case(SendOutcome::Accepted, "SENT", None, None, None),
         case(connect, "QUEUED", Some("CONNECT_FAILED"), None, Some(60.0)),
         case(tls, "QUEUED", Some("TLS_FAILED"), None, Some(60.0)),
-        case(refused(SmtpPhase::Auth, 454), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(454), Some(60.0)),
-        case(refused(SmtpPhase::Mail, 451), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(451), Some(60.0)),
-        case(refused(SmtpPhase::Rcpt, 450), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(450), Some(60.0)),
-        case(refused(SmtpPhase::Data, 421), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(421), Some(60.0)),
-        case(refused(SmtpPhase::Mail, 550), "FAILED", Some("SENDER_REFUSED"), Some(550), None),
-        case(refused(SmtpPhase::Data, 554), "FAILED", Some("MESSAGE_REFUSED"), Some(554), None),
+        case(
+            refused(SmtpPhase::Auth, 454),
+            "QUEUED",
+            Some("TEMPORARY_REFUSAL"),
+            Some(454),
+            Some(60.0),
+        ),
+        case(
+            refused(SmtpPhase::Mail, 451),
+            "QUEUED",
+            Some("TEMPORARY_REFUSAL"),
+            Some(451),
+            Some(60.0),
+        ),
+        case(
+            refused(SmtpPhase::Rcpt, 450),
+            "QUEUED",
+            Some("TEMPORARY_REFUSAL"),
+            Some(450),
+            Some(60.0),
+        ),
+        case(
+            refused(SmtpPhase::Data, 421),
+            "QUEUED",
+            Some("TEMPORARY_REFUSAL"),
+            Some(421),
+            Some(60.0),
+        ),
+        case(
+            refused(SmtpPhase::Mail, 550),
+            "FAILED",
+            Some("SENDER_REFUSED"),
+            Some(550),
+            None,
+        ),
+        case(
+            refused(SmtpPhase::Data, 554),
+            "FAILED",
+            Some("MESSAGE_REFUSED"),
+            Some(554),
+            None,
+        ),
         // The server had the content and answered "not now": definite, but not tried again (D1).
-        case(refused(SmtpPhase::Content, 451), "FAILED", Some("TEMPORARY_REFUSAL"), Some(451), None),
-        case(refused(SmtpPhase::Content, 552), "FAILED", Some("MESSAGE_REFUSED"), Some(552), None),
-        case(SendOutcome::OutcomeUnknown, "OUTCOME_UNKNOWN", Some("CONNECTION_LOST"), None, None),
+        case(
+            refused(SmtpPhase::Content, 451),
+            "FAILED",
+            Some("TEMPORARY_REFUSAL"),
+            Some(451),
+            None,
+        ),
+        case(
+            refused(SmtpPhase::Content, 552),
+            "FAILED",
+            Some("MESSAGE_REFUSED"),
+            Some(552),
+            None,
+        ),
+        case(
+            SendOutcome::OutcomeUnknown,
+            "OUTCOME_UNKNOWN",
+            Some("CONNECTION_LOST"),
+            None,
+            None,
+        ),
     ];
     for case in table {
         notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
@@ -508,7 +581,10 @@ async fn every_delivery_outcome_ends_in_its_e10_state() {
         match case.retry_in_seconds {
             Some(wait) => {
                 let retry_in = row.retry_in.unwrap();
-                assert!((wait - 5.0..=wait).contains(&retry_in), "{label}: {retry_in}");
+                assert!(
+                    (wait - 5.0..=wait).contains(&retry_in),
+                    "{label}: {retry_in}"
+                );
             }
             None => assert_eq!(row.retry_in, None, "{label}"),
         }
@@ -599,7 +675,10 @@ async fn a_permanent_refusal_of_the_address_suppresses_it_until_hr_clears_it() {
     assert!(script.sent().is_empty());
     let suppressed = last_row(&w).await;
     assert_eq!(suppressed.status, "SUPPRESSED");
-    assert_eq!(suppressed.last_result.as_deref(), Some("ADDRESS_SUPPRESSED"));
+    assert_eq!(
+        suppressed.last_result.as_deref(),
+        Some("ADDRESS_SUPPRESSED")
+    );
 
     let meta = RequestMeta::default();
     log::unsuppress(w.db.app_user(), &hr, &meta, w.staff.membership_id)
@@ -725,8 +804,14 @@ async fn who_gets_which_mail() {
             .find(|row| row.membership_id == who.membership_id)
             .map(|row| row.kind_counts.clone())
     };
-    assert_eq!(counts_of(&off), Some(serde_json::json!({"APPROVAL_WAITING": 1})));
-    assert_eq!(counts_of(&muting), Some(serde_json::json!({"APPROVAL_WAITING": 1})));
+    assert_eq!(
+        counts_of(&off),
+        Some(serde_json::json!({"APPROVAL_WAITING": 1}))
+    );
+    assert_eq!(
+        counts_of(&muting),
+        Some(serde_json::json!({"APPROVAL_WAITING": 1}))
+    );
     assert_eq!(counts_of(&daily), None, "the digest (slice 3) mails it");
     assert_eq!(counts_of(&w.staff), None);
     assert_eq!(queued.len(), 2);
@@ -766,13 +851,21 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
     notice(&w, NotificationKind::LetterReady, &w.staff).await;
     collect(&w).await;
     deliver(&w, &Script::answering(&[SendOutcome::OutcomeUnknown])).await;
-    let queued = test_mail::request(w.db.app_user(), &hr, &meta).await.unwrap();
+    let queued = test_mail::request(w.db.app_user(), &hr, &meta)
+        .await
+        .unwrap();
     deliver(&w, &Script::answering(&[refused(SmtpPhase::Rcpt, 551)])).await;
 
     let page = PageRequest::new(Some(50), None).unwrap();
-    let all = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &page)
-        .await
-        .unwrap();
+    let all = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        EmailLogFilter::default(),
+        &page,
+    )
+    .await
+    .unwrap();
     assert_eq!(all.items.len(), 3);
     assert_eq!(all.items[0].id, queued.outbox_id, "newest first");
     assert_eq!(all.items[0].purpose, EmailPurpose::Test);
@@ -796,13 +889,25 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
     assert_eq!(unknown.last_result.as_deref(), Some("CONNECTION_LOST"));
     // Paging: one at a time, the cursor goes on.
     let one = PageRequest::new(Some(1), None).unwrap();
-    let first = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &one)
-        .await
-        .unwrap();
+    let first = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        EmailLogFilter::default(),
+        &one,
+    )
+    .await
+    .unwrap();
     let next = PageRequest::new(Some(1), first.page.next_cursor().map(str::to_owned)).unwrap();
-    let second = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &next)
-        .await
-        .unwrap();
+    let second = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        EmailLogFilter::default(),
+        &next,
+    )
+    .await
+    .unwrap();
     assert_eq!(second.items[0].id, all.items[1].id);
     let tomorrow = CivilDate::from_naive((Utc::now() + Duration::days(2)).date_naive());
     let none = log::list(
@@ -820,7 +925,9 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
     assert!(none.items.is_empty());
 
     // Send again: once; a sent mail is not resendable; an unknown id is a 404.
-    let resent = log::resend(w.db.app_user(), &hr, &meta, unknown.id).await.unwrap();
+    let resent = log::resend(w.db.app_user(), &hr, &meta, unknown.id)
+        .await
+        .unwrap();
     let twice = log::resend(w.db.app_user(), &hr, &meta, unknown.id)
         .await
         .unwrap_err();
@@ -831,8 +938,13 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
         .find(|item| item.status == EmailStatus::Sent)
         .unwrap()
         .id;
-    let not = log::resend(w.db.app_user(), &hr, &meta, sent_id).await.unwrap_err();
-    assert_eq!((not.code, not.details[0].code.as_str()), (ErrorCode::Conflict, "NOT_RESENDABLE"));
+    let not = log::resend(w.db.app_user(), &hr, &meta, sent_id)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (not.code, not.details[0].code.as_str()),
+        (ErrorCode::Conflict, "NOT_RESENDABLE")
+    );
     let missing = log::resend(w.db.app_user(), &hr, &meta, Uuid::now_v7())
         .await
         .unwrap_err();
@@ -842,26 +954,48 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
     assert_eq!(script.sent().len(), 1);
     let again = row(&w, resent.outbox_id).await;
     assert_eq!(again.status, "SENT");
-    assert!(script.sent()[0].message_id.contains(&resent.outbox_id.to_string()), "a new Message-ID");
+    assert!(
+        script.sent()[0]
+            .message_id
+            .contains(&resent.outbox_id.to_string()),
+        "a new Message-ID"
+    );
 
     let summary = log::summary(w.db.app_user(), &hr).await.unwrap();
     assert_eq!(summary.members, 2);
     assert_eq!(summary.members_off, 0);
-    assert_eq!(summary.suppressed, 1, "the test mail's 551 suppressed hr's address");
     assert_eq!(
-        (summary.last_24h.sent, summary.last_24h.failed, summary.last_24h.unknown),
+        summary.suppressed, 1,
+        "the test mail's 551 suppressed hr's address"
+    );
+    assert_eq!(
+        (
+            summary.last_24h.sent,
+            summary.last_24h.failed,
+            summary.last_24h.unknown
+        ),
         (2, 1, 1)
     );
 
     // Staff may not read or change any of it.
     let staff = caller(&w.staff);
     let refused_codes = [
-        log::list(w.db.app_user(), &NoMemberNames, &staff, EmailLogFilter::default(), &page)
+        log::list(
+            w.db.app_user(),
+            &NoMemberNames,
+            &staff,
+            EmailLogFilter::default(),
+            &page,
+        )
+        .await
+        .map(|_| ())
+        .unwrap_err()
+        .code,
+        log::summary(w.db.app_user(), &staff)
             .await
             .map(|_| ())
             .unwrap_err()
             .code,
-        log::summary(w.db.app_user(), &staff).await.map(|_| ()).unwrap_err().code,
         log::suppressions(w.db.app_user(), &NoMemberNames, &staff)
             .await
             .map(|_| ())
@@ -877,7 +1011,11 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
             .unwrap_err()
             .code,
     ];
-    assert!(refused_codes.iter().all(|code| *code == ErrorCode::Forbidden));
+    assert!(
+        refused_codes
+            .iter()
+            .all(|code| *code == ErrorCode::Forbidden)
+    );
 }
 
 /// Isolation: another company's collector never sees these notices, its HR sees none of these rows,
@@ -886,7 +1024,13 @@ async fn the_log_lists_resends_and_sums_up_for_hr_only() {
 async fn another_company_sees_and_changes_nothing() {
     let w = world().await;
     let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
-    let other_hr = member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::HrAdmin).await;
+    let other_hr = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
     enable(&w, &other_hr, true).await;
     notice(&w, NotificationKind::LetterReady, &w.staff).await;
     collect(&w).await;
@@ -905,24 +1049,38 @@ async fn another_company_sees_and_changes_nothing() {
     .unwrap();
 
     let mut tx = w.db.app_worker().begin_tenant(&other).await.unwrap();
-    assert_eq!(collect_once(&mut tx, w.since).await.unwrap(), Collected::default());
+    assert_eq!(
+        collect_once(&mut tx, w.since).await.unwrap(),
+        Collected::default()
+    );
     tx.commit().await.unwrap();
     assert!(rows(&w, &other).await.is_empty());
 
     let theirs = caller(&other_hr);
     let meta = RequestMeta::default();
     let page = PageRequest::new(Some(50), None).unwrap();
-    let listed = log::list(w.db.app_user(), &NoMemberNames, &theirs, EmailLogFilter::default(), &page)
-        .await
-        .unwrap();
+    let listed = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &theirs,
+        EmailLogFilter::default(),
+        &page,
+    )
+    .await
+    .unwrap();
     assert!(listed.items.is_empty());
-    assert!(log::suppressions(w.db.app_user(), &NoMemberNames, &theirs)
-        .await
-        .unwrap()
-        .items
-        .is_empty());
+    assert!(
+        log::suppressions(w.db.app_user(), &NoMemberNames, &theirs)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
     assert_eq!(
-        log::resend(w.db.app_user(), &theirs, &meta, ours.id).await.unwrap_err().code,
+        log::resend(w.db.app_user(), &theirs, &meta, ours.id)
+            .await
+            .unwrap_err()
+            .code,
         ErrorCode::NotFound
     );
     assert_eq!(
@@ -948,7 +1106,14 @@ async fn another_company_sees_and_changes_nothing() {
         ErrorCode::NotFound
     );
     let summary = log::summary(w.db.app_user(), &theirs).await.unwrap();
-    assert_eq!((summary.members, summary.suppressed, summary.last_24h.unknown), (1, 0, 0));
+    assert_eq!(
+        (
+            summary.members,
+            summary.suppressed,
+            summary.last_24h.unknown
+        ),
+        (1, 0, 0)
+    );
     // Ours are untouched.
     assert_eq!(row(&w, ours.id).await.status, "OUTCOME_UNKNOWN");
 }

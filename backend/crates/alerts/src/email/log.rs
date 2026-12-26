@@ -49,7 +49,11 @@ pub trait MemberNames: Send + Sync {
 pub struct NoMemberNames;
 
 impl MemberNames for NoMemberNames {
-    fn names<'a>(&'a self, _tx: &'a mut TenantTx, _memberships: &'a [Uuid]) -> MemberNamesFuture<'a> {
+    fn names<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _memberships: &'a [Uuid],
+    ) -> MemberNamesFuture<'a> {
         Box::pin(async { Ok(BTreeMap::new()) })
     }
 }
@@ -254,7 +258,11 @@ pub async fn list(
     filter: EmailLogFilter,
     page: &PageRequest,
 ) -> Result<EmailLogPage, AppError> {
-    if filter.from.zip(filter.to).is_some_and(|(from, to)| from > to) {
+    if filter
+        .from
+        .zip(filter.to)
+        .is_some_and(|(from, to)| from > to)
+    {
         return Err(invalid("from", "AFTER_TO"));
     }
     let after = page.cursor.as_deref().map(decode_cursor).transpose()?;
@@ -301,8 +309,21 @@ pub async fn list(
     };
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        let (id, member, purpose, counts, status, attempts, result, code, next, created, sent, original, resent) =
-            row.clone();
+        let (
+            id,
+            member,
+            purpose,
+            counts,
+            status,
+            attempts,
+            result,
+            code,
+            next,
+            created,
+            sent,
+            original,
+            resent,
+        ) = row.clone();
         let purpose = EmailPurpose::from_db(&purpose).ok_or_else(corrupt)?;
         let status = EmailStatus::from_db(&status).ok_or_else(corrupt)?;
         items.push(EmailLogEntry {
@@ -385,7 +406,13 @@ pub async fn resend(
             "Only a failed mail, or one that may have been sent, can be sent again.",
         ));
     }
-    let already = || conflict("status", "ALREADY_RESENT", "This mail was sent again already.");
+    let already = || {
+        conflict(
+            "status",
+            "ALREADY_RESENT",
+            "This mail was sent again already.",
+        )
+    };
     if resent {
         return Err(already());
     }

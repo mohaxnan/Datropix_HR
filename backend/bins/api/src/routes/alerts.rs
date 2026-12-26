@@ -348,8 +348,8 @@ impl MemberNames for PeopleMemberNames {
                 }
             }
             let ids: Vec<Uuid> = employees.iter().map(|(_, employee)| *employee).collect();
-            let named = alerts::EmployeeNames::names(&people::directory::PeopleDirectory, tx, &ids)
-                .await?;
+            let named =
+                alerts::EmployeeNames::names(&people::directory::PeopleDirectory, tx, &ids).await?;
             Ok(employees
                 .into_iter()
                 .filter_map(|(membership, employee)| {

@@ -66,11 +66,13 @@ pub fn mailed_now(mode: EmailMode, muted: &[NotificationKind], kind: Notificatio
 pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Collected, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     // One run at a time per company (two runs would race for the same notices).
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text || '/alerts.email.collect', 0))")
-        .bind(tenant)
-        .execute(&mut **tx)
-        .await
-        .map_err(query_failed("lock email collect"))?;
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended($1::text || '/alerts.email.collect', 0))",
+    )
+    .bind(tenant)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock email collect"))?;
     let mut done = Collected::default();
     let keys = company_keys(tx).await?;
     if !keys.enabled || keys.transport != EmailTransportKind::Company {
@@ -162,7 +164,10 @@ pub async fn collect_once(tx: &mut TenantTx, since: DateTime<Utc>) -> Result<Col
                 (*mode, muted.as_slice())
             });
         if mailed_now(mode, muted, kind) {
-            mails.entry(member).or_default().push((notification_id, kind));
+            mails
+                .entry(member)
+                .or_default()
+                .push((notification_id, kind));
         }
     }
 
@@ -238,10 +243,12 @@ impl JobHandler for CollectHandler {
         Box::pin(async move {
             let payload: CollectPayload = job.payload_as()?;
             let mut tx = job.begin().await?;
-            let done = collect_once(&mut tx, payload.since).await.map_err(|error| {
-                tracing::error!(code = ?error.code, "email collect failed");
-                JobFailure::retry("email collect failed")
-            })?;
+            let done = collect_once(&mut tx, payload.since)
+                .await
+                .map_err(|error| {
+                    tracing::error!(code = ?error.code, "email collect failed");
+                    JobFailure::retry("email collect failed")
+                })?;
             tx.commit().await?;
             if done != Collected::default() {
                 tracing::info!(
