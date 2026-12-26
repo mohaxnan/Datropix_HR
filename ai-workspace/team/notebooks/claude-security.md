@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #667 T-0263 S1: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #697 T-0275: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -13,6 +13,11 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #697 T-0275 CI image mirror (private GHCR copies) @ d7440eeb: APPROVED, no blocker** (comment
+  8080363365; not merged by me). packages: write on the mirror job only, pull_request only, forks skipped; every consumer
+  digest-pinned (guard test), fallbacks digest-verified, deploy build logs out before npm ci. s697-1..5 to T-0116.
+  LESSON: for a registry mirror, ask "can a PR retag?" then check every consumer pins by digest; and the retag leaves
+  main's digest untagged, so an untagged-cleanup policy turns it into an outage.
 - **2026-12-25 PR #658 T-0252 S1 follow-ups (own entitlement, paid months) @ b810b745: APPROVED, no blocker** (comment
   8068200324; review `reports/reviews/2026-12-25_1900_claude-security_PR658_T-0252-s1-followups.md`; not merged by me).
   q651-6 own guard on assign / recalc one / recalc everyone pass; q651-2 locked-run refusal + clamp + inactive pass; CI
