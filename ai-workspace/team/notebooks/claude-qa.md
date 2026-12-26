@@ -1642,3 +1642,10 @@
   approval overdraws; q736-7: PUT is a full replacement, so a one-day "confirm" body shrinks a 4-day Eid). Records branch
   records/qa-pr736. Lesson: when a background step rewrites a figure that a submit-time check guarded (here PENDING `days`),
   ask whether the check runs again on the new figure, and which direction (up or down) can break it.
+- 2026-12-26 PR #752 (T-0173 S2 server: outbox, collector, delivery, HR log / resend / summary / suppressions, 0095) @
+  712f4b5c (renumber + s752-1 included): one round **APPROVE**, PR comment on #752, not merged. No double send, no wrong
+  recipient: items UNIQUE + one tx + advisory lock; claim only QUEUED; record only while SENDING; OUTCOME_UNKNOWN gets no
+  job. q752-1..6 -> T-0116 (q752-1 Major: `LIMIT 5000` oldest-first + left-alone notices without items = the collector can
+  stall). Records branch records/qa-pr752. Lesson: when a poller filters "not yet handled" in SQL but decides "skip" in
+  code without recording it, the skipped rows stay in the window. With a LIMIT they can starve new rows, so ask for the
+  skip rule in the SQL or a cursor.
