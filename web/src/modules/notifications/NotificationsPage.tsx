@@ -1,4 +1,4 @@
-import { BellOffIcon, CheckCheckIcon, CheckIcon } from 'lucide-react';
+import { BellOffIcon, CheckCheckIcon, CheckIcon, MailIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -165,12 +165,19 @@ export function NotificationsPage() {
         title={t('page.title')}
         subtitle={t('page.subtitle')}
         actions={
-          paged.state.status === 'ready' && anyUnread ? (
-            <Button variant="outline" onClick={() => void markAll()} disabled={busy !== null}>
-              <CheckCheckIcon aria-hidden="true" />
-              {t('page.markAllRead')}
-            </Button>
-          ) : null
+          <>
+            {/* The person's own e-mail choices (T-0173 S5): the bell itself is never affected by them. */}
+            <Link href={NOTIFICATIONS_PATHS.myEmail} className={cn(linkClasses, 'inline-flex items-center gap-1 text-sm')}>
+              <MailIcon aria-hidden="true" className="size-4" />
+              {t('email.me.link')}
+            </Link>
+            {paged.state.status === 'ready' && anyUnread ? (
+              <Button variant="outline" onClick={() => void markAll()} disabled={busy !== null}>
+                <CheckCheckIcon aria-hidden="true" />
+                {t('page.markAllRead')}
+              </Button>
+            ) : null}
+          </>
         }
       />
       <p role="status" className="sr-only">
