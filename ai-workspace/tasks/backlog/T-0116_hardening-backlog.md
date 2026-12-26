@@ -2677,3 +2677,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
+- From claude-db sign-off of PR #752 (0096 email_outbox + email_outbox_items + email_suppressions, T-0173 S2, stripped sha256 c64dda2e), 2026-12-26 (comment 8092322539):
+  - d752-1 claude-db: `email_outbox.notification_id` has no FK. → `FOREIGN KEY (tenant_id, notification_id) REFERENCES notifications (tenant_id, id)`. Notifications are never deleted. No leak today: a wrong id only gives a dead link in the same tenant.
+  - d752-2 claude-db: the per-minute collector scans `notifications` by `(tenant_id, kind, created_at)`. No index starts with `(tenant_id, created_at)`, and the table only grows. → `CREATE INDEX notifications_recent ON notifications (tenant_id, created_at, id)` before pilot volume.
+  - d752-3 claude-db: `email_suppressions_open` includes the nullable `address_sha256`, so concurrent HR marks can leave two open HR_MARKED rows. This is harmless, because both are cleared together. → `NULLS NOT DISTINCT`.
+  - d752-4 claude-db + claude-qa: app_user's INSERT on `email_outbox` and `email_outbox_items` is wider than the api needs (TEST and resend only). Within its own tenant, an api bug could queue a NOTICE row or claim a notice item and so block its mail. → a CHECK or split grants (an api row must be `purpose = 'TEST' OR resent_from IS NOT NULL`), together with the d727-1 FK-probe change.
+  - d752-5 claude-db: no retention yet for the outbox, items or suppressions. A later purge must delete items, then outbox rows (the `resent_from` chain newest first), then suppressions. All FKs are NO ACTION.
+  - d752-6 claude-backend: after the 0095 renumber (recommended over a placeholder), update the migration header, the `outbox.rs` doc "migration 0096" and the AREA.md row. The stripped hash does not change.
