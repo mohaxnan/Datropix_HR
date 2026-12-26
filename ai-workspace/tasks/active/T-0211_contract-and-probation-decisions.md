@@ -85,7 +85,9 @@ Read them before building; S1 can start.
   (TC-PR-01, 03, 04, 05, 06, 07; TC-CT-02, 03, 04; order; window), `crates/people/tests/contract_reviews_db.rs`
   (order with late on top, window, moved days, opinion, CONFIRM / EXTEND / END / RENEW / NOT_RENEW, renewal continues the
   service, non-Saudi renewal fixed only, another company 404), `bins/api/tests/permission_matrix.rs` (5 operations),
-  isolation registry row + 8 FK probes, db TENANT_TABLES 136. The db gapless test stays red until 0093 (#736) merges.
+  isolation registry row + 8 FK probes, db TENANT_TABLES 136. CI on b56bfc79: every job green except the two
+  version-list tests (`versions_are_a_gapless_sequence_from_one`, `migrate_runs_up_from_an_empty_database_and_is_idempotent`:
+  0093 missing until #736 merges) and ci-gate, which follows them.
 - Screenshots / logs: none (server slice; the screen is claude-web's S1 part).
 
 ## Log

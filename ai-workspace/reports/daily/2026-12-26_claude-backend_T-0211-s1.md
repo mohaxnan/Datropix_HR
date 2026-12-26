@@ -27,7 +27,10 @@ decides nothing and renews nothing by itself.
   permission matrix rows (fixture contract now has a 90-day probation); db TENANT_TABLES 136 + seed; isolation registry row,
   8 FK probes, `FkTarget::Contract` / `EmploymentEvent` with fixture rows; restore-drill seed row.
 - CI round 1: one borrow error (`Check::finish` consumes) and the restore drill (a BETWEEN inside an AND chain does not
-  round-trip byte-equal): both fixed in 6d3c2b8a.
+  round-trip byte-equal): both fixed in 6d3c2b8a. Round 2-3: test borrow / shadowing, the isolation static scan (query
+  text must be a literal or an UPPER_CASE constant; the word "set" in an error label reads as a session SET). Round 4:
+  the matrix PUT of a contract hit the CHECK "periods need a probation end": `contracts::update` now forgets the named
+  periods when the start or the probation end changes (HR names them again).
 
 ## Not verified / limits
 - No local cargo (machine rule): compile, clippy and tests proven only by CI on #747.
