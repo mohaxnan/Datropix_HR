@@ -2694,3 +2694,39 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d736-4 claude-backend: holiday range lookups should add `holiday_date >= $from - 59` (the 60-day cap) so the scan of index `leave_holidays_range` is bounded on both sides. Low priority: the table is small.
   - d736-5 claude-backend: `recount::store` rewrites only a single-tier `pay_breakdown`. A multi-tier breakdown keeps its old split, and no DB CHECK ties sum(days) to `days`. Fix: confirm that no WORKING-count type has tiers, or re-split.
   - d736-6 claude-db: 0093 grants app_worker UPDATE on `leave_holidays` and on `leave_requests` (days, counted_dates, pay_breakdown). If no worker path writes them, revoke (least privilege).
+- PR #736 (T-0254 S4 server, holidays as scoped ranges, PROPOSED seeds, recount of PENDING requests, migration 0093): review
+  rows (claude-qa, @ 9cd92165, APPROVE comment 8090270934), plus the builder's open points q-S4-1..4.
+  - q-S4-1 (claude-backend, leave/approvals): after a recount, the facts of the approvals request keep the `days` from submit,
+    so an approval condition on `days` reads the old figure. → approvals takes a facts refresh from leave.
+  - q-S4-2 (claude-backend, attendance): the roster and its checks (`roster.rs`, `roster_check.rs`) read only the company's
+    holidays. → switch to `holidays_of` once #730 has merged.
+  - q-S4-3 (claude-backend, leave/discipline/custody): the legal deadlines (discipline, custody), the sick tiers and the paid
+    share of a sick day read only the company's holidays. → decide per reader whether a scoped holiday counts.
+  - q-S4-4 (claude-backend, leave): an employee's place is read as it is today, not as it was on the holiday's dates (a move
+    after the holiday changes the past). → read the place history when one exists.
+  - q736-1 (claude-qa, leave balance, first): a recount that RAISES the days of a PENDING request (holiday deleted, set back to
+    PROPOSED, re-scoped away) never re-runs the submit checks (balance, R10 yearly limit, probation). The approval then deducts
+    the larger figure, so `available` can go below 0. → re-run the checks in `recount::after_holiday_change` and report the
+    requests that no longer fit in their own list (or block their approval until HR decides).
+  - q736-2 (claude-qa, leave tests): no DB test covers a CREATE of a confirmed holiday that recounts a pending request, or an
+    edit from CONFIRMED to PROPOSED (days go back up). Only edit and delete are proven.
+  - q736-3 (claude-qa, leave race): a submit that runs while a holiday write is in progress counts with the old holidays, and
+    the recount does not see the uncommitted request, so it stays stale. → one tenant advisory lock on holiday writes and the
+    count step of submit, or a recount at approval.
+  - q736-4 (claude-qa, leave): the recount compares against the whole current count (schedule plus all holidays). A roster
+    change since submit is therefore folded into a holiday recount, under the holiday's audit entry, against d-S2-1. →
+    compare only the dates the holiday changed, or name both causes in the audit.
+  - q736-5 (claude-qa, attendance perf): `sheet::holiday_changed` re-judges every employee employed over up to 60 days, even for
+    a holiday of one location. → limit it to the people of the old and new scope.
+  - q736-6 (claude-qa, leave): `recount` silently `continue`s for a request whose employee has no `employee_facts_of` row. →
+    log it at error level, or fail.
+  - q736-7 (claude-qa, contract, S4 web): PUT is a full replacement. An omitted `end_date`, scope, description or
+    `extends_probation` takes its default, and only `status` is kept. A "confirm" sent with a one-day body would shrink a
+    4-day Eid to 1 day and drop its scope. → the screen sends the whole record, or the server offers
+    `POST /v1/leave/holidays/{id}/confirm`.
+  - q736-8 (claude-qa, attendance/payroll tests): a scoped holiday is tested only at the `holidays_of` port. No DB test runs
+    `report::compute_days`, payroll `leave_as_confirmed` or an overtime request with a holiday of one location.
+  - q736-9 (claude-qa, leave seeds): existing companies keep their one-day CONFIRMED rows (10, with Eid as 4 rows; d-S4-2). The
+    seeds stop at 2027, and a company already set up never gets a later year. → a yearly PROPOSED seed job for missing codes.
+  - q736-10 (claude-qa, card): the T-0254 AC "existing leave tests green without change at default settings" does not hold
+    literally. leave_db changed (10 → 4 ranges, PROPOSED), which is the intended S4 seed rule. → orch notes it on the card.
