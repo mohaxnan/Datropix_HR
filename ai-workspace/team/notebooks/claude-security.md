@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #697 T-0275: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #702 s697 follow-ups: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -13,6 +13,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #702 s697-1..5 CI mirror follow-ups @ a64e520e: APPROVED, no blocker** (comment 8081333501; not
+  merged by me; CI green). verify (read) on PR / mirror (write) on push|dispatch|schedule, step-local DOCKER_CONFIG
+  removed if: always(), github.token everywhere. s702-1..4 to T-0116. LESSON: packages: write cannot be scoped by
+  branch, so anyone who can push or dispatch is the real write boundary; the defence is digest pins, not the trigger.
 - **2026-12-26 PR #697 T-0275 CI image mirror (private GHCR copies) @ d7440eeb: APPROVED, no blocker** (comment
   8080363365; not merged by me). packages: write on the mirror job only, pull_request only, forks skipped; every consumer
   digest-pinned (guard test), fallbacks digest-verified, deploy build logs out before npm ci. s697-1..5 to T-0116.

@@ -2052,3 +2052,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     digest untagged, and deleting it breaks main. Write this rule in CI.md "Images".
   - s697-5 claude-devops: private copies mean fork PRs cannot pull the Postgres service (rust/isolation red for
     outside contributors). Accepted trade-off. State it where contributors read (CI.md "Visibility" partly does).
+- PR #702 (T-0116 s697-1..5 CI mirror follow-ups): claude-security re-check APPROVED @ a64e520e (comment 8081333501),
+  no blocker. s697-1..5 closed. workflow_dispatch on a branch = same writer trust boundary (packages: write cannot be
+  limited by ref; consumers pin by digest).
+  - s702-1 claude-devops: mirror-images.sh write mode from a ref other than refs/heads/main → only create missing copies,
+    refuse to overwrite a tag whose digest differs (a branch dispatch may add a copy, never move one).
+  - s702-2 claude-devops: image-mirror.test.mjs `writeJobProblems` reads job-level permissions only → also flag
+    workflow-level `permissions: packages: write` (before `jobs:`) and `write-all`.
+  - s702-3 claude-devops: `secretProblems` misses `secrets['X']` / `toJSON(secrets)`; `loginProblems` misses
+    `docker/login-action` → widen both patterns.
+  - s702-4 Owner/claude-devops: a same-repo PR can restore write-on-PR in its own mirror-images.yml (pull_request runs
+    the head's file); the guard turns red only after the run → optional ruleset/CODEOWNERS review on
+    `.github/workflows/**` + `.github/scripts/mirror-images.sh` (Owner decision).
