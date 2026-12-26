@@ -9,6 +9,8 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { CheckboxField, usePick } from '@/modules/approvals/approvalsUi';
 import { useDaysLabel } from './PatternsPage';
+import { ConflictLists, LegalExceptionFields, RefusedConflictsMessage } from './PublishConflicts';
+import { exceptionRefusal, mayPublish, publishInput, refusedConflicts } from './rosterToolsModel';
 import { scheduleApi } from './scheduleApi';
 import { isoWeekday, warningMessage } from './scheduleModel';
 import type { RosterAssignment, RosterScopeInput, WorkPattern } from './scheduleTypes';
@@ -17,13 +19,15 @@ import { useScheduleTranslation } from './useScheduleTranslation';
 
 /**
  * «مراجعة ونشر الجدول» (spec ux/07 §5): the preview of the drafts in the range and filter, the labour-law
- * warnings with their reasons (never blocking), notify on/off, then publish in one batch.
+ * warnings of the patterns (never blocking), the conflicts across days (T-0262 S1: a legal one blocks unless an
+ * approved exception is recorded with its reason, audited by the server), notify on/off, then publish in one batch.
  */
 export function PublishDialog({
   scope,
   patterns,
   employeeName,
   unitName,
+  narrowedByView = false,
   onClose,
   onPublished,
 }: {
@@ -31,6 +35,8 @@ export function PublishDialog({
   patterns: ReadonlyMap<string, WorkPattern>;
   employeeName: (id: string) => string;
   unitName: (id: string) => string;
+  /** The roster is narrowed by a filter the publish scope does not take (work location, «unassigned»). */
+  narrowedByView?: boolean;
   onClose: () => void;
   onPublished: (text: string) => void;
 }) {
@@ -42,17 +48,26 @@ export function PublishDialog({
   const daysLabel = useDaysLabel();
   const preview = useApiLoad(() => scheduleApi.previewPublish(client, scope), [client, JSON.stringify(scope)]);
   const [notify, setNotify] = useState(true);
+  const [accept, setAccept] = useState(false);
+  const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const range = t('common.range', { from: dates.civil(scope.from), to: dates.civil(scope.to) });
+  const data = preview.state.status === 'ready' ? preview.state.data : null;
+  const choice = { notify, accept, reason };
+  const refused = failure ? refusedConflicts(failure) : [];
+  const reasonRefusal = failure ? exceptionRefusal(failure) : null;
+  const ready = mayPublish(data, choice);
 
   async function publish() {
     setBusy(true);
     setFailure(null);
-    const outcome = await callApi(() => scheduleApi.publish(client, { ...scope, notify }));
+    const outcome = await callApi(() => scheduleApi.publish(client, publishInput(scope, data, choice)));
     setBusy(false);
     if (!outcome.ok) {
       setFailure(outcome.failure);
+      // A legal conflict that appeared after the review: read the preview again, so the list and the switch show it.
+      if (refusedConflicts(outcome.failure).length > 0) preview.reload();
       return;
     }
     onPublished(
@@ -77,8 +92,6 @@ export function PublishDialog({
     });
     return t('publish.change.line', { name: who, range: span, value });
   }
-
-  const data = preview.state.status === 'ready' ? preview.state.data : null;
 
   return (
     <Dialog open onOpenChange={(open) => (!open && !busy ? onClose() : undefined)}>
@@ -107,6 +120,8 @@ export function PublishDialog({
                 employees: t('common.employees', { count: data.employees }),
               })}
             </DialogDescription>
+            {narrowedByView ? <InlineMessage tone="warning">{t('publish.scopeNote')}</InlineMessage> : null}
+            <ConflictLists conflicts={data.conflicts} employeeName={employeeName} />
             {data.warnings.length > 0 ? (
               <InlineMessage tone="warning" role="status">
                 <p className="flex items-center gap-2 font-medium">
@@ -147,15 +162,33 @@ export function PublishDialog({
               <CheckboxField name="notify" label={t('publish.notify')} checked={notify} onChange={setNotify} />
               <p className="text-xs text-muted-foreground">{t('publish.notifyHint')}</p>
             </div>
+            {data.blocked ? (
+              <LegalExceptionFields
+                accept={accept}
+                reason={reason}
+                serverProblem={reasonRefusal}
+                disabled={busy}
+                onAccept={(on) => {
+                  setAccept(on);
+                  if (reasonRefusal) setFailure(null);
+                }}
+                onReason={(text) => {
+                  setReason(text);
+                  if (reasonRefusal) setFailure(null);
+                }}
+              />
+            ) : null}
+            {data.blocked && !ready ? <p className="text-xs font-medium text-danger-fg">{t('publish.exception.needed')}</p> : null}
           </>
         ) : null}
-        {failure ? <RefusalMessage failure={failure} /> : null}
+        {failure && refused.length > 0 ? <RefusedConflictsMessage refused={refused} employeeName={employeeName} /> : null}
+        {failure && refused.length === 0 && !(reasonRefusal && data?.blocked) ? <RefusalMessage failure={failure} /> : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onClose} disabled={busy}>
             {t('publish.back')}
           </Button>
-          <Button type="button" onClick={() => void publish()} disabled={busy || !data || data.changes.length === 0}>
-            {busy ? t('publish.publishing') : t('publish.do', { count: data?.changes.length ?? 0 })}
+          <Button type="button" variant={data?.blocked ? 'destructive' : 'default'} onClick={() => void publish()} disabled={busy || !ready}>
+            {busy ? t('publish.publishing') : data?.blocked ? t('publish.exception.do') : t('publish.do', { count: data?.changes.length ?? 0 })}
           </Button>
         </DialogFooter>
       </DialogContent>

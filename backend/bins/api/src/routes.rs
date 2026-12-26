@@ -50,6 +50,7 @@ pub mod tenancy;
 pub mod time;
 pub mod time_overtime;
 pub mod time_policies;
+pub mod time_roster_import;
 pub mod today;
 
 use std::collections::HashSet;
@@ -554,6 +555,9 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(time::preview_roster_publish))
         .routes(routes!(time::publish_roster))
         .routes(routes!(time::unpublish_roster))
+        .routes(routes!(time_roster_import::download_roster_import_template))
+        .routes(routes!(time_roster_import::import_roster_file))
+        .routes(routes!(time_roster_import::download_rejected_roster_rows))
         .routes(routes!(
             time::list_employee_rules,
             time::create_employee_rule

@@ -4,6 +4,10 @@ export const NOTIFICATIONS_PATHS = {
   list: '/notifications',
   /** HR: lead days and wait thresholds of the daily alert scan. */
   settings: '/admin/alerts',
+  /** HR: the company's notice e-mail settings and test mail (T-0173 S4, `alerts.email.manage`). */
+  email: '/admin/email',
+  /** The signed-in person's own e-mail choices (T-0173 S5). */
+  myEmail: '/me/email',
 } as const;
 
 /** `?unread=1` → the "unread only" filter. */

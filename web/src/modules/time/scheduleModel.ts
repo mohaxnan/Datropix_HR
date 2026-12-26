@@ -531,24 +531,44 @@ export function selectionSummary(keys: Iterable<string>): { employeeIds: string[
   return employees.length > 0 ? { employeeIds: employees, from, to } : null;
 }
 
-/** Remembered roster filters (per browser; storage may be blocked → defaults). */
+/** Remembered roster filters and grouping (per browser; storage may be blocked → defaults). */
 export interface SavedRosterFilters {
   legal_entity_id: string;
   org_unit_id: string;
   shift_id: string;
+  /** T-0262 S1: the work location on the employee's record. */
+  work_location_id: string;
+  /** T-0262 S1: only people with no schedule on at least one day of the range. */
+  unassigned: boolean;
+  /** T-0262 S1: '' = no groups. */
+  group_by: '' | 'ORG_UNIT' | 'WORK_LOCATION';
 }
 export const ROSTER_FILTERS_KEY = 'datropix.roster.filters';
+export const NO_ROSTER_FILTERS: SavedRosterFilters = {
+  legal_entity_id: '',
+  org_unit_id: '',
+  shift_id: '',
+  work_location_id: '',
+  unassigned: false,
+  group_by: '',
+};
 
 export function readSavedFilters(storage: Pick<Storage, 'getItem'> | null): SavedRosterFilters {
-  const empty = { legal_entity_id: '', org_unit_id: '', shift_id: '' };
   try {
     const raw = storage?.getItem(ROSTER_FILTERS_KEY);
-    if (!raw) return empty;
-    const parsed = JSON.parse(raw) as Partial<SavedRosterFilters>;
+    if (!raw) return { ...NO_ROSTER_FILTERS };
+    const parsed = JSON.parse(raw) as Partial<Record<keyof SavedRosterFilters, unknown>>;
     const uuid = (value: unknown) => (typeof value === 'string' && /^[0-9a-f-]{36}$/i.test(value) ? value : '');
-    return { legal_entity_id: uuid(parsed.legal_entity_id), org_unit_id: uuid(parsed.org_unit_id), shift_id: uuid(parsed.shift_id) };
+    return {
+      legal_entity_id: uuid(parsed.legal_entity_id),
+      org_unit_id: uuid(parsed.org_unit_id),
+      shift_id: uuid(parsed.shift_id),
+      work_location_id: uuid(parsed.work_location_id),
+      unassigned: parsed.unassigned === true,
+      group_by: parsed.group_by === 'ORG_UNIT' || parsed.group_by === 'WORK_LOCATION' ? parsed.group_by : '',
+    };
   } catch {
-    return empty;
+    return { ...NO_ROSTER_FILTERS };
   }
 }
 

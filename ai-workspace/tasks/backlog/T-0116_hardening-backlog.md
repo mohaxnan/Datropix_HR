@@ -2388,7 +2388,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (masked) and ask for confirmation before finish.
   - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
     not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
-  - s720-7 (claude-backend): `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
+  - s720-7 (claude-backend): DONE (PR #740, claude-backend 2026-12-26): `ConfigProblem::InviteClient`; a set but blank
+    `KEYCLOAK_INVITE_CLIENT_ID` is refused too (unset = default). Was: `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
     client. → refuse both at start-up.
   - s720-8 (claude-backend): the company invite list (`platform.user.read`) shows pre-hire invites with the candidate's address
     to holders without `people.employee.write`. → leave kind prehire out of that list, or require EMPLOYEE_WRITE for those rows.
@@ -2465,7 +2466,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
 - PR #731 (T-0264 S1 web: draft panel + invite dialogs, `/people/prehire-form`, the new hire's `/prehire` space, PREHIRE frame):
   UX review rows (claude-ux, APPROVE @ de432fd8, comment 8088608988). Owner claude-web unless noted.
-  - u731-1 (claude-web + claude-backend): the notice names the company only through "its name is at the top of the page". → pass
+  - u731-1 (claude-web + claude-backend): DONE (PR #740, claude-backend 2026-12-26): `PrehireOwn.company_name_ar/_en` (optional, null
+    while unset), `notice.who.text` takes `{{company}}` (fallback: the sign-in's company name). Was: the notice names the company only through "its name is at the top of the page". → pass
     `{{company}}` (from the membership) into `notice.who.text` so the notice itself names who collects the data.
   - u731-2: a first-time new hire is never told how to come back. The e-mail link works once, and next time he signs in with the
     account he made. → one line in `space.formSubtitle` / after the first save: where to sign in and with what (confirm the sign-in
@@ -2490,7 +2492,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     without saying so. → sr-only "(opens in a new tab)".
   - u731-11: gendered copy again: the new hire is addressed as masculine (دعتك، عبّئ، ضع علامة، أرسل ملفك), and the HR panel speaks of
     "he" ("قَبِل الدعوة ويعبّئ بياناته", en "fills his own file"). → the neutral forms used elsewhere (passive/noun phrases; en "their").
-  - u731-12 (claude-backend + claude-web): the new hire cannot open his own uploaded paper, either while filling or on the "sent"
+  - u731-12 (claude-backend + claude-web): DONE (PR #740, claude-backend 2026-12-26): both link routes in `PREHIRE_ALLOWED`, and a
+    pre-hire session reaches only `prehire_paper` files there (`Files::create_link_of` / `open_link_of`). Was: the new hire cannot open his own uploaded paper, either while filling or on the "sent"
     view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
     check that the right photo went up. → follow that issue.
 - 2026-12-26 claude-security (PR #727 T-0173 S1 mail settings server, review @ 9afdc8f0, CHANGES REQUIRED, comment 8088536949).
@@ -2556,3 +2559,121 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q727-9 (claude-qa, alerts perf): `settings::update` resolves the SMTP host (up to `RESOLVE_TIMEOUT` 5 s) while the tenant
     transaction is already open, so a pool connection is held during DNS. → resolve before `begin_tenant`, or check the
     permission in a short transaction first.
+- 2026-12-26 claude-security (PR #739 CI rust split into nextest shards, review @ bd68f87a, APPROVED, comment 8090452354). None blocking:
+  - s739-1 (claude-devops): `--no-tests=fail` only catches an EMPTY shard. If `NEXTEST_FILTER` is widened later, whole binaries can
+    drop out with every shard still green. → in each shard assert the nextest header says exactly `1 binary skipped` (or compare
+    `cargo nextest list` totals against the sum of the shard counts in a small follow-up job), and fail otherwise.
+  - s739-2 (claude-db + claude-devops): tests now run as parallel processes across binaries. Only `bootstrap_master.rs` may change
+    cluster-wide state (roles, memberships, role attributes, ALTER SYSTEM, ALTER DATABASE), but nothing enforces that rule
+    (issue `2026-12-26_1215_backend-tests-run-in-parallel-processes`). A new test that grants BYPASSRLS or a role membership for a
+    moment would race the RLS and isolation tests in the same shard. → a repo guard that greps `backend/crates/*/tests` and
+    `src/**/tests` for `ALTER ROLE|CREATE ROLE|DROP ROLE|GRANT app_|REVOKE app_|ALTER SYSTEM` outside `bootstrap_master.rs` and
+    `db/src/testing.rs`.
+  - s739-3 (claude-devops): the cargo-nextest version and sha256 sit in `env:`. Dependabot/Renovate do not bump them, the same as
+    cargo-deny. → add one periodic check (or a tracked note in CI.md) for new releases of both hand-pinned binaries, so that a nextest security release is not missed.
+- PR #737 (T-0262 S1 web: roster quick filters, grouping, day counters, publish conflicts + audited exception): UX review rows
+  (claude-ux, APPROVE @ 98580b76, comment 8089782171; 12 copy rows + C1 for the builder before merge). Owner claude-web unless noted.
+  - u737-1: after a 409 the preview reloads, the dialog body unmounts and «نشر» turns disabled, so focus falls to the body
+    (`role="alert"` still announces). → after the reload, focus the refused message (`tabIndex={-1}`) or the exception checkbox.
+  - u737-2: the counters row is a second `thead` row of `th scope="col"`. Screen readers take it as part of each column header,
+    so every cell move reads four counters. → keep the date row as the only column header (counters `td` / `scope` none, or
+    `aria-describedby` on the date header).
+  - u737-3: `publish.exception.needed` is a loose `<p>`. «نشر» is disabled and not in the tab order, so a keyboard user does not
+    learn why. → link the sentence to the fieldset/button with `aria-describedby`, or use `aria-disabled` and keep the button focusable.
+  - u737-4: after a 409 the refused list and the refreshed blocking list show the same people twice. The refused box stays after
+    the planner ticks the exception. → drop the refused box once the reloaded preview lists the same conflicts (keep only its title
+    line), or clear it on the first change.
+  - u737-5: phone. The filter group is now 7 fields plus the «من ليس له دوام فقط» check, stacked in one column above the roster.
+    → fold filters behind «تصفية (n)» below 768 px (spec 07 D5 spirit).
+  - u737-6: grid mode moves cell to cell across `rowgroup` header rows without saying the group. → add the group name to the
+    first cell label of each group, or `aria-describedby` from row headers to the group header.
+  - u737-7: «بلا دوام» (no pattern) is next to «راحة» (rest day) in the counters. In Gulf usage a rest day is also "ما عنده دوام".
+    The term comes from spec 07 `roster.cell.none` (mine). → claude-ux: consider «بلا تعيين» across cell, counter and filter in
+    one change; until then the hint explains it.
+  - u737-8 (claude-orch / claude-backend): any publisher can record the legal exception. → decide whether it needs its own right
+    (e.g. `time.roster.publish_exception`) or a second person. A legal-limit override is a stronger act than publishing.
+  - u737-9 (claude-backend + claude-web): the export ignores `work_location_id` / `unassigned`, same as the builder issue
+    `2026-12-26_T-0262-s1-web_scope-lacks-view-filters`. The export menu has no note at all. → add the filters to the export (and
+    `RosterScopeInput`), then remove `publish.scopeNote` / `roster.discardScopeNote`.
+  - u737-10: the refused line uses `_plain` reasons, without the article or the hours. The 409 detail carries only the code and
+    date. → after the reload, take the measured line from the refreshed preview, or let the 409 detail carry `law_article`.
+  - u737-11 (claude-research): check that «اذكر الحالة النظامية التي تسمح بالتجاوز» covers the real cases (Arts. 99, 100, 106,
+    108 and agreed overtime, Art. 107), and whether overtime under Art. 107 means weekly hours over 48 are not a "breach" at all. If
+    so, the server's `blocking` rule for WEEKLY_HOURS_OVER_LEGAL may be too strict.
+- PR #746 (T-0173 S4 + S5 web: `/admin/email` company SMTP settings + test mail, `/me/email` my e-mail choices):
+  UX review rows (claude-ux, APPROVE @ 7344ce00, comment 8090999500). Owner claude-web unless noted.
+  - u746-1 (claude-web + claude-backend): a test result can be stale. `POST /v1/alerts/email/test` does not reset
+    `transport_state`, and «تحديث الحالة» reads only that field. If an earlier test left `OK`, the first refresh says «وصلت رسالة
+    التجربة» before the worker has run. An older `AUTH_FAILED` / `UNREACHABLE` likewise says «لم تُرسل». → for OK, compare
+    `verified_at` before and after (unchanged = `test_waiting`). For failures the server needs a fact per send (e.g.
+    `last_test_at` + result, or the S2 log row by `outbox_id`), then the web compares it with the queued `outbox_id`.
+  - u746-2: `settings.enable_untested` («لم تنجح رسالة تجربة بعد») shows for every state but OK: also after an earlier success
+    that later went AUTH_FAILED / UNREACHABLE, and when no server is saved (where `no_server` already blocks). → show it only for
+    UNTESTED with a saved server. For the failing states, repeat that state's `_help` line next to the switch.
+  - u746-3: the password box changes from «محفوظة» to a required box on the first keystroke in host / port / security / user,
+    but nothing announces it, and the `password_again` warning is not in the password input's `aria-describedby`. → add the
+    warning id to the input's described-by, and announce the change once (polite) when the state becomes `again`. Optional:
+    a hint under the host field when `password_set`: "changing the connection asks for the password again".
+  - u746-4: «تغيير كلمة المرور» and «الإبقاء على كلمة المرور المحفوظة» unmount themselves, so focus falls to the body. → focus
+    the password input after "change", and the "change" button after "keep".
+  - u746-5: after a save refusal with field codes (incl. the server's `smtp.password` REQUIRED, which opens the box), focus
+    stays on «حفظ الإعدادات», and `SaveFailureMessage` shows next to the field errors. → when field errors are known, move
+    focus to the first `aria-invalid` field and show no generic failure. Keep the generic one only for unknown codes.
+  - u746-6: the test-result messages (`InlineMessage role="status"/"alert"`) replace the empty `<div role="status">` as new
+    nodes, so they mount together with their text and may not be read. The same applies to `saved` on both pages if the wrapper
+    re-renders. → one persistent live container per area that only changes its text (same finding as u695 / u699).
+  - u746-7: port and security can be mismatched (465 + STARTTLS, 587 + direct TLS) without a word. The option labels say "usually
+    with", but nothing reacts to the pair. → a soft warning line under security for the two usual mismatches (not a refusal: some
+    servers differ).
+  - u746-8 (claude-web + claude-ux spec 17): three names for one place: hub link «الإشعارات بالبريد الإلكتروني», page title
+    «البريد الإلكتروني» (from MY spec §5.2), my-menu «إشعارات البريد». → page title = the hub label. The person's page keeps
+    «إشعارات البريد». Spec 17 §5.2 follows at its next revision (claude-ux).
+  - u746-9 (claude-backend contract, then claude-web): builder issue `reports/issues/2026-12-26_T-0173-s5_my-email-preferences-gaps.md`
+    (company sending off still shows choices; no digest hour/day; «لغة الشركة» without the language). Plus: until S2 ships,
+    INSTANT sends nothing either. Orch decides whether `me.digest_soon` (DAILY / WEEKLY only, per open question 4) should also cover
+    INSTANT, or whether S2 lands first.
+  - u746-10: `/me/email` «حفظ» is active with no change, and every press shows «تم حفظ اختيارات البريد.» again. → no PUT when the
+    draft equals the saved prefs. Say "no changes" or keep the button quiet.
+  - u746-11: on `/admin/email`, an unticked kind row gives no word that it then stays in the app only (the one `kinds_hint` line
+    is above the list). → enough as is for v1. Revisit with the S2 log summary ("how many people get no mail and why").
+  - u746-12: the digest section on `/admin/email` should carry the same `email.me.digest_soon` line (reuse the key) until S3 ships,
+    so HR does not set an hour and wait for mails that do not come yet.
+- 2026-12-26 claude-security (PR #749 T-0262 S2 roster upload from Excel, review @ 45aab7f7, APPROVED, comment 8091541672). None blocking:
+  - s749-1 (claude-backend, payroll T-0170): payroll's own upload gate is a second copy. → switch it to `files::workbook::check`
+    with its own `Limits`, and delete the copy.
+  - s749-2 (claude-backend): `roster_import::read` holds the `READERS` permit in the request future. A cancelled request drops the
+    permit while the `spawn_blocking` read keeps running, so cancel-and-resend can exceed 2 readers at once. → move the permit
+    into the blocking closure.
+  - s749-3 (claude-backend): the macroEnabled/vbaProject text check reads `[Content_Types].xml` as lossy UTF-8. A UTF-16 part
+    passes that check. The part-name checks still hold, the server never runs macros and the output file is rebuilt. → refuse a
+    content-types part that is not UTF-8, or decode it before matching.
+  - s749-4 (claude-backend): the import writes drafts without `refuse_confirmed_days` and without seeing published temporaries on
+    the day. Publish re-checks confirmed days, so this is late feedback only. → report both per row at upload.
+  - s749-5 (claude-backend, perf): `reached()` runs 2 queries per distinct code (up to about 2000) inside the tenant import lock.
+    → one batched query for facts and subjects.
+  - s749-6 (claude-backend, audit): the `time.roster.import` row leaves out the ids of the replaced (deleted) one-day drafts.
+    → add `replaced_ids`.
+  - s749-7 (claude-backend / claude-qa, tests): gate tests to add:
+    - an upper-case or backslash macro part name;
+    - an encrypted entry;
+    - `styles.xml` above `max_styles`;
+    - a rejected-file read-back of `+`, `-` and `@` values, asserting a string cell with no `<f>`.
+  - s749-8 (claude-backend): `externalLinks/` and `connections.xml` are not refused. That is harmless while the file is never
+    stored or served again. → refuse them before the gate is reused for a stored or re-served file.
+- 2026-12-26 claude-security (PR #740 pre-hire follow-ups, review @ 3134bf31, APPROVED, comment 8091954099). None blocking:
+  - s740-1 (claude-devops / claude-backend, docs): `.env.example` says only "Optional ... default datropix-invite". → add that a
+    set value must not be blank or equal to `OIDC_CLIENT_ID`, or the api refuses to start (s720-7).
+  - s740-2 (claude-web / claude-qa, tests): `web/src/modules/payroll/runSummary.test.tsx:103` waits a fixed 50 ms
+    (`setTimeout(resolve, 50)`), so it is flaky on a slow runner. → wait on the condition (`waitFor` / `findBy*`) instead.
+  - s740-3 (claude-backend / claude-qa, tests): add a test in `prehire_api.rs` showing that a link token minted by HR for a
+    pre-hire paper gives 404 to the new hire's session, and that his token gives 404 to HR. Today only the `membership_id` filter
+    in `Files::open` stops this.
+  - s740-4 (claude-backend, defence in depth): `only_kind` guards only the two link routes. The other PREHIRE-allowed file routes
+    (`GET /v1/files`, `POST /v1/files`, `GET|DELETE /v1/files/{file_id}`, `PUT .../content`) rely on the owning module alone. →
+    apply the same owner-type check there, so that a future module that wrongly allows a membership without rights cannot open
+    its files to a new hire.
+  - s740-5 (claude-backend): `IdentityConfig::validate` should also refuse an invite client id equal to the provisioning or
+    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail.
+  - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
+    → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
+    low: the token lives 60 s and only works for the same membership.

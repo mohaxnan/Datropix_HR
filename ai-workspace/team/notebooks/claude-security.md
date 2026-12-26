@@ -1,7 +1,7 @@
 # NOTEBOOK — claude-security
 
 > Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-25 (PR #658 T-0252 S1 follow-ups: approved, not merged by me)
-> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #702 s697 follow-ups: approved, not merged by me)
+> Role: Security + privacy reviewer: tenant isolation, auth, secrets, encryption, PDPL; tries to break things (team/ROSTER.md) · Last updated: 2026-12-26 (PR #740 pre-hire follow-ups: approved, not merged by me)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/reports/security/**`; security test files ONLY when a card assigns them to me.
@@ -13,6 +13,19 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-26 PR #740 pre-hire follow-ups (paper links, company name, s720-7) @ 3134bf31: APPROVED, no blocker** (comment
+  8091954099; not merged by me; CI green). PREHIRE link routes: `only_kind` from the same session extension as the gate,
+  of_kind before authorize_row in link + both openable calls; token 60 s, hashed, membership-bound (HR token -> 404).
+  Company name = two display strings only. Invite id not blank / not login id at start-up. s740-1..6 to T-0116.
+  LESSON: when a handler narrows by session kind, check that the kind is read from the SAME source the gate used, and
+  that every other way of authenticating (bearer, service) cannot skip it.
+- **2026-12-26 PR #749 T-0262 S2 roster upload from Excel @ 45aab7f7: APPROVED, no blocker** (comment 8091541672; not
+  merged by me; CI green). New shared gate `files::workbook`: type from content, 2 MiB body, 500 parts, 10 MiB unpacked
+  measured while streaming via take(limit+1) before calamine, macros/ActiveX/embeddings/macroEnabled refused; calamine
+  0.39 resolves only predefined entities (no XXE) and caps reserve at 8192. Right before body, out-of-reach = NOT_FOUND,
+  text written as string cells with @ format. s749-1..8 to T-0116 (s749-1 = move payroll T-0170 gate onto it).
+  LESSON: for an upload gate, check the reader finds its parts by the same names the gate measures (calamine uses the
+  package-rels path + fixed suffix), and that a concurrency permit survives request cancellation.
 - **2026-12-26 PR #727 T-0173 S1 mail settings server @ 9afdc8f0: CHANGES REQUIRED, one blocker s727-1** (comment
   8088536949; not merged by me). A changed host keeps the stored SMTP password, so the test mail can send it to an admin's own
   server (E8 bypass). Fix: REQUIRED password when the server fields change. E9, door, hidden keys and escaping pass. s727-2..10 to T-0116.
@@ -1007,3 +1020,9 @@
   KMS keyring in the worker, app_worker write grants on prefs, S2 reply text.
 - Lesson: for any stored outbound credential, ask whether the target can change without the secret being typed again (credential
   re-targeting, Grafana data-source class).
+
+## 7n. 2026-12-26 — PR #739 CI rust split (nextest shards)
+- APPROVED @ bd68f87a (comment 8090452354). ci-gate needs rust-test (matrix result = success only if all shards pass), docs-only list same as rust; fmt/clippy/force-warn/fixture/smoke unchanged; Test + catalog moved word for word to shard 1; `--partition hash:k/job-total`, `--no-tests=fail`, `--retries 0`, PIPESTATUS exit; only filter = bootstrap_master, which runs alone after. Counts 631+607+583=1821 (+1 bootstrap +1 doc +10 catalog) = main 1832. nextest sha256 = GitHub asset digest; Apache-2.0 OR MIT; pins SHA; perms read only; GHCR mirror by digest.
+- Concurrency: roles.sql under advisory lock and only converges to the hardened state, so per-process bootstrap is safe beside other tests.
+- Backlog s739-1..3: assert exactly 1 binary filtered per shard; repo guard "only bootstrap_master changes cluster-wide roles"; release watch for hand-pinned nextest/cargo-deny.
+- Lesson: when a test runner moves from serial binaries to parallel processes, list every test that touches state shared outside its own database (roles, memberships, ALTER SYSTEM). An RLS test that races a moment of BYPASSRLS proves nothing.
