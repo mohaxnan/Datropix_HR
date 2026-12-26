@@ -748,6 +748,14 @@
 - 2026-12-17 PR #483 (T-0206 s1 server) reviewed APPROVE and merged locally (--no-ff, noreply). One WHERE for rows/total/search/file; amounts withheld only for non-parties; T-0116 q483-1..4. Lesson: a merge worktree outside the allowed dirs is blocked; merge inside the own review worktree (checkout --detach origin/main).
 - 2026-12-17 PR #514 (T-0201 s2: amount parts, table xlsx, print shown) APPROVE on `e1eae9e8` by reading + CI green; merged --no-ff, noreply. Code conflict in PayrollRunPage.tsx (main's money-in-doubt checkbox vs PR moving print-all into RunTableActions): kept both intents. Card stays active (slice 3), BOARD 🔨. Backlog q514-1..2.
 - 2026-12-17 PR #540 (T-0150 s2 web: employee answers "received / not received", HR sheet + undo, objections first) APPROVE on `38d51670` by reading + PR CI green; merged --no-ff, noreply. Code conflict in PaymentsPage.tsx (main's `methods` prop vs PR's `DIALOGS` union): kept both, all dialogs share `PaymentDialogProps`. i18n conflicts kept both, checked with a node JSON + duplicate-key script. Removed payments test moved to receipts.test.tsx. Card stays active (slices 3–6). Backlog q540-1..4. Lesson: shell reads of a sibling worktree are blocked, the Read/Edit tools are not.
+- 2026-12-26 PR #756 (hardening/roster-scope-filters, T-0116 u737-9 server: `work_location_id` / `unassigned` on roster
+  preview, publish, discard and export) @ 437fa823: one round **APPROVE**, PR comment 8092215047. Not merged, and CI was still
+  running at review time. No rights leak: `select_employees` drops employees outside the caller's grants before the new
+  filters run, so they only narrow. Org-unit drafts still need `has_all` and are also excluded when a filter is set.
+  Contract and api-client are consistent. q756-1..4 go to T-0116 (q756-1: no test with a team-scoped caller and the new
+  filters). Records branch records/qa-pr756. Lesson: for a new filter on an act-on-scope call, find where the rights filter
+  sits in the selection pipeline. If it runs first, the filter cannot widen the scope. Then ask for one scoped-caller test.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
