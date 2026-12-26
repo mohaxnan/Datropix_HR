@@ -9,6 +9,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { ChoiceField, TextField } from '../file/fileFields';
 import { useRecordForm } from '../file/useRecordForm';
+import { useCatalogues } from '../catalogues/useCatalogues';
 import { FormDialog } from '../FormDialog';
 import { type EmploymentField, jobApi } from '../job/jobApi';
 import { MAX_DAYS_AHEAD, REASON_MAX, firstOfNextMonth } from '../job/jobForm';
@@ -157,11 +158,30 @@ function ValueField({ field, record }: { field: EmploymentField; record: AssignR
     );
   }
   if (field === 'WORK_LOCATION') return <LocationField record={record} label={label} />;
+  if (field === 'BUSINESS_UNIT' || field === 'GRADE') return <CatalogueValueField kind={field} record={record} label={label} />;
   const options =
     field === 'ORG_UNIT'
       ? lookups.units.map((unit) => ({ value: unit.id, label: pick(unit.name_ar, unit.name_en) }))
       : lookups.positions.map((position) => ({ value: position.id, label: pick(position.title_ar, position.title_en) }));
   return <ChoiceField form={record} field="value" label={label} required emptyLabel={t('structure.assign.choose')} options={options} />;
+}
+
+/** A business unit or a grade (T-0249 S1): only the switched-on values take anybody new. */
+function CatalogueValueField({ kind, record, label }: { kind: 'BUSINESS_UNIT' | 'GRADE'; record: AssignRecord; label: string }) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const catalogues = useCatalogues();
+  const offered = catalogues.listOf(kind).filter((value) => value.active);
+  return (
+    <ChoiceField
+      form={record}
+      field="value"
+      label={label}
+      required
+      emptyLabel={t('structure.assign.choose')}
+      options={offered.map((value) => ({ value: value.id, label: pick(value.name_ar, value.name_en) }))}
+    />
+  );
 }
 
 function LocationField({ record, label }: { record: AssignRecord; label: string }) {

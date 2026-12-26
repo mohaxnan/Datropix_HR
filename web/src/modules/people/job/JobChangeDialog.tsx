@@ -7,18 +7,20 @@ import { useApiClient } from '@/lib/api';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { ChoiceField, TextField } from '../file/fileFields';
-import { useRecordForm } from '../file/useRecordForm';
+import { type RecordForm, useRecordForm } from '../file/useRecordForm';
+import { type CatalogueKind, offeredValues } from '../catalogues/cataloguesModel';
 import { FormDialog } from '../FormDialog';
 import { PEOPLE_PATHS } from '../paths';
 import { useBilingual } from '../peopleUi';
 import { usePeopleSearch } from '../usePeopleSearch';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { type EmploymentChange, type EmploymentPlacement, jobApi } from './jobApi';
+import { type EmploymentChange, type EmploymentField, type EmploymentPlacement, jobApi } from './jobApi';
 import {
   MAX_DAYS_AHEAD,
   REASON_MAX,
   changedFields,
   firstOfNextMonth,
+  type JobChangeValues,
   jobChangeValues,
   jobServerErrors,
   toJobChange,
@@ -59,8 +61,8 @@ export function JobChangeDialog({
   const { values, form } = record;
   const refusal = wholeRefusal(form.failure?.details ?? []);
   const changed = new Set(changedFields(values, current).map((change) => change.field));
-  const mark = (field: 'ORG_UNIT' | 'POSITION' | 'MANAGER' | 'WORK_LOCATION', before: string | null) =>
-    changed.has(field) ? t('job.now', { name: names.name(field, before) }) : undefined;
+  const mark = (field: EmploymentField, before: string | null | undefined) =>
+    changed.has(field) ? t('job.now', { name: names.name(field, before ?? null) }) : undefined;
 
   // An archived place stays visible only for whoever is still there.
   const locations = names.locations.filter((place) => place.status === 'ACTIVE' || place.id === current.work_location_id);
@@ -123,6 +125,8 @@ export function JobChangeDialog({
           options={locations.map((place) => ({ value: place.id, label: pick(place.name_ar, place.name_en) }))}
         />
       )}
+      <CatalogueField kind="BUSINESS_UNIT" field="business_unit_id" record={record} names={names} current={current.business_unit_id} hint={mark('BUSINESS_UNIT', current.business_unit_id)} />
+      <CatalogueField kind="GRADE" field="grade_id" record={record} names={names} current={current.grade_id} hint={mark('GRADE', current.grade_id)} />
       <div className="flex flex-col gap-2">
         <TextField
           form={record}
@@ -165,6 +169,44 @@ export function JobChangeDialog({
       </Field>
       <p className="text-xs text-muted-foreground">{t('job.change.notes')}</p>
     </FormDialog>
+  );
+}
+
+/**
+ * A business unit or a grade (T-0249 S1): the switched-on values, and his own even when it is switched off
+ * (it stays on his file). A company that has none of them yet is not asked.
+ */
+function CatalogueField({
+  kind,
+  field,
+  record,
+  names,
+  current,
+  hint,
+}: {
+  kind: CatalogueKind;
+  field: 'business_unit_id' | 'grade_id';
+  record: RecordForm<JobChangeValues>;
+  names: JobNames;
+  current: string | null | undefined;
+  hint?: string;
+}) {
+  const { t } = usePeopleTranslation();
+  const { pick } = useBilingual();
+  const offered = offeredValues(names.catalogues.listOf(kind), current);
+  if (offered.length === 0) return null;
+  return (
+    <ChoiceField
+      form={record}
+      field={field}
+      label={t(`job.field.${kind}`)}
+      hint={hint}
+      emptyLabel={t('job.none')}
+      options={offered.map((value) => {
+        const name = pick(value.name_ar, value.name_en);
+        return { value: value.id, label: value.active ? name : t('catalogue.offOption', { name }) };
+      })}
+    />
   );
 }
 

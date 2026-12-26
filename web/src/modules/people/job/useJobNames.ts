@@ -2,6 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { useMemo } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ClientResult, useApiLoad } from '@/lib/apiResult';
+import { useCatalogues } from '../catalogues/useCatalogues';
 import { peopleApi } from '../peopleApi';
 import { useBilingual } from '../peopleUi';
 import { usePeopleLookups } from '../usePeopleLookups';
@@ -31,12 +32,13 @@ export function useJobNames(employeeIds: ReadonlyArray<string | null>) {
   const client = useApiClient();
   const { pick } = useBilingual();
   const lookups = usePeopleLookups();
+  const catalogues = useCatalogues();
   const locations = useApiLoad(() => jobApi.listWorkLocations(client), [client]);
   const wanted = useMemo(() => [...new Set(employeeIds.filter((id): id is string => id !== null))].sort().join(' '), [employeeIds]);
   const people = useApiLoad(() => loadPeople(client, wanted ? wanted.split(' ') : []), [client, wanted]);
 
   const list: WorkLocation[] = locations.state.status === 'ready' ? locations.state.data.items : [];
-  const loading = people.state.status === 'loading' || locations.state.status === 'loading';
+  const loading = people.state.status === 'loading' || locations.state.status === 'loading' || catalogues.loading;
 
   /** The name behind an id in the reader's language; null = "none". */
   function name(field: EmploymentField, id: string | null): string {
@@ -47,11 +49,13 @@ export function useJobNames(employeeIds: ReadonlyArray<string | null>) {
     if (position) return pick(position.title_ar, position.title_en);
     const location = field === 'WORK_LOCATION' ? list.find((item) => item.id === id) : null;
     if (location) return pick(location.name_ar, location.name_en);
+    const value = field === 'BUSINESS_UNIT' || field === 'GRADE' ? catalogues.name(field, id) : null;
+    if (value) return value;
     const person = field === 'MANAGER' && people.state.status === 'ready' ? people.state.data.get(id) : null;
     if (person) return pick(person.full_name_ar, person.full_name_en);
     return loading ? '…' : t('job.unknown');
   }
 
-  return { name, lookups, locations: list, locationsState: locations.state };
+  return { name, lookups, catalogues, locations: list, locationsState: locations.state };
 }
 export type JobNames = ReturnType<typeof useJobNames>;

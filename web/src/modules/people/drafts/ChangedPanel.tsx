@@ -1,6 +1,7 @@
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
+import { useCatalogues } from '../catalogues/useCatalogues';
 import { fieldLabelKey } from '../EmployeeSections';
 import { ManagerName } from '../ManagerSelect';
 import { nationalityName } from '../nationalities';
@@ -104,6 +105,10 @@ function Shown({ field, values, lookups }: { field: DraftField; values: DraftVal
     }
     case 'manager_id':
       return <ManagerName id={value} />;
+    case 'business_unit_id':
+      return <CatalogueName kind="BUSINESS_UNIT" id={value} />;
+    case 'grade_id':
+      return <CatalogueName kind="GRADE" id={value} />;
     case 'birth_date':
     case 'hire_date':
     case 'contract.start_date':
@@ -113,4 +118,9 @@ function Shown({ field, values, lookups }: { field: DraftField; values: DraftVal
     default:
       return value;
   }
+}
+
+/** The name of a business unit or a grade (T-0249 S1), read when it shows. */
+function CatalogueName({ kind, id }: { kind: 'BUSINESS_UNIT' | 'GRADE'; id: string }) {
+  return useCatalogues().name(kind, id) ?? '…';
 }

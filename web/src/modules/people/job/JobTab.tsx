@@ -85,7 +85,8 @@ function JobParts({
   const coming = items.filter((change) => change.status === 'SCHEDULED').toReversed();
   const earlier = items.filter((change) => change.status !== 'SCHEDULED');
   const entity = names.lookups.entity(employee.legal_entity_id);
-  const shown = (field: 'ORG_UNIT' | 'POSITION' | 'WORK_LOCATION', id: string | null) => (id ? names.name(field, id) : null);
+  const shown = (field: 'ORG_UNIT' | 'POSITION' | 'WORK_LOCATION' | 'BUSINESS_UNIT' | 'GRADE', id: string | null | undefined) =>
+    id ? names.name(field, id) : null;
   const mayChange = mayWrite && employee.status === 'ACTIVE';
   const done = (message: string) => {
     setChanging(false);
@@ -123,6 +124,8 @@ function JobParts({
               ) : null,
             },
             { label: t('job.field.WORK_LOCATION'), value: shown('WORK_LOCATION', current.work_location_id) },
+            { label: t('job.field.BUSINESS_UNIT'), value: shown('BUSINESS_UNIT', current.business_unit_id) },
+            { label: t('job.field.GRADE'), value: shown('GRADE', current.grade_id) },
             { label: t('profile.field.legalEntity'), value: entity ? pick(entity.name_ar, entity.name_en) : null },
           ]}
         />

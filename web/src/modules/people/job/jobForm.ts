@@ -9,8 +9,14 @@ export const JOB_FIELDS = [
   { field: 'POSITION', key: 'position_id' },
   { field: 'MANAGER', key: 'manager_id' },
   { field: 'WORK_LOCATION', key: 'work_location_id' },
+  // The company's own catalogues (T-0249 S1).
+  { field: 'BUSINESS_UNIT', key: 'business_unit_id' },
+  { field: 'GRADE', key: 'grade_id' },
 ] as const satisfies ReadonlyArray<{ field: EmploymentField; key: keyof EmploymentPlacement }>;
 export type JobKey = (typeof JOB_FIELDS)[number]['key'];
+
+/** His present value of one field; an older server leaves the catalogue fields out (= none). */
+export const placed = (current: EmploymentPlacement, key: JobKey): string | null => current[key] ?? null;
 
 /** The server takes a change at most this many days ahead. */
 export const MAX_DAYS_AHEAD = 366;
@@ -24,13 +30,15 @@ export const jobChangeValues = (current: EmploymentPlacement, today: string): Jo
   position_id: current.position_id ?? '',
   manager_id: current.manager_id ?? '',
   work_location_id: current.work_location_id ?? '',
+  business_unit_id: current.business_unit_id ?? '',
+  grade_id: current.grade_id ?? '',
   effective_date: today,
   reason: '',
 });
 
 /** Only what differs from his present place is sent. */
 export function changedFields(values: JobChangeValues, current: EmploymentPlacement): EmploymentChangeInput['changes'] {
-  return JOB_FIELDS.filter(({ key }) => (values[key] || null) !== current[key]).map(({ field, key }) => ({ field, value: values[key] || null }));
+  return JOB_FIELDS.filter(({ key }) => (values[key] || null) !== placed(current, key)).map(({ field, key }) => ({ field, value: values[key] || null }));
 }
 
 export const toJobChange = (values: JobChangeValues, current: EmploymentPlacement): EmploymentChangeInput => ({
@@ -67,6 +75,7 @@ const FIELD_CODES = new Set([
   'MANAGER_INACTIVE',
   'MANAGER_CYCLE',
   'WORK_LOCATION_ARCHIVED',
+  'VALUE_INACTIVE',
 ]);
 /** Refusals about the person or the state of the change, not about a field. */
 const WHOLE_CODES = new Set(['OWN_RECORD', 'INACTIVE', 'NOT_SCHEDULED']);

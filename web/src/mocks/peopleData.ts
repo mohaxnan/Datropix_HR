@@ -1,6 +1,7 @@
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
+import { type CatalogueDb, createCatalogueDb, seededCatalogueValues } from './catalogueHandlers';
 import { type CustomFieldsDb, createCustomFieldsDb } from './customFieldsMock';
 import type { DraftDb } from './draftHandlers';
 import { type EmployeeFileDb, createEmployeeFileDb } from './employeeFileHandlers';
@@ -96,6 +97,8 @@ export interface PeopleDb {
   list: ListMockDb;
   /** The structure overview's reader and the assignments received (T-0263); made on first use. */
   structure?: StructureMock;
+  /** Business units and grades (T-0249 S1). */
+  catalogues: CatalogueDb;
   today: string;
 }
 
@@ -129,6 +132,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
   const documents = new Map<string, IdentityDocument[]>();
   const contracts = new Map<string, Contract[]>();
   const events = new Map<string, EmploymentEvent[]>();
+  const catalogues = createCatalogueDb(count > 1 ? employeeId(1) : null);
   for (let i = 0; i < count; i += 1) {
     const id = employeeId(i);
     const saudi = i % 3 !== 2;
@@ -169,6 +173,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
       org_unit_id: orgUnit.id,
       position_id: position.id,
       manager_id: i === 0 ? null : employeeId(0),
+      ...seededCatalogueValues(catalogues, i),
       created_at: CREATED,
       updated_at: CREATED,
     });
@@ -267,6 +272,7 @@ export function createPeopleDb({ count = 32, today = todayCivilDate() }: { count
     customFields: createCustomFieldsDb(employees.map((employee) => employee.id)),
     groups: createGroupsDb({ employees, orgUnits }),
     list: createListMockDb(),
+    catalogues,
     today,
   };
 }

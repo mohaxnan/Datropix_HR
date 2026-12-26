@@ -84,6 +84,8 @@ const TASKS_ITEM: NavItem = { href: '/tasks', labelKey: 'nav.tasks', icon: ListT
 const SETTINGS_AREA = [
   '/admin/company',
   '/people/work-locations',
+  '/people/business-units',
+  '/people/grades',
   '/people/groups',
   '/admin/roles',
   '/admin/users',

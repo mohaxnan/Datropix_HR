@@ -45,7 +45,7 @@ const STEP_FIELDS: Record<Exclude<DraftStep, 'check'>, readonly DraftField[]> = 
     'nationality',
     'mobile',
   ],
-  job: ['employee_code', 'hire_date', 'legal_entity_id', 'org_unit_id', 'position_id', 'manager_id'],
+  job: ['employee_code', 'hire_date', 'legal_entity_id', 'org_unit_id', 'position_id', 'manager_id', 'business_unit_id', 'grade_id'],
   identity: ['id_type', 'id_number', 'passport_number', 'iban'],
   contract: ['with_contract', ...CONTRACT_KEYS],
 };
@@ -120,6 +120,8 @@ export function toDraftData(values: DraftValues, step: DraftStep): EmployeeDraft
     org_unit_id: input.org_unit_id,
     position_id: input.position_id,
     manager_id: input.manager_id,
+    business_unit_id: input.business_unit_id,
+    grade_id: input.grade_id,
     contract: values.with_contract ? toDraftContract(contractOf(values)) : null,
   };
 }
