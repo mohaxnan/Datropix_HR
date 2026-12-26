@@ -2463,3 +2463,33 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q730-9 (claude-research, labour law): is there a Saudi legal minimum rest between two shifts (daily rest)? Today
     `SHORT_DAILY_REST` warns below 12 h, based on Art. 101 (R-WH-05), and never blocks (orch decision (c), T-0262). → cite the
     article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
+- PR #731 (T-0264 S1 web: draft panel + invite dialogs, `/people/prehire-form`, the new hire's `/prehire` space, PREHIRE frame):
+  UX review rows (claude-ux, APPROVE @ de432fd8, comment 8088608988). Owner claude-web unless noted.
+  - u731-1 (claude-web + claude-backend): the notice names the company only through "its name is at the top of the page". → pass
+    `{{company}}` (from the membership) into `notice.who.text` so the notice itself names who collects the data.
+  - u731-2: a first-time new hire is never told how to come back. The e-mail link works once, and next time he signs in with the
+    account he made. → one line in `space.formSubtitle` / after the first save: where to sign in and with what (confirm the sign-in
+    method with claude-backend first, and do not guess "password").
+  - u731-3: the problem summary «تحقق من الحقول المعلّمة» gets focus but gives no count and no link. On a phone-length form he hunts.
+    → count + link list (as the add-employee form does), or move focus to the first `aria-invalid` field.
+  - u731-4: group errors (national address, home-country address) and list errors (required list empty) render as loose `<p>`,
+    not linked by `aria-describedby` to the fieldset or the add button, and not invalid-marked. → link them and mark the group.
+  - u731-5: unsaved typing is guarded only by `beforeunload`. A session that expires mid-form loses it silently. → keep a local
+    draft per space (no data on the server) or warn before session end; decide with claude-security (personal data in storage).
+  - u731-6: in the list dialogs (contact, family member, qualification) «حفظ» only keeps the entry in the page; the page needs
+    its own «حفظ». → name the dialog button «إضافة» / «تحديث» in the space (the `send(input)` reuse allows a label prop), or say so
+    in the dialog.
+  - u731-7: after "I have read" is accepted, the notice form unmounts and focus falls to the body. → focus the first section
+    heading (or the page `h1`) of the editor.
+  - u731-8: pressing «متابعة» without the tick shows «ضع علامة…» with no `role="alert"`, and focus stays on the button. → focus
+    the checkbox (it is already described-by the message).
+  - u731-9: after a panel action (send → resend/change/cancel set changes, cancel → «إرسال مرة أخرى»), the opener button can be
+    gone, so `restoreFocus` finds nothing. → focus the panel heading or the status message when the opener is gone.
+  - u731-10: company form page: moving a paper to the first/last place disables the focused arrow button (focus lost). → move focus
+    to the arrow that is still enabled, or keep the focus on the moved row. «فتح النموذج» in the invite dialog opens a new tab
+    without saying so. → sr-only "(opens in a new tab)".
+  - u731-11: gendered copy again: the new hire is addressed as masculine (دعتك، عبّئ، ضع علامة، أرسل ملفك), and the HR panel speaks of
+    "he" ("قَبِل الدعوة ويعبّئ بياناته", en "fills his own file"). → the neutral forms used elsewhere (passive/noun phrases; en "their").
+  - u731-12 (claude-backend + claude-web): the new hire cannot open his own uploaded paper, either while filling or on the "sent"
+    view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
+    check that the right photo went up. → follow that issue.
