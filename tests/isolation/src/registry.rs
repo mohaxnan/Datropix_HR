@@ -1164,6 +1164,32 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              ON CONFLICT (tenant_id, letter_type, language) DO UPDATE SET title = EXCLUDED.title"
         ),
     },
+    // T-0173 S2 e-mail outbox: a mail; a mail and a notice made in the statement, then its item; a
+    // refused address hashed from the fresh user (one open row per address).
+    TenantTable {
+        name: "public.email_outbox",
+        insert: with_params!(
+            " INSERT INTO email_outbox (tenant_id, membership_id, purpose) SELECT tenant_id, membership_id, 'TEST' FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.email_outbox_items",
+        insert: with_params!(
+            ", o AS (INSERT INTO email_outbox (tenant_id, membership_id, purpose) \
+                    SELECT tenant_id, membership_id, 'NOTICE' FROM p RETURNING tenant_id, id), \
+             n AS (INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
+                   SELECT tenant_id, membership_id, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'qa-mail:' || tag FROM p \
+                   RETURNING id) \
+             INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) SELECT o.tenant_id, o.id, n.id FROM o, n"
+        ),
+    },
+    TenantTable {
+        name: "public.email_suppressions",
+        insert: with_params!(
+            " INSERT INTO email_suppressions (tenant_id, membership_id, reason, address_sha256) \
+             SELECT tenant_id, membership_id, 'PERMANENT_REFUSAL', sha256(convert_to(user_id::text || tag, 'UTF8')) FROM p"
+        ),
+    },
     // T-0173 e-mail: one preference row per member and one sending server per company, so both
     // fixtures are upserts (as letter_templates above).
     TenantTable {
@@ -1585,6 +1611,9 @@ pub enum FkTarget {
     /// T-0264 S1: a half-entered person of B and his pre-hire space.
     EmployeeDraft,
     PrehireSpace,
+    /// T-0173 S2: a notification of B and a mail of B.
+    Notification,
+    EmailOutbox,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -1621,6 +1650,39 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.email_preferences.email_preferences_membership_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO email_preferences (tenant_id, membership_id) VALUES ($2, $1::uuid)",
+    },
+    // T-0173 S2: a mail to another tenant's member, a resend of its mail, items of its mail or notice,
+    // a suppression of its member. An item takes an own notice that has no mail yet (else the
+    // once-per-notice key would fire before the FK).
+    FkProbe {
+        constraint: "public.email_outbox.email_outbox_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO email_outbox (tenant_id, membership_id, purpose) VALUES ($2, $1::uuid, 'TEST')",
+    },
+    FkProbe {
+        constraint: "public.email_outbox.email_outbox_resent_from_fk",
+        target: FkTarget::EmailOutbox,
+        statement: "INSERT INTO email_outbox (tenant_id, membership_id, purpose, resent_from) \
+                    VALUES ($2, $3, 'NOTICE', $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.email_outbox_items.email_outbox_items_outbox_fk",
+        target: FkTarget::EmailOutbox,
+        statement: "INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) \
+                    VALUES ($2, $1::uuid, (SELECT n.id FROM notifications AS n WHERE n.tenant_id = $2 \
+                      AND NOT EXISTS (SELECT 1 FROM email_outbox_items AS i \
+                                      WHERE i.tenant_id = $2 AND i.notification_id = n.id) LIMIT 1))",
+    },
+    FkProbe {
+        constraint: "public.email_outbox_items.email_outbox_items_notification_fk",
+        target: FkTarget::Notification,
+        statement: "INSERT INTO email_outbox_items (tenant_id, outbox_id, notification_id) \
+                    VALUES ($2, (SELECT id FROM email_outbox WHERE tenant_id = $2 LIMIT 1), $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.email_suppressions.email_suppressions_membership_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO email_suppressions (tenant_id, membership_id, reason) VALUES ($2, $1::uuid, 'HR_MARKED')",
     },
     // T-0147 form versions: another tenant's type, creator or publisher.
     FkProbe {

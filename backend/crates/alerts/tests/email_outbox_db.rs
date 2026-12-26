@@ -1,0 +1,977 @@
+//! T-0173 slice 2 against a real PostgreSQL (TestDb): the collector (one mail per person and minute,
+//! counts per kind, the person's mode and muted kinds, mandatory kinds), once per notice also after a
+//! restart, every E10 path of the delivery with a recording fake SMTP client (sent, retried per D1,
+//! failed, suppressed, paused, outcome unknown), a member who left (SKIPPED), the E1 marker test from
+//! real notification rows, the HR log (list, resend, summary, suppressions) and tenant isolation.
+//! Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::collections::VecDeque;
+use std::sync::{Arc, Mutex};
+
+use access::testing::{member, member_with_role, set_membership_status, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
+use alerts::email::MailPolicy;
+use alerts::email::collect::{Collected, collect_once};
+use alerts::email::deliver::DeliverHandler;
+use alerts::email::log::{self, EmailLogFilter, EmailSuppressionInput, NoMemberNames};
+use alerts::email::outbox::{DELIVER_JOB, EmailPurpose, EmailStatus};
+use alerts::email::preferences::{self, EmailMode, MyEmailPreferencesUpdate};
+use alerts::email::settings::{self, EmailSettingsUpdate, TransportState};
+use alerts::email::smtp::{MailTransport, OutgoingMail, SendOutcome, SmtpPhase, SmtpTarget};
+use alerts::email::test_mail;
+use alerts::{EntityType, Notice, NotificationKind, NotificationParams};
+use audit::RequestMeta;
+use chrono::{DateTime, Duration, Utc};
+use db::testing::TestDb;
+use jobs::{BoxFuture, Registry as JobRegistry, Worker, WorkerConfig};
+use kernel::{CivilDate, ErrorCode, PageRequest, TenantContext};
+use secrets::{Keyring, LocalKek};
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    alerts::PERMISSIONS,
+]);
+
+/// The demo policy: `localhost` resolves to a loopback address, which only the local catcher may use.
+const LOCAL: MailPolicy = MailPolicy {
+    allow_local_catcher: true,
+};
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+/// A fake SMTP client: answers the scripted outcomes in order (then "accepted") and records each mail.
+#[derive(Default)]
+struct Script {
+    outcomes: Mutex<VecDeque<SendOutcome>>,
+    sent: Mutex<Vec<OutgoingMail>>,
+}
+
+impl Script {
+    fn answering(outcomes: &[SendOutcome]) -> Arc<Self> {
+        Arc::new(Script {
+            outcomes: Mutex::new(outcomes.iter().copied().collect()),
+            sent: Mutex::new(Vec::new()),
+        })
+    }
+
+    fn sent(&self) -> Vec<OutgoingMail> {
+        self.sent.lock().unwrap().clone()
+    }
+}
+
+impl MailTransport for Script {
+    fn send<'a>(
+        &'a self,
+        _target: &'a SmtpTarget,
+        mail: &'a OutgoingMail,
+    ) -> BoxFuture<'a, SendOutcome> {
+        self.sent.lock().unwrap().push(mail.clone());
+        let outcome = self
+            .outcomes
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or(SendOutcome::Accepted);
+        Box::pin(async move { outcome })
+    }
+}
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    keyring: Arc<Keyring>,
+    hr: Principal,
+    staff: Principal,
+    /// From here on notices are mailed (`since` of the collector).
+    since: DateTime<Utc>,
+}
+
+async fn staff(db: &TestDb, tenant: TenantContext) -> Principal {
+    member(
+        db.migrator(),
+        db.app_user(),
+        tenant,
+        &[("employee", DataScope::OwnSelf)],
+    )
+    .await
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let staff = staff(&db, tenant).await;
+    let w = World {
+        db,
+        tenant,
+        keyring: Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(9)))),
+        hr,
+        staff,
+        since: Utc::now() - Duration::hours(1),
+    };
+    enable(&w, &w.hr, true).await;
+    w
+}
+
+fn settings_body(enabled: bool) -> EmailSettingsUpdate {
+    serde_json::from_value(serde_json::json!({
+        "enabled": enabled,
+        "transport": "COMPANY",
+        "smtp": {
+            "host": "localhost",
+            "port": 2525,
+            "security": "STARTTLS",
+            "username": "mailer",
+            "password": "synthetic-smtp-pass",
+            "from_address": "hr@example.test",
+            "from_name_ar": "الموارد البشرية",
+            "from_name_en": "HR",
+        },
+        "kinds": [
+            { "kind": "APPROVAL_WAITING", "enabled": true },
+            { "kind": "LETTER_READY", "enabled": true },
+            { "kind": "REQUEST_APPROVED", "enabled": true },
+            { "kind": "TASK_OVERDUE", "enabled": false },
+        ],
+        "digest_hour": 7,
+        "weekly_day": 0,
+    }))
+    .unwrap()
+}
+
+async fn enable(w: &World, who: &Principal, enabled: bool) {
+    settings::update(
+        w.db.app_user(),
+        Some(&w.keyring),
+        LOCAL,
+        &caller(who),
+        &RequestMeta::default(),
+        &settings_body(enabled),
+    )
+    .await
+    .unwrap();
+}
+
+/// Marker values in every place a notification carries data: params, entity, employee, dedupe key.
+const MARKERS: [&str; 5] = [
+    "mkrreqtype7",
+    "MKRLETTER",
+    "MKRDOC",
+    "TSK-2026-424242",
+    "mkrdisc9",
+];
+
+fn marked_params() -> NotificationParams {
+    NotificationParams {
+        request_type_code: Some(MARKERS[0].to_owned()),
+        letter_type: Some(MARKERS[1].to_owned()),
+        document_type: Some(MARKERS[2].to_owned()),
+        task_number: Some(MARKERS[3].to_owned()),
+        due_date: CivilDate::from_ymd(2031, 7, 19),
+        threshold_days: Some(317),
+        pending_days: Some(4_271),
+        period: Some("2031-07".to_owned()),
+        run_id: Some(Uuid::from_u128(0x5151_5151)),
+        ..NotificationParams::default()
+    }
+}
+
+/// Writes one notice of `kind` for `to` (a new entity each time) and returns its entity and employee.
+async fn notice(w: &World, kind: NotificationKind, to: &Principal) -> (Uuid, Uuid) {
+    let entity = Uuid::now_v7();
+    let employee = Uuid::now_v7();
+    let notice = Notice::new(kind, EntityType::ApprovalRequest, entity)
+        .about(Some(employee))
+        .with(marked_params())
+        .once_per(format!("{}-{}", MARKERS[4], entity.simple()));
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    assert_eq!(alerts::notify(&mut tx, &notice, &[to.membership_id]).await.unwrap(), 1);
+    tx.commit().await.unwrap();
+    (entity, employee)
+}
+
+async fn collect(w: &World) -> Collected {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let done = collect_once(&mut tx, w.since).await.unwrap();
+    tx.commit().await.unwrap();
+    done
+}
+
+/// Runs every due delivery job with `script` as the mail server.
+async fn deliver(w: &World, script: &Arc<Script>) {
+    let mut registry = JobRegistry::new();
+    registry
+        .register_job(
+            DELIVER_JOB,
+            DeliverHandler {
+                keyring: Some(w.keyring.clone()),
+                transport: script.clone(),
+                policy: LOCAL,
+                web_origin: "https://hr.example".to_owned(),
+            },
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("email-outbox-test"),
+    )
+    .unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            break;
+        }
+    }
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
+struct Row {
+    id: Uuid,
+    membership_id: Uuid,
+    purpose: String,
+    status: String,
+    attempts: i16,
+    last_result: Option<String>,
+    smtp_code: Option<i16>,
+    kind_counts: serde_json::Value,
+    language: Option<String>,
+    retry_in: Option<f64>,
+    sent: bool,
+}
+
+async fn rows(w: &World, tenant: &TenantContext) -> Vec<Row> {
+    let mut tx = w.db.app_worker().begin_tenant(tenant).await.unwrap();
+    let rows = sqlx::query_as(
+        "SELECT id, membership_id, purpose, status, attempts, last_result, smtp_code, kind_counts, language, \
+           extract(epoch FROM next_attempt_at - now())::float8 AS retry_in, sent_at IS NOT NULL AS sent \
+         FROM email_outbox WHERE tenant_id = $1 ORDER BY created_at, id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    rows
+}
+
+async fn row(w: &World, id: Uuid) -> Row {
+    rows(w, &w.tenant)
+        .await
+        .into_iter()
+        .find(|row| row.id == id)
+        .unwrap()
+}
+
+async fn last_row(w: &World) -> Row {
+    rows(w, &w.tenant).await.pop().unwrap()
+}
+
+/// A statement as the worker (the role that owns the delivery state).
+async fn as_worker(w: &World, sql: &'static str, id: Uuid) {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(sql)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn address_of(w: &World, who: &Principal) -> String {
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let email: Option<String> = sqlx::query_scalar("SELECT alerts_member_email($1)")
+        .bind(who.membership_id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    email.unwrap()
+}
+
+fn refused(phase: SmtpPhase, code: u16) -> SendOutcome {
+    SendOutcome::Refused {
+        phase,
+        code: Some(code),
+        permanent: code >= 500,
+    }
+}
+
+/// E5 + E1: ten approvals in one minute are ONE mail with the count 10; a second person gets his own
+/// mail. Built from real notification rows whose params, entity, employee and dedupe key carry marker
+/// values (q727-2): none of them, nor the recipient's address, appears in the subject, text or HTML.
+#[tokio::test]
+async fn ten_approvals_in_a_minute_are_one_mail_and_no_private_value_reaches_it() {
+    let w = world().await;
+    let mut private: Vec<String> = MARKERS.iter().map(|m| m.to_lowercase()).collect();
+    for _ in 0..10 {
+        let (entity, employee) = notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+        private.push(entity.to_string());
+        private.push(entity.simple().to_string());
+        private.push(employee.to_string());
+    }
+    let (entity, employee) = notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    private.extend([entity.to_string(), employee.to_string()]);
+    for value in ["2031-07-19", "2031-07", "317", "4271", "51515151"] {
+        private.push(value.to_owned());
+    }
+    for who in [&w.hr, &w.staff] {
+        let address = address_of(&w, who).await;
+        private.push(address.split('@').next().unwrap().to_owned());
+        private.push(address);
+    }
+
+    let done = collect(&w).await;
+    assert_eq!((done.mails, done.notices), (2, 11));
+    let queued = rows(&w, &w.tenant).await;
+    let to_hr = queued
+        .iter()
+        .find(|row| row.membership_id == w.hr.membership_id)
+        .unwrap();
+    assert_eq!(to_hr.kind_counts, serde_json::json!({"APPROVAL_WAITING": 10}));
+    assert_eq!(to_hr.purpose, "NOTICE");
+
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let sent = script.sent();
+    assert_eq!(sent.len(), 2);
+    // The links may hold the company id and a notification id (E6); they are taken out before the
+    // check, so a marker number cannot match inside one of them by chance.
+    let mut allowed: Vec<String> = vec![w.tenant.tenant_id.as_uuid().to_string()];
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let ids: Vec<Uuid> = sqlx::query_scalar("SELECT id FROM notifications WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    allowed.extend(ids.iter().map(Uuid::to_string));
+    for mail in &sent {
+        for part in [&mail.rendered.subject, &mail.rendered.text, &mail.rendered.html] {
+            let mut lower = part.to_lowercase();
+            for id in &allowed {
+                lower = lower.replace(id.as_str(), "");
+            }
+            for value in &private {
+                assert!(!lower.contains(value), "{value} leaked into a mail part");
+            }
+        }
+    }
+    let to_hr_mail = sent
+        .iter()
+        .find(|mail| mail.message_id.contains(&to_hr.id.to_string()))
+        .unwrap();
+    assert!(to_hr_mail.rendered.text.contains("10"), "the count is shown");
+    // Grouped: the link opens the list, not one notice.
+    assert!(to_hr_mail.rendered.text.contains("/notifications?company="));
+    // One notice: the link opens it (an id, not personal data).
+    let to_staff = sent
+        .iter()
+        .find(|mail| !mail.message_id.contains(&to_hr.id.to_string()))
+        .unwrap();
+    assert!(to_staff.rendered.text.contains("/open/notifications/"));
+    for row in rows(&w, &w.tenant).await {
+        assert_eq!(row.status, "SENT");
+        assert!(row.sent);
+        assert_eq!(row.attempts, 1);
+        // No own choice: the company's language (Arabic by default).
+        assert_eq!(row.language.as_deref(), Some("AR"));
+    }
+}
+
+/// E2: once per notice — a second collect after a "crash" between collect and deliver adds nothing,
+/// a duplicate delivery job sends nothing, a lost job is queued again, and a send that died with its
+/// worker becomes OUTCOME_UNKNOWN and is never sent by the system.
+#[tokio::test]
+async fn a_restart_never_mails_a_notice_twice() {
+    let w = world().await;
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    assert_eq!(collect(&w).await.mails, 1);
+    // The worker stopped before delivering: the next run (after the restart) finds nothing new.
+    assert_eq!(collect(&w).await, Collected::default());
+    let first = last_row(&w).await;
+    // A second job for the same row (a re-queued duplicate).
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    jobs::enqueue(
+        &mut tx,
+        jobs::NewJob::new(DELIVER_JOB, serde_json::json!({ "outbox_id": first.id })),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1, "two jobs, one mail");
+    assert_eq!(row(&w, first.id).await.status, "SENT");
+
+    // A lost job: the row waits far past its time; the collector queues it again, once.
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    collect(&w).await;
+    let waiting = last_row(&w).await;
+    as_worker(
+        &w,
+        "UPDATE email_outbox SET next_attempt_at = now() - interval '20 minutes' WHERE tenant_id = $1 AND id = $2",
+        waiting.id,
+    )
+    .await;
+    assert_eq!(collect(&w).await.requeued, 1);
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1, "the original job and the new one: one mail");
+
+    // The worker died mid-send: the row stays SENDING until the sweep says "may have been sent".
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    collect(&w).await;
+    let stuck = last_row(&w).await;
+    as_worker(
+        &w,
+        "UPDATE email_outbox SET status = 'SENDING', sending_since = now() - interval '20 minutes' \
+         WHERE tenant_id = $1 AND id = $2",
+        stuck.id,
+    )
+    .await;
+    assert_eq!(collect(&w).await.stale, 1);
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert!(script.sent().is_empty(), "never sent again by the system");
+    let stuck = row(&w, stuck.id).await;
+    assert_eq!(stuck.status, "OUTCOME_UNKNOWN");
+    assert_eq!(stuck.last_result.as_deref(), Some("WORKER_STOPPED"));
+}
+
+/// E10 + D1, one row per SMTP phase and reply class: the state, the code, whether it is tried again
+/// (and when), with the in-app notice untouched.
+#[tokio::test]
+async fn every_delivery_outcome_ends_in_its_e10_state() {
+    let w = world().await;
+    struct Case {
+        outcome: SendOutcome,
+        status: &'static str,
+        result: Option<&'static str>,
+        code: Option<i16>,
+        retry_in_seconds: Option<f64>,
+    }
+    let case = |outcome, status, result, code, retry_in_seconds| Case {
+        outcome,
+        status,
+        result,
+        code,
+        retry_in_seconds,
+    };
+    let connect = SendOutcome::Refused {
+        phase: SmtpPhase::Connect,
+        code: None,
+        permanent: false,
+    };
+    let tls = SendOutcome::Refused {
+        phase: SmtpPhase::Tls,
+        code: None,
+        permanent: false,
+    };
+    let table = [
+        case(SendOutcome::Accepted, "SENT", None, None, None),
+        case(connect, "QUEUED", Some("CONNECT_FAILED"), None, Some(60.0)),
+        case(tls, "QUEUED", Some("TLS_FAILED"), None, Some(60.0)),
+        case(refused(SmtpPhase::Auth, 454), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(454), Some(60.0)),
+        case(refused(SmtpPhase::Mail, 451), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(451), Some(60.0)),
+        case(refused(SmtpPhase::Rcpt, 450), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(450), Some(60.0)),
+        case(refused(SmtpPhase::Data, 421), "QUEUED", Some("TEMPORARY_REFUSAL"), Some(421), Some(60.0)),
+        case(refused(SmtpPhase::Mail, 550), "FAILED", Some("SENDER_REFUSED"), Some(550), None),
+        case(refused(SmtpPhase::Data, 554), "FAILED", Some("MESSAGE_REFUSED"), Some(554), None),
+        // The server had the content and answered "not now": definite, but not tried again (D1).
+        case(refused(SmtpPhase::Content, 451), "FAILED", Some("TEMPORARY_REFUSAL"), Some(451), None),
+        case(refused(SmtpPhase::Content, 552), "FAILED", Some("MESSAGE_REFUSED"), Some(552), None),
+        case(SendOutcome::OutcomeUnknown, "OUTCOME_UNKNOWN", Some("CONNECTION_LOST"), None, None),
+    ];
+    for case in table {
+        notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+        collect(&w).await;
+        let script = Script::answering(&[case.outcome]);
+        deliver(&w, &script).await;
+        assert_eq!(script.sent().len(), 1);
+        let row = last_row(&w).await;
+        let label = format!("{:?}", case.outcome);
+        assert_eq!(row.status, case.status, "{label}");
+        assert_eq!(row.last_result.as_deref(), case.result, "{label}");
+        assert_eq!(row.smtp_code, case.code, "{label}");
+        assert_eq!(row.attempts, 1, "{label}");
+        match case.retry_in_seconds {
+            Some(wait) => {
+                let retry_in = row.retry_in.unwrap();
+                assert!((wait - 5.0..=wait).contains(&retry_in), "{label}: {retry_in}");
+            }
+            None => assert_eq!(row.retry_in, None, "{label}"),
+        }
+        assert_eq!(row.sent, case.status == "SENT", "{label}");
+    }
+    // The in-app notices are all there, whatever the mail did.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let notices: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.hr.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(notices, 12);
+}
+
+/// D1 end to end: a refused connect waits, the next attempt is sent; after the sixth refusal the mail
+/// is FAILED; a forbidden address is final at once.
+#[tokio::test]
+async fn a_refusal_before_the_content_is_tried_again_until_the_last_wait() {
+    let w = world().await;
+    let connect = SendOutcome::Refused {
+        phase: SmtpPhase::Connect,
+        code: None,
+        permanent: false,
+    };
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[connect])).await;
+    let first = last_row(&w).await;
+    assert_eq!((first.status.as_str(), first.attempts), ("QUEUED", 1));
+    // Its time comes (the queued retry job is in the future, so the lost-job sweep stands in for it).
+    as_worker(
+        &w,
+        "UPDATE email_outbox SET next_attempt_at = now() - interval '20 minutes' WHERE tenant_id = $1 AND id = $2",
+        first.id,
+    )
+    .await;
+    collect(&w).await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let again = row(&w, first.id).await;
+    assert_eq!((again.status.as_str(), again.attempts), ("SENT", 2));
+    assert_eq!(script.sent().len(), 1);
+
+    // The sixth attempt is the last: FAILED, no next one.
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    let last = last_row(&w).await;
+    as_worker(
+        &w,
+        "UPDATE email_outbox SET attempts = 5 WHERE tenant_id = $1 AND id = $2",
+        last.id,
+    )
+    .await;
+    deliver(&w, &Script::answering(&[connect])).await;
+    let last = row(&w, last.id).await;
+    assert_eq!((last.status.as_str(), last.attempts), ("FAILED", 6));
+    assert_eq!(last.last_result.as_deref(), Some("CONNECT_FAILED"));
+    assert_eq!(last.retry_in, None);
+}
+
+/// E10: a 5xx to RCPT fails the mail and suppresses the address: the next mail to the member is
+/// SUPPRESSED without a connection; HR clears it and he is mailed again. HR can also mark a member.
+#[tokio::test]
+async fn a_permanent_refusal_of_the_address_suppresses_it_until_hr_clears_it() {
+    let w = world().await;
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[refused(SmtpPhase::Rcpt, 550)])).await;
+    let failed = last_row(&w).await;
+    assert_eq!(failed.status, "FAILED");
+    assert_eq!(failed.last_result.as_deref(), Some("RECIPIENT_REFUSED"));
+    let hr = caller(&w.hr);
+    let listed = log::suppressions(w.db.app_user(), &NoMemberNames, &hr)
+        .await
+        .unwrap();
+    assert_eq!(listed.items.len(), 1);
+    assert_eq!(listed.items[0].membership_id, w.staff.membership_id);
+
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert!(script.sent().is_empty());
+    let suppressed = last_row(&w).await;
+    assert_eq!(suppressed.status, "SUPPRESSED");
+    assert_eq!(suppressed.last_result.as_deref(), Some("ADDRESS_SUPPRESSED"));
+
+    let meta = RequestMeta::default();
+    log::unsuppress(w.db.app_user(), &hr, &meta, w.staff.membership_id)
+        .await
+        .unwrap();
+    let again = log::unsuppress(w.db.app_user(), &hr, &meta, w.staff.membership_id)
+        .await
+        .unwrap_err();
+    assert_eq!(again.code, ErrorCode::NotFound);
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1);
+
+    // HR marks him (twice: one row), the next mail is SUPPRESSED.
+    let input = EmailSuppressionInput {
+        membership_id: w.staff.membership_id,
+    };
+    for _ in 0..2 {
+        let marked = log::suppress(w.db.app_user(), &NoMemberNames, &hr, &meta, input)
+            .await
+            .unwrap();
+        assert_eq!(marked.items.len(), 1);
+    }
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[])).await;
+    assert_eq!(last_row(&w).await.status, "SUPPRESSED");
+    let unknown = log::suppress(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        &meta,
+        EmailSuppressionInput {
+            membership_id: Uuid::now_v7(),
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(unknown.code, ErrorCode::NotFound);
+}
+
+/// E10: a 5xx to AUTH fails the mail and pauses the company: no new mails are collected and a queued
+/// one fails without a connection, until HR saves the settings again.
+#[tokio::test]
+async fn a_refused_sign_in_pauses_sending_until_the_settings_are_saved_again() {
+    let w = world().await;
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    let script = Script::answering(&[refused(SmtpPhase::Auth, 535)]);
+    deliver(&w, &script).await;
+    // The first mail met the refusal; the second one found the company paused.
+    assert_eq!(script.sent().len(), 1);
+    let results: Vec<(String, Option<String>)> = rows(&w, &w.tenant)
+        .await
+        .into_iter()
+        .map(|row| (row.status, row.last_result))
+        .collect();
+    assert!(results.contains(&("FAILED".to_owned(), Some("AUTH_FAILED".to_owned()))));
+    assert!(results.contains(&("FAILED".to_owned(), Some("SENDING_PAUSED".to_owned()))));
+    let state = settings::get(w.db.app_user(), &caller(&w.hr))
+        .await
+        .unwrap()
+        .smtp
+        .unwrap()
+        .transport_state;
+    assert_eq!(state, TransportState::AuthFailed);
+
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    assert_eq!(collect(&w).await.mails, 0, "paused");
+    // HR saves the same server again: sending resumes with the waiting notice.
+    enable(&w, &w.hr, true).await;
+    let state = settings::get(w.db.app_user(), &caller(&w.hr))
+        .await
+        .unwrap()
+        .smtp
+        .unwrap()
+        .transport_state;
+    assert_eq!(state, TransportState::Untested);
+    assert_eq!(collect(&w).await.mails, 1);
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1);
+}
+
+/// E2 + E3: a member who left is SKIPPED (the door gives no address); OFF members get only the
+/// mandatory kinds; a muted kind and a kind the company does not send stay in-app; DAILY members wait
+/// for the digest; notices from before e-mail was switched on are never mailed.
+#[tokio::test]
+async fn who_gets_which_mail() {
+    let w = world().await;
+    let off = staff(&w.db, w.tenant).await;
+    let muting = staff(&w.db, w.tenant).await;
+    let daily = staff(&w.db, w.tenant).await;
+    let choose = |mode, muted: &[&str]| MyEmailPreferencesUpdate {
+        language: None,
+        mode,
+        muted_kinds: muted.iter().map(|code| (*code).to_owned()).collect(),
+    };
+    for (who, input) in [
+        (&off, choose(EmailMode::Off, &[])),
+        (&muting, choose(EmailMode::Instant, &["LETTER_READY"])),
+        (&daily, choose(EmailMode::Daily, &[])),
+    ] {
+        preferences::update(w.db.app_user(), &caller(who), &input)
+            .await
+            .unwrap();
+    }
+    for who in [&off, &muting, &daily] {
+        notice(&w, NotificationKind::ApprovalWaiting, who).await;
+        notice(&w, NotificationKind::LetterReady, who).await;
+    }
+    // Not sent by the company (switched off in its list), and not an e-mail kind at all.
+    notice(&w, NotificationKind::TaskOverdue, &w.staff).await;
+    notice(&w, NotificationKind::BankAccountChanged, &w.staff).await;
+    collect(&w).await;
+    let queued = rows(&w, &w.tenant).await;
+    let counts_of = |who: &Principal| {
+        queued
+            .iter()
+            .find(|row| row.membership_id == who.membership_id)
+            .map(|row| row.kind_counts.clone())
+    };
+    assert_eq!(counts_of(&off), Some(serde_json::json!({"APPROVAL_WAITING": 1})));
+    assert_eq!(counts_of(&muting), Some(serde_json::json!({"APPROVAL_WAITING": 1})));
+    assert_eq!(counts_of(&daily), None, "the digest (slice 3) mails it");
+    assert_eq!(counts_of(&w.staff), None);
+    assert_eq!(queued.len(), 2);
+
+    // A member who left before the mail went out.
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    set_membership_status(w.db.app_user(), &w.staff, "suspended").await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 2);
+    let skipped = last_row(&w).await;
+    assert_eq!(skipped.membership_id, w.staff.membership_id);
+    assert_eq!(skipped.status, "SKIPPED");
+    assert_eq!(skipped.last_result.as_deref(), Some("NOT_ACTIVE"));
+
+    // Notices before `since` (e-mail switched on later) are never collected.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    let later = collect_once(&mut tx, Utc::now() + Duration::hours(1))
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(later.mails, 0);
+}
+
+/// The log for HR: filters, the test mail is in it, "send again" only for a failed or unknown mail and
+/// once, the summary line; staff are refused; another company's ids are unknown.
+#[tokio::test]
+async fn the_log_lists_resends_and_sums_up_for_hr_only() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let meta = RequestMeta::default();
+    // HR's mail is sent, the staff member's may have been (two rounds: the order is fixed).
+    notice(&w, NotificationKind::ApprovalWaiting, &w.hr).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[SendOutcome::Accepted])).await;
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[SendOutcome::OutcomeUnknown])).await;
+    let queued = test_mail::request(w.db.app_user(), &hr, &meta).await.unwrap();
+    deliver(&w, &Script::answering(&[refused(SmtpPhase::Rcpt, 551)])).await;
+
+    let page = PageRequest::new(Some(50), None).unwrap();
+    let all = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(all.items.len(), 3);
+    assert_eq!(all.items[0].id, queued.outbox_id, "newest first");
+    assert_eq!(all.items[0].purpose, EmailPurpose::Test);
+    assert!(!all.items[0].resendable, "a test mail is not sent again");
+    let only_unknown = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        EmailLogFilter {
+            status: Some(EmailStatus::OutcomeUnknown),
+            purpose: Some(EmailPurpose::Notice),
+            ..EmailLogFilter::default()
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(only_unknown.items.len(), 1);
+    let unknown = &only_unknown.items[0];
+    assert!(unknown.resendable);
+    assert_eq!(unknown.last_result.as_deref(), Some("CONNECTION_LOST"));
+    // Paging: one at a time, the cursor goes on.
+    let one = PageRequest::new(Some(1), None).unwrap();
+    let first = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &one)
+        .await
+        .unwrap();
+    let next = PageRequest::new(Some(1), first.page.next_cursor().map(str::to_owned)).unwrap();
+    let second = log::list(w.db.app_user(), &NoMemberNames, &hr, EmailLogFilter::default(), &next)
+        .await
+        .unwrap();
+    assert_eq!(second.items[0].id, all.items[1].id);
+    let tomorrow = CivilDate::from_naive((Utc::now() + Duration::days(2)).date_naive());
+    let none = log::list(
+        w.db.app_user(),
+        &NoMemberNames,
+        &hr,
+        EmailLogFilter {
+            from: Some(tomorrow),
+            ..EmailLogFilter::default()
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert!(none.items.is_empty());
+
+    // Send again: once; a sent mail is not resendable; an unknown id is a 404.
+    let resent = log::resend(w.db.app_user(), &hr, &meta, unknown.id).await.unwrap();
+    let twice = log::resend(w.db.app_user(), &hr, &meta, unknown.id)
+        .await
+        .unwrap_err();
+    assert_eq!(twice.details[0].code, "ALREADY_RESENT");
+    let sent_id = all
+        .items
+        .iter()
+        .find(|item| item.status == EmailStatus::Sent)
+        .unwrap()
+        .id;
+    let not = log::resend(w.db.app_user(), &hr, &meta, sent_id).await.unwrap_err();
+    assert_eq!((not.code, not.details[0].code.as_str()), (ErrorCode::Conflict, "NOT_RESENDABLE"));
+    let missing = log::resend(w.db.app_user(), &hr, &meta, Uuid::now_v7())
+        .await
+        .unwrap_err();
+    assert_eq!(missing.code, ErrorCode::NotFound);
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 1);
+    let again = row(&w, resent.outbox_id).await;
+    assert_eq!(again.status, "SENT");
+    assert!(script.sent()[0].message_id.contains(&resent.outbox_id.to_string()), "a new Message-ID");
+
+    let summary = log::summary(w.db.app_user(), &hr).await.unwrap();
+    assert_eq!(summary.members, 2);
+    assert_eq!(summary.members_off, 0);
+    assert_eq!(summary.suppressed, 1, "the test mail's 551 suppressed hr's address");
+    assert_eq!(
+        (summary.last_24h.sent, summary.last_24h.failed, summary.last_24h.unknown),
+        (2, 1, 1)
+    );
+
+    // Staff may not read or change any of it.
+    let staff = caller(&w.staff);
+    let refused_codes = [
+        log::list(w.db.app_user(), &NoMemberNames, &staff, EmailLogFilter::default(), &page)
+            .await
+            .map(|_| ())
+            .unwrap_err()
+            .code,
+        log::summary(w.db.app_user(), &staff).await.map(|_| ()).unwrap_err().code,
+        log::suppressions(w.db.app_user(), &NoMemberNames, &staff)
+            .await
+            .map(|_| ())
+            .unwrap_err()
+            .code,
+        log::resend(w.db.app_user(), &staff, &meta, unknown.id)
+            .await
+            .map(|_| ())
+            .unwrap_err()
+            .code,
+        log::unsuppress(w.db.app_user(), &staff, &meta, w.hr.membership_id)
+            .await
+            .unwrap_err()
+            .code,
+    ];
+    assert!(refused_codes.iter().all(|code| *code == ErrorCode::Forbidden));
+}
+
+/// Isolation: another company's collector never sees these notices, its HR sees none of these rows,
+/// and every id of this company is unknown to it (404).
+#[tokio::test]
+async fn another_company_sees_and_changes_nothing() {
+    let w = world().await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_hr = member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::HrAdmin).await;
+    enable(&w, &other_hr, true).await;
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[SendOutcome::OutcomeUnknown])).await;
+    let ours = last_row(&w).await;
+    log::suppress(
+        w.db.app_user(),
+        &NoMemberNames,
+        &caller(&w.hr),
+        &RequestMeta::default(),
+        EmailSuppressionInput {
+            membership_id: w.staff.membership_id,
+        },
+    )
+    .await
+    .unwrap();
+
+    let mut tx = w.db.app_worker().begin_tenant(&other).await.unwrap();
+    assert_eq!(collect_once(&mut tx, w.since).await.unwrap(), Collected::default());
+    tx.commit().await.unwrap();
+    assert!(rows(&w, &other).await.is_empty());
+
+    let theirs = caller(&other_hr);
+    let meta = RequestMeta::default();
+    let page = PageRequest::new(Some(50), None).unwrap();
+    let listed = log::list(w.db.app_user(), &NoMemberNames, &theirs, EmailLogFilter::default(), &page)
+        .await
+        .unwrap();
+    assert!(listed.items.is_empty());
+    assert!(log::suppressions(w.db.app_user(), &NoMemberNames, &theirs)
+        .await
+        .unwrap()
+        .items
+        .is_empty());
+    assert_eq!(
+        log::resend(w.db.app_user(), &theirs, &meta, ours.id).await.unwrap_err().code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        log::unsuppress(w.db.app_user(), &theirs, &meta, w.staff.membership_id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        log::suppress(
+            w.db.app_user(),
+            &NoMemberNames,
+            &theirs,
+            &meta,
+            EmailSuppressionInput {
+                membership_id: w.staff.membership_id,
+            },
+        )
+        .await
+        .unwrap_err()
+        .code,
+        ErrorCode::NotFound
+    );
+    let summary = log::summary(w.db.app_user(), &theirs).await.unwrap();
+    assert_eq!((summary.members, summary.suppressed, summary.last_24h.unknown), (1, 0, 0));
+    // Ours are untouched.
+    assert_eq!(row(&w, ours.id).await.status, "OUTCOME_UNKNOWN");
+}
+
+/// Switching e-mail on creates the per-minute collector, switching it off disables it.
+#[tokio::test]
+async fn the_collector_follows_the_on_switch() {
+    let w = world().await;
+    let enabled_of = || async {
+        let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+        let enabled: Option<bool> = sqlx::query_scalar(
+            "SELECT enabled FROM job_schedules WHERE tenant_id = $1 AND name = 'alerts.email.collect'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_optional(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        enabled
+    };
+    assert_eq!(enabled_of().await, Some(true));
+    enable(&w, &w.hr, false).await;
+    assert_eq!(enabled_of().await, Some(false));
+    enable(&w, &w.hr, true).await;
+    assert_eq!(enabled_of().await, Some(true));
+}

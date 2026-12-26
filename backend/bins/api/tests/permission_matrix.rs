@@ -452,6 +452,29 @@ fn alerts_cases() -> Vec<Case> {
             ),
             allowed: ADMINS,
         },
+        // T-0173 S2: the e-mail log, its summary and the suppressed members (`alerts.email.manage`).
+        Case {
+            method: "GET",
+            template: "/v1/alerts/email/log",
+            uri: "/v1/alerts/email/log?status=FAILED&purpose=NOTICE&from=2026-12-01&to=2026-12-31&limit=10"
+                .to_owned(),
+            body: None,
+            allowed: ADMINS,
+        },
+        Case {
+            method: "GET",
+            template: "/v1/alerts/email/summary",
+            uri: "/v1/alerts/email/summary".to_owned(),
+            body: None,
+            allowed: ADMINS,
+        },
+        Case {
+            method: "GET",
+            template: "/v1/alerts/email/suppressions",
+            uri: "/v1/alerts/email/suppressions".to_owned(),
+            body: None,
+            allowed: ADMINS,
+        },
         own(
             "GET",
             "/v1/me/email-preferences",
@@ -471,6 +494,15 @@ fn alerts_cases() -> Vec<Case> {
 /// (E9), which the matrix cannot do offline. Permission, 409, 429 and the send are tested in
 /// crates/alerts tests/email_db.rs.
 const EMAIL_TEST_NEEDS_SERVER: [(&str, &str); 1] = [("POST", "/v1/alerts/email/test")];
+
+/// T-0173 S2: "send again" needs a FAILED mail of the company, marking and clearing need one of its
+/// members (unknown ids are a 404 for everyone). Permission, 404, 409 and the audit rows are tested in
+/// crates/alerts tests/email_outbox_db.rs.
+const EMAIL_NEEDS_ROW: [(&str, &str); 3] = [
+    ("POST", "/v1/alerts/email/log/{outbox_id}/resend"),
+    ("POST", "/v1/alerts/email/suppressions"),
+    ("DELETE", "/v1/alerts/email/suppressions/{membership_id}"),
+];
 
 /// T-0130: marking ONE notification read needs a notification of the caller himself (any other id
 /// is a 404 for everyone); its own-only rule, the 404 and the refused callers are tested in
@@ -5724,6 +5756,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())
+        .chain(EMAIL_NEEDS_ROW.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())

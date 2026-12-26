@@ -147,8 +147,8 @@ impl SendOutcome {
         })
     }
 
-    /// D1 (ADR-0010 note 2026-12-21): only a mail the server did not accept BEFORE receiving the
-    /// content may be tried again automatically, and only after a temporary refusal.
+    /// D1 (orch 2026-12-26, ADR-0010 amendment): only a mail the server did not accept BEFORE
+    /// receiving the content may be tried again automatically, and only after a temporary refusal.
     pub fn may_retry(&self) -> bool {
         matches!(
             self,

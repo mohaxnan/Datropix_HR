@@ -12,7 +12,9 @@ use alerts::email::MailPolicy;
 use alerts::email::preferences::{self, EmailMode, MyEmailPreferencesUpdate};
 use alerts::email::settings::{self, EmailSettingsUpdate, TransportState};
 use alerts::email::smtp::{MailTransport, OutgoingMail, SendOutcome, SmtpPhase, SmtpTarget};
-use alerts::email::test_mail::{self, TEST_JOB, TestMailHandler};
+use alerts::email::deliver::DeliverHandler;
+use alerts::email::outbox::DELIVER_JOB;
+use alerts::email::test_mail;
 use audit::RequestMeta;
 use db::testing::TestDb;
 use jobs::{BoxFuture, Registry as JobRegistry, Worker, WorkerConfig};
@@ -468,8 +470,8 @@ async fn run_tests(w: &World, transport: Arc<FakeTransport>) {
     let mut registry = JobRegistry::new();
     registry
         .register_job(
-            TEST_JOB,
-            TestMailHandler {
+            DELIVER_JOB,
+            DeliverHandler {
                 keyring: Some(w.keyring.clone()),
                 transport,
                 policy: LOCAL,

@@ -1,8 +1,9 @@
-//! Notice e-mails (card T-0173). Slice 1 (this code): the company's mail settings and its own SMTP
-//! server ([`settings`]), each person's choices ([`preferences`]), the outbound address rule E9
-//! ([`address`]), the closed mail texts ([`render`]), the SMTP client in steps ([`smtp`]) and the test
-//! mail ([`test_mail`], the first mail the worker sends). The outbox, the collector and the digests
-//! are slices 2 and 3.
+//! Notice e-mails (card T-0173). Slice 1: the company's mail settings and its own SMTP server
+//! ([`settings`]), each person's choices ([`preferences`]), the outbound address rule E9 ([`address`]),
+//! the closed mail texts ([`render`]), the SMTP client in steps ([`smtp`]) and the test mail
+//! ([`test_mail`]). Slice 2: the outbox and its states ([`outbox`]), the per-minute collector that
+//! groups new notices into one mail per person ([`collect`]), the sending job ([`deliver`]) and the log
+//! for HR ([`log`]). The daily and weekly digests are slice 3.
 //!
 //! Rules kept everywhere:
 //! - E1: a mail holds only the company display name, fixed labels per notice kind, a count, a link
@@ -14,6 +15,10 @@
 //! - Only the worker reads a member's address (door `alerts_member_email`, EXECUTE for `app_worker`).
 
 pub mod address;
+pub mod collect;
+pub mod deliver;
+pub mod log;
+pub mod outbox;
 pub mod preferences;
 pub mod render;
 pub mod settings;

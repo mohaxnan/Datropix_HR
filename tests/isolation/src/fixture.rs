@@ -107,6 +107,9 @@ pub struct Tenant {
     /// T-0264 S1: a draft of this tenant and its open pre-hire space (pre-hire FK probes).
     pub employee_draft: Uuid,
     pub prehire_space: Uuid,
+    /// T-0173 S2: a notification of the owner and a mail of it (e-mail outbox FK probes).
+    pub notification: Uuid,
+    pub email_outbox: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -574,6 +577,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         area: Uuid::nil(),
         employee_draft: Uuid::nil(),
         prehire_space: Uuid::nil(),
+        notification: Uuid::nil(),
+        email_outbox: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1036,6 +1041,26 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("pre-hire space");
+    // T-0173 S2: a notice of the owner and a mail of it.
+    tenant.notification = sqlx::query_scalar(
+        "INSERT INTO notifications (tenant_id, recipient_membership_id, kind, entity_type, entity_id, dedupe_key) \
+         VALUES ($1, $2, 'LETTER_READY', 'HR_LETTER', gen_random_uuid(), 'qa-target') RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("notification");
+    tenant.email_outbox = sqlx::query_scalar(
+        "INSERT INTO email_outbox (tenant_id, membership_id, purpose, notification_id) \
+         VALUES ($1, $2, 'NOTICE', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.owner_membership)
+    .bind(tenant.notification)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("e-mail outbox row");
     tx.commit().await.expect("commit approval request");
     tenant
 }

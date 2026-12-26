@@ -1,13 +1,18 @@
-//! `/v1/me/notifications/*`, `/v1/alerts/settings` (T-0130) and the notice e-mails (T-0173 S1):
-//! `/v1/alerts/email/settings`, `/v1/alerts/email/test` (`alerts.email.manage`) and
-//! `/v1/me/email-preferences` (own choices, `alerts.notification.read_own`). Thin HTTP layer: every rule
-//! lives in the `alerts` crate. Every endpoint needs an authenticated caller.
+//! `/v1/me/notifications/*`, `/v1/alerts/settings` (T-0130) and the notice e-mails (T-0173):
+//! `/v1/alerts/email/settings`, `/v1/alerts/email/test`, the log, its summary and the suppressed members
+//! (`alerts.email.manage`), and `/v1/me/email-preferences` (own choices, `alerts.notification.read_own`).
+//! Thin HTTP layer: every rule lives in the `alerts` crate. Every endpoint needs an authenticated caller.
 
 use std::sync::Arc;
 
 use access::Caller;
 use alerts::Alerts;
 use alerts::email::MailPolicy;
+use alerts::email::log::{
+    EmailLogFilter, EmailLogPage, EmailResent, EmailSummary, EmailSuppressionInput,
+    EmailSuppressionList, MemberNames, MemberNamesFuture,
+};
+use alerts::email::outbox::{EmailPurpose, EmailStatus};
 use alerts::email::preferences::{MyEmailPreferences, MyEmailPreferencesUpdate};
 use alerts::email::settings::{EmailSettings, EmailSettingsUpdate};
 use alerts::email::test_mail::EmailTestQueued;
@@ -16,7 +21,7 @@ use alerts::settings::AlertSettings;
 use axum::Extension;
 use axum::extract::State;
 use axum::http::StatusCode;
-use kernel::{PageRequest, SystemClock};
+use kernel::{CivilDate, PageRequest, SystemClock};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -320,4 +325,212 @@ pub async fn update_my_email_preferences(
     Ok(ApiJson(
         alerts::email::preferences::update(&state.database, &caller, &input).await?,
     ))
+}
+
+// --- the e-mail log (T-0173 S2) -------------------------------------------------------------------
+
+/// The log's names: the employee of each membership, through the people module (bins compose modules).
+struct PeopleMemberNames;
+
+impl MemberNames for PeopleMemberNames {
+    fn names<'a>(
+        &'a self,
+        tx: &'a mut db::TenantTx,
+        memberships: &'a [Uuid],
+    ) -> MemberNamesFuture<'a> {
+        Box::pin(async move {
+            let mut employees = Vec::new();
+            for membership in memberships {
+                if let Some(employee) =
+                    people::directory::employee_of_membership(tx, *membership).await?
+                {
+                    employees.push((*membership, employee));
+                }
+            }
+            let ids: Vec<Uuid> = employees.iter().map(|(_, employee)| *employee).collect();
+            let named = alerts::EmployeeNames::names(&people::directory::PeopleDirectory, tx, &ids)
+                .await?;
+            Ok(employees
+                .into_iter()
+                .filter_map(|(membership, employee)| {
+                    named
+                        .iter()
+                        .find(|one| one.id == employee)
+                        .map(|one| (membership, one.clone()))
+                })
+                .collect())
+        })
+    }
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EmailLogQuery {
+    #[param(inline)]
+    pub status: Option<EmailStatus>,
+    #[param(inline)]
+    pub purpose: Option<EmailPurpose>,
+    /// Queued on or after this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub from: Option<CivilDate>,
+    /// Queued on or before this day (`YYYY-MM-DD`, Saudi time).
+    #[param(value_type = Option<String>, format = Date)]
+    pub to: Option<CivilDate>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct EmailOutboxPath {
+    pub outbox_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct EmailMemberPath {
+    pub membership_id: Uuid,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/alerts/email/log",
+    tag = "alerts",
+    operation_id = "listEmailLog",
+    params(EmailLogQuery),
+    responses(
+        (status = 200, description = "The company's e-mails, newest first, with their delivery state as codes (never an address, a subject or the mail server's reply text). Needs `alerts.email.manage`. 400 `from` AFTER_TO.", body = EmailLogPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_email_log(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<EmailLogQuery>,
+) -> Result<ApiJson<EmailLogPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let filter = EmailLogFilter {
+        status: query.status,
+        purpose: query.purpose,
+        from: query.from,
+        to: query.to,
+    };
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::log::list(&state.database, &PeopleMemberNames, &caller, filter, &page)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/alerts/email/log/{outbox_id}/resend",
+    tag = "alerts",
+    operation_id = "resendEmail",
+    params(EmailOutboxPath),
+    responses(
+        (status = 202, description = "A new mail with the same content is queued (`resent_from` = this mail). Only a FAILED or OUTCOME_UNKNOWN mail, not a test mail: else 409 `status` NOT_RESENDABLE; once per mail: 409 `status` ALREADY_RESENT. Needs `alerts.email.manage`. Audited.", body = EmailResent),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn resend_email(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmailOutboxPath>,
+) -> Result<(StatusCode, ApiJson<EmailResent>), ApiError> {
+    let caller = caller(&state, principal);
+    let resent =
+        alerts::email::log::resend(&state.database, &caller, &meta, path.outbox_id).await?;
+    Ok((StatusCode::ACCEPTED, ApiJson(resent)))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/alerts/email/summary",
+    tag = "alerts",
+    operation_id = "getEmailSummary",
+    responses(
+        (status = 200, description = "How many members get e-mail and why some do not, and the mails of the last 24 hours. Needs `alerts.email.manage`.", body = EmailSummary),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_email_summary(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<EmailSummary>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::log::summary(&state.database, &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/alerts/email/suppressions",
+    tag = "alerts",
+    operation_id = "listEmailSuppressions",
+    responses(
+        (status = 200, description = "Members the system does not mail (a permanent refusal of the address, or marked by HR), newest first. Needs `alerts.email.manage`.", body = EmailSuppressionList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_email_suppressions(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+) -> Result<ApiJson<EmailSuppressionList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::log::suppressions(&state.database, &PeopleMemberNames, &caller).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/alerts/email/suppressions",
+    tag = "alerts",
+    operation_id = "suppressEmailMember",
+    request_body = EmailSuppressionInput,
+    responses(
+        (status = 200, description = "The member is not mailed any more (HR_MARKED; marking him again changes nothing): his open suppressions. 404 when he is not a member of the company. Needs `alerts.email.manage`. Audited.", body = EmailSuppressionList),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn suppress_email_member(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<EmailSuppressionInput>,
+) -> Result<ApiJson<EmailSuppressionList>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        alerts::email::log::suppress(&state.database, &PeopleMemberNames, &caller, &meta, input)
+            .await?,
+    ))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/v1/alerts/email/suppressions/{membership_id}",
+    tag = "alerts",
+    operation_id = "clearEmailSuppression",
+    params(EmailMemberPath),
+    responses(
+        (status = 204, description = "The member is mailed again. 404 when he has no open suppression. Needs `alerts.email.manage`. Audited."),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn clear_email_suppression(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmailMemberPath>,
+) -> Result<StatusCode, ApiError> {
+    let caller = caller(&state, principal);
+    alerts::email::log::unsuppress(&state.database, &caller, &meta, path.membership_id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
