@@ -227,8 +227,8 @@ function EmergencyPart({ employeeId, mayWrite }: PartProps) {
         />
       ) : editing ? (
         <EmergencyDialog
-          employeeId={employeeId}
           record={editing.kind === 'edit' ? editing.record : null}
+          send={(input) => fileApi.saveEmergency(client, employeeId, editing.kind === 'edit' ? editing.record.id : null, input)}
           others={items}
           onClose={() => setEditing(null)}
           onSaved={(saved) => show(withRecord(items, saved), t('file.saved'))}
@@ -327,8 +327,8 @@ function FamilyPart({ employeeId, mayWrite }: PartProps) {
         />
       ) : editing ? (
         <DependantDialog
-          employeeId={employeeId}
           record={editing.kind === 'edit' ? editing.record : null}
+          send={(input) => fileApi.saveDependant(client, employeeId, editing.kind === 'edit' ? editing.record.id : null, input)}
           onClose={() => setEditing(null)}
           onSaved={(saved) => show(withRecord(items, saved), t('file.saved'))}
         />

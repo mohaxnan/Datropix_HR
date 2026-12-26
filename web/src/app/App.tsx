@@ -3,9 +3,11 @@ import { LoadingState } from '@/components/states';
 import { useSelfServiceOnly } from '@/lib/selfService';
 import { RequireSession } from '@/modules/auth/RequireSession';
 import { AUTH_PATHS, isAuthPath, isInvitePath } from '@/modules/auth/returnTo';
-import { SessionProvider } from '@/modules/auth/session';
+import { SessionProvider, useSession } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
+import { PREHIRE_PATHS, isSpacePath } from '@/modules/prehire/paths';
+import { PrehireShell } from '@/modules/prehire/PrehireShell';
 import { TIME_PATHS, readSheetQuery } from '@/modules/time/paths';
 import { AppShell } from './layout/AppShell';
 import { navigate, usePathname } from './router';
@@ -67,6 +69,12 @@ const BusinessUnitsPage = lazy(() =>
   import('@/modules/people/catalogues/BusinessUnitsPage').then((module) => ({ default: module.BusinessUnitsPage })),
 );
 const GradesPage = lazy(() => import('@/modules/people/catalogues/GradesPage').then((module) => ({ default: module.GradesPage })));
+const PrehireFormPage = lazy(() =>
+  import('@/modules/prehire/PrehireFormPage').then((module) => ({ default: module.PrehireFormPage })),
+);
+const PrehireSpacePage = lazy(() =>
+  import('@/modules/prehire/PrehireSpacePage').then((module) => ({ default: module.PrehireSpacePage })),
+);
 const AreasPage = lazy(() => import('@/modules/people/catalogues/AreasPage').then((module) => ({ default: module.AreasPage })));
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
@@ -290,6 +298,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/grades': GradesPage,
   '/people/areas': AreasPage,
   '/people/fields': FieldsPage,
+  [PREHIRE_PATHS.form]: PrehireFormPage,
   '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/import': JisrImportPage,
@@ -413,18 +422,43 @@ function AuthRoute({ pathname }: { pathname: string }) {
 function Routes() {
   const pathname = usePathname();
   if (isAuthPath(pathname)) return <AuthRoute key={pathname} pathname={pathname} />;
-  const Page = routeFor(pathname);
   return (
     <RequireSession>
-      <MyPermissionsProvider>
-        <AppShell currentPath={pathname}>
-          <Suspense fallback={<LoadingState />}>
-            {/* key: a new page starts with fresh state */}
-            <Page key={pathname.startsWith(DRAFTS_PREFIX) ? DRAFTS_PREFIX : pathname} />
-          </Suspense>
-        </AppShell>
-      </MyPermissionsProvider>
+      <SignedInRoutes pathname={pathname} />
     </RequireSession>
+  );
+}
+
+function SignedInRoutes({ pathname }: { pathname: string }) {
+  const { state } = useSession();
+  if (state.status === 'signed-in' && state.session.membership_kind === 'PREHIRE') return <PrehireRoutes pathname={pathname} />;
+  const Page = routeFor(pathname);
+  return (
+    <MyPermissionsProvider>
+      <AppShell currentPath={pathname}>
+        <Suspense fallback={<LoadingState />}>
+          {/* key: a new page starts with fresh state */}
+          <Page key={pathname.startsWith(DRAFTS_PREFIX) ? DRAFTS_PREFIX : pathname} />
+        </Suspense>
+      </AppShell>
+    </MyPermissionsProvider>
+  );
+}
+
+/**
+ * A pre-hire session (T-0264 S1) has one page: his own space. Every other address goes there (replaced, so Back
+ * does not bounce), without the app's menu, top bar or permission lookups. UI only: the server answers 403
+ * PREHIRE_ONLY on every other route.
+ */
+function PrehireRoutes({ pathname }: { pathname: string }) {
+  const here = isSpacePath(pathname);
+  useEffect(() => {
+    if (!here) navigate(PREHIRE_PATHS.space, { replace: true });
+  }, [here]);
+  return (
+    <PrehireShell>
+      <Suspense fallback={<LoadingState />}>{here ? <PrehireSpacePage /> : <LoadingState />}</Suspense>
+    </PrehireShell>
   );
 }
 

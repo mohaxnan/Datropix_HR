@@ -1,13 +1,12 @@
 import { useId, useState } from 'react';
 import { Field, Select } from '@/components/ui/field';
-import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { type Calendar, switchCalendar } from '../documentForm';
 import { FormDialog } from '../FormDialog';
 import { NationalitySelect } from '../NationalitySelect';
 import { usePeopleTranslation } from '../usePeopleTranslation';
-import { type Dependant, type DependantPurpose, type EmergencyContact, type Qualification, fileApi } from './fileApi';
+import type { DependantInput, DependantPurpose, EmergencyContactInput, QualificationInput } from './fileApi';
 import { ChoiceField, OptionalFields, TextField } from './fileFields';
 import {
   DEPENDANT_PURPOSES,
@@ -27,27 +26,30 @@ import {
 } from './fileForms';
 import { useRecordForm } from './useRecordForm';
 
-interface RecordDialogProps<T> {
-  employeeId: string;
+/**
+ * One short add/edit form of a list in the file: the dialog checks what is typed, `send` decides where the checked
+ * input goes (the employee's file, or a form that sends it later: T-0264 pre-hire space).
+ */
+interface RecordDialogProps<I, R> {
   /** null = add a new one. */
-  record: T | null;
+  record: I | null;
+  send: (input: I) => Promise<ClientResult<R>>;
   onClose: () => void;
-  onSaved: (saved: T) => void;
+  onSaved: (saved: R) => void;
 }
 
-export function EmergencyDialog({
-  employeeId,
+export function EmergencyDialog<R>({
   record: existing,
   others,
+  send,
   onClose,
   onSaved,
-}: RecordDialogProps<EmergencyContact> & { others: readonly EmergencyContact[] }) {
+}: RecordDialogProps<EmergencyContactInput, R> & { others: readonly EmergencyContactInput[] }) {
   const { t } = usePeopleTranslation();
-  const client = useApiClient();
   const record = useRecordForm({
     initial: () => emergencyValues(existing, others),
     validate: validateEmergency,
-    send: (values) => fileApi.saveEmergency(client, employeeId, existing?.id ?? null, toEmergency(values)),
+    send: (values) => send(toEmergency(values)),
     onSaved,
   });
   return (
@@ -80,15 +82,14 @@ export function EmergencyDialog({
   );
 }
 
-export function DependantDialog({ employeeId, record: existing, onClose, onSaved }: RecordDialogProps<Dependant>) {
+export function DependantDialog<R>({ record: existing, send, onClose, onSaved }: RecordDialogProps<DependantInput, R>) {
   const { t } = usePeopleTranslation();
-  const client = useApiClient();
   const today = useTodayCivilDate();
   const purposeId = useId();
   const record = useRecordForm({
     initial: () => dependantValues(existing),
     validate: (values) => validateDependant(values, today),
-    send: (values) => fileApi.saveDependant(client, employeeId, existing?.id ?? null, toDependant(values)),
+    send: (values) => send(toDependant(values)),
     onSaved,
   });
   const { values } = record;
@@ -180,14 +181,13 @@ export function DependantDialog({ employeeId, record: existing, onClose, onSaved
   );
 }
 
-export function QualificationDialog({ employeeId, record: existing, onClose, onSaved }: RecordDialogProps<Qualification>) {
+export function QualificationDialog<R>({ record: existing, send, onClose, onSaved }: RecordDialogProps<QualificationInput, R>) {
   const { t } = usePeopleTranslation();
-  const client = useApiClient();
   const today = useTodayCivilDate();
   const record = useRecordForm({
     initial: () => qualificationValues(existing),
     validate: (values) => validateQualification(values, today),
-    send: (values) => fileApi.saveQualification(client, employeeId, existing?.id ?? null, toQualification(values)),
+    send: (values) => send(toQualification(values)),
     onSaved,
   });
   return (
