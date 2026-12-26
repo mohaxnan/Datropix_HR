@@ -88,6 +88,8 @@ const SETTINGS_AREA = [
   '/people/business-units',
   '/people/grades',
   '/people/areas',
+  // The new-hire form (T-0264 S1), next to the employee fields in the hub.
+  '/people/prehire-form',
   '/people/groups',
   '/admin/roles',
   '/admin/users',

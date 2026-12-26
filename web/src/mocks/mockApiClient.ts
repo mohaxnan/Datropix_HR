@@ -29,6 +29,7 @@ import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
+import { createPrehireDb, joinSpace, openSpace } from './prehireHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createPunchPlacesDb, createPunchPlacesHandlers } from './punchPlacesHandlers';
@@ -98,6 +99,22 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const consents = seedConsents(loans);
   approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
+  // The new hire's space (T-0264 S1): the first draft was sent to its person. `localStorage['datropix.mock.prehire'] = '1'`
+  // signs in as that person instead (a pre-hire session: only `/prehire`).
+  people.prehire = createPrehireDb({ draftIds: () => people.drafts.drafts.map(({ id }) => id), files, today: people.today });
+  people.prehire.form.papers = [
+    { name_ar: 'صورة الهوية أو الإقامة', name_en: 'Copy of the ID or iqama', required: true },
+    { name_ar: 'شهادة آخر مؤهل', name_en: 'Certificate of the latest qualification', required: false },
+  ];
+  const sentSpace = openSpace(people.prehire, people.drafts.drafts[0]!.id, 'new.hire@example.com', ['PERSONAL', 'ADDRESS', 'BANK', 'EMERGENCY_CONTACTS', 'PAPERS']);
+  const asNewHire = (() => {
+    try {
+      return window.localStorage.getItem('datropix.mock.prehire') === '1';
+    } catch {
+      return false;
+    }
+  })();
+  if (asNewHire) joinSpace(people.prehire, sentSpace.space.id);
   const custody = createCustodyDb({ people, withRequests: true });
   linkDamageFiles(custody, files);
   seedDamage(custody, people.employees[1]!.id);
@@ -139,7 +156,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
         user_id: '33333333-3333-4333-8333-333333333333',
         tenant_id: '11111111-1111-4111-8111-111111111111',
         membership_id: '44444444-4444-4444-8444-444444444444',
-        membership_kind: 'MEMBER',
+        membership_kind: asNewHire ? 'PREHIRE' : 'MEMBER',
         expires_at: '2030-01-01T00:00:00Z',
         idle_expires_at: '2030-01-01T00:00:00Z',
         csrf_token: 'mock-csrf',
@@ -148,7 +165,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
             tenant_id: '11111111-1111-4111-8111-111111111111',
             tenant_name_ar: 'شركة تجريبية',
             tenant_name_en: 'Demo Co.',
-            role_codes: ['owner'],
+            role_codes: asNewHire ? [] : ['owner'],
             mfa_required: false,
           },
         ],

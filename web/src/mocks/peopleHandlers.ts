@@ -21,6 +21,7 @@ import { createCatalogueHandlers, gradeOrderText, isSwitchedOff } from './catalo
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
 import { createDraftHandlers } from './draftHandlers';
+import { createPrehireDb, createPrehireHandlers } from './prehireHandlers';
 import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
 import { createGroupsHandlers } from './groupsHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
@@ -314,7 +315,9 @@ export function linkDecisionPapers(db: PeopleDb, files: FilesDb): void {
 export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHandler[] {
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
+  const prehire = (db.prehire ??= createPrehireDb({ draftIds: () => db.drafts.drafts.map(({ id }) => id), files: db.files ?? null, today: db.today }));
   return [
+    ...createPrehireHandlers(prehire),
     ...createEmployeeFileHandlers(db),
     ...createJobHandlers(db),
     ...createStructureHandlers(db),

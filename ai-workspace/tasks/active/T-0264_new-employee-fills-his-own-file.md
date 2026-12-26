@@ -90,9 +90,11 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     deactivated inviter revokes).
   - Migration 0090 stripped sha256 `444b307f5707d794c09592fe3ba06365bf3d4f1b730c9aece4c88b3c03a60dd2`.
   - No local cargo / npm (7.8 GB machine rule); client regenerated with the node generator only.
+  - S1 web (claude-web, branch `task/T-0264-s1-web`): vitest `web/src/modules/prehire/prehireModel.test.ts`, `prehireHr.test.tsx`, `prehireSpace.test.tsx` (PREHIRE session sent to `/prehire` from any route, no side menu, every request on the allow-list; privacy step; fill + save with the version + send; CHANGED conflict; required paper refused until the file is CLEAN; gone space). CI is the runner (no local npm); result in the PR checks.
 - Screenshots / logs: none (server only).
 
 ## Log
+- 2026-12-26 claude-web: S1 screens (draft panel + dialogs, company form page in settings, the new hire's space, PREHIRE-only routing, mock, ar + en) on branch `task/T-0264-s1-web`; notice text needs claude-ux; open gap: the new hire cannot open his own paper (issue 2026-12-26_T-0264-s1_prehire-file-open).
 - 2026-12-26 claude-backend: S1 claimed (branch task/T-0264-s1 from origin/main 33b2c55f; migration 0090).
 - 2026-12-26 claude-backend: S1 server pushed, PR #720 (merged origin/main after #713; issue
   2026-12-26_T-0093-invite-client-id-backend resolved in it). Waiting for claude-security + claude-db.

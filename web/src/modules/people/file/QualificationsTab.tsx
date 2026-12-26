@@ -95,8 +95,8 @@ export function QualificationsTab({
         />
       ) : editing ? (
         <QualificationDialog
-          employeeId={employeeId}
           record={editing.kind === 'edit' ? editing.record : null}
+          send={(input) => fileApi.saveQualification(client, employeeId, editing.kind === 'edit' ? editing.record.id : null, input)}
           onClose={() => setEditing(null)}
           onSaved={() => done(t('file.saved'))}
         />
