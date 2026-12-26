@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S1 server #727)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0254 S2 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (#709 hardening, PR #722)
@@ -15,6 +16,12 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-26 IN PR #740 hardening/prehire-followups (agent worktree, NO migration): pre-hire link routes (POST links + GET
+  links/{token}) in `PREHIRE_ALLOWED`, guarded in the handlers (`routes::files::only_kind` -> `Files::create_link_of` /
+  `open_link_of`, any non-`prehire_paper` file 404 before its owner is asked); `PrehireOwn.company_name_ar/_en` (optional,
+  people -> tenancy dep, Cargo.lock hand edit); `ConfigProblem::InviteClient` (blank or = login client; a set but blank
+  env var is refused). Rows closed: u731-1, u731-12, s720-7; issue prehire-file-open RESOLVED. LESSON: a route that hands
+  out a URL needs the URL's own route on an allow-list too.
 - 2026-12-26 IN REVIEW T-0173 S1 server PR #727 (branch task/T-0173-s1-mail-settings, agent worktree, migration 0092 after 0090 =
   #720 and 0091 = #723: gapless test red until both merge; stripped hash `2b4276299123164d...` (door also refuses pre-hire, 0090); claude-db sign-off + claude-security
   review asked). PORTED the unpushed 2026-12-21 WIP of local branch `task/T-0173-s1-email` (was migration 0077, never pushed) with
