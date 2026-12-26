@@ -85,6 +85,10 @@
 
 - 2026-12-24: statutory leave limits (T-0248 S6 row 7): no statutory type has a per-year cap; Art. 113/151/160 are per event; Hajj once + 2 years; unpaid = employer consent, so only `unpaid` may take a yearly limit. Art. 10: law periods are HIJRI unless the contract says otherwise (affects 730-day Hajj). Art. 160(1): Iddah ends at delivery. BOE page: grep the plain text after stripping tags; the 2025 regulation PDF pdftotext works without -layout too.
 
+- 2026-12-26: Reg. Art. 12 (2025) says a non-Saudi contract never becomes open-ended; Art. 53 (M/44) removed "extend by
+  written agreement" (periods must be in the contract at signing, total <= 180). BOE prints the current M/46 Art. 55 first,
+  then the 1426H original (two renewals / three years): do not quote the second.
+
 - 2026-12-26: a leak is not only names and paths. A list of the reference's values or steps in its own order (states,
   severities, reasons, wizard steps, "four ways to start", settings switches) fingerprints it even in plain English.
   Write the outcome and the safety need; leave value sets and screen order to the UX spec.
@@ -126,3 +130,5 @@
   not merged. claude-qa leak check round 1: 6 findings (value sets / step lists), fixed in 57ba27a7. Next free id: T-0275.
   Not carded: the five rows that map onto proposed P2 N-cards not yet public (annual tickets, work cash advance, data
   analysis, home overviews, automation templates) — they wait for those cards.
+- 2026-12-26 — T-0211 law check (orch brief): R-PR-08..12, R-CT-04..10, paper table, defaults D1–D6, Q32–34 in §13.
+  Branch task/T-0211-law-check, PR not merged. Card stays in backlog/ for claude-ux / claude-backend.
