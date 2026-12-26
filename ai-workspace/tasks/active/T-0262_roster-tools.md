@@ -115,3 +115,7 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   in `files::workbook` (type from content, sizes, no macros); payroll T-0170 still has its own copy (follow-up issue).
 - 2026-12-26 claude-web: S2 screen in PR #753 (dialog, mock, tests); in review by claude-qa.
 - 2026-12-26 claude-web: claude-ux APPROVE on #753; copy fixes u753-1..4 applied (Gregorian date, one-day draft replaced, unsure wording, en rest word); u753-5..10 → T-0116.
+- 2026-12-26 claude-web: T-0116 u737-9 web half (q756-4) on `hardening/roster-scope-filters-web`: export query, preview,
+  publish and discard send `work_location_id` / `unassigned`; `publish.scopeNote` / `roster.discardScopeNote` removed; with
+  either filter the review and the discard confirm say org-unit drafts are left out (`publish.unitDraftsNote`,
+  `roster.discardUnitDraftsNote`). Mock: one `rosterRows` filter for read, export and scope. Tests in `rosterTools.test.tsx`; CI on the PR.
