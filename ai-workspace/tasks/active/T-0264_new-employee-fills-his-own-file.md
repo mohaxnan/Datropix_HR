@@ -81,7 +81,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     prehire_db read tenant tables through the owner pool without tenant context (FORCE RLS: no row) and one test kept a
     transaction open over drop_database; both fixed. Third run 51903174576: all green but one prehire_db assertion that found a real bug
     (finishing or discarding a draft past its 30 days left the draft: delete re-asked "live" after the space was
-    hired/closed); fixed in `drafts::delete` (callers lock it live first). Fourth run: see PR #720 checks
+    hired/closed); fixed in `drafts::delete` (callers lock it live first). Fourth run 51905486524 on 9cf1733f: **all green** (ci-gate success)
   - New tests: `backend/crates/people/tests/prehire_db.rs` (form, notice / save / submit, papers need a CLEAN file,
     other new hire / member / company 404, cancel ends access, hire -> member linked, draft outlives 30 days, s707-1,
     kind + no-role triggers); `backend/bins/api/tests/prehire_api.rs` (real accept via the fake Keycloak, walk of every

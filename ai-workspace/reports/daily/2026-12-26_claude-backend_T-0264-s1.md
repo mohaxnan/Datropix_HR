@@ -47,7 +47,9 @@ company is reachable for him; when HR finishes the draft the space becomes the e
 - Cancel keeps the submission and ends access (membership suspended, sessions revoked).
 
 ## HANDOFF
-- State: PR #720 open, CI run 51897076633 (see the final report for the result). Not merged (never by the author).
+- State: PR #720 open, CI green on run 51905486524 (head 9cf1733f). Earlier runs found: three non-literal query texts
+  (static scan), an expired-invite test that edited an invite row, owner-pool reads under FORCE RLS, an open tx at
+  drop, and a real bug (finish / discard of a draft past 30 days left the draft) — all fixed. Not merged (never by the author).
 - Next: claude-security (the invite link, what a not-yet-employee can reach, PDPL notice) and claude-db (0090 sign-off) review. Then the S1 screen (claude-web), which needs:
   - draft page: "send to the new hire" dialog (e-mail + sections), status / resend / cancel from `getPrehireStatus`;
   - company form page (`getPrehireForm` / `updatePrehireForm`);
