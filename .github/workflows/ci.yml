@@ -387,7 +387,8 @@ jobs:
     permissions:
       contents: read
       packages: read # pull the Postgres service image from the GHCR copy (T-0275)
-    timeout-minutes: 25
+    # Typical (warm cache) ~10 min, fully cold ~15 min (CI.md "Time budget"): both within 50 % of the limit.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:

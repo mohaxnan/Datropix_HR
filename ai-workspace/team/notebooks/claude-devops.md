@@ -1,6 +1,16 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (invite redirect realm, branch hardening/invite-redirect-realm)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (rust job split, branch task/ci-rust-split, PR #739)
+
+- 2026-12-26: rust job split (orch ask, no card; branch `task/ci-rust-split`, PR #739). `rust` = fmt, clippy, force-warn,
+  smoke (timeout 20, ~5–6 min); new matrix `rust-test (1..3)` = cargo-nextest 0.9.154 (musl release, sha256 pinned, MIT OR
+  Apache-2.0) `--partition hash:k/3`, shard 1 also doc tests + bootstrap_master alone + catalog (timeout 30, warm ~10–12, cold
+  ~13–15). Before: main 27–38 min, #727 cut at 40. ci-gate needs + docs-only list include rust-test.
+  Lessons: the cold cache was NOT the cause (rust-cache restore-key gave a partial hit; build 4m56s) — 30 min of serial test
+  binaries was. `bootstrap_master.rs` changes cluster-wide roles → must never run beside other binaries (nextest filter
+  `not binary_id(db::bootstrap_master)`). Floor = one test, `permission_matrix every_default_role_against_every_endpoint`
+  (~6.5 min). Warm build of the test binaries is still 3.5–4.5 min (workspace crates are not cached). nextest counts:
+  1827 listed per shard (= run + other shards + 6 ignored); a hash partition is independent of the filter.
 
 - 2026-12-26: issue invite-redirect-uri-realm (P1) + T-0116 s707-5 (branch `hardening/invite-redirect-realm`). New realm client
   `datropix-invite` (all flows + SA off, no scopes) with the only `*` redirect `${DATROPIX_WEB_ORIGIN}/invite/accept*`; login client
