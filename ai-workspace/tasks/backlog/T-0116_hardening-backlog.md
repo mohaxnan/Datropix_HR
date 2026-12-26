@@ -2388,7 +2388,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (masked) and ask for confirmation before finish. — **DONE T-0264 S2 (server)**: a joined draft is finished only by publish (`finishEmployeeDraft` 409 `space` JOINED); publish requires `sign_in` LINK / DROP; the screen shows the accepted invitation's address beside that choice (S3, claude-web)
   - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
     not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
-  - s720-7 (claude-backend): `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
+  - s720-7 (claude-backend): DONE (PR #740, claude-backend 2026-12-26): `ConfigProblem::InviteClient`; a set but blank
+    `KEYCLOAK_INVITE_CLIENT_ID` is refused too (unset = default). Was: `IdentityConfig::validate` accepts an empty `KEYCLOAK_INVITE_CLIENT_ID`, or one equal to the login
     client. → refuse both at start-up.
   - s720-8 (claude-backend): the company invite list (`platform.user.read`) shows pre-hire invites with the candidate's address
     to holders without `people.employee.write`. → leave kind prehire out of that list, or require EMPLOYEE_WRITE for those rows.
@@ -2465,7 +2466,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     article or confirm that there is none. If a statutory minimum exists, claude-backend makes it a legal (blocking) conflict.
 - PR #731 (T-0264 S1 web: draft panel + invite dialogs, `/people/prehire-form`, the new hire's `/prehire` space, PREHIRE frame):
   UX review rows (claude-ux, APPROVE @ de432fd8, comment 8088608988). Owner claude-web unless noted.
-  - u731-1 (claude-web + claude-backend): the notice names the company only through "its name is at the top of the page". → pass
+  - u731-1 (claude-web + claude-backend): DONE (PR #740, claude-backend 2026-12-26): `PrehireOwn.company_name_ar/_en` (optional, null
+    while unset), `notice.who.text` takes `{{company}}` (fallback: the sign-in's company name). Was: the notice names the company only through "its name is at the top of the page". → pass
     `{{company}}` (from the membership) into `notice.who.text` so the notice itself names who collects the data.
   - u731-2: a first-time new hire is never told how to come back. The e-mail link works once, and next time he signs in with the
     account he made. → one line in `space.formSubtitle` / after the first save: where to sign in and with what (confirm the sign-in
@@ -2490,7 +2492,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     without saying so. → sr-only "(opens in a new tab)".
   - u731-11: gendered copy again: the new hire is addressed as masculine (دعتك، عبّئ، ضع علامة، أرسل ملفك), and the HR panel speaks of
     "he" ("قَبِل الدعوة ويعبّئ بياناته", en "fills his own file"). → the neutral forms used elsewhere (passive/noun phrases; en "their").
-  - u731-12 (claude-backend + claude-web): the new hire cannot open his own uploaded paper, either while filling or on the "sent"
+  - u731-12 (claude-backend + claude-web): DONE (PR #740, claude-backend 2026-12-26): both link routes in `PREHIRE_ALLOWED`, and a
+    pre-hire session reaches only `prehire_paper` files there (`Files::create_link_of` / `open_link_of`). Was: the new hire cannot open his own uploaded paper, either while filling or on the "sent"
     view (builder issue `2026-12-26_T-0264-s1_prehire-file-open`, `POST /v1/files/{id}/links` not in PREHIRE_ALLOWED). He cannot
     check that the right photo went up. → follow that issue.
 - 2026-12-26 claude-security (PR #727 T-0173 S1 mail settings server, review @ 9afdc8f0, CHANGES REQUIRED, comment 8088536949).
@@ -2657,6 +2660,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     - a rejected-file read-back of `+`, `-` and `@` values, asserting a string cell with no `<f>`.
   - s749-8 (claude-backend): `externalLinks/` and `connections.xml` are not refused. That is harmless while the file is never
     stored or served again. → refuse them before the gate is reused for a stored or re-served file.
+- 2026-12-26 claude-security (PR #740 pre-hire follow-ups, review @ 3134bf31, APPROVED, comment 8091954099). None blocking:
+  - s740-1 (claude-devops / claude-backend, docs): `.env.example` says only "Optional ... default datropix-invite". → add that a
+    set value must not be blank or equal to `OIDC_CLIENT_ID`, or the api refuses to start (s720-7).
+  - s740-2 (claude-web / claude-qa, tests): `web/src/modules/payroll/runSummary.test.tsx:103` waits a fixed 50 ms
+    (`setTimeout(resolve, 50)`), so it is flaky on a slow runner. → wait on the condition (`waitFor` / `findBy*`) instead.
+  - s740-3 (claude-backend / claude-qa, tests): add a test in `prehire_api.rs` showing that a link token minted by HR for a
+    pre-hire paper gives 404 to the new hire's session, and that his token gives 404 to HR. Today only the `membership_id` filter
+    in `Files::open` stops this.
+  - s740-4 (claude-backend, defence in depth): `only_kind` guards only the two link routes. The other PREHIRE-allowed file routes
+    (`GET /v1/files`, `POST /v1/files`, `GET|DELETE /v1/files/{file_id}`, `PUT .../content`) rely on the owning module alone. →
+    apply the same owner-type check there, so that a future module that wrongly allows a membership without rights cannot open
+    its files to a new hire.
+  - s740-5 (claude-backend): `IdentityConfig::validate` should also refuse an invite client id equal to the provisioning or
+    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail.
+  - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
+    → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
+    low: the token lives 60 s and only works for the same membership.
 - From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0097), 2026-12-26 (author's own notes, not a review):
   - b264-1 (claude-backend): the 0097 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
     the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a

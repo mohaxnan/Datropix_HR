@@ -34,6 +34,11 @@ pub struct PrehireOwn {
     pub data: PrehireData,
     /// HR sent his file back (T-0264 S2): the reason, while he may change it again; null otherwise.
     pub returned: Option<PrehireReturned>,
+    /// The company's display name (`company.display_name_ar`) that the privacy notice names as the
+    /// one who collects his data; null while the company has not set it.
+    pub company_name_ar: Option<String>,
+    /// `company.display_name_en`; null while the company has not set it.
+    pub company_name_en: Option<String>,
 }
 
 /// Why HR sent the file back.
@@ -329,6 +334,8 @@ async fn entries(
 async fn view(tx: &mut TenantTx, ctx: &Ctx<'_>, row: &SpaceRow) -> Result<PrehireOwn, AppError> {
     let data = entries(tx, ctx, row).await?;
     let space = present(tx, row.id).await?;
+    let (name_ar, name_en) = tenancy::settings::company_display_names(tx).await?;
+    let set = |name: String| (!name.is_empty()).then_some(name);
     let returned = match (space.returned_at, row.status) {
         (Some(returned_at), PrehireStatus::Open) => RETURN_NOTE
             .open_opt(ctx.keyring, tx, row.id, row.return_note_enc.as_deref())
@@ -343,5 +350,7 @@ async fn view(tx: &mut TenantTx, ctx: &Ctx<'_>, row: &SpaceRow) -> Result<Prehir
         space,
         data,
         returned,
+        company_name_ar: set(name_ar),
+        company_name_en: set(name_en),
     })
 }

@@ -206,7 +206,8 @@ fn identity_from_env(env: &impl EnvSource) -> Result<Option<IdentityConfig>, Con
         web_origin: required(WEB_ORIGIN_VAR)?.trim().to_owned(),
         // T-0245: the login client is the browser client; no phone-app client before Phase 5.
         client_kinds: identity::ClientKinds::web_only(required(OIDC_CLIENT_ID_VAR)?.trim()),
-        invite_client_id: value(KEYCLOAK_INVITE_CLIENT_ID_VAR).map_or_else(
+        // Unset: the default. Set but blank, or the login client: refused by `validate` (s720-7).
+        invite_client_id: env.get(KEYCLOAK_INVITE_CLIENT_ID_VAR).map_or_else(
             || identity::config::DEFAULT_INVITE_CLIENT_ID.to_owned(),
             |id| id.trim().to_owned(),
         ),
@@ -218,6 +219,7 @@ fn identity_from_env(env: &impl EnvSource) -> Result<Option<IdentityConfig>, Con
             }
             identity::ConfigProblem::RedirectUri => OIDC_REDIRECT_URI_VAR,
             identity::ConfigProblem::WebOrigin => WEB_ORIGIN_VAR,
+            identity::ConfigProblem::InviteClient => KEYCLOAK_INVITE_CLIENT_ID_VAR,
         },
         reason: "has an invalid value",
     })?;
@@ -396,5 +398,29 @@ mod tests {
             ApiConfig::from_env(&plain_http).unwrap_err().name,
             OIDC_ISSUER_VAR
         );
+    }
+
+    #[test]
+    fn the_invite_client_defaults_and_is_never_blank_or_the_login_client() {
+        let invite_client = |extra: &[(&str, &str)]| {
+            ApiConfig::from_env(&with_identity(extra))
+                .map(|config| config.identity.unwrap().invite_client_id)
+                .map_err(|error| error.name)
+        };
+        assert_eq!(
+            invite_client(&[]),
+            Ok(identity::config::DEFAULT_INVITE_CLIENT_ID.to_owned())
+        );
+        assert_eq!(
+            invite_client(&[(KEYCLOAK_INVITE_CLIENT_ID_VAR, " datropix-invite-2 ")]),
+            Ok("datropix-invite-2".to_owned())
+        );
+        for bad in ["", "  ", "datropix-api"] {
+            assert_eq!(
+                invite_client(&[(KEYCLOAK_INVITE_CLIENT_ID_VAR, bad)]),
+                Err(KEYCLOAK_INVITE_CLIENT_ID_VAR),
+                "{bad:?}"
+            );
+        }
     }
 }

@@ -16721,6 +16721,10 @@ export interface components {
         };
         /** @description His space with what he entered so far. */
         PrehireOwn: {
+            /** @description The company's display name (`company.display_name_ar`) that the privacy notice names as the one who collects his data; null while the company has not set it. */
+            company_name_ar?: string | null;
+            /** @description `company.display_name_en`; null while the company has not set it. */
+            company_name_en?: string | null;
             data: components["schemas"]["PrehireData"];
             /** @description HR sent his file back (T-0264 S2): the reason, while he may change it again; null otherwise. */
             returned?: null | components["schemas"]["PrehireReturned"];
