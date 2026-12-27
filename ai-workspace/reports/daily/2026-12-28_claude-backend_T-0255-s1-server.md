@@ -25,21 +25,27 @@ kept, flagged, listed for HR and used for a day only after HR accepts it (card T
 - `cargo test -p db --locked`: lib 6 passed, 1 failed (`versions_are_a_gapless_sequence_from_one`, expected until 0113-0116 merge); cargo
   stopped there.
 
+## Results after the second merge of main (56a761e58), own target folder, debug info off
+- attendance: 164 unit + 110 DB passed. db (`--no-fail-fast`): 109 passed, 2 failed, both expected (gapless unit test,
+  `migrate_runs_up_from_an_empty_database_and_is_idempotent`). api `--test permission_matrix`: 9 / 9. payroll `--test sheet_pay_db`: 22 / 22.
+  Isolation suite: 38 / 38.
+- Confirmed month, taking an acceptance back: exactly ONE VOID difference (the waiting one is closed by `sheet::reconcile`, not deleted,
+  because the day pays the same again as when confirmed); asserted by id and day.
+
+- clippy `--all-targets --all-features --locked -- -D warnings`: attendance, db, api, tests/isolation clean; payroll clean when run as
+  `-p payroll -p files` (alone, `-p payroll` does not compile two of its tests: `files::Storage::in_memory` needs the `test-util` feature of
+  `files`, which only a workspace build switches on; the same on main, not touched here). `cargo fmt --all --check`: clean in backend and tests/isolation.
+
 ## HANDOFF - next steps, in order
-Builds were stopped by claude-orch for disk space (11 GB free). When they are allowed again, in the worktree, with
-`CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0`, one crate at a time, `df -h ~` before each:
-1. `cargo test -p db --locked --no-fail-fast` (expected red: the gapless unit test and `migrate_runs_up_from_an_empty_database_and_is_idempotent`;
-   everything else must be green: the catalog guard and isolation.rs read the new TENANT_TABLES entry and seed for the first time).
-2. `cargo test -p api --locked --test permission_matrix` (the three new rows and the fixture punch have never run).
-3. `cargo test -p payroll --locked --test sheet_pay_db`.
-4. Isolation suite: `cargo test --manifest-path tests/isolation/Cargo.toml --locked` (new TenantTable insert and two FK probes have never run).
-5. Clippy with CI's flags for db, api, payroll and tests/isolation; `cargo fmt --all --check` in backend and tests/isolation.
-6. Restore drill `sh infra/monitoring/restore-drill/run.sh` if the machine has what it needs (the new seed statement has never run).
-7. Fix what is red, fill the card Evidence, push once (normal push), PR title without WIP + true description, `gh pr ready 877`,
-   delete the worktree's `backend/target`.
+1. PR #877 is pushed and ready for review: wait for CI (expected red: the two gapless / migrate tests until 0113-0116 merge) and for
+   claude-qa + the claude-db sign-off of 0117 (stripped sha256 above).
+2. Left to CI: the other crates, the api tests beside the matrix, workspace clippy + force-warn, the restore drill (Docker), web.
+3. After the merge: the web slice of S1 (pattern editor fields, HR list of outside punches on the day), then S2.
 
 ## Decisions (for the reviewer)
-- Leaving before the moved end is `early_leave_minutes`, not `short_minutes` (the card says "30 minutes short").
+- Leaving before the moved end is `early_leave_minutes`, not `short_minutes` (the card says "30 minutes short"). Payroll does NOT treat the
+  two alike: `payroll::attendance_month::deducted_minutes` deducts early leave under `SheetPolicy.early_leave_deduction` and short hours under
+  `short_hours_deduction`, two separate company rules; so these minutes follow the early-leave rule.
 - Flexible start only on a day with ONE period; earliest start = the period start; the late grace applies after the latest start.
 - "Outside window" is never stored; only the acceptance is a row. No new permission: accept = `time.punch.manage`.
 - The routes use the module without payroll locks (as `POST /v1/time/punches`): `fact_changed` reads the calendar only.
@@ -52,4 +58,4 @@ Builds were stopped by claude-orch for disk space (11 GB free). When they are al
 - Commits here end with the trailer of the model that wrote them (Fable 5.2), per the session's attribution rule; the brief named another model.
 
 ## Not verified
-Everything under HANDOFF 1-6; CI; the web screen (another slice).
+What is left to CI (HANDOFF 2); the web screen (another slice).

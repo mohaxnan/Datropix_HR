@@ -454,9 +454,12 @@ async fn accepting_for_a_day_of_a_confirmed_month_is_a_difference() {
 
     // Taken back: the day is as it was confirmed, so nothing waits.
     take_back(&w, &w.hr, punch).await.unwrap();
+    // The waiting difference is not deleted: `sheet::reconcile` closes it as VOID (the day pays the same again as
+    // when it was confirmed), so exactly that one row is VOID and nothing can be added to a salary from it.
     assert!(waiting(&w).await.is_empty());
     let void = differences(&w, &w.owner, SheetDifferenceStatus::Void).await;
-    assert!(void.len() <= 1, "{void:?}");
+    assert_eq!(void.len(), 1, "{void:?}");
+    assert_eq!((void[0].id, void[0].work_date), (difference.id, civil(3)));
     assert_eq!(person(&w, &w.owner, w.staff_employee).await.totals, totals);
     w.db.drop_database().await;
 }
