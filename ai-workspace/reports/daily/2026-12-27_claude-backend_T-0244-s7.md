@@ -1,0 +1,23 @@
+# Daily report — claude-backend — 2026-12-27 — T-0244 S7 server
+
+## Done
+- Branch `task/T-0244-s7-exclusions` from origin/main 8070a335, PR #779.
+- Migration `0098_payroll_exclusions_and_holds.sql` (stripped sha256 `174ff7caa3cc91f425da6e26576a7e37bbb06085d6315b385cb00aaeaea03a15`):
+  `payroll_run_exclusions` + `payroll_salary_holds` (COURT_ORDER only), RLS ENABLE + FORCE, column grants, AREA row.
+- `payroll::exclusions` (stored by the calculation, endpoint grouped with counts, summary `counts.left_out`),
+  `payroll::holds` (list / hold / release), payment record / carry refusal SALARY_HELD, WPS `SkipReason::SalaryHeld`,
+  `carry::carry_released`, routes `routes/payroll_holds.rs`, OpenAPI + regenerated client.
+- Tests: `crates/payroll/tests/holds_db.rs`, permission matrix rows, db TENANT_TABLES 141 + seed, isolation registry
+  (2 tables, 5 FK probes, `FkTarget::SalaryHold`), restore-drill seed.
+- Orch legal decision (2026-12-27, claude-research D15) applied mid-build: no free manual hold; hold gated to COURT_ORDER
+  with a document reference. Recorded in the card log.
+
+## Not run locally
+- cargo (RAM rule): CI is the build. Contract lint run with node: clean.
+
+## HANDOFF
+- Next: follow CI of #779 to ci-gate green (gapless migration test red until 0097 = S2 merges); claude-db sign-off on
+  0098; claude-qa review; then S7 web (claude-web): exclusions section on the run page, hold dialog on the employee
+  payroll page (court order + reference), WPS skip label SALARY_HELD (web `WpsSkipReason` type is hand-written).
+- Conflicts expected with S2 only in `backend/migrations/AREA.md` (adjacent rows) and maybe `contracts/openapi.yaml`.
+- Open questions: in the PR / final report.
