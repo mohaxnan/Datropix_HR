@@ -1,0 +1,343 @@
+//! Months close in order (card T-0244 slice 5, migration 0101).
+//!
+//! - [`refuse_unclosed`] — a new run comes after the latest run of its legal entity (409 `month`
+//!   EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`, q799-2) and waits until every earlier run is LOCKED
+//!   or SKIPPED: 409 `month` PREVIOUS_UNCLOSED, with the oldest such month as the detail
+//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month.
+//! - [`skip`] — a month gets no salary run: a DRAFT or CALCULATED run that was never sent and has no
+//!   entry becomes SKIPPED with a reason, while the entity has no run of a later month. What a
+//!   calculation held for it (loan installments, penalties, refunds, custody charges) is free again and
+//!   its payslips go, as when a run is deleted ([`crate::run_delete`]). Each loan of its people with an
+//!   installment due in that month moves that one and every later one one month on
+//!   ([`loans::postpone_month`], decided by claude-orch 2026-12-21), so the next month deducts only its own
+//!   installment; a loan with nothing due that month is untouched, so a second skip never moves it twice.
+//! - [`unskip`] — the skip is taken back (SKIPPED -> DRAFT), again only while no later run exists. The
+//!   moved installments stay where they are: an installment never moves to an earlier month (migration
+//!   0036); HR reschedules a loan by hand if wanted.
+//!
+//! The three take one transaction-level lock per legal entity, so a new run and a skip or its undo of
+//! the same entity never pass each other. The database checks the same moves again (trigger
+//! `payroll_runs_check_skip`, migration 0101). Both writes need `payroll.run.manage` and are audited; the
+//! reason stays under RLS and is never logged.
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{Datelike, NaiveDate};
+use db::TenantTx;
+use kernel::AppError;
+use serde::Deserialize;
+use serde_json::json;
+use uuid::Uuid;
+
+use crate::run_delete::WAS_SENT;
+use crate::runs::{PayrollRun, RunStatus, load, lock_status, not_open};
+use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
+
+pub const RUN_SKIPPED: Action = Action::new("payroll.run.skip");
+pub const RUN_UNSKIPPED: Action = Action::new("payroll.run.unskip");
+
+/// 409 detail code (field `month`): an earlier month of the legal entity is neither LOCKED nor SKIPPED.
+pub const PREVIOUS_UNCLOSED: &str = "PREVIOUS_UNCLOSED";
+/// 409 detail code (field `run`): the run has entries; delete them first.
+pub const HAS_ENTRIES: &str = "HAS_ENTRIES";
+/// 409 detail code (field `month`): the legal entity has a run of a later month already (q799-2, decided by
+/// claude-orch); detail `latest_month:<YYYY-MM>` = that run's status.
+pub const EARLIER_THAN_LATEST: &str = "EARLIER_THAN_LATEST";
+/// 409 detail code (field `month`): the legal entity has a run of a later month.
+pub const LATER_RUN_EXISTS: &str = "LATER_RUN_EXISTS";
+/// 409 detail code (field `status`): the run is not SKIPPED.
+pub const NOT_SKIPPED: &str = "NOT_SKIPPED";
+
+/// Characters of a skip reason (migration 0101 CHECK).
+const REASON: std::ops::RangeInclusive<usize> = 10..=300;
+
+/// Why a month is skipped.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayrollRunSkipInput {
+    /// 10-300 characters; shown on the run, stays under RLS, never logged.
+    pub reason: String,
+}
+
+/// One lock per legal entity for the order of its months, held until the transaction ends.
+async fn hold_month_order(tx: &mut TenantTx, legal_entity_id: Uuid) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll.month_order:' || $1::text, 0))",
+    )
+    .bind(legal_entity_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("hold the month order"))?;
+    Ok(())
+}
+
+fn month_of(start: NaiveDate) -> String {
+    format!("{:04}-{:02}", start.year(), start.month())
+}
+
+/// 409 `month` [`EARLIER_THAN_LATEST`] when `legal_entity_id` has a run after the month starting `month_start`,
+/// and 409 `month` PREVIOUS_UNCLOSED while a run of it before that month is neither LOCKED nor SKIPPED. Called by [`crate::runs::create`] in its transaction; the lock it takes
+/// keeps a skip being taken back at the same moment from passing it.
+pub(crate) async fn refuse_unclosed(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month_start: NaiveDate,
+) -> Result<(), AppError> {
+    hold_month_order(tx, legal_entity_id).await?;
+    let latest: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+         ORDER BY period_start DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the latest payroll month"))?;
+    if let Some((start, status)) = latest {
+        let mut error = conflict(
+            "This legal entity has a payroll run of a later month; a new run must come after it.",
+            "month",
+            EARLIER_THAN_LATEST,
+        );
+        error.details.push(field_error(
+            format!("latest_month:{}", month_of(start)),
+            &status,
+        ));
+        return Err(error);
+    }
+    let open: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
+           AND status NOT IN ('LOCKED', 'SKIPPED') \
+         ORDER BY period_start LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find an earlier open payroll month"))?;
+    match open {
+        None => Ok(()),
+        Some((start, status)) => {
+            let mut error = conflict(
+                "An earlier payroll month of this legal entity is not locked or skipped yet; close it first.",
+                "month",
+                PREVIOUS_UNCLOSED,
+            );
+            error.details.push(field_error(
+                format!("previous_month:{}", month_of(start)),
+                &status,
+            ));
+            Err(error)
+        }
+    }
+}
+
+/// 409 `month` LATER_RUN_EXISTS when the legal entity has a run of a month after `run`'s.
+async fn refuse_later(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    let later: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+         AND period_start > $3)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .bind(run.period_start.as_naive())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find a later payroll run"))?;
+    if later {
+        return Err(conflict(
+            "This legal entity has a payroll run of a later month.",
+            "month",
+            LATER_RUN_EXISTS,
+        ));
+    }
+    Ok(())
+}
+
+/// The run held for a caller who may skip or take back: right first, 404 unknown, then the month lock
+/// before the run's row lock (the order [`refuse_unclosed`] and a calculation keep too).
+async fn held(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+) -> Result<(TenantTx, PayrollRun), AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let found = load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    hold_month_order(&mut tx, found.legal_entity_id).await?;
+    let run = lock_status(&mut tx, run_id).await?;
+    Ok((tx, run))
+}
+
+/// Skips the run's month. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run (also another
+/// company's); 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or [`WAS_SENT`];
+/// 409 `run` [`HAS_ENTRIES`]; 409 `month` [`LATER_RUN_EXISTS`]. Audited with the reason and what moved.
+pub async fn skip(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &PayrollRunSkipInput,
+) -> Result<PayrollRun, AppError> {
+    let reason = input.reason.trim();
+    if !REASON.contains(&reason.chars().count()) {
+        return Err(invalid("reason", "LENGTH"));
+    }
+    let (mut tx, run) = held(module, caller, run_id).await?;
+    if !run.status.is_open() {
+        return Err(not_open());
+    }
+    if run.reviewed_at.is_some() || run.approval_request_id.is_some() {
+        return Err(conflict(
+            "This payroll run was sent for approval before, so its month cannot be skipped.",
+            "status",
+            WAS_SENT,
+        ));
+    }
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let entries: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_run_entries WHERE tenant_id = $1 AND run_id = $2",
+    )
+    .bind(tenant)
+    .bind(run.id)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("count the entries of a run"))?;
+    if entries > 0 {
+        return Err(conflict(
+            "This payroll run has entries; delete them before skipping its month.",
+            "run",
+            HAS_ENTRIES,
+        ));
+    }
+    refuse_later(&mut tx, &run).await?;
+    // What a calculation held is free again, and its payslips go (as a deletion does).
+    let installments = loans::payroll::release_run(&mut tx, run.id).await?;
+    let penalties = discipline::payroll::release_run(&mut tx, run.id).await?;
+    let charges = custody::payroll::release_run(&mut tx, run.id).await?;
+    let payslips = sqlx::query("DELETE FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2")
+        .bind(tenant)
+        .bind(run.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("delete the payslips of a skipped run"))?
+        .rows_affected();
+    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let people: Vec<Uuid> =
+        people::payroll::employees_for_period(&mut tx, run.legal_entity_id, from, to, None)
+            .await?
+            .into_iter()
+            .map(|person| person.id)
+            .collect();
+    let moved =
+        loans::postpone_month(&mut tx, &people, from, Some(caller.principal.membership_id)).await?;
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'SKIPPED', skip_reason = $3, employee_count = 0, gross_total = 0, \
+         deduction_total = 0, net_total = 0, employer_contribution_total = 0, warning_count = 0, \
+         needs_recalculation = false, calculated_at = NULL WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(run.id)
+    .bind(reason)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("skip payroll run"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_SKIPPED,
+            entity_type: "payroll_run",
+            entity_id: Some(run.id),
+            before: Some(json!({
+                "month": run.month, "legal_entity_id": run.legal_entity_id, "status": run.status,
+                "employee_count": run.employee_count, "net_total": run.net_total,
+            })),
+            after: Some(json!({
+                "status": RunStatus::Skipped, "reason": reason, "payslips_removed": payslips,
+                "loan_installments_released": installments.len(),
+                "disciplinary_penalties_released": penalties.penalties.len(),
+                "refunds_released": penalties.refunds.len(), "custody_charges_released": charges.len(),
+                "loans_moved": moved.loans, "loan_installments_moved": moved.installments,
+            })),
+        },
+    )
+    .await?;
+    let after = load(&mut tx, run.id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// Takes the skip back: the run is DRAFT again. Needs `payroll.run.manage`. 404 unknown run; 409 `status`
+/// [`NOT_SKIPPED`]; 409 `month` [`LATER_RUN_EXISTS`]. Moved loan installments stay moved. Audited with the
+/// reason the skip had.
+pub async fn unskip(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    let (mut tx, run) = held(module, caller, run_id).await?;
+    if run.status != RunStatus::Skipped {
+        return Err(conflict(
+            "This payroll run is not skipped.",
+            "status",
+            NOT_SKIPPED,
+        ));
+    }
+    refuse_later(&mut tx, &run).await?;
+    sqlx::query(
+        "UPDATE payroll_runs SET status = 'DRAFT', skipped_at = NULL, skip_reason = NULL \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("take back a skipped payroll run"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: RUN_UNSKIPPED,
+            entity_type: "payroll_run",
+            entity_id: Some(run.id),
+            before: Some(json!({
+                "month": run.month, "legal_entity_id": run.legal_entity_id, "status": run.status,
+                "skipped_at": run.skipped_at, "reason": run.skip_reason,
+            })),
+            after: Some(json!({ "status": RunStatus::Draft })),
+        },
+    )
+    .await?;
+    let after = load(&mut tx, run.id)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_month_is_named_by_year_and_month() {
+        let start = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        assert_eq!(month_of(start), "2027-01");
+    }
+}

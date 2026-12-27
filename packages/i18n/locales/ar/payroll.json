@@ -10,7 +10,8 @@
     "CALCULATED": "محسوب",
     "REVIEWED": "بانتظار الاعتماد",
     "APPROVED": "معتمد",
-    "LOCKED": "مقفل"
+    "LOCKED": "مقفل",
+    "SKIPPED": "متخطى"
   },
   "runs": {
     "title": "مسيرات الرواتب",

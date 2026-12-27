@@ -234,6 +234,19 @@ RUN_SETTLED_DEDUCTIONS (a loan, penalty, refund or custody line: the lock settle
 back). It holds every later run of the legal entity (in month order) before it looks, so a sending cannot slip past (s776-1). Later open runs get `needs_recalculation`. The status trigger of 0097 refuses the same move in SQL and sets `reopened_at`.
 - **Bank file**: a WPS export stamps `wps_exported_at`. Exported since the last reopening: 409 `acknowledge_bank_file` BANK_FILE_EXPORTED unless the request sends `acknowledge_bank_file: true` (audited; the reason should say what happens to the file sent to the bank).
 - **Copies** (d776-2): before anything changes, each locked payslip is copied to `payroll_reopened_payslips` with the new `reopen_count`; never changed or deleted. `GET /v1/payroll/runs/{id}/reopened-payslips?reopen_count=n` (`payroll.run.read`) lists them by employee code.
+## Months close in order (src/month_order.rs, T-0244 S5, migration 0101)
+`POST /v1/payroll/runs` answers 409 `month` EARLIER_THAN_LATEST (detail `latest_month:<YYYY-MM>`) before the entity's latest run
+(q799-2) and 409 `month` PREVIOUS_UNCLOSED (detail `previous_month:<YYYY-MM>` = its status) while an earlier
+run of the legal entity is neither LOCKED nor SKIPPED; the first run may be any month. `POST …/runs/{id}/skip {reason}`
+(`payroll.run.manage`, reason 10-300): only DRAFT / CALCULATED, never sent (WAS_SENT), no entry (HAS_ENTRIES), no later run of
+the entity (LATER_RUN_EXISTS); what the calculation held is released and its payslips go, as in a deletion, and
+`loans::postpone_month` moves each loan with a free installment due IN that month (that one and every later one) one month on;
+a loan with nothing due that month is untouched, so a second skip of the month moves nothing twice (SHIFTED
+event, new schedule version, LOAN_SHIFTED notice). A SKIPPED month takes no loan change (`time_locks::closed`). `POST …/unskip`:
+back to DRAFT while no later run exists; installments stay moved (they never move earlier, 0036). Create, skip and unskip
+take one advisory lock per legal entity. The trigger `payroll_runs_check_skip` (0101) checks the same moves; the 0020 state
+machine trigger fires only for rows that are not SKIPPED (WHEN clause), so a later body of `payroll_runs_check_status()`
+keeps this intact.
 
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.edit_amounts`. No table and no file kept: the same file is sent for each step.

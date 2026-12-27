@@ -97,7 +97,7 @@ const MAX_DAYS: i32 = 31;
 
 macro_rules! run_columns {
     () => {
-        "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
+        "id, legal_entity_id, period_start, period_end, status, skipped_at, skip_reason, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at"
@@ -121,6 +121,8 @@ pub enum RunStatus {
     Reviewed,
     Approved,
     Locked,
+    /// The month was skipped: no salary run for it (T-0244 S5). Back to DRAFT only while no later run exists.
+    Skipped,
 }
 
 impl RunStatus {
@@ -131,6 +133,7 @@ impl RunStatus {
             RunStatus::Reviewed => "REVIEWED",
             RunStatus::Approved => "APPROVED",
             RunStatus::Locked => "LOCKED",
+            RunStatus::Skipped => "SKIPPED",
         }
     }
 
@@ -141,6 +144,7 @@ impl RunStatus {
             "REVIEWED" => Some(RunStatus::Reviewed),
             "APPROVED" => Some(RunStatus::Approved),
             "LOCKED" => Some(RunStatus::Locked),
+            "SKIPPED" => Some(RunStatus::Skipped),
             _ => None,
         }
     }
@@ -162,6 +166,12 @@ pub struct PayrollRun {
     pub period_start: CivilDate,
     pub period_end: CivilDate,
     pub status: RunStatus,
+    /// When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub skipped_at: Option<Timestamp>,
+    /// Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub skip_reason: Option<String>,
     /// The approvals request of the latest review (`/v1/approvals/requests/{id}`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -372,7 +382,8 @@ pub struct RunEntryInput {
 // --- create / read ------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage`. 400 unknown legal entity or bad month; 409 when the entity already
-/// has a run for that month. Audited.
+/// has a run for that month, and 409 `month` PREVIOUS_UNCLOSED while an earlier month of the entity is
+/// neither LOCKED nor SKIPPED (T-0244 S5, [`crate::month_order`]). Audited.
 pub async fn create(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -402,6 +413,8 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
+    // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
+    crate::month_order::refuse_unclosed(&mut tx, input.legal_entity_id, from).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -675,6 +688,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         period_end: CivilDate::from_naive(end),
         status: RunStatus::from_db(&status)
             .ok_or_else(|| sqlx::Error::Decode("unknown run status".into()))?,
+        skipped_at: at("skipped_at")?,
+        skip_reason: row.try_get("skip_reason")?,
         approval_request_id: row.try_get("approval_request_id")?,
         employee_count: row.try_get("employee_count")?,
         gross_total: money("gross_total")?,
