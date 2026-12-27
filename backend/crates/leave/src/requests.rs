@@ -26,6 +26,11 @@
 //! schedule, else the company weekend); the counted dates are stored on the request (`counted_dates`) and never
 //! counted again, also not while it is PENDING: a roster change after the submit does not move a sent request.
 //!
+//! T-0253: a request may be for the first or the second half of one work day (`day_part`, [`crate::half_day`]): the
+//! company setting and the type must allow it, the half's clock times come from the employee's shift of that day and
+//! are stored with the request, and it takes half a day from the balance (`days_x100` 50; `days` stays 1, the counted
+//! date). Two halves of one day are two requests; a half never overlaps a whole-day request or the same half.
+//!
 //! T-0248: a type with `max_days_per_year` refuses a request above it (`end_date` ABOVE_YEARLY_LIMIT, per calendar year);
 //! a private type on behalf of an employee needs the circle of her paper (403 before any rule that reads her leaves).
 
@@ -44,8 +49,9 @@ use uuid::Uuid;
 
 use crate::balances::{LeaveBalance, balance_projected};
 use crate::cancel::LeaveCancellation;
-use crate::counting::{DayCounter, counted_days};
+use crate::counting::{CountedDays, DayCounter};
 use crate::events;
+use crate::half_day::{self, DayPart, HALF_DAY_X100, HalfDay, HalfWindow};
 use crate::law::{self, BalanceRule, DayCount, EventRule, PayTier, TierDay, TieredLeave, codes};
 use crate::paper::{self, LeavePaper};
 use crate::privacy::PrivateLeave;
@@ -73,6 +79,7 @@ macro_rules! request_columns {
         "r.id, r.employee_id, r.leave_type_id, r.leave_type_code, r.start_date, r.end_date, r.days, r.pay_breakdown, \
          r.status, r.approval_request_id, r.requested_by_membership_id, r.note, r.decided_at, r.created_at, \
          r.cancelled_at, r.cancelled_by_membership_id, r.cancel_reason, r.event_date, r.counted_dates, \
+         r.day_part, r.part_start_minute, r.part_end_minute, r.days_x100, \
          t.private AS type_private, t.min_notice_days AS type_notice_days \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id"
     };
@@ -142,6 +149,13 @@ pub struct LeaveRequestInput {
     /// allowed range in the message). Written in the audit entry of the request.
     #[serde(default)]
     pub outside_window_reason: Option<String>,
+    /// Half-day leave (T-0253): the first or the second half of the one day `start_date` = `end_date`; omit or null =
+    /// whole days. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
+    /// `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NO_SHIFT_THAT_DAY
+    /// (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
+    /// MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date` OVERLAPS.
+    #[serde(default)]
+    pub day_part: Option<DayPart>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -154,8 +168,16 @@ pub struct LeaveRequest {
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
-    /// Counted days (calendar or working days per the type).
+    /// Counted days (calendar or working days per the type): the number of counted dates. A half-day request counts
+    /// its one date here (1); what it takes from the balance is `days_x100`.
     pub days: i32,
+    /// Hundredths of a day the request takes from a balance (T-0253): `days` x 100, or 50 for a half day. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_x100: i64,
+    /// The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
+    /// Left out for a request of whole days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub half_day: Option<HalfDay>,
     /// How the days are paid; one entry for types without tiers. Sick leave: per rate, the best paid first,
     /// counted again at every reading while the leave is PENDING or APPROVED, because another leave can move
     /// its place in the sick year (T-0228).
@@ -222,6 +244,13 @@ pub struct DayCountResult {
     pub working_days: i64,
     /// The days this type counts (calendar or working days).
     pub days: i64,
+    /// Hundredths of a day a request for these dates takes from a balance (T-0253): `days` x 100, or 50 when asked
+    /// with `day_part`. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_x100: i64,
+    /// With `day_part`: the half and its clock times from the employee's shift of that day. Left out otherwise.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub half_day: Option<HalfDay>,
     /// A request for these days is not taken without a paper (T-0208).
     #[serde(default)]
     pub paper_required: bool,
@@ -274,6 +303,9 @@ pub struct RequestableLeaveType {
     /// The last day a request of this type may start; null = no limit. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub latest_start_date: Option<CivilDate>,
+    /// May be asked for half a day (T-0253): the company setting is on and the type allows it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub half_day: bool,
 }
 
 // --- submit ---------------------------------------------------------------------------------------
@@ -311,6 +343,9 @@ pub async fn submit(
     }
     if !is_type_code(&input.leave_type_code) {
         problems.push(field_error("leave_type_code", "NOT_FOUND"));
+    }
+    if input.day_part.is_some() && start != end {
+        problems.push(field_error("day_part", half_day::NOT_ONE_DAY));
     }
     if i64::try_from(input.paper_file_ids.len()).unwrap_or(i64::MAX) > files::MAX_FILES_PER_RECORD {
         problems.push(field_error("paper_file_ids", "TOO_MANY"));
@@ -392,11 +427,27 @@ pub async fn submit(
     let counted = counter
         .count(&mut tx, leave_type.day_count, start, end)
         .await?;
+    // T-0253: before NO_LEAVE_DAYS, so a half on a rest day or a holiday gets the reason that names the shift.
+    let half = match input.day_part {
+        Some(part) => {
+            Some(half_of(&mut tx, &leave_type, &counter, &counted, start, end, part).await?)
+        }
+        None => None,
+    };
     let days = counted.days;
     if days == 0 {
         return Err(invalid("end_date", "NO_LEAVE_DAYS"));
     }
-    if leave_type.min_days.is_some_and(|min| days < i64::from(min)) {
+    // What the request takes from a balance and from a yearly limit, in hundredths of a day.
+    let amount_x100 = if half.is_some() {
+        HALF_DAY_X100
+    } else {
+        days * 100
+    };
+    if leave_type
+        .min_days
+        .is_some_and(|min| amount_x100 < i64::from(min) * 100)
+    {
         return Err(invalid("end_date", "BELOW_MIN_DAYS"));
     }
     if leave_type.max_days.is_some_and(|max| days > i64::from(max)) {
@@ -409,6 +460,7 @@ pub async fn submit(
             employee.id,
             &leave_type,
             &counted.dates,
+            amount_x100,
             limit,
         )
         .await?;
@@ -430,14 +482,23 @@ pub async fn submit(
     {
         return Err(invalid("leave_type_code", "ALREADY_TAKEN"));
     }
-    if overlaps(&mut tx, employee.id, start, end).await? {
+    if overlaps(&mut tx, employee.id, start, end, input.day_part).await? {
         return Err(AppError {
             code: ErrorCode::Conflict,
             message: "The employee already has leave in these dates.".to_owned(),
             details: vec![field_error("start_date", "OVERLAPS")],
         });
     }
-    let pay_breakdown = pay_of(&mut tx, &employee, &leave_type, start, end, days).await?;
+    let pay_breakdown = pay_of(
+        &mut tx,
+        &employee,
+        &leave_type,
+        start,
+        end,
+        days,
+        amount_x100,
+    )
+    .await?;
     // Last, so that nobody photographs a paper for a request that could not be sent anyway.
     if input.paper_file_ids.is_empty() && paper::is_required(leave_type.paper_after_days, days) {
         return Err(invalid("paper_file_ids", "REQUIRED"));
@@ -446,8 +507,9 @@ pub async fn submit(
 
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
-         days, pay_breakdown, requested_by_membership_id, note, event_date, counted_dates) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) RETURNING id",
+         days, pay_breakdown, requested_by_membership_id, note, event_date, counted_dates, day_part, \
+         part_start_minute, part_end_minute) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -461,9 +523,17 @@ pub async fn submit(
     .bind(note)
     .bind(event_date)
     .bind(counted.dates.as_slice())
+    .bind(input.day_part.map(DayPart::db_value))
+    .bind(half.map(|window| window.start_minute))
+    .bind(half.map(|window| window.end_minute))
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert leave request"))?;
+    // The approvers of a private type see "Leave" (R8): the code never enters the request's facts.
+    let mut facts = json!({ "leave_type_code": shown_code(&leave_type), "days": days });
+    if let (Some(part), Some(map)) = (input.day_part, facts.as_object_mut()) {
+        map.insert("day_part".to_owned(), json!(part.db_value()));
+    }
     paper::take(&mut tx, caller, meta, id, &input.paper_file_ids).await?;
     let approval = approvals::requests::submit_in(
         &leave.approvals,
@@ -474,8 +544,7 @@ pub async fn submit(
             request_type_code: APPROVAL_TYPE_CODE.to_owned(),
             subject_ref: Some(employee.id),
             entity_ref: Some(id),
-            // The approvers of a private type see "Leave" (R8): the code never enters the request's facts.
-            facts: Some(json!({ "leave_type_code": shown_code(&leave_type), "days": days })),
+            facts: Some(facts),
         },
     )
     .await?;
@@ -502,6 +571,7 @@ pub async fn submit(
                 "start_date": input.start_date, "end_date": input.end_date, "days": days,
                 "approval_request_id": approval.id, "event_date": input.event_date,
                 "outside_window_reason": outside_window_reason,
+                "day_part": input.day_part, "days_x100": amount_x100,
             })),
         },
     )
@@ -511,6 +581,41 @@ pub async fn submit(
     hide_private(&mut tx, caller, std::slice::from_mut(&mut created)).await?;
     tx.commit().await?;
     Ok(created)
+}
+
+/// T-0253: the clock window of a half-day request of `leave_type` on the one day `start` = `end`, or the 400 on
+/// `day_part` that says why there is none: the company has not switched half days on, the type does not allow them,
+/// or the employee's day cannot be cut (no shift, a holiday, an open pattern, three periods).
+async fn half_of(
+    tx: &mut TenantTx,
+    leave_type: &LeaveType,
+    counter: &DayCounter,
+    counted: &CountedDays,
+    start: NaiveDate,
+    end: NaiveDate,
+    part: DayPart,
+) -> Result<HalfWindow, AppError> {
+    let refuse = |code: &str| invalid("day_part", code);
+    if start != end {
+        return Err(refuse(half_day::NOT_ONE_DAY));
+    }
+    if !tenancy::settings::leave_half_day_enabled(tx).await? {
+        return Err(refuse(half_day::HALF_DAY_DISABLED));
+    }
+    // The type's own switch; the two rules behind it are checked again, as an older version row could not be.
+    if !leave_type.half_day_allowed
+        || leave_type.balance_rule == BalanceRule::SickTiers
+        || leave_type.event_rule != EventRule::None
+    {
+        return Err(refuse(half_day::NOT_ALLOWED_FOR_TYPE));
+    }
+    // No work day of his: a rest day, a public holiday that applies to him, or a date outside his schedule.
+    if counted.working == 0 {
+        return Err(refuse(half_day::NO_SHIFT_THAT_DAY));
+    }
+    counter
+        .half_window(start, part)
+        .map_err(|none| refuse(none.code()))
 }
 
 /// The employee the request is for, with the permission checked, and whether it is for another employee.
@@ -613,29 +718,33 @@ fn check_employment(
 }
 
 /// R10 (T-0248): at most `limit` counted days of the type per calendar year, the employee's PENDING and APPROVED
-/// requests of the code with this one (`wanted`: its counted dates). A request that crosses 31 December counts the days
-/// of each year in that year: its stored counted dates (T-0254 S2); an older one without them is counted again with
-/// the day count of the version the new request reads. 400 `end_date` ABOVE_YEARLY_LIMIT; the message tells the days
-/// left in that year (no personal data).
+/// requests of the code with this one (`wanted`: its counted dates, `wanted_x100`: what it takes, 50 for a half day,
+/// T-0253). A request that crosses 31 December counts the days of each year in that year: its stored counted dates
+/// (T-0254 S2); an older one without them is counted again with the day count of the version the new request reads.
+/// 400 `end_date` ABOVE_YEARLY_LIMIT; the message tells the days left in that year (no personal data).
 async fn check_yearly_limit(
     tx: &mut TenantTx,
     counter: &DayCounter,
     employee_id: Uuid,
     leave_type: &LeaveType,
     wanted: &[NaiveDate],
+    wanted_x100: i64,
     limit: i32,
 ) -> Result<(), AppError> {
     let (Some(start), Some(end)) = (wanted.first(), wanted.last()) else {
         return Ok(());
     };
+    let limit_x100 = i64::from(limit) * 100;
     for year in start.year()..=end.year() {
         let first = NaiveDate::from_ymd_opt(year, 1, 1).ok_or_else(AppError::internal)?;
         let last = NaiveDate::from_ymd_opt(year, 12, 31).ok_or_else(AppError::internal)?;
-        let in_year = |dates: &[NaiveDate]| {
-            i64::try_from(dates.iter().filter(|day| day.year() == year).count()).unwrap_or(i64::MAX)
+        let in_year_x100 = |dates: &[NaiveDate]| {
+            i64::try_from(dates.iter().filter(|day| day.year() == year).count())
+                .unwrap_or(i64::MAX / 100)
+                * 100
         };
         let rows: Vec<(NaiveDate, NaiveDate, i32, Option<Vec<NaiveDate>>)> = sqlx::query_as(
-            "SELECT start_date, end_date, days, counted_dates FROM leave_requests \
+            "SELECT start_date, end_date, days_x100, counted_dates FROM leave_requests \
              WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 \
                AND status IN ('PENDING', 'APPROVED') AND start_date <= $5 AND end_date >= $4",
         )
@@ -647,21 +756,29 @@ async fn check_yearly_limit(
         .fetch_all(&mut **tx)
         .await
         .map_err(query_failed("read the leaves of one year"))?;
-        let mut held = 0_i64;
-        for (from, to, days, counted_dates) in rows {
-            held += if from >= first && to <= last {
-                i64::from(days)
+        let mut held_x100 = 0_i64;
+        for (from, to, days_x100, counted_dates) in rows {
+            // A request inside the year counts what it takes (a half day is one date, so always here).
+            held_x100 += if from >= first && to <= last {
+                i64::from(days_x100)
             } else if let Some(dates) = counted_dates {
-                in_year(&dates)
+                in_year_x100(&dates)
             } else {
                 counter
                     .count(tx, leave_type.day_count, from.max(first), to.min(last))
                     .await?
                     .days
+                    * 100
             };
         }
-        if held + in_year(wanted) > i64::from(limit) {
-            let left = (i64::from(limit) - held).max(0);
+        // Only a request of one date can be a half day; it lies in one year.
+        let wanted_in_year = if start == end {
+            wanted_x100
+        } else {
+            in_year_x100(wanted)
+        };
+        if held_x100 + wanted_in_year > limit_x100 {
+            let left = law::days_text((limit_x100 - held_x100).max(0));
             return Err(AppError {
                 code: ErrorCode::ValidationFailed,
                 message: format!(
@@ -687,26 +804,30 @@ async fn taken_before(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Resul
     .map_err(query_failed("check leave taken"))
 }
 
+/// Does the employee hold a PENDING / APPROVED leave in these dates? A half day (`part`, T-0253) shares its date only
+/// with the other half: it overlaps a whole-day leave and the same half, and a whole-day request overlaps every half.
 async fn overlaps(
     tx: &mut TenantTx,
     employee_id: Uuid,
     start: NaiveDate,
     end: NaiveDate,
+    part: Option<DayPart>,
 ) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM leave_requests WHERE tenant_id = $1 AND employee_id = $2 \
-         AND status IN ('PENDING', 'APPROVED') AND start_date <= $4 AND end_date >= $3)",
+         AND status IN ('PENDING', 'APPROVED') AND start_date <= $4 AND end_date >= $3 \
+         AND ($5::text IS NULL OR day_part IS NULL OR day_part = $5))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(start)
     .bind(end)
+    .bind(part.map(DayPart::db_value))
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check leave overlap"))
 }
 
-/// The balance check and the pay breakdown.
 /// The balance a request of an ACCRUAL type from `start` to `end` is checked against, and the rule that gave it: earned
 /// up to the last day (`ACCRUED`) or up to the end of the leave year of the last day (`FULL_YEAR`; the employee's leave
 /// year, T-0252 S3); the year ends only up to the start, as a request counts in the leave year it starts in (q662-1).
@@ -733,6 +854,8 @@ pub(crate) async fn request_balance(
     Ok((balance, availability))
 }
 
+/// The balance check and the pay breakdown. `amount_x100` = what the request takes from the balance (T-0253); the
+/// breakdown stays in counted dates (`days`: a half day is one date of a type paid in full).
 async fn pay_of(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
@@ -740,12 +863,13 @@ async fn pay_of(
     start: NaiveDate,
     end: NaiveDate,
     days: i64,
+    amount_x100: i64,
 ) -> Result<Vec<PayTier>, AppError> {
     let insufficient = || invalid("leave_type_code", "INSUFFICIENT_BALANCE");
     match leave_type.balance_rule {
         BalanceRule::Accrual => {
             let (balance, _) = request_balance(tx, employee, leave_type, start, end).await?;
-            if balance.available_x100 < days * 100 {
+            if balance.available_x100 < amount_x100 {
                 return Err(insufficient());
             }
             Ok(vec![PayTier {
@@ -940,9 +1064,39 @@ pub async fn day_count_for(
     event_date: Option<CivilDate>,
     employee_id: Option<Uuid>,
 ) -> Result<DayCountResult, AppError> {
+    day_count_of(
+        leave,
+        caller,
+        leave_type_code,
+        start,
+        end,
+        event_date,
+        employee_id,
+        None,
+    )
+    .await
+}
+
+/// [`day_count_for`], for whole days (`day_part` None) or for a half-day request of the one day (T-0253): then
+/// `days_x100` is 50 and `half_day` carries the half's clock times from that employee's shift, or the answer is the
+/// 400 on `day_part` a submit would give.
+#[allow(clippy::too_many_arguments)]
+pub async fn day_count_of(
+    leave: &Leave,
+    caller: &Caller<'_>,
+    leave_type_code: &str,
+    start: CivilDate,
+    end: CivilDate,
+    event_date: Option<CivilDate>,
+    employee_id: Option<Uuid>,
+    day_part: Option<DayPart>,
+) -> Result<DayCountResult, AppError> {
     let (start, end) = (start.as_naive(), end.as_naive());
     if end < start {
         return Err(invalid("end_date", "BEFORE_START_DATE"));
+    }
+    if day_part.is_some() && start != end {
+        return Err(invalid("day_part", half_day::NOT_ONE_DAY));
     }
     if law::calendar_days(start, end) > MAX_SPAN_DAYS {
         return Err(invalid("end_date", "SPAN_TOO_LONG"));
@@ -982,8 +1136,18 @@ pub async fn day_count_for(
         }
     };
     // T-0254 S2: the employee's own schedule; without an employee, the company weekend.
-    let counted =
-        counted_days(&mut tx, leave_type.day_count, start, end, employee.as_ref()).await?;
+    let counter = DayCounter::new(&mut tx, employee.as_ref()).await?;
+    let counted = counter
+        .count(&mut tx, leave_type.day_count, start, end)
+        .await?;
+    let half = match day_part {
+        Some(part) => {
+            let window =
+                half_of(&mut tx, &leave_type, &counter, &counted, start, end, part).await?;
+            Some(HalfDay::of(part, window))
+        }
+        None => None,
+    };
     let mut balance = None;
     if let Some(employee) = employee
         && leave_type.balance_rule == BalanceRule::Accrual
@@ -1005,6 +1169,12 @@ pub async fn day_count_for(
         calendar_days: counted.calendar,
         working_days: counted.working,
         days: counted.days,
+        days_x100: if half.is_some() {
+            HALF_DAY_X100
+        } else {
+            counted.days * 100
+        },
+        half_day: half,
         paper_required: paper::is_required(leave_type.paper_after_days, counted.days),
         available_x100: balance.map(|(available, _)| available),
         availability: balance.map(|(_, availability)| availability),
@@ -1029,6 +1199,7 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
         ensure_setup(&mut tx).await?;
         let today = leave.today();
         let company_window = tenancy::settings::leave_request_window(&mut tx).await?;
+        let half_days = tenancy::settings::leave_half_day_enabled(&mut tx).await?;
         for one in current_versions(&mut tx, today).await? {
             if !requestable(&employee, &one, today) {
                 continue;
@@ -1042,6 +1213,7 @@ pub async fn me(leave: &Leave, caller: &Caller<'_>) -> Result<MyLeave, AppError>
             requestable_types.push(RequestableLeaveType {
                 earliest_start_date: window.earliest.map(CivilDate::from_naive),
                 latest_start_date: window.latest.map(CivilDate::from_naive),
+                half_day: half_days && one.half_day_allowed,
                 code: one.code,
                 name_ar: one.name_ar,
                 name_en: one.name_en,
@@ -1140,6 +1312,19 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
     let cancelled_at: Option<DateTime<Utc>> = row.try_get("cancelled_at")?;
     let event_date: Option<NaiveDate> = row.try_get("event_date")?;
     let counted_dates: Option<Vec<NaiveDate>> = row.try_get("counted_dates")?;
+    let day_part: Option<String> = row.try_get("day_part")?;
+    let part_start: Option<i32> = row.try_get("part_start_minute")?;
+    let part_end: Option<i32> = row.try_get("part_end_minute")?;
+    let half_day = match (day_part, part_start, part_end) {
+        (Some(part), Some(start_minute), Some(end_minute)) => Some(HalfDay::of(
+            DayPart::from_db(&part).ok_or_else(|| decode("day part"))?,
+            HalfWindow {
+                start_minute,
+                end_minute,
+            },
+        )),
+        _ => None,
+    };
     let notice_days: i32 = row.try_get("type_notice_days")?;
     let sent_on = approvals::saudi_date(created_at);
     let late = notice_days > 0 && (start - sent_on).num_days() < i64::from(notice_days);
@@ -1159,6 +1344,8 @@ fn to_request(row: &sqlx::postgres::PgRow) -> Result<LeaveRequest, sqlx::Error> 
         start_date: CivilDate::from_naive(start),
         end_date: CivilDate::from_naive(end),
         days: row.try_get("days")?,
+        days_x100: i64::from(row.try_get::<i32, _>("days_x100")?),
+        half_day,
         pay_breakdown: serde_json::from_value(breakdown).map_err(|_| decode("pay breakdown"))?,
         status: LeaveStatus::from_db(&status).ok_or_else(|| decode("status"))?,
         approval_request_id: row.try_get("approval_request_id")?,

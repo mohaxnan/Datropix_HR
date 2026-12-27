@@ -981,8 +981,8 @@ pub struct Accrual {
 /// service year up to `until`, whatever the employee still holds above `cap_x100` is forfeited.
 ///
 /// - `opening_x100` counts at the hire date (adjustments, and used days that no request explains);
-/// - `approved` = (start date, counted days) of approved requests; a request belongs to the
-///   service year its start date falls in;
+/// - `approved` = (start date, hundredths of a day taken) of approved requests (a half day takes
+///   50, T-0253); a request belongs to the service year its start date falls in;
 /// - a negative balance is never raised, only a positive one above the cap is cut.
 pub fn forfeited_x100(
     hire_date: NaiveDate,
@@ -1000,6 +1000,17 @@ pub fn forfeited_x100(
         opening_x100,
         approved,
     )
+}
+
+/// Hundredths of a day as the days of a message: 300 = "3", 250 = "2.5", 25 = "0.25".
+pub fn days_text(x100: i64) -> String {
+    let (whole, part) = (x100 / 100, (x100 % 100).abs());
+    let sign = if x100 < 0 && whole == 0 { "-" } else { "" };
+    match part {
+        0 => format!("{whole}"),
+        part if part % 10 == 0 => format!("{sign}{whole}.{}", part / 10),
+        part => format!("{sign}{whole}.{part:02}"),
+    }
 }
 
 /// [`forfeited_x100`] with the days earned read from a [`RateSchedule`] (T-0252 S1: the entitlement per employee).
@@ -1108,7 +1119,8 @@ pub struct YearEndInput<'a> {
     pub cap_x100: i64,
     /// Counts at the hire date (adjustments, and used days that no request explains).
     pub opening_x100: i64,
-    /// (start date, counted days) of approved requests; a request belongs to the leave year its start falls in.
+    /// (start date, hundredths of a day taken) of approved requests (T-0253: a half day takes 50); a request belongs
+    /// to the leave year its start falls in.
     pub approved: &'a [(NaiveDate, i64)],
 }
 
@@ -1151,7 +1163,7 @@ pub fn year_ends(input: &YearEndInput<'_>, recorded: &BTreeMap<NaiveDate, i64>) 
             .approved
             .iter()
             .filter(|(start, _)| *start >= year_start && *start < next)
-            .map(|(_, days)| days * 100)
+            .map(|(_, taken_x100)| *taken_x100)
             .sum();
         held += accrued_to(next) - accrued_to(year_start) - used;
         let lapsed = recorded.get(&next).copied().unwrap_or_else(|| {
@@ -1434,7 +1446,7 @@ mod tests {
     fn year_ends_carry_up_to_a_cap_reset_or_carry_all_and_keep_what_was_written() {
         let hire = date(2024, 1, 1);
         let schedule = RateSchedule::of_accrual(hire, annual_floor());
-        let approved = [(date(2024, 3, 1), 5)];
+        let approved = [(date(2024, 3, 1), 500)];
         let input = |year, cap_x100| YearEndInput {
             hire_date: hire,
             until: date(2026, 6, 30),
@@ -1656,7 +1668,7 @@ mod tests {
     fn forfeiture_by_schedule_equals_the_type_accrual() {
         let hire = date(2018, 5, 2);
         let accrual = annual_floor();
-        let approved = [(date(2019, 7, 1), 10), (date(2023, 2, 1), 5)];
+        let approved = [(date(2019, 7, 1), 1000), (date(2023, 2, 1), 500)];
         assert_eq!(
             forfeited_by_schedule_x100(
                 hire,
@@ -2571,10 +2583,10 @@ mod tests {
         // The cap is checked at EVERY year end: cap 0 loses both years.
         assert_eq!(forfeited_x100(hire, until, annual, 0, 0, &[]), 4200);
         // Days taken in year 2 reduce what is held.
-        let taken = [(date(2022, 3, 1), 10)];
+        let taken = [(date(2022, 3, 1), 1000)];
         assert_eq!(forfeited_x100(hire, until, annual, 3000, 0, &taken), 200);
         // A request starting ON the anniversary belongs to the new year.
-        let on_anniversary = [(date(2022, 1, 1), 5)];
+        let on_anniversary = [(date(2022, 1, 1), 500)];
         assert_eq!(
             forfeited_x100(hire, date(2022, 6, 1), annual, 1000, 0, &on_anniversary),
             1100
@@ -2606,9 +2618,48 @@ mod tests {
         let until = date(2026, 12, 13);
         let accrued = accrued_x100(hire, until, 21, 30, 5);
         assert_eq!(accrued, 19_513);
-        let used = [(date(2026, 12, 13), 2)];
+        let used = [(date(2026, 12, 13), 200)];
         let forfeited = forfeited_x100(hire, until, annual, 3000, 1000, &used);
         assert_eq!(forfeited, 17_513);
         assert_eq!(accrued + 1000 - 200 - forfeited, 2800);
+    }
+
+    #[test]
+    fn half_days_sum_without_drift_over_a_year() {
+        // T-0253: 24 half days in a leave year take exactly 12 days, and 2 halves equal 1 whole day at a year end.
+        let hire = date(2024, 1, 1);
+        let schedule = RateSchedule::of_accrual(hire, annual_floor());
+        let ends = |approved: &[(NaiveDate, i64)]| {
+            year_ends(
+                &YearEndInput {
+                    hire_date: hire,
+                    until: date(2025, 1, 1),
+                    schedule: &schedule,
+                    year: BalanceYear::JoiningDate,
+                    cap_x100: 0,
+                    opening_x100: 0,
+                    approved,
+                },
+                &BTreeMap::new(),
+            )
+        };
+        let none = ends(&[])[0].held_x100;
+        let halves: Vec<(NaiveDate, i64)> = (1..=12)
+            .flat_map(|month| [(date(2024, month, 5), 50), (date(2024, month, 20), 50)])
+            .collect();
+        assert_eq!(ends(&halves)[0].held_x100, none - 1200);
+        let two_halves = [(date(2024, 3, 3), 50), (date(2024, 3, 3), 50)];
+        let one_day = [(date(2024, 3, 3), 100)];
+        assert_eq!(ends(&two_halves), ends(&one_day));
+        assert_eq!(ends(&[(date(2024, 3, 3), 50)])[0].held_x100, none - 50);
+    }
+
+    #[test]
+    fn days_text_shows_halves() {
+        assert_eq!(days_text(300), "3");
+        assert_eq!(days_text(250), "2.5");
+        assert_eq!(days_text(50), "0.5");
+        assert_eq!(days_text(25), "0.25");
+        assert_eq!(days_text(0), "0");
     }
 }

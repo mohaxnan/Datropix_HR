@@ -290,6 +290,13 @@ INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_co
 SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
        'APPROVED', now()
 FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0253 S1 (migration 0112): a half-day request per employee, waiting for approval. `days_x100` is a generated
+-- column (50 for a half day): a restore must bring it back from `day_part` and `days`.
+INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days,
+                            pay_breakdown, day_part, part_start_minute, part_end_minute)
+SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-10', DATE '2026-03-10', 1, '[{"days": 1, "pay_bp": 10000}]',
+       'FIRST_HALF', 480, 720
+FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0252 S1 (migration 0081): the default annual entitlement (26 days, 30 after 3 years), held by every synthetic employee.
 INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year, upgrade_after_years, upgrade_days, is_default)
 VALUES (:'tenant'::uuid, 'استحقاق اصطناعي', 'Synthetic entitlement', 26, 3, 30, true);

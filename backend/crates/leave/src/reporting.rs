@@ -84,15 +84,16 @@ pub async fn balances(
     Ok((labels, out))
 }
 
-/// Days of APPROVED requests that START in `from..=to`, per (employee, leave type code).
-pub async fn approved_days_starting(
+/// What the APPROVED requests that START in `from..=to` took, in hundredths of a day (a half day takes 50, T-0253),
+/// per (employee, leave type code).
+pub async fn approved_x100_starting(
     tx: &mut TenantTx,
     employee_ids: &[Uuid],
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<HashMap<(Uuid, String), i64>, AppError> {
     let rows: Vec<(Uuid, String, i64)> = sqlx::query_as(
-        "SELECT employee_id, leave_type_code, sum(days)::bigint FROM leave_requests \
+        "SELECT employee_id, leave_type_code, sum(days_x100)::bigint FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'APPROVED' \
            AND start_date BETWEEN $3 AND $4 \
          GROUP BY employee_id, leave_type_code",
@@ -106,6 +107,6 @@ pub async fn approved_days_starting(
     .map_err(query_failed("sum approved leave days"))?;
     Ok(rows
         .into_iter()
-        .map(|(employee, code, days)| ((employee, code), days))
+        .map(|(employee, code, taken_x100)| ((employee, code), taken_x100))
         .collect())
 }

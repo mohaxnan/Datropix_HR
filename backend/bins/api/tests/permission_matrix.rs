@@ -5843,6 +5843,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
         &as_owner,
         &meta,
         &leave::requests::LeaveRequestInput {
+            day_part: None,
             outside_window_reason: None,
             employee_id: Some(employee_id),
             leave_type_code: "exam".into(),

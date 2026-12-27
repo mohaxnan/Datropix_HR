@@ -36,8 +36,12 @@ pub struct LeaveRow {
     pub pending_x100: i64,
     pub forfeited_x100: i64,
     pub available_x100: i64,
-    /// Days of APPROVED requests of this type that start in the period.
+    /// Whole days of APPROVED requests of this type that start in the period: `taken_in_period_x100` without the
+    /// part of a day (a half-day leave alone shows 0 here).
     pub taken_in_period_days: i64,
+    /// What those requests took, in hundredths of a day (T-0253: a half day takes 50). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub taken_in_period_x100: i64,
 }
 
 /// Per leave type: the sums over the employees.
@@ -51,7 +55,11 @@ pub struct LeaveTypeTotal {
     pub name_en: String,
     pub employee_count: i64,
     pub available_x100: i64,
+    /// Whole days: `taken_in_period_x100` without the part of a day.
     pub taken_in_period_days: i64,
+    /// Hundredths of a day (T-0253). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub taken_in_period_x100: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -119,7 +127,7 @@ async fn build(
     let (types, balances) = leave::reporting::balances(&mut opened.tx, &facts, as_of).await?;
     let id_list: Vec<Uuid> = ids.iter().copied().collect();
     let taken =
-        leave::reporting::approved_days_starting(&mut opened.tx, &id_list, from, to).await?;
+        leave::reporting::approved_x100_starting(&mut opened.tx, &id_list, from, to).await?;
     let names: BTreeMap<&str, (&str, &str)> = types
         .iter()
         .map(|t| (t.code.as_str(), (t.name_ar.as_str(), t.name_en.as_str())))
@@ -131,6 +139,10 @@ async fn build(
                 .get(balance.leave_type_code.as_str())
                 .copied()
                 .unwrap_or_default();
+            let taken_x100 = taken
+                .get(&(employee.id, balance.leave_type_code.clone()))
+                .copied()
+                .unwrap_or(0);
             items.push(LeaveRow {
                 employee: ReportEmployee::from(employee),
                 leave_type_code: balance.leave_type_code.clone(),
@@ -143,10 +155,8 @@ async fn build(
                 pending_x100: balance.pending_x100,
                 forfeited_x100: balance.forfeited_x100,
                 available_x100: balance.available_x100,
-                taken_in_period_days: taken
-                    .get(&(employee.id, balance.leave_type_code.clone()))
-                    .copied()
-                    .unwrap_or(0),
+                taken_in_period_days: taken_x100 / 100,
+                taken_in_period_x100: taken_x100,
             });
         }
     }
@@ -179,7 +189,8 @@ async fn build(
             name_en: name_en.to_owned(),
             employee_count: count(people.len()),
             available_x100: rows.iter().map(|r| r.available_x100).sum(),
-            taken_in_period_days: rows.iter().map(|r| r.taken_in_period_days).sum(),
+            taken_in_period_days: rows.iter().map(|r| r.taken_in_period_x100).sum::<i64>() / 100,
+            taken_in_period_x100: rows.iter().map(|r| r.taken_in_period_x100).sum(),
         });
     }
     let mut visible = Vec::with_capacity(items.len());
@@ -220,7 +231,7 @@ fn sheets(report: &LeaveReport) -> Vec<Sheet> {
                 Cell::Hundredths(item.pending_x100),
                 Cell::Hundredths(item.forfeited_x100),
                 Cell::Hundredths(item.available_x100),
-                Cell::Int(item.taken_in_period_days),
+                Cell::Hundredths(item.taken_in_period_x100),
             ]);
             row
         })
@@ -233,7 +244,7 @@ fn sheets(report: &LeaveReport) -> Vec<Sheet> {
                 Cell::text(&t.name_ar),
                 Cell::Int(t.employee_count),
                 Cell::Hundredths(t.available_x100),
-                Cell::Int(t.taken_in_period_days),
+                Cell::Hundredths(t.taken_in_period_x100),
             ]
         })
         .collect();
