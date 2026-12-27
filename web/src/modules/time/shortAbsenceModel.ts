@@ -145,6 +145,19 @@ export function isExcuseProblem(code: string): code is ExcusePolicyProblem {
   return Object.hasOwn(EXCUSE_PROBLEM_PLACE, code);
 }
 
+/** The parts of a day a short absence can be: the kinds the server names for the hours asked for. */
+const NAMED_PARTS = ['LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'] as const;
+
+/**
+ * The sentence (key in `time`) of a refusal by the excuse policy. A refused part of the day names the part that was
+ * asked for (u878-1), as the preview read it from the hours; without it the sentence names no part. Which parts the
+ * policy does allow is not in the answer, so they are not said.
+ */
+export function excuseProblemKey(problem: ExcusePolicyProblem, kind: ShortAbsencePreview['kind']): string {
+  const part = problem === 'KIND_NOT_ALLOWED' ? NAMED_PARTS.find((named) => named === kind) : undefined;
+  return part ? `short.policy.kindNotAllowed.${part}` : `short.policy.problem.${problem}`;
+}
+
 /** The limit a refusal is about, with how it is counted; null for a refusal that is no limit. */
 const LIMIT_OF: Readonly<Partial<Record<ExcusePolicyProblem, { limit: keyof ExcuseRemaining; unit: 'minutes' | 'requests' }>>> = {
   OVER_DAILY_MINUTES: { limit: 'daily_minutes', unit: 'minutes' },

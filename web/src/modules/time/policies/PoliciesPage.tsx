@@ -18,7 +18,7 @@ import { PolicyConflicts } from './PolicyConflicts';
 import { PolicyDialog } from './PolicyDialog';
 import { policiesApi } from './policiesApi';
 import { POLICY_KINDS, type TimePolicy, type TimePolicyKind, limitsOf, movedIds, multiplierText, placedIds } from './policyModel';
-import { DeletePolicyDialog, PolicyRefusal } from './policyUi';
+import { DeletePolicyDialog, NoStartDateNotice, PolicyRefusal } from './policyUi';
 import { TimeOffDays } from './TimeOffDays';
 
 export const policiesPath = (kind: TimePolicyKind) => (kind === 'OVERTIME' ? TIME_PATHS.policies : `${TIME_PATHS.policies}?kind=${kind}`);
@@ -266,6 +266,7 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
                   ? t('policies.deleteConfirmHidden')
                   : t('policies.deleteConfirm', { n: removing.employee_count })}
           </p>
+          {items.length === 1 || removing.is_default ? null : <NoStartDateNotice kind={kind} deleting />}
         </DeletePolicyDialog>
       ) : null}
     </>
