@@ -24,7 +24,7 @@ const BOTH = grantedPermissions([...BASE, PERMISSION.payrollRunManage, PERMISSIO
 const MANAGE_ONLY = grantedPermissions([...BASE, PERMISSION.payrollRunManage]);
 const AMOUNTS_ONLY = grantedPermissions([...BASE, PERMISSION.payrollRunEditAmounts]);
 
-const NO_RIGHT = /you can't add, change or delete an addition or a deduction here/;
+const NO_RIGHT = /so here you can't add, change or delete additions and deductions/;
 const DENIED = "Not saved: you don't have the right to change the amounts in the run table. Ask the account owner.";
 const forbidden = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 });
 
@@ -136,6 +136,16 @@ describe('without the right to change the amounts', () => {
     expect(screen.getByRole('button', { name: 'Add items from an Excel file' })).toBeVisible();
     expect(screen.queryByText(NO_RIGHT)).toBeNull();
     expect(screen.queryByRole('button', { name: /^Reviewed.*send for approval$/ })).toBeNull();
+  });
+
+  it('the bar of what is not calculated yet says who calculates it (u816-5)', async () => {
+    const api = setup();
+    await api.calculate();
+    await api.add();
+    api.show(AMOUNTS_ONLY);
+    const bar = await screen.findByRole('region', { name: /not calculated yet/i });
+    expect(bar).toHaveTextContent('Somebody who may manage payroll runs recalculates it before it goes for approval.');
+    expect(within(bar).queryByRole('button')).toBeNull();
   });
 
   it('a 403 from the server names the missing right', async () => {

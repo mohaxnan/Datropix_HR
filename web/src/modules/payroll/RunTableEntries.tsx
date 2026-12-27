@@ -195,7 +195,7 @@ export function UncalculatedBar({
       >
         <div role="status" className="min-w-0 flex-1 basis-60">
           <p className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}` : t('bar.changed')}</p>
-          <p>{t(draft ? 'bar.draft' : 'bar.stale')}</p>
+          <p>{t(draft ? (mayManage ? 'bar.draft' : 'bar.draftOther') : mayManage ? 'bar.stale' : 'bar.staleOther')}</p>
         </div>
         {mayManage ? (
           <Button type="button" className="max-sm:h-11 max-sm:w-full" disabled={calculating} onClick={onCalculate}>

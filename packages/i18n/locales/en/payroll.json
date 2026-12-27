@@ -1141,7 +1141,7 @@
     "differencesHelp": "This run had them. No other run takes those added to the salary of {{month}}: create the run again, or they stay in the list of open differences."
   },
   "amountsRight": {
-    "noRight": "You don't have the right to change the amounts in the run table, so you can't add, change or delete an addition or a deduction here, or change its files.",
+    "noRight": "You don't have the right to change the amounts in the run table, so here you can't add, change or delete additions and deductions, or change their files.",
     "noRightBoth": "This needs two rights: managing payroll runs, and changing the amounts in the run table.",
     "denied": "Not saved: you don't have the right to change the amounts in the run table. Ask the account owner.",
     "deniedBoth": "Not saved: this needs the rights to manage payroll runs and to change the amounts in the run table. Ask the account owner."
@@ -1257,7 +1257,7 @@
       "AMOUNT": "Enter the amount as a number with at most two decimals."
     },
     "refused": {
-      "OWN_PAYSLIP": "This is your own payslip. Somebody else who may manage payroll runs corrects it.",
+      "OWN_PAYSLIP": "This is your own payslip. Somebody else who may both manage payroll runs and change the amounts in the run table corrects it.",
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
@@ -1522,6 +1522,8 @@
     "removed_other": "{{count}} deleted items",
     "stale": "The net and the totals don't include what changed. Recalculate before sending the run for approval.",
     "draft": "They enter the salaries when the run is calculated.",
+    "staleOther": "Net and totals do not include what changed. Somebody who may manage payroll runs recalculates it before it goes for approval.",
+    "draftOther": "The salaries change when somebody who may manage payroll runs calculates the run.",
     "about": "(not calculated yet)"
   },
   "closed": {
@@ -1530,7 +1532,7 @@
     "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
     "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
     "LOCKED": "The run is locked: its figures and payslips never change and nobody can open it. If you find a mistake, open the employee's payslip and press “Correct this payslip”.",
-    "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
+    "noRight": "The run is open, but you don't have permission to change it. People who may change the amounts in the run table change its amounts. People who may manage payroll runs calculate and send it."
   },
   "pick": {
     "all": "Select all employees shown ({{n}})",

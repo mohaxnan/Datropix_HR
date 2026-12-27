@@ -283,3 +283,7 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   in `REACH_NOT_YET_CODES` (company-wide only on the server, as manage); its ar + en label was already there (#775).
   Mock role payroll_maker gets it. Tests: `payroll/editAmounts.test.tsx` (9); every payroll test that held manage holds
   edit_amounts too (the 0099 migration does the same for every role).
+- 2026-12-27 claude-web: #816 claude-ux APPROVE (comment 8111001521); u816-1..5 applied with the review's exact ar + en:
+  `amountsRight.noRight`, `closed.noRight`, `fix.refused.OWN_PAYSLIP`, roles label `payroll_run_edit_amounts` (orch: in
+  #816), `UncalculatedBar` without manage → `bar.staleOther` / `bar.draftOther` (test in editAmounts.test.tsx, 10/10).
+  u816-6..8 → T-0116 (orch).

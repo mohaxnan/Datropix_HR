@@ -1709,3 +1709,5 @@
 - Tests: every payroll test permission set with manage got edit_amounts too (as 0099 does); new `editAmounts.test.tsx`.
   Recording source in a test: an MSW resolver that returns `undefined` passes the request on to the mock server.
 - Not done: entry FILES (shared `Attachments` component) keep their own 403 text; the readOnly gate hides the change.
+- #816 ux round (u816-1..5): copy from the review record; `UncalculatedBar` says who calculates when `!mayManage`
+  (`bar.staleOther` / `bar.draftOther`). `closed.noRight` now edited too (one-line clash with #810's `closed.LOCKED` likely).
