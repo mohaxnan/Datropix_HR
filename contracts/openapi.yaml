@@ -3790,6 +3790,193 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/invitations:
+    get:
+      tags:
+        - people
+      operationId: listInvitations
+      description: "The invitation tracker (T-0264 S4): the people of the company by where their invitation to sign in stands. Needs `people.employee.read` at any scope: a reader of some employees gets only those (`limited`). Rows: the live employee drafts first (last saved first; only for a reader with `people.employee.write` for the whole company), then the ACTIVE employees by employee code; inactive employees are never listed. States: ACCEPTED = a user is linked to the file, or the newest invitation to the work e-mail was accepted (`linked` tells which), for a draft its person joined his pre-hire space; WAITING = the newest invitation is open; EXPIRED = it ran out unused (read against the clock at every request); NEVER_INVITED = none, or the newest one was cancelled. An employee is matched to company invitations by his work e-mail. There is no not-delivered state yet: the delivery result of an invitation e-mail is not read by this system."
+      parameters:
+        - name: state
+          in: query
+          description: "Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED)."
+          required: false
+          schema:
+            type: string
+            enum: [NEVER_INVITED, WAITING, ACCEPTED, EXPIRED]
+        - name: org_unit_id
+          in: query
+          description: Only people of this org unit or any unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location (a draft has none).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "A page of the tracker. Without `state`: everybody who has not accepted."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/invitations/counts:
+    get:
+      tags:
+        - people
+      operationId: countInvitations
+      description: "How many people of the tracker stand in each state among those `org_unit_id` and `work_location_id` find; `state`, `limit` and `cursor` are ignored. Each number is the length of `listInvitations` filtered by that state. Needs `people.employee.read` at any scope; counts only the people the reader may read (`limited`)."
+      parameters:
+        - name: state
+          in: query
+          description: "Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED)."
+          required: false
+          schema:
+            type: string
+            enum: [NEVER_INVITED, WAITING, ACCEPTED, EXPIRED]
+        - name: org_unit_id
+          in: query
+          description: Only people of this org unit or any unit below it.
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          description: Only employees of this work location (a draft has none).
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The counters."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationCounts"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/invitations/send:
+    post:
+      tags:
+        - people
+      operationId: sendInvitations
+      description: "Invites the chosen employees: a NEVER_INVITED or EXPIRED employee gets a company invitation to his work e-mail with `role_codes` (48 hours), exactly as `POST /v1/access/invites`. Skipped: ALREADY_ACCEPTED, ALREADY_WAITING (send it again instead), NO_WORK_EMAIL, PREHIRE_FROM_DRAFT (the first invitation of a draft is sent from the draft). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationSendInput"
+        required: true
+      responses:
+        "200":
+          description: "One result per chosen row, in the order asked, and the totals."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationBulkResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/invitations/resend:
+    post:
+      tags:
+        - people
+      operationId: resendInvitations
+      description: "Sends the invitation of the chosen rows again: a WAITING or EXPIRED row gets a new link (48 hours) to the same address and the old link stops working, as the resend route of its invitation does (a draft with a live pre-hire space also after its link was cancelled). Accepted rows are skipped and named (ALREADY_ACCEPTED); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationBulkInput"
+        required: true
+      responses:
+        "200":
+          description: "One result per chosen row, in the order asked, and the totals."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationBulkResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/invitations/cancel:
+    post:
+      tags:
+        - people
+      operationId: cancelInvitations
+      description: "Cancels the invitation of the chosen WAITING or EXPIRED rows (the link stops working), as the revoke / cancel route of its invitation does; for a draft this closes its pre-hire space. Accepted rows are skipped (ALREADY_ACCEPTED: a person who signed in is not cut off from here); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100."
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/InvitationBulkInput"
+        required: true
+      responses:
+        "200":
+          description: "One result per chosen row, in the order asked, and the totals."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InvitationBulkResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/hire-papers:
     get:
       tags:
@@ -28336,6 +28523,189 @@ components:
         sign_in:
           $ref: "#/components/schemas/PrehireSignIn"
       additionalProperties: false
+    InvitationState:
+      type: string
+      description: "NEVER_INVITED = no invitation, or the newest one was cancelled · WAITING = invited, link valid and unused · ACCEPTED = signed in (user linked, invitation accepted, or the draft's person joined) · EXPIRED = the newest invitation ran out unused."
+      enum: [NEVER_INVITED, WAITING, ACCEPTED, EXPIRED]
+    InvitationSubject:
+      type: string
+      description: "EMPLOYEE = an active employee (`id` is the employee id) · DRAFT = a person still being entered (`id` is the employee draft id)."
+      enum: [EMPLOYEE, DRAFT]
+    InvitationKind:
+      type: string
+      description: "MEMBER = the person becomes a user of the company · PREHIRE = the person fills his own file before he starts."
+      enum: [MEMBER, PREHIRE]
+    InvitationStanding:
+      type: string
+      description: "Where one invitation stands: PENDING, EXPIRED, ACCEPTED, REVOKED (cancelled, or replaced by a newer one)."
+      enum: [PENDING, EXPIRED, ACCEPTED, REVOKED]
+    InvitationInvite:
+      type: object
+      description: The newest invitation of a row.
+      required: [id, kind, standing, sent_at, expires_at]
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/InvitationKind"
+        standing:
+          $ref: "#/components/schemas/InvitationStanding"
+        sent_at:
+          $ref: "#/components/schemas/Timestamp"
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+    InvitationRow:
+      type: object
+      description: One person of the tracker.
+      required: [subject, id, employee_code, name_ar, name_en, org_unit_id, org_unit_name_ar, org_unit_name_en, work_location_id, work_location_name_ar, work_location_name_en, state, linked, invite, work_email, has_personal_email]
+      properties:
+        subject:
+          $ref: "#/components/schemas/InvitationSubject"
+        id:
+          type: string
+          format: uuid
+          description: "The employee id or the draft id (see `subject`); what the bulk actions take."
+        employee_code:
+          type: [string, "null"]
+          description: "Null for a draft without one yet."
+        name_ar:
+          type: [string, "null"]
+          description: "The full name; for a draft the first and family name as far as entered."
+        name_en:
+          type: [string, "null"]
+        org_unit_id:
+          type: [string, "null"]
+          format: uuid
+        org_unit_name_ar:
+          type: [string, "null"]
+        org_unit_name_en:
+          type: [string, "null"]
+        work_location_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Always null for a draft."
+        work_location_name_ar:
+          type: [string, "null"]
+        work_location_name_en:
+          type: [string, "null"]
+        state:
+          $ref: "#/components/schemas/InvitationState"
+        linked:
+          type: boolean
+          description: "Employee: a user is linked to the file. Draft: the person joined his pre-hire space."
+        invite:
+          description: "The newest invitation to the work e-mail (employee) or of the live pre-hire space (draft); null without one."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/InvitationInvite"
+        work_email:
+          type: [string, "null"]
+          description: "The work e-mail on the file: where a new invitation goes. Always null for a draft."
+        has_personal_email:
+          type: boolean
+          description: "A personal e-mail is on the file (the address itself is read on the file, with `people.personal.read`)."
+    InvitationPage:
+      type: object
+      description: "A page of the tracker: drafts first (last saved first), then employees by employee code."
+      required: [items, page, limited]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvitationRow"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are not listed."
+    InvitationCounts:
+      type: object
+      description: "How many people stand in each state, within the reader's reach only. Each number is the length of the list filtered by that state."
+      required: [never_invited, waiting, accepted, expired, limited]
+      properties:
+        never_invited:
+          type: integer
+          format: int64
+        waiting:
+          type: integer
+          format: int64
+        accepted:
+          type: integer
+          format: int64
+        expired:
+          type: integer
+          format: int64
+        limited:
+          type: boolean
+          description: "True when the reader may read only some employees: the others are not counted."
+    InvitationBulkInput:
+      type: object
+      description: The rows a bulk action names.
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          description: "1–100 row ids of the tracker (employee or draft ids); a repeated id counts once."
+          items:
+            type: string
+            format: uuid
+      additionalProperties: false
+    InvitationSendInput:
+      type: object
+      description: "The rows to invite, and the roles they get when they accept."
+      required: [ids, role_codes]
+      properties:
+        ids:
+          type: array
+          description: "1–100 row ids of the tracker (employee or draft ids); a repeated id counts once."
+          items:
+            type: string
+            format: uuid
+        role_codes:
+          type: array
+          description: "1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`."
+          items:
+            type: string
+      additionalProperties: false
+    InvitationOutcome:
+      type: string
+      description: "DONE = sent, sent again or cancelled · SKIPPED = left as it was · FAILED = tried and refused, nothing changed for this row."
+      enum: [DONE, SKIPPED, FAILED]
+    InvitationResult:
+      type: object
+      description: One row of a bulk action's answer.
+      required: [id, outcome, code]
+      properties:
+        id:
+          type: string
+          format: uuid
+        outcome:
+          $ref: "#/components/schemas/InvitationOutcome"
+        code:
+          type: [string, "null"]
+          description: "Null when DONE. SKIPPED: NOT_FOUND, ALREADY_ACCEPTED, ALREADY_WAITING, NOT_INVITED, NO_WORK_EMAIL, PREHIRE_FROM_DRAFT. FAILED: FORBIDDEN (the caller may not send, or may not hand out these roles), DELIVERY_FAILED (the e-mail could not be ordered; retry), or the code the invitation routes answer (INVITE_OPEN, UNKNOWN_ROLE, ...)."
+    InvitationBulkResult:
+      type: object
+      description: "The answer of a bulk action: one result per chosen row, in the order asked, and the totals."
+      required: [results, done, skipped, failed]
+      properties:
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/InvitationResult"
+        done:
+          type: integer
+          format: int32
+          minimum: 0
+        skipped:
+          type: integer
+          format: int32
+          minimum: 0
+        failed:
+          type: integer
+          format: int32
+          minimum: 0
     PrehirePaperList:
       type: object
       description: The papers an employee brought with his pre-hire file.

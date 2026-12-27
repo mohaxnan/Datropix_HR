@@ -5797,6 +5797,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The invitation tracker (T-0264 S4): the people of the company by where their invitation to sign in stands. Needs `people.employee.read` at any scope: a reader of some employees gets only those (`limited`). Rows: the live employee drafts first (last saved first; only for a reader with `people.employee.write` for the whole company), then the ACTIVE employees by employee code; inactive employees are never listed. States: ACCEPTED = a user is linked to the file, or the newest invitation to the work e-mail was accepted (`linked` tells which), for a draft its person joined his pre-hire space; WAITING = the newest invitation is open; EXPIRED = it ran out unused (read against the clock at every request); NEVER_INVITED = none, or the newest one was cancelled. An employee is matched to company invitations by his work e-mail. There is no not-delivered state yet: the delivery result of an invitation e-mail is not read by this system. */
+        get: operations["listInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancels the invitation of the chosen WAITING or EXPIRED rows (the link stops working), as the revoke / cancel route of its invitation does; for a draft this closes its pre-hire space. Accepted rows are skipped (ALREADY_ACCEPTED: a person who signed in is not cut off from here); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["cancelInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How many people of the tracker stand in each state among those `org_unit_id` and `work_location_id` find; `state`, `limit` and `cursor` are ignored. Each number is the length of `listInvitations` filtered by that state. Needs `people.employee.read` at any scope; counts only the people the reader may read (`limited`). */
+        get: operations["countInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends the invitation of the chosen rows again: a WAITING or EXPIRED row gets a new link (48 hours) to the same address and the old link stops working, as the resend route of its invitation does (a draft with a live pre-hire space also after its link was cancelled). Accepted rows are skipped and named (ALREADY_ACCEPTED); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["resendInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites the chosen employees: a NEVER_INVITED or EXPIRED employee gets a company invitation to his work e-mail with `role_codes` (48 hours), exactly as `POST /v1/access/invites`. Skipped: ALREADY_ACCEPTED, ALREADY_WAITING (send it again instead), NO_WORK_EMAIL, PREHIRE_FROM_DRAFT (the first invitation of a draft is sent from the draft). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["sendInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/org-units": {
         parameters: {
             query?: never;
@@ -13814,6 +13899,124 @@ export interface components {
         InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        /** @description The rows a bulk action names. */
+        InvitationBulkInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+        };
+        /** @description The answer of a bulk action: one result per chosen row, in the order asked, and the totals. */
+        InvitationBulkResult: {
+            /** Format: int32 */
+            done: number;
+            /** Format: int32 */
+            failed: number;
+            results: components["schemas"]["InvitationResult"][];
+            /** Format: int32 */
+            skipped: number;
+        };
+        /** @description How many people stand in each state, within the reader's reach only. Each number is the length of the list filtered by that state. */
+        InvitationCounts: {
+            /** Format: int64 */
+            accepted: number;
+            /** Format: int64 */
+            expired: number;
+            /** @description True when the reader may read only some employees: the others are not counted. */
+            limited: boolean;
+            /** Format: int64 */
+            never_invited: number;
+            /** Format: int64 */
+            waiting: number;
+        };
+        /** @description The newest invitation of a row. */
+        InvitationInvite: {
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InvitationKind"];
+            sent_at: components["schemas"]["Timestamp"];
+            standing: components["schemas"]["InvitationStanding"];
+        };
+        /**
+         * @description MEMBER = the person becomes a user of the company · PREHIRE = the person fills his own file before he starts.
+         * @enum {string}
+         */
+        InvitationKind: "MEMBER" | "PREHIRE";
+        /**
+         * @description DONE = sent, sent again or cancelled · SKIPPED = left as it was · FAILED = tried and refused, nothing changed for this row.
+         * @enum {string}
+         */
+        InvitationOutcome: "DONE" | "SKIPPED" | "FAILED";
+        /** @description A page of the tracker: drafts first (last saved first), then employees by employee code. */
+        InvitationPage: {
+            items: components["schemas"]["InvitationRow"][];
+            /** @description True when the reader may read only some employees: the others are not listed. */
+            limited: boolean;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One row of a bulk action's answer. */
+        InvitationResult: {
+            /** @description Null when DONE. SKIPPED: NOT_FOUND, ALREADY_ACCEPTED, ALREADY_WAITING, NOT_INVITED, NO_WORK_EMAIL, PREHIRE_FROM_DRAFT. FAILED: FORBIDDEN (the caller may not send, or may not hand out these roles), DELIVERY_FAILED (the e-mail could not be ordered; retry), or the code the invitation routes answer (INVITE_OPEN, UNKNOWN_ROLE, ...). */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            outcome: components["schemas"]["InvitationOutcome"];
+        };
+        /** @description One person of the tracker. */
+        InvitationRow: {
+            /** @description Null for a draft without one yet. */
+            employee_code: string | null;
+            /** @description A personal e-mail is on the file (the address itself is read on the file, with `people.personal.read`). */
+            has_personal_email: boolean;
+            /**
+             * Format: uuid
+             * @description The employee id or the draft id (see `subject`); what the bulk actions take.
+             */
+            id: string;
+            /** @description The newest invitation to the work e-mail (employee) or of the live pre-hire space (draft); null without one. */
+            invite: null | components["schemas"]["InvitationInvite"];
+            /** @description Employee: a user is linked to the file. Draft: the person joined his pre-hire space. */
+            linked: boolean;
+            /** @description The full name; for a draft the first and family name as far as entered. */
+            name_ar: string | null;
+            name_en: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            state: components["schemas"]["InvitationState"];
+            subject: components["schemas"]["InvitationSubject"];
+            /** @description The work e-mail on the file: where a new invitation goes. Always null for a draft. */
+            work_email: string | null;
+            /**
+             * Format: uuid
+             * @description Always null for a draft.
+             */
+            work_location_id: string | null;
+            work_location_name_ar: string | null;
+            work_location_name_en: string | null;
+        };
+        /** @description The rows to invite, and the roles they get when they accept. */
+        InvitationSendInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+            /** @description 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`. */
+            role_codes: string[];
+        };
+        /**
+         * @description Where one invitation stands: PENDING, EXPIRED, ACCEPTED, REVOKED (cancelled, or replaced by a newer one).
+         * @enum {string}
+         */
+        InvitationStanding: "PENDING" | "EXPIRED" | "ACCEPTED" | "REVOKED";
+        /**
+         * @description NEVER_INVITED = no invitation, or the newest one was cancelled · WAITING = invited, link valid and unused · ACCEPTED = signed in (user linked, invitation accepted, or the draft's person joined) · EXPIRED = the newest invitation ran out unused.
+         * @enum {string}
+         */
+        InvitationState: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+        /**
+         * @description EMPLOYEE = an active employee (`id` is the employee id) · DRAFT = a person still being entered (`id` is the employee draft id).
+         * @enum {string}
+         */
+        InvitationSubject: "EMPLOYEE" | "DRAFT";
         InviteAcceptRequest: {
             /** @description The `token` query parameter of the invite link (the web page `/invite/accept`). */
             token: string;
@@ -38632,6 +38835,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupMembers"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the tracker. Without `state`: everybody who has not accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationSendInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
                 };
             };
             /** @description Any error, in the standard error format. */
