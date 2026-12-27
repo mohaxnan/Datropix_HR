@@ -44,6 +44,11 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - Repeat rule (every week, or every N weeks) with an effective date; the pattern shows its number of off days.
   A change with a past effective date recalculates open days only.
 
+### Follow-ups of S1 (not built)
+- **f255-1** (claude-backend, then claude-web): a work-pattern setting for a flexible day that says from which end early leave is
+  measured: the moved end (default, as built) or the plain end of the pattern. Do not start before claude-orch confirms the
+  need. Open patterns stay hours-only; that is where short hours apply.
+
 ## Scope
 - In: the three slices; pattern editor fields; day and month sheet show the flags.
 - Out (do NOT do here): time off in lieu (T-0237 slice 2); the daily issues board (T-0256); roster tools (T-0262);
