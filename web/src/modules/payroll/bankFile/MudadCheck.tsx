@@ -101,7 +101,7 @@ function MudadFindings({ check, runId }: { check: MudadCheckData; runId: string 
   return (
     <div className="flex flex-col gap-4">
       <p className="text-sm" role="status">
-        {t('mudad.inFile', { count: check.people_in_file })}
+        {t('mudad.inFile', { n: check.people_in_file })}
       </p>
       {groups.length === 0 ? (
         <InlineMessage tone="success" role="status">
