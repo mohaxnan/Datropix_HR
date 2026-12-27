@@ -196,6 +196,7 @@ describe('decision form', () => {
     expect(decisionRefusal(failure('VALIDATION_FAILED', [{ field: 'decision', code: 'NO_NEXT_PERIOD' }])).message).toBe('review.error.NO_NEXT_PERIOD');
     expect(decisionRefusal(failure('VALIDATION_FAILED', [{ field: 'decision', code: 'PROBATION_OVER' }])).message).toBe('review.error.PROBATION_OVER');
     expect(decisionRefusal(failure('NOT_FOUND', []))).toMatchObject({ message: 'review.error.NOT_FOUND', reread: true });
+    expect(decisionRefusal(failure('VALIDATION_FAILED', [{ field: 'last_working_day', code: 'LAST_DAY_AFTER_END' }])).errors).toEqual({ last_working_day: 'review.error.lastDayAfterEnd' });
     expect(
       decisionRefusal(
         failure('VALIDATION_FAILED', [

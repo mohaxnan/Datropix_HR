@@ -1,4 +1,4 @@
-import { CircleCheckIcon, FileXIcon, ShieldCheckIcon, UserCheckIcon } from 'lucide-react';
+import { CircleCheckIcon, FileXIcon, MessageSquareWarningIcon, ShieldCheckIcon, UserCheckIcon } from 'lucide-react';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage, StatePanel } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -285,6 +285,7 @@ function SpaceEditor({ own, onSaved, onReload }: { own: PrehireOwn; onSaved: (ow
   const hasPapers = space.sections.includes('PAPERS');
   return (
     <form noValidate onSubmit={(event) => void onSubmit(event)} className="flex flex-col gap-6">
+      {own.returned ? <ReturnedNote returned={own.returned} /> : null}
 
       <div ref={summaryRef} tabIndex={-1} className="outline-none">
         {conflict ? (
@@ -361,6 +362,23 @@ function SpaceEditor({ own, onSaved, onReload }: { own: PrehireOwn; onSaved: (ow
         </Dialog>
       ) : null}
     </form>
+  );
+}
+
+/** HR sent his file back (T-0264 S2): its reason as written, shown while the file is with him again. */
+function ReturnedNote({ returned }: { returned: NonNullable<PrehireOwn['returned']> }) {
+  const { t } = usePeopleTranslation();
+  const dates = useDateFormatters();
+  return (
+    <section aria-labelledby="prehire-returned" className="flex flex-col gap-2 rounded-card border border-warning-border bg-warning-bg p-4 text-warning-fg">
+      <h2 id="prehire-returned" className="flex items-center gap-2 text-base font-semibold">
+        <MessageSquareWarningIcon className="size-5" aria-hidden="true" />
+        {t('prehire.space.returned.title')}
+      </h2>
+      <p className="text-sm">{t('prehire.space.returned.when', { date: dates.instant(returned.returned_at) })}</p>
+      <blockquote className="whitespace-pre-line border-s-4 border-warning-border ps-3 text-sm text-foreground">{returned.reason}</blockquote>
+      <p className="text-sm">{t('prehire.space.returned.next')}</p>
+    </section>
   );
 }
 

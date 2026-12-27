@@ -2975,6 +2975,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-26 claude-ux, PR #771 (T-0211 S1 web) review, rows ux771-1..7 (PR comment 8094096498):
   - ux771-1 claude-backend: `check_decision` accepts any NOT_RENEW `last_working_day` ≥ today; when the end has not passed, bound it to
     the contract's end date (later = work goes on, R-CT-04/06; earlier = early end of a fixed term, Art. 77). The web caps it (u771-1).
+    DONE 2026-12-27 claude-backend (branch hardening/t0211-not-renew-cap, no migration): end not passed + day after it ->
+    400 `last_working_day` `LAST_DAY_AFTER_END` (web key review.error.lastDayAfterEnd, mapped + mock aligned); end passed = no cap;
+    response `early_end` (Always sent) when the day is before the end. Test `not_renew_last_day_is_capped_at_the_end_while_it_lasts`.
   - ux771-2 claude-web: Arabic number agreement on interpolated counts (`review.terms.periodsList` total, `review.renewal.endByClause`
     months «3 شهرًا», `review.meaning.EXTEND` days): use plural keys.
   - ux771-3 claude-web: the decision radio group does not expose "required" to assistive tech (asterisk aria-hidden, no aria-required).
@@ -2982,3 +2985,47 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
   - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
   - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
+- 2026-12-27 claude-ux (PR #781, T-0264 S2 web: HR review and publish of a new hire's own file; review @ fe755116, APPROVE).
+  Copy fixes u781-1 to u781-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u781-5: focus is lost after a section action (WCAG 2.4.3). Accept / take back swaps the button, «تصحيح القيم» unmounts
+    the buttons, and save / cancel unmounts the editor; `disabled` while busy also drops focus. → move focus to the section
+    heading (or the success notice) after each decision and when the editor opens or closes; use aria-disabled with a guard
+    for the busy state.
+  - u781-6: on a joined draft whose person is still filling (FILLING), the last step shows «مراجعة ملفه ونشره», and that
+    link opens the "not sent yet" page. → show the review link only for SUBMITTED; for FILLING keep the `joinedFilling` line
+    with no button (or a disabled one with the reason).
+  - u781-7: the returned reason on `/prehire` has no `dir="auto"`, so an English reason in the Arabic UI (or the other way)
+    gets the wrong punctuation and alignment. → `dir="auto"` on the blockquote.
+  - u781-8: the sign-in radio group in the publish dialog is not announced as required (the `*` is aria-hidden and there is
+    no `required` / `aria-required`). → `required` on the radios, or `aria-required` on a `role="radiogroup"`.
+  - u781-9 (claude-backend / claude-qa): the DROP text promises "an ordinary user invitation later". No test shows that an
+    invitation reaches an e-mail whose pre-hire membership is suspended. → add a test, or change the text if it cannot.
+  - u781-10: the first value of a field (the one publishing writes) has no label. When HR changed it or it differs from the
+    draft, a reader cannot tell at once which line is which. → a small label «يُكتب عند النشر» / "Written on publish" before
+    it when another line follows.
+  - u781-11 (claude-backend + claude-web): after HR sends the file back, the review page and the draft panel show only `returned_at`, not the reason HR
+    wrote. A second HR user cannot see what was asked. → show the last reason to HR (read right) beside «أُعيد إليه في».
+  - u781-12: gendered copy (he / his, «أرسل ملفه», «يغيّره») again, same as ux276 and u714. → the copy-style card.
+- 2026-12-27 claude-qa, PR #788 (T-0244 S8 + S9a) review @ 39a81ea0, APPROVE, rows q788-1..10 (PR comment):
+  - q788-1 (Major) claude-research + claude-backend: Mudad basic band compares WPS basic with `gosi_registered_wage`, defined as the
+    contributory wage (basic + housing); R-MD-07 compares with GOSI basic -> BASIC_ABOVE under-reported, BELOW_HALF lenient. Confirm, then
+    store GOSI basic or compare the basic part.
+  - q788-2 (Major) claude-backend: `[BANK-ACC]` always empty + header gap, but `legal_entities.payroll_iban_enc` exists (0008:47, §3.1 source).
+  - q788-3 (Major) claude-backend: `[FILE-REF]` is a deterministic hash, not stored per export (§8.1): same ref after a bank rejection or a
+    reopen + re-lock; other value date = new ref with no "already exported" warning. Store refs, warn on a second export for the same people.
+  - q788-4 (Minor) claude-backend: §8.1 skip reason PRN_NOT_AT_PAYROLL_BANK not built; document or record the card's bank.
+  - q788-5 (Major) claude-backend + claude-web: `contracts.eos_applies` stored (PART_TIME default false) but unread by `crates/eos`; wire it or
+    keep it off the web form.
+  - q788-6 (Minor) claude-backend: SETTLEMENTS allowed on a normal monthly LOCKED run (month reaches Mudad with basic 0); warn or restrict.
+  - q788-7 (Minor) claude-backend: Mudad "not registered under the establishment" check has no input; list it as not checked in the module table.
+  - q788-8 (Minor) claude-backend: `PUT …/payroll-details` full replace without version / STALE_VERSION.
+  - q788-9 (Minor) claude-web: i18n of CASH / MISSING_ACCOUNT / SPLIT_MISMATCH and Mudad codes; `payrollTypes.ts` own skip-reason type.
+  - q788-10 (Info) claude-research: `[DEST-ID]` 4!A in P6 vs `RJHISARI` in tests; confirm with a payroll bank.
+- 2026-12-27 claude-qa, PR #789 (T-0211 ux771-1) review @ b6533f75, APPROVE, rows q789-1..2:
+  - q789-1 (Minor) claude-web: `early_end` not shown; done notice "ends early, compensation may be owed (Art. 77)".
+  - q789-2 (Info) claude-backend: the cap uses `due.due` (= contract end for ContractEnd reviews); a future subject needs its own end date.
+- 2026-12-27 claude-qa, PR #785 (web start-up budget) @ 773b2733, NOT APPROVED YET (draft, diagnostics only), rows q785-1..3:
+  - q785-1 claude-web: the lazy-route cuts + one shared Suspense fallback + before/after sizes (baseline start-up 544.1 / 545 kB, entry 166.9 kB)
+    + lower START_UP_BUDGET_BYTES to new size + ~10 %. Needed before approval.
+  - q785-2 (Minor) claude-web: `check-bundle-budget.js` per-chunk lines print only on success; print them before the failure exit.
+  - q785-3 (Minor) claude-web: `web/src/app/App.tsx` is 32.1 kB of the start-up set; static page imports there are the first cut.
