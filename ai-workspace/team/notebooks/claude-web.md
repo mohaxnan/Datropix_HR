@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 web: court-order holds + left-out people, PR #811)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 web: pay groups, PR #866)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1869,3 +1869,17 @@
 - 2026-12-28 T-0116 q842-6: per-code `blocked_by` sentence (`releaseBlockedKey`), exclusions `given_back` badge + null
   `held_amount` as `NotSet`. Branch names `task/T-0244-s7-web` and `-2` were taken: check `gh pr list --head` before
   creating a branch the brief names.
+## 2026-12-27 — T-0250 S1 web: pay groups (PR #866, branch `task/T-0250-s1-web`, worktree `.claude/worktrees/web-t0250`)
+- `payroll/payGroups/`: `payGroupsModel.ts` (pure: `groupsOf`, `hasOwnGroups`, `hasGroupChoice`, `showsRunGroup`, `turnOffRefusal`, `placeRefusal`),
+  `payGroupsApi.ts` (typed generated client, no draft cast), `PayGroupUi.tsx` (`usePayGroups`, `PayGroupBadge`, `NobodyToPayNote`),
+  `PayGroupsPage.tsx` (`/payroll/pay-groups`), `PlaceMemberDialog.tsx`. Strings: `payroll:groups.*`; settings link `pay_groups` in admin.json.
+- Rule kept everywhere: an entity with its default group only shows no badge, no filter, no choice, and its runs are created through
+  the old routes (`POST /v1/payroll/runs`, `/trial-runs`). Only a non-default group goes through `POST /pay-groups/{id}/runs`.
+- Server facts read in `backend/crates/payroll/src/pay_groups.rs`: details come as a field `unrun_month:<YYYY-MM>` / `opened_month:<YYYY-MM>`;
+  an English name is kept once written (COALESCE; empty = 400 LENGTH); the first lock of a trial run is judged per pay group.
+- Mock: `mocks/payGroupsMock.ts` (store per PayrollDb in a WeakMap, like `trialOf`). `newRun` stamps `pay_group_id` / `pay_group`; `paidIn` pays
+  the people the run's group holds; `calculate` sets `nobody_to_pay` when there is no payslip. Tests copy runs with `{ ...runs[0], legal_entity_id }`:
+  `groupIdOfRun` therefore trusts `pay_group_id` only when that group belongs to the run's legal entity.
+- No list of the members of a group exists in the contract: the screen only places. S4 (bulk move with preview) will need it.
+- CI on #866 green at 5419eadb: payGroups.test.tsx 19 tests, payGroupsModel.test.ts 10; entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495).
+- Not run locally (under 1 GB RAM free): CI is the only test run. Read job logs with `gh api repos/mohaxnan/Datropix_HR/actions/jobs/<id>/logs`.
