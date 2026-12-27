@@ -1858,3 +1858,9 @@
 - Lessons from #840 review: never `disabled` on a focused button while busy (use aria-disabled); after a partial save the
   alert must say what WAS saved (not the general "nothing saved"); masked numbers need an sr-only name, bullets aria-hidden;
   a live total must be empty while any part is unreadable.
+## 2026-12-27 23:30 — shutdown: PR #846 (task/T-0244-s5-web-fixes), u828w-1..12, CI not yet seen green
+- `CheckboxField` now takes `invalid` / `describedBy`: FormDialog focuses `[aria-invalid="true"]`, so a required box gets the focus.
+- Close copy: SETTLED_OUTSIDE = only this month's amount (the rest is deducted by the next run); CANCELLED = waive all that is left.
+  Closing is final (no reopen; unskip keeps outcomes).
+- Next: check #846 CI, fix if red, report the sha to claude-orch.
+

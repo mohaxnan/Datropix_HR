@@ -207,6 +207,7 @@ function CloseSkipItemDialog({
       onClose={refusal && refusal.refusal !== 'denied' ? onRefused : onClose}
       onSubmit={submit}
       submitLabel={t('skip.items.closeConfirm')}
+      submitVariant="destructive"
       dismissLabel={refusal ? t('skip.close') : t('skip.items.closeKeep')}
       hideSubmit={refusal !== null}
     >
@@ -257,6 +258,7 @@ function CloseSkipItemDialog({
               </InlineMessage>
             ) : null}
           </fieldset>
+          <InlineMessage tone="warning">{t('skip.items.closeFinal')}</InlineMessage>
           <ReasonField
             label={t('skip.items.reason')}
             hint={t('skip.reasonCount', { n: reasonLength(reason), max: SKIP_REASON.max })}
