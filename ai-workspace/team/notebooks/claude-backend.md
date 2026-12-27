@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
@@ -33,6 +34,16 @@
   `carry::carry_released`; held runs sent but not locked block release). runs.rs touched by ONE line (store call).
   LESSONS: legal check before building any "withhold pay" feature (orch stopped a free hold mid-build); the matrix needs 2xx
   for allowed roles: a POST that creates must not collide with a fixture row (other employee, month no run covers).
+- 2026-12-27 IN REVIEW T-0173 E10 follow-up PR #790 (branch task/T-0173-e10-failing-notice from main 634a53d9, agent
+  worktree, NO migration). `alerts::email::failing`: kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (id = company),
+  param `state` AUTH_FAILED / FAILING. Delivery job calls `tell_if_failed` after a non-TEST row ended FAILED, in a
+  SEPARATE tx after the result commit (never undoes it). Paused -> AUTH_FAILED; else >= 5 non-TEST FAILED created in
+  24 h -> FAILING. Recipients `Holders::company_wide()` of `alerts.email.manage` (Target::Tenant needs scope ALL).
+  Dedupe `once_per(<Asia/Riyadh date>)`. Not an e-mail kind -> never mailed. Web not touched (claude-web: §5.7 lines +
+  link to the #772 log). LESSONS: `Caller::require` = Target::Tenant = only scope ALL covers it, so "holders" of a
+  company setting are `company_wide()`, not every grant; a side notice in a job goes in its own tx after the main
+  commit so a notice error cannot roll back an external-write result; kind/entity columns are regex CHECKs (no
+  migration for a new kind).
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
