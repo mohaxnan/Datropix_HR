@@ -3116,3 +3116,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-4 (Minor) claude-backend: `Idempotency-Key` without `Prefer` now gives 400 on calculate / review / lock; confirm that no client sends it.
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+  - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
+    `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
+    reserve the width.
+  - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
+    `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
+    around `deferredControls` (keep the placeholder, retry once).
+  - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
+    `manualChunks` group for the nav icons would cut the requests.
