@@ -2,7 +2,8 @@
 //! mail — notices, digests and the test mail of the settings page — goes out here.
 //!
 //! 1. Claim the row (`QUEUED` -> `SENDING`, one attempt more) in a short transaction. A row that is not
-//!    `QUEUED` any more is left alone, so a second job for the same row sends nothing.
+//!    `QUEUED` any more, or whose next attempt is not due yet (q752-3), is left alone, so a second job for
+//!    the same row sends nothing and skips no wait.
 //! 2. In the same transaction, decide whether there is anything to send: e-mail still on, a server saved
 //!    and not paused, the member still ACTIVE (door `alerts_member_email`, else `SKIPPED` NOT_ACTIVE, E2),
 //!    the address not suppressed (`SUPPRESSED`). Build the mail from codes (E1).
@@ -27,6 +28,7 @@ use lettre::message::Mailbox;
 use secrets::{Keyring, SecretName};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
@@ -35,14 +37,14 @@ use super::failing;
 use super::outbox::{
     EmailPurpose, EmailStatus, enqueue_delivery, finish, kind_counts_from_db, retry_delay,
 };
-use super::preferences::{EmailMode, of_member};
+use super::preferences::{EmailMode, StoredPreferences, of_member};
 use super::render::{self, DigestPeriod, MailPurpose, MailRequest, PersonMode};
 use super::settings::{
     EmailTransportKind, SmtpSecurity, TransportRow, TransportState, company_keys, transport,
 };
 use super::smtp::{MailTransport, OutgoingMail, Security, SendOutcome, SmtpPhase, SmtpTarget};
-use super::{MailLanguage, MailPolicy, SMTP_PASSWORD_SECRET};
-use crate::query_failed;
+use super::{MailLanguage, MailPolicy, SMTP_PASSWORD_SECRET, email_kind};
+use crate::{NotificationKind, query_failed};
 
 /// The payload of [`DELIVER_JOB`](super::outbox::DELIVER_JOB): one id, never an address or a password (E8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -200,6 +202,7 @@ impl DeliverHandler {
             "UPDATE email_outbox SET status = 'SENDING', attempts = attempts + 1, sending_since = now(), \
                next_attempt_at = NULL \
              WHERE tenant_id = $1 AND id = $2 AND status = 'QUEUED' \
+               AND (next_attempt_at IS NULL OR next_attempt_at <= now()) \
              RETURNING membership_id, purpose, kind_counts, notification_id, attempts",
         )
         .bind(tx.tenant().tenant_id.as_uuid())
@@ -260,6 +263,17 @@ impl DeliverHandler {
         }
 
         let preferences = of_member(tx, claimed.membership_id).await?;
+        // s752-4: the member's choice as it is now. An optional kind he has muted, or any optional kind once
+        // he switched e-mail off, is left out (also of an HR resend). A move to a digest does not take back a
+        // notice already queued for him: the digest would not carry it any more.
+        let kinds: Vec<_> = kinds
+            .into_iter()
+            .filter(|(kind, _)| purpose != EmailPurpose::Notice || !declined(&preferences, *kind))
+            .collect();
+        if kinds.is_empty() {
+            finish(tx, outbox_id, EmailStatus::Skipped, "KIND_OFF").await?;
+            return Ok(Step::Ended);
+        }
         let company = tenancy::settings::current_settings(tx).await?;
         let language = preferences
             .language
@@ -394,6 +408,13 @@ impl DeliverHandler {
     }
 }
 
+/// Whether the member no longer takes `kind` by e-mail: an optional kind he muted, or any optional kind
+/// while his e-mail is off. A mandatory kind is never declined (E3).
+fn declined(preferences: &StoredPreferences, kind: NotificationKind) -> bool {
+    email_kind(kind) != Some(true)
+        && (preferences.mode == EmailMode::Off || preferences.muted_kinds.contains(&kind))
+}
+
 /// The mail's shape and the mode its footer names. A digest row does not store its period: it is the
 /// member's mode, read when the mail goes out (seconds after the digest was built); a member who left
 /// DAILY / WEEKLY in between reads "daily". The footer of a digest always names its own period.
@@ -483,17 +504,24 @@ async fn record(tx: &mut TenantTx, prepared: &Prepared, attempt: Attempt) -> Res
     Ok(())
 }
 
-/// A permanent refusal of the member's current address (its SHA-256, computed in the database).
+/// The SHA-256 of an address as `email_suppressions.address_sha256` holds it (lower case, UTF-8); the
+/// check in [`DeliverHandler::prepare`] computes the same in the database.
+fn address_sha256(address: &Address) -> Vec<u8> {
+    Sha256::digest(AsRef::<str>::as_ref(address).to_lowercase().as_bytes()).to_vec()
+}
+
+/// A permanent refusal of the address this mail went to. Only its SHA-256 is sent to the database
+/// (s752-2): the address itself is never a statement parameter, so no statement log can print it.
 async fn suppress(tx: &mut TenantTx, prepared: &Prepared) -> Result<(), AppError> {
     sqlx::query(
         "INSERT INTO email_suppressions (tenant_id, membership_id, reason, address_sha256) \
-         SELECT o.tenant_id, o.membership_id, 'PERMANENT_REFUSAL', sha256(convert_to($3, 'UTF8')) \
+         SELECT o.tenant_id, o.membership_id, 'PERMANENT_REFUSAL', $3 \
          FROM email_outbox AS o WHERE o.tenant_id = $1 AND o.id = $2 \
          ON CONFLICT (tenant_id, membership_id, reason, address_sha256) WHERE cleared_at IS NULL DO NOTHING",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(prepared.outbox_id)
-    .bind(AsRef::<str>::as_ref(&prepared.mail.to).to_lowercase())
+    .bind(address_sha256(&prepared.mail.to))
     .execute(&mut **tx)
     .await
     .map_err(query_failed("suppress an e-mail address"))?;
@@ -540,6 +568,39 @@ mod tests {
         let keys: Vec<&String> = payload.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["outbox_id"]);
         assert_eq!(DELIVER_JOB.as_str(), "alerts.email.deliver");
+    }
+
+    /// s752-2: the hash is the one PostgreSQL computes for `sha256(convert_to(lower(email), 'UTF8'))`
+    /// (the suppression check); upper and lower case are one address.
+    #[test]
+    fn a_suppression_holds_the_sha256_of_the_lower_case_address() {
+        let hex = |bytes: Vec<u8>| bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let lower: Address = "staff@example.com".parse().unwrap();
+        let mixed: Address = "Staff@Example.COM".parse().unwrap();
+        assert_eq!(address_sha256(&lower), address_sha256(&mixed));
+        assert_eq!(
+            hex(address_sha256(&lower)),
+            "793c70b36612c39d122ada0306b6be2713279e904571977372e4c769e784b72a"
+        );
+    }
+
+    /// s752-4: only an optional kind is declined, by a mute or by e-mail off; never by a digest mode.
+    #[test]
+    fn a_member_declines_only_optional_kinds() {
+        let letter = NotificationKind::LetterReady;
+        let approval = NotificationKind::ApprovalWaiting;
+        let with = |mode, muted: &[NotificationKind]| StoredPreferences {
+            language: None,
+            mode,
+            muted_kinds: muted.to_vec(),
+        };
+        assert!(!declined(&with(EmailMode::Instant, &[]), letter));
+        assert!(declined(&with(EmailMode::Instant, &[letter]), letter));
+        assert!(declined(&with(EmailMode::Off, &[]), letter));
+        assert!(!declined(&with(EmailMode::Daily, &[]), letter));
+        assert!(!declined(&with(EmailMode::Weekly, &[]), letter));
+        assert!(!declined(&with(EmailMode::Off, &[approval]), approval));
+        assert!(!declined(&with(EmailMode::Instant, &[approval]), approval));
     }
 
     #[test]

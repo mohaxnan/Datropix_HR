@@ -669,6 +669,113 @@ async fn a_refusal_before_the_content_is_tried_again_until_the_last_wait() {
     assert_eq!(last.retry_in, None);
 }
 
+/// q752-3: a second job for a row that waits for its next attempt (a re-queued duplicate, or the job left
+/// over after an early claim) does not claim it: no attempt is used and no D1 wait is skipped.
+#[tokio::test]
+async fn a_duplicate_job_leaves_a_waiting_row_until_its_time() {
+    let w = world().await;
+    let connect = SendOutcome::Refused {
+        phase: SmtpPhase::Connect,
+        code: None,
+        permanent: false,
+        enhanced: None,
+    };
+    notice(&w, NotificationKind::LetterReady, &w.staff).await;
+    collect(&w).await;
+    deliver(&w, &Script::answering(&[connect])).await;
+    let first = last_row(&w).await;
+    assert_eq!((first.status.as_str(), first.attempts), ("QUEUED", 1));
+    assert!(first.retry_in.is_some_and(|wait| wait > 30.0), "{first:?}");
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    jobs::enqueue(
+        &mut tx,
+        jobs::NewJob::new(DELIVER_JOB, serde_json::json!({ "outbox_id": first.id })),
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 0, "inside the wait nothing is sent");
+    let waiting = row(&w, first.id).await;
+    assert_eq!((waiting.status.as_str(), waiting.attempts), ("QUEUED", 1));
+    assert!(
+        waiting.retry_in.is_some_and(|wait| wait > 0.0),
+        "{waiting:?}"
+    );
+
+    // Its time comes: the next job sends it as the second attempt.
+    as_worker(
+        &w,
+        "UPDATE email_outbox SET next_attempt_at = now() - interval '20 minutes' WHERE tenant_id = $1 AND id = $2",
+        first.id,
+    )
+    .await;
+    collect(&w).await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let sent = row(&w, first.id).await;
+    assert_eq!((sent.status.as_str(), sent.attempts), ("SENT", 2));
+    assert_eq!(script.sent().len(), 1);
+}
+
+/// s752-4: the member's choice is read again when the mail goes out. Who switched e-mail off or muted the
+/// kind between the collector and the send gets no optional notice (SKIPPED KIND_OFF); a mandatory kind
+/// still goes, and a member who moved to a digest still gets the notice already queued for him.
+#[tokio::test]
+async fn a_choice_made_after_the_collector_is_followed_at_the_send() {
+    let w = world().await;
+    let off = staff(&w.db, w.tenant).await;
+    let muting = staff(&w.db, w.tenant).await;
+    let daily = staff(&w.db, w.tenant).await;
+    let both = staff(&w.db, w.tenant).await;
+    for who in [&off, &muting, &daily] {
+        notice(&w, NotificationKind::LetterReady, who).await;
+    }
+    notice(&w, NotificationKind::ApprovalWaiting, &off).await;
+    notice(&w, NotificationKind::ApprovalWaiting, &both).await;
+    notice(&w, NotificationKind::LetterReady, &both).await;
+    assert_eq!(collect(&w).await.mails, 4);
+    choose(&w, &off, EmailMode::Off, &[], "ar").await;
+    choose(&w, &muting, EmailMode::Instant, &["LETTER_READY"], "ar").await;
+    choose(&w, &daily, EmailMode::Daily, &[], "ar").await;
+    choose(&w, &both, EmailMode::Instant, &["LETTER_READY"], "ar").await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    let after = rows(&w, &w.tenant).await;
+    let of = |who: &Principal| {
+        after
+            .iter()
+            .find(|row| row.membership_id == who.membership_id)
+            .map(|row| (row.status.clone(), row.last_result.clone()))
+            .unwrap()
+    };
+    // OFF keeps the mandatory kind of his mail: it is sent, without the letter.
+    assert_eq!(of(&off).0, "SENT");
+    assert_eq!(
+        of(&muting),
+        ("SKIPPED".to_owned(), Some("KIND_OFF".to_owned()))
+    );
+    assert_eq!(of(&daily).0, "SENT");
+    assert_eq!(of(&both).0, "SENT");
+    assert_eq!(script.sent().len(), 3);
+
+    // All of an OFF member's mail was optional: nothing goes.
+    choose(&w, &off, EmailMode::Instant, &[], "ar").await;
+    notice(&w, NotificationKind::LetterReady, &off).await;
+    collect(&w).await;
+    choose(&w, &off, EmailMode::Off, &[], "ar").await;
+    let script = Script::answering(&[]);
+    deliver(&w, &script).await;
+    assert_eq!(script.sent().len(), 0);
+    let skipped = last_row(&w).await;
+    assert_eq!(skipped.membership_id, off.membership_id);
+    assert_eq!(
+        (skipped.status.as_str(), skipped.last_result.as_deref()),
+        ("SKIPPED", Some("KIND_OFF"))
+    );
+}
+
 /// E10 + s752-1: a server-wide refusal at RCPT (5.7.1 relaying denied, or a 550 without an enhanced
 /// status) fails the mail and suppresses nothing; a 5xx about the mailbox itself (5.1.1) fails it and
 /// suppresses the address: the next mail to the member is SUPPRESSED without a connection; HR clears
