@@ -13,6 +13,7 @@ Layer 4 (composes people, access, approvals, alerts, tenancy, jobs). What lives 
 | `engine.rs` | job `tasks.rule.apply` on `request.*`, `record.state_changed` and `task.closed`: idempotent rule tasks, Rule P proof, source cancel, the next lines of a plan |
 | `results.rs` | what a task gives back: the request-form fields and their checks (`approvals::form`) under the names `result_fields` / `result` |
 | `runs.rs` | one run per rule + event with its plan frozen, one step per decided line; the log `GET /v1/task-rule-runs`, and the two numbers `GET /v1/task-progress` for the requester and the deciders |
+| `exit_plans.rs` | exit plans (T-0258 S1, migration 0113, `/v1/exit-plans`): a plan = a rule on event EOS_CASE_OPENED + one `exit_plans` row (audience, DRAFT / PUBLISHED / ARCHIVED, default); `choose` = the one plan a leaver gets (named > audience rules > everyone > default; among equals the default, then the oldest); `GET /v1/exit-plan-match` shows it |
 | `daily.rs` | job `tasks.daily.run` (schedule `tasks.daily`, hourly): occurrences, due soon / today / overdue / escalation in the company's timezone |
 | `report.rs` | the tasks report |
 | `records.rs` | port `RecordReader`: the api reads a linked record through its module with the CALLER's rights (D3) |
@@ -34,5 +35,10 @@ For card part A3: a module announces a record state by publishing, in its own tr
 `rules::CATALOG` proof states). Then enable the matching seeded rule. `PAYROLL_RUN` publishes `LOCKED` (opens the task "pay the
 salaries", with `legal_entity_id`, and after a month opened again `source_ref` and `employee_id`) and `PAID` (proves it), T-0150. `REQUEST` with `cancelled: true` = what was approved is taken
 back: it ends every open automatic task made from that request and proves nothing, the approval stays APPROVED (T-0223).
+
+`EOS_SETTLEMENT` publishes `EXIT_CONFIRMED` with `source_ref` = the exit case and `employee_id` = the leaver when the case is
+confirmed (the ONE exit plan that fits him opens its tasks, once per case) and `EXIT_CANCELLED` with `cancelled: true` and the
+same `source_ref` when a confirmed case is cancelled (its open tasks end), T-0258. The rules API refuses the exit event
+(400 `event_code` USE_EXIT_PLANS) and does not list the rules behind plans: a plan is the only way to give an exit its tasks.
 
 Must NOT live here: another module's SQL (use its public services), UI text, settings definitions (tenancy).

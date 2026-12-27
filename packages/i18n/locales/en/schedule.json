@@ -810,7 +810,8 @@
     "covers": {
       "all": "All employees",
       "units": "Chosen departments: {{n}}",
-      "people": "Chosen employees: {{n}}"
+      "people": "Chosen employees: {{n}}",
+      "groups": "Chosen groups: {{n}}"
     },
     "fact": {
       "rate": "Hour rate {{rate}}",
@@ -844,8 +845,8 @@
       "MID_DAY": "Out during the shift and back"
     },
     "refused": {
-      "NO_TARGETS": "Choose whom the policy covers: at least one department or employee, or all employees.",
-      "TARGETS_WITH_ALL": "The policy covers all employees, so choose no departments or employees with it.",
+      "NO_TARGETS": "Choose whom the policy covers: at least one department, group or employee, or all employees.",
+      "TARGETS_WITH_ALL": "The policy covers all employees, so choose no departments, groups or employees with it.",
       "UNKNOWN_ID": "One of the chosen departments or employees no longer exists. Update the choice.",
       "TOO_MANY": "The highest number allowed is reached. Choose fewer and save.",
       "NO_COMPENSATION": "Choose at least one way to make up for overtime: money, or time off instead.",
@@ -865,7 +866,8 @@
       "IS_DEFAULT": "The default policy cannot be deleted. Mark another policy as the default first.",
       "IN_USE": "This policy is set for some employees by name. Remove it from their files first, then delete it.",
       "GROUP_UNKNOWN": "The chosen group no longer exists. Choose another one.",
-      "RULES_REQUIRED": "The rules of this policy are missing. Close the form and open it again."
+      "RULES_REQUIRED": "The rules of this policy are missing. Close the form and open it again.",
+      "TARGET_GROUP_UNKNOWN": "One of the chosen groups no longer exists. Remove it and save."
     },
     "err": {
       "required": "This field is required.",
@@ -902,7 +904,7 @@
       "who": "Whom it covers",
       "whoHint": "A department includes its sub-departments.",
       "everybody": "All employees",
-      "chosen": "Departments or employees I choose",
+      "chosen": "Departments, groups or employees I choose",
       "units": "Departments",
       "unitsHint": "Choose one or more departments.",
       "reading": "Loading…",
@@ -958,7 +960,15 @@
       "cap": "Requests a month",
       "capHint": "1 to 100 requests for days of one month, waiting and approved.",
       "window": "Days to send",
-      "windowHint": "0 to 365 days after the work day. Zero means on the day itself."
+      "windowHint": "0 to 365 days after the work day. Zero means on the day itself.",
+      "groups": "Employee groups",
+      "groupsHint": "The policy covers whoever is in the group on the day in question: the work day of a request, the last day of a pay month, today on this page.",
+      "groupsFailed": "The groups could not be loaded. You can still choose departments or employees.",
+      "groupsNone": "The company has no employee groups yet.",
+      "groupsOpen": "Open employee groups",
+      "unknownGroup": "A group that no longer exists, or that you may not see",
+      "fullDayNotYet": "A whole-day excuse is saved here but not accepted yet: a whole day is still asked for as a leave.",
+      "wholeLatenessNotYet": "This choice is saved but not applied yet: the day is still counted with the minutes beyond the grace only."
     },
     "location": {
       "orderDefault": "The policy marked “default” applies to every employee no other policy covers, new hires included.",
@@ -1014,6 +1024,32 @@
       "keepOutsideHint": "To review exceptional punches and prevent misuse. Inside the fence only the location name is ever kept. If you untick it we keep only that it was outside and the distance, no coordinates.",
       "keepOutsideAnywhere": "With \"from anywhere\" and few fenced locations most punches will be outside, so employees' coordinates pile up twice a day. Untick it if nobody will review them.",
       "keepOutsideNotice": "Changing it shows the privacy notice again to this policy's employees."
+    },
+    "countHidden": "Number of employees hidden: a policy of this kind names a group whose personal data you may not see",
+    "deleteConfirmHidden": "After deleting, the next policy in the list that covers its employees applies to them. How many they are is hidden from you.",
+    "excuse": {
+      "applied": "A short-absence request is checked against the employee's excuse policy: the kinds and reasons allowed, how far back a request may reach, and the limits of each kind of reason. Personal and work requests are counted apart.",
+      "notYet": "Two choices are saved but not applied yet: a whole-day excuse (a whole day is still asked for as a leave), and counting the whole lateness once the grace is passed."
+    },
+    "conflicts": {
+      "title": "Employees named by a policy that does not apply to them: {{n}}",
+      "titleDraft": "If you save, employees named by a policy that does not apply to them: {{n}}",
+      "rule": "Only the highest policy in the list that covers an employee applies to him, also when that policy covers everybody. Nothing is refused for this: change whom a policy covers, or the order, if that is not what you want.",
+      "list": "Who is named by a policy that does not apply, and which policy applies",
+      "line": "Employees: {{n}}. Applies: {{winner}}. Names them and does not apply: {{others}}.",
+      "quoted": "policy “{{name}}”",
+      "unsaved": "policy “{{name}}” (this one, not saved yet)",
+      "unknownPolicy": "a policy that is no longer in the list",
+      "more": "Others not named here: {{n}}",
+      "unnamed": "Employees whose names cannot be shown: {{n}}",
+      "limited": "The first {{shown}} of {{n}} employees are listed.",
+      "hiddenTitle": "Who is named by a policy that does not apply cannot be shown",
+      "hidden": "A policy of this kind names a group that reads personal data you may not see, so nobody is counted or listed. The order still decides: the higher policy applies.",
+      "hiddenDraft": "A policy of this kind names a group that reads personal data you may not see, so nobody is counted or listed. The order still decides: the higher policy applies. You can still save.",
+      "confirm": "Nothing is saved yet. Press “Save anyway” to save the policy as it is, or change it first.",
+      "saveAnyway": "Save anyway",
+      "notAsked": "We could not check whether this policy names employees a higher policy applies to. You can still save: the highest policy in the list that covers an employee applies.",
+      "denied": "The check was refused: a chosen group reads personal data you may not see, or your access does not include changing policies. Saving will most likely be refused too."
     }
   }
 }

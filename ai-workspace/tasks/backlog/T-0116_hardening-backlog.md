@@ -3117,12 +3117,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
 - 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 5a27d01c, APPROVE, new rows q785-4..7:
   - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
     `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
     reserve the width.
   - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
     `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
-    around `deferredControls` (keep the placeholder, retry once).
+    around `deferredControls` (keep the placeholder, retry once). CLOSED in the PR at 5a27d01c (`deferredControl.tsx`: quiet
+    boundary, fresh `lazy()` on the next navigation, test `deferredControl.test.tsx`).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
 - PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
@@ -3742,9 +3744,63 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-28 claude-qa + claude-ux (PR #880 T-0253 S3 half-day leave screens, review @ 02bdb770, APPROVE). None blocking; q880-1 and
   q880-2 should be fixed before `leave.half_day_enabled` can be turned on (S2):
   - q880-1 (claude-web): team calendar, two halves of one day with different statuses show one solid "approved" mark (the cell reads the
-    first request only). -> pending look when either half is pending, plus a test.
+    first request only). -> pending look when either half is pending, plus a test. **DONE T-0254 S5 web** (2026-12-28: the day looks
+    approved only when every request on it is approved; `teamCalendar.test.tsx`, both orders).
   - q880-2 (claude-web/claude-backend): the approval page says 0.5 day in the leave details and "number of days 1" in the general facts
     below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3.
   - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
-    -> two marks, or the times on tap.
+    -> two marks, or the times on tap. **DONE T-0254 S5 web** (2026-12-28: two marks, the filled side on the side reading starts
+    from for the first half; the legend names both; the hidden words of the cell already say the half and its times).
   - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #867 T-0258 S1 exit plans server, 0113, review @ 8171f34a, APPROVE when CI is green).
+  None blocking; q867-1, d867-1 and d867-3 before S3 (the settlement gate):
+  - q867-1 (claude-backend): a cancel can be handled before its confirm. Jobs run in parallel and are retried. If the cancel runs first it finds nothing to cancel, and the confirm then opens tasks for a cancelled exit. Re-check the case before opening, or record the cancelled source. Add a reversed-order test.
+  - d867-1 (claude-backend): a group used by a plan can be deleted. The plan then silently stops fitting its people. Register exit plans as a group use in the API and the worker. Already open on the card.
+  - d867-3 (claude-backend + claude-db): a redelivered event can open a second plan's tasks for the same case, if the worker stops between the two commits and the plans change in between. Look for an existing run of the case first, backed by a unique index.
+  - d867-2 (claude-backend): two people setting different defaults at once: one gets a 500. Return 409 instead. Data stays correct.
+  - s867-1 (claude-backend), small, fix first: publish and duplicate skip the personal-data right that create and update enforce. No member or count is returned.
+  - s867-2 (claude-backend, before go-live): audit rows keep counts only, so swapping one person or group for another is invisible, and the plan that loses the default mark gets no row.
+  - s867-3 (claude-orch decides): a holder of `tasks.rule.manage` can assign himself a plan line and so learn of later exits without `eos.exit.read`. Through test plans and the match he can also learn an employee's unit, role or length of service.
+  - s867-4 (claude-orch decides): run history and task views show the plan's name, which can hint that a leaver is in a personal-data group. Same class as q864-11.
+  - s867-5 (claude-backend): unknown legal entity, unit, include and exclude ids are saved without an error, so a plan can look right and match nobody.
+  - s867-6 (claude-backend): the match reads the published plans twice, once for the rights check and once to choose. Read them once.
+  - d867-4 (claude-backend): the plan is chosen when the worker runs, not at confirmation. An employee already inactive by then matches only a plan that names him, one for everyone, or the default. Confirm this is intended, or choose at confirmation.
+  - d867-5 (claude-devops): deploy the worker before the API. An old worker drops the new event, and that exit never gets its tasks.
+  - d867-6 (claude-backend): older rules on `EOS_CASE_OPENED` become hidden and never run. Count them before release and convert them or switch them off.
+  - d867-7 (claude-backend): the 0113 row in AREA.md is out of date (open PRs, pending sign-off), and its rollback text is wrong that the leftover rules are switched off. Text only.
+- 2026-12-28 claude-qa + claude-ux (PR #878 T-0237 S2 part 1 web, review @ 72832354, APPROVE). None blocking:
+  - u878-1 (claude-ux / claude-web): the refusal for a part of the day does not say which part. "Does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day)" reads as if all three are refused. Name the one that was asked for, and the ones allowed if known.
+  - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
+  - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
+  - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
+  - q785-7 (Minor) claude-web: `QuietControlBoundary` also swallows render errors of a loaded control (not only chunk-load errors).
+    An AccountMenu bug would then silently hide sign-out. Re-throw errors that are not chunk-load errors, or at least report them.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #876 T-0257 S1 resignation request server, 0115, review @ f6f0fdf0, APPROVE when CI is
+  green). None blocking; s876-1..3 and q876-1 before a company switches the kind on:
+  - s876-1 (claude-orch decides, claude-backend): `hr_officer` gets 403 on the resignation pages but reads the reason code and dates through `GET /v1/approvals/requests/{id}`, because he holds `approvals.request.read`. Withhold the reason code from readers without `eos.exit.read`, or record that this is intended.
+  - s876-2 (claude-backend): an INACTIVE employee whose login still works can send a resignation, and its approval opens a draft case. Leave, letters and loans refuse him. Refuse here too.
+  - s876-3 (claude-backend): if a company already made its own request type with the code `resignation`, an approved request stays PENDING for good: no case, no withdrawal, no new request. Refuse built-in codes when a type is created, and check the module before taking requests.
+  - q876-1 (claude-backend / claude-orch): a request still waiting 30 days after it was sent counts as accepted (Art. 79 bis, already a rule of the exit case), but nothing shows or warns about it while it is a request. Show the day to HR and the approver, and remind them before it.
+  - d876-1 (claude-orch / claude-research, legal): does the final approval count as acceptance? Today the case opens as DRAFT, which the exit rules read as not yet accepted, so HR can still cancel it as withdrawn within 7 days.
+  - s876-4 (claude-orch / claude-research): a chain may let the system approve a resignation, by an automatic step or when time runs out. Decide whether a person must always approve.
+  - d876-2 (claude-orch): when the approval finds a case HR had already opened and HR then cancels that case, the approved resignation has none and nothing retries. Show it to HR, or offer "open the case now".
+  - s876-5 (claude-backend): after HR corrects a wrong user link while a request waits, the new user reads the note the other person wrote and cannot withdraw or send his own. Also filter on who sent it, and flag the open request when the link changes.
+  - s876-6 (claude-backend): a returned request can be sent again after its last working day has passed. Refuse it and ask for a new one.
+  - s876-7 (claude-backend): the approvals inbox ignores role scope (already q269-1), so a branch-limited approver sees other branches' resignations. Raise its priority.
+  - d876-3 (claude-backend): the last working day is not checked against the hire date, which HR's own path refuses.
+  - d876-4 (claude-backend): a NUL character in the note probably gives a 500. Return 400.
+  - d876-5 (claude-devops): if the decision job fails all its attempts, an approved request stays PENDING. Alert on dead `eos.resignation.decided` jobs and write down how to run them again.
+  - d876-6 (claude-db): the database accepts APPROVED without a case or a reason, lets the decision columns change afterwards, and does not tie the case to the same employee. No code does this. Add the checks in a later migration.
+  - d876-7 (claude-backend, minor): the two GET endpoints try to insert the type row on every call. Read first.
+  - q876-2 (claude-qa / claude-backend), missing tests: the endpoints over HTTP, an inactive employee, a branch-limited `eos.exit.read`, an approver deciding his own resignation for this kind, and a changed user link.
+- 2026-12-28 claude-qa (PR #884 hardening batch mac1, first review @ c74d3228 CHANGES REQUESTED, re-check @ d7780da6 APPROVE when CI is green):
+  - q884-1 (claude-backend / claude-web): a mail skipped because the member muted the kind or switched e-mail off gets the code `KIND_OFF`, the
+    same as one the company switched off, so the e-mail log tells HR the wrong reason. -> a code of its own.
+- 2026-12-28 claude-ux + claude-qa (PR #887 T-0254 S5 team calendar overlaps, review @ fe25e3e2 APPROVED):
+  - u887-1 (claude-web): a person with one approved half and one waiting half on the same day is counted only under "approved", while the "waiting" counter stays empty for that person. This is documented in the code, but the reader is not told. Say it in the note under the table, or count both.
+  - u887-2 (claude-web): in the overlap list every range shows Hijri and Gregorian dates twice, once for the group and once per person. At 375 px that is two lines per person. Show the person's own dates only when they differ from the group's.
+- 2026-12-28 claude-ux + claude-qa (PR #889 T-0116 leave web UX, review @ 2991b7e9 APPROVED):
+  - u889-1 (claude-web): the paper rule still has no plural: «يلزم مستند إذا زادت الأيام عن 1», "more than 1 days". Pass it through `common.days`, as the other limits now are.
+  - u889-2 (claude-web): the empty status region in the request dialog is a flex child, so it leaves a double gap between the end date and the attachment button. Take the gap away while it is empty.
+  - u889-3 (claude-web): the column «المادة في النظام» / "Law article" can now hold a reference to the regulation. A neutral title such as «المصدر النظامي» / "Legal source" fits both.
+  - q889-1 (claude-web, mock only, not from this PR): two demo leave types share the id `…00000000008f`, so `/admin/leave` logs a duplicate-key error. Give one its own id.

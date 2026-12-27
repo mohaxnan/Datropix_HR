@@ -380,7 +380,9 @@
       "covers": "Covers of the work time",
       "checking": "Calculating…",
       "reason": "Reason",
-      "reasonHint": "Up to {{max}} characters. Whoever decides can read it."
+      "reasonHint": "Up to {{max}} characters. Whoever decides can read it.",
+      "reasonKind": "Kind of reason",
+      "reasonKindHint": "The attendance policy counts personal and work requests apart."
     },
     "limit": {
       "title": "Monthly limit",
@@ -450,7 +452,67 @@
       "noOthers": "He has no other short absence in this month.",
       "others_one": "{{count}} other request of his in this month",
       "others_other": "{{count}} other requests of his in this month",
-      "all": "All short absences of the employee"
+      "all": "All short absences of the employee",
+      "kind": "Part of the day",
+      "reasonKind": "Kind of reason"
+    },
+    "reasonKind": {
+      "PERSONAL": "Personal",
+      "WORK": "For work"
+    },
+    "kind": {
+      "FULL_DAY": "A whole day",
+      "LATE_ARRIVAL": "Arriving late",
+      "EARLY_LEAVE": "Leaving early",
+      "MID_DAY": "Out during the work day"
+    },
+    "policy": {
+      "title": "Excuse policy",
+      "name": "Policy that applies: {{name}}",
+      "noLimits": "It sets no limits for this kind of reason.",
+      "before": "Left before this request, for this kind of reason:",
+      "left": {
+        "monthly_requests": "Requests this month: {{n}}",
+        "monthly_minutes": "Time this month: {{value}}",
+        "daily_minutes": "Time on this day: {{value}}"
+      },
+      "problem": {
+        "NO_POLICY": "No excuse policy covers this employee, so a short absence cannot be asked for. Contact HR.",
+        "KIND_NOT_ALLOWED": "The attendance policy does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day).",
+        "REASON_NOT_ALLOWED": "The attendance policy does not accept this kind of reason. Choose the other kind if it is the true one, or contact HR.",
+        "TOO_FAR_BACK": "This day is further back than the attendance policy lets a request of this kind of reason reach.",
+        "OVER_DAILY_MINUTES": "The request is above the time the attendance policy allows in one day for this kind of reason.",
+        "OVER_MONTHLY_REQUESTS": "The request is above the number of requests a month the attendance policy allows for this kind of reason.",
+        "OVER_MONTHLY_MINUTES": "The request is above the time a month the attendance policy allows for this kind of reason."
+      },
+      "leftNow": {
+        "OVER_DAILY_MINUTES": "Left for this day: {{value}}.",
+        "OVER_MONTHLY_REQUESTS": "Requests left this month: {{n}}.",
+        "OVER_MONTHLY_MINUTES": "Left for this month: {{value}}."
+      },
+      "nothingLeft": {
+        "OVER_DAILY_MINUTES": "Nothing is left for this day.",
+        "OVER_MONTHLY_REQUESTS": "No request is left this month.",
+        "OVER_MONTHLY_MINUTES": "Nothing is left for this month."
+      },
+      "apart": "Waiting and approved requests count. Personal and work requests are counted apart."
+    },
+    "figures": {
+      "title": "What an approval changes on this day",
+      "item": "Minutes of the day",
+      "before": "Without this request",
+      "after": "With it approved",
+      "late": "Late",
+      "early": "Early leave",
+      "short": "Short hours",
+      "allowed": "Covered by approved short absences",
+      "deducted": "Counted for deduction by the attendance rules",
+      "absent": "No punch on this day: it counts as an absence, whatever is approved inside it.",
+      "notOver": "The day is not over yet, so nothing is counted for it. The figures of the day appear once it has ended.",
+      "monthExcuse": "Other short absences in {{month}}, waiting or approved",
+      "monthLate": "Late minutes in {{month}} so far",
+      "asOf": "Counted on {{date}}.",
+      "minutesNote": "These are minutes, not money: payroll prices what the attendance rules deduct."
     }
   },
   "overtime": {

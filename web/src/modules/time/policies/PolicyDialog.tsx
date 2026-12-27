@@ -1,14 +1,18 @@
 import { XIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { Link } from '@/app/router';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { CheckboxField, FormDialog, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
+import { groupsApi } from '@/modules/people/groups/groupsApi';
+import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { peopleApi } from '@/modules/people/peopleApi';
 import { punchPlacesApi } from '../punchPlaces/punchPlacesApi';
 import { useScheduleTranslation } from '../useScheduleTranslation';
+import { PolicyConflicts } from './PolicyConflicts';
 import { policiesApi } from './policiesApi';
 import {
   EXCUSE_KINDS,
@@ -23,16 +27,22 @@ import {
   type PolicyForm,
   REASON_LIMITS,
   type TimePolicy,
+  type TimePolicyConflicts,
   type TimePolicyKind,
   allowsPersonal,
   allowsWork,
   basisPointsOf,
   formOf,
+  hasConflictNews,
   readPolicyRefusal,
   shownPaths,
   toPolicyInput,
   validatePolicy,
 } from './policyModel';
+
+const NO_NAMES: ReadonlyMap<string, string> = new Map();
+/** The answer of the conflict preview for what the form holds now; `null` report = it could not be asked. */
+type Review = { conflicts: TimePolicyConflicts | null; denied: boolean };
 
 const WORD: Record<TimePolicyKind, string> = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'correction', PUNCH_LOCATION: 'location' };
 
@@ -62,16 +72,21 @@ function Radio({ name, checked, label, onChange }: { name: string; checked: bool
 
 /**
  * Create or change one attendance policy (T-0237). The fields are those of its kind; every check is said where it
- * belongs, and the server's refusals land on the same fields (contract paths).
+ * belongs, and the server's refusals land on the same fields (contract paths). Before it is saved the server is asked
+ * whom the policy as typed names together with another one (slice 2): when it names somebody twice the report is
+ * shown first, and a second press saves. Nothing is refused for it.
  */
 export function PolicyDialog({
   kind,
   policy,
+  names = NO_NAMES,
   onClose,
   onSaved,
 }: {
   kind: TimePolicyKind;
   policy: TimePolicy | null;
+  /** Policy id → name of the saved policies of the kind, to name them in the conflict report. */
+  names?: ReadonlyMap<string, string>;
   onClose: () => void;
   onSaved: (policy: TimePolicy) => void;
 }) {
@@ -82,9 +97,18 @@ export function PolicyDialog({
   const [general, setGeneral] = useState<string[]>([]);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  const [review, setReview] = useState<Review | null>(null);
+  const reviewBox = useRef<HTMLDivElement>(null);
+
+  // The report appears above a long form while the button is at its end: the focus goes to it.
+  useEffect(() => {
+    if (review) reviewBox.current?.focus();
+  }, [review]);
 
   function update(patch: Partial<PolicyForm>, ...paths: string[]) {
     setForm((previous) => ({ ...previous, ...patch }));
+    // What was asked about is no longer what the form holds.
+    setReview(null);
     if (paths.length > 0) setErrors((previous) => Object.fromEntries(Object.entries(previous).filter(([path]) => !paths.some((cleared) => path.startsWith(cleared)))));
     setGeneral([]);
   }
@@ -97,16 +121,34 @@ export function PolicyDialog({
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
     const body = toPolicyInput(kind, form, policy?.version);
+    if (!review) {
+      const asked = await callApi(() => policiesApi.conflicts(client, body, policy?.id));
+      if (!asked.ok && asked.failure.kind === 'error' && asked.failure.details.length > 0) {
+        // The same checks as a save: said at the same fields, nothing was sent to be stored.
+        setSaving(false);
+        return refuse(asked.failure);
+      }
+      const found: Review = { conflicts: asked.ok ? asked.data : null, denied: !asked.ok && asked.failure.kind === 'denied' };
+      if (!asked.ok || hasConflictNews(asked.data)) {
+        setSaving(false);
+        setReview(found);
+        return false;
+      }
+    }
     const outcome = await callApi(() => (policy ? policiesApi.update(client, policy.id, body) : policiesApi.create(client, body)));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
       return false;
     }
-    const refusal = readPolicyRefusal(outcome.failure.details, shownPaths(kind, form));
+    return refuse(outcome.failure);
+  }
+
+  function refuse(refused: ApiFailure): boolean {
+    const refusal = readPolicyRefusal(refused.details, shownPaths(kind, form));
     setErrors(refusal.errors);
     setGeneral(refusal.general);
-    if (Object.keys(refusal.errors).length === 0 && refusal.general.length === 0) setFailure(outcome.failure);
+    if (Object.keys(refusal.errors).length === 0 && refusal.general.length === 0) setFailure(refused);
     return Object.keys(refusal.errors).length > 0;
   }
 
@@ -122,6 +164,7 @@ export function PolicyDialog({
       hasErrors={Object.values(errors).some(Boolean)}
       onClose={onClose}
       onSubmit={submit}
+      submitLabel={review ? t('policies.conflicts.saveAnyway') : undefined}
       wide
       stickyActions
     >
@@ -130,6 +173,20 @@ export function PolicyDialog({
           {t(key)}
         </InlineMessage>
       ))}
+      {review ? (
+        <div ref={reviewBox} tabIndex={-1} role="alert" className="flex flex-col gap-2 rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
+          {review.conflicts ? (
+            <PolicyConflicts
+              conflicts={review.conflicts}
+              names={policy ? new Map([...names, [policy.id, form.name.trim()]]) : names}
+              draftName={form.name.trim()}
+            />
+          ) : (
+            <InlineMessage tone="warning">{t(review.denied ? 'policies.conflicts.denied' : 'policies.conflicts.notAsked')}</InlineMessage>
+          )}
+          <p className="text-sm">{t('policies.conflicts.confirm')}</p>
+        </div>
+      ) : null}
       <Field label={t('policies.form.name')} required hint={t('policies.form.nameHint', { max: NAME_MAX })} error={error('name')}>
         {(control) => <Input {...control} name="name" maxLength={NAME_MAX} value={form.name} onChange={(event) => update({ name: event.target.value }, 'name')} />}
       </Field>
@@ -162,7 +219,11 @@ function Audience({ form, update, error }: PartProps) {
     const found = people.find((employee) => employee.id === id);
     return found ? person(found) : t('policies.form.unknownPerson');
   };
-  const targets = ['applies_to_all', 'org_unit_ids', 'employee_ids'];
+  const groups = useApiLoad(() => groupsApi.list(client), [client]);
+  const groupItems = groups.state.status === 'ready' ? groups.state.data.items : [];
+  const targets = ['applies_to_all', 'org_unit_ids', 'employee_ids', 'group_ids'];
+  const toggleGroup = (id: string, on: boolean) =>
+    update({ group_ids: on ? [...form.group_ids, id] : form.group_ids.filter((other) => other !== id) }, ...targets);
 
   return (
     <Group legend={t('policies.form.who')} hint={t('policies.form.whoHint')}>
@@ -190,6 +251,36 @@ function Audience({ form, update, error }: PartProps) {
                 ))
               : null}
             <GroupError text={error('org_unit_ids')} />
+          </fieldset>
+          <fieldset className="flex flex-col gap-1">
+            <legend className="text-sm font-medium">{t('policies.form.groups')}</legend>
+            <p className="text-xs text-muted-foreground">{t('policies.form.groupsHint')}</p>
+            {groups.state.status === 'loading' ? <p className="text-sm text-muted-foreground">{t('policies.form.reading')}</p> : null}
+            {groups.state.status === 'failed' ? <p className="text-sm text-muted-foreground">{t('policies.form.groupsFailed')}</p> : null}
+            {groups.state.status === 'ready' && groupItems.length === 0 && form.group_ids.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {t('policies.form.groupsNone')}{' '}
+                <Link href={PEOPLE_PATHS.groups} className="text-primary underline-offset-4 hover:underline">
+                  {t('policies.form.groupsOpen')}
+                </Link>
+              </p>
+            ) : null}
+            {groupItems.map((group) => (
+              <CheckboxField
+                key={group.id}
+                name="group_ids"
+                label={pick(group.name_ar, group.name_en)}
+                checked={form.group_ids.includes(group.id)}
+                onChange={(on) => toggleGroup(group.id, on)}
+              />
+            ))}
+            {/* A group the list does not hold (deleted, or the list could not be read) stays removable. */}
+            {groups.state.status === 'loading'
+              ? null
+              : form.group_ids
+                  .filter((id) => !groupItems.some((group) => group.id === id))
+                  .map((id) => <CheckboxField key={id} name="group_ids" label={t('policies.form.unknownGroup')} checked onChange={() => toggleGroup(id, false)} />)}
+            <GroupError text={error('group_ids')} />
           </fieldset>
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">{t('policies.form.people')}</legend>
@@ -338,6 +429,7 @@ function ExcuseFields({ form, update, error }: PartProps) {
             onChange={(on) => update({ kinds: on ? [...form.kinds, excuseKind] : form.kinds.filter((other) => other !== excuseKind) }, 'excuse.kinds')}
           />
         ))}
+        {form.kinds.includes('FULL_DAY') ? <p className="text-xs text-muted-foreground">{t('policies.form.fullDayNotYet')}</p> : null}
         <GroupError text={error('excuse.kinds')} />
       </Group>
       <Group legend={t('policies.form.reasons')}>
@@ -375,6 +467,7 @@ function ExcuseFields({ form, update, error }: PartProps) {
       <Group legend={t('policies.form.lateness')}>
         <CheckboxField name="whole_lateness" label={t('policies.form.wholeLateness')} checked={form.whole_lateness} onChange={(whole_lateness) => update({ whole_lateness })} />
         <p className="text-xs text-muted-foreground">{t('policies.form.wholeLatenessHint')}</p>
+        {form.whole_lateness ? <InlineMessage tone="warning">{t('policies.form.wholeLatenessNotYet')}</InlineMessage> : null}
       </Group>
     </>
   );
