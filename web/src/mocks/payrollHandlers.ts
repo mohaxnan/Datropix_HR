@@ -37,6 +37,7 @@ import { type MockEntryName, companyNameHandlers, legalWarnings } from './compan
 import { type StoredCorrection, correctionLines, correctionsIn, createCorrectionHandlers } from './correctionHandlers';
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
+import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -108,6 +109,8 @@ export interface PayrollDb {
   month?: MonthMock;
   /** Attendance differences no locked salary has settled, the oldest day first (`payrollMonthHandlers`, T-0231). */
   openDifferences?: OpenDifference[];
+  /** Reopenings of locked runs: the right, the copied payslips and the audit entries (`payrollReopenHandlers`, T-0244 S2). */
+  reopen: ReopenMock;
 }
 
 function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun {
@@ -133,6 +136,9 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     locked_at: null,
     created_at: T0,
     needs_recalculation: false,
+    reopen_count: 0,
+    reopened_at: null,
+    wps_exported_at: null,
   };
 }
 
@@ -158,7 +164,7 @@ export function createPayrollDb({
   withRuns = true,
   files = null,
 }: { people?: PeopleDb; today?: string; withRuns?: boolean; files?: FilesDb | null } = {}): PayrollDb {
-  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0 };
+  const db: PayrollDb = { files, people, components: [], runs: [], entries: [], entryKeys: new Map(), bulkKeys: new Map(), entryNames: [], attendanceRecorded: true, fixes: [], attendance: createAttendanceMock(), payslips: new Map(), tracked: new Set(), places: new Map(), paymentKeys: new Map(), cashExempt: false, law: createLawMock(), carried: new Map(), unpaid: new Map(), today, seq: 0, reopen: createReopenMock() };
   people.employees.forEach((employee, i) => {
     if (i % 2 === 0) {
       db.components.push({
@@ -849,6 +855,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...createPayrollMonthHandlers(db),
     ...runAttendanceHandlers(db),
     ...lawHandlers(db),
+    ...createReopenHandlers(db),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');
@@ -1208,6 +1215,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
           reason: paid(slip) ? 'ALREADY_PAID' : later(slip) ? 'WITH_LATER_SALARY' : 'NO_IBAN',
         })),
       };
+      // As `wps.rs`: the export is stamped on the run (a reopening after it asks for `acknowledge_bank_file`).
+      run.wps_exported_at = nowAfter(run.reopened_at);
       return HttpResponse.json(body);
     }),
   ];

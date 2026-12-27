@@ -220,6 +220,19 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   create / end need `payroll.run.manage` AND `payroll.run.edit_amounts` (preview stays manage only; test
   `money_moving_payroll_writes_need_both_rights`); s775-3 `source` is documented as informational only, never used for
   authorization; s775-2 company names / name join stay on manage.
+- S2 web (claude-web, branch task/T-0244-s2-web, PR #810): folder `web/src/modules/payroll/reopen/` instead of one
+  `ReopenRun.tsx` (lazy chunks from `PayrollRunPage`): `ReopenRunDialog` (only LOCKED + `payroll.run.reopen`; reason 10-500
+  trimmed code points; bank file: known from `wps_exported_at` after `reopened_at`, or 409 `acknowledge_bank_file`
+  BANK_FILE_EXPORTED -> explicit checkbox, same reason sent again with `acknowledge_bank_file: true`, hint names the bank
+  file), one ar + en sentence per refusal (`reopen.refused.*`, the four "stays locked" ones point to the payslip
+  correction; RUN_SETTLED_DEDUCTIONS explains loan / penalty / custody / court-hold months, q776-4), `ReopenHistory`
+  (count, last reopening, steps while open again, who / why from `GET /v1/audit/events` with `platform.audit.read`),
+  `LockedVersionDialog` (read only, `reopened-payslips?reopen_count=n`, all pages, totals). Old approval progress hidden
+  while reopened and not sent again (`reopenedSinceSent`). Body sends the run's `reopen_count` (q776-5).
+  Mock `web/src/mocks/payrollReopenHandlers.ts` (reopen.rs checks in order); WPS mock stamps `wps_exported_at`.
+  Tests `reopen/reopen.test.tsx` (12 incl. a 4-row refusal table), `reopen/reopenModel.test.ts` (6). No local npm; CI.
+  Locks used (claude-web zone): `PayrollRunPage.tsx`, `payrollApi.ts`, `payrollTypes.ts`, `lib/permissions.tsx`,
+  `mocks/payrollHandlers.ts`, `packages/i18n/locales/{ar,en}/payroll.json`, `web/AREA.md`.
 
 ## Log
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
@@ -292,3 +305,4 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `PUT /v1/tenancy/legal-entities/{id}/payroll-iban` seals the 0008 columns (tenancy → secrets dependency), WPS `[BANK-ACC]` filled.
   s818-1 (security on #818): the employee record, drafts and pre-hire review show the IBAN masked; echoing the mask keeps it.
   s818-3: shared `kernel::iban` mod-97 helper. Still whole: identity numbers on the employee GET (open question).
+- 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.

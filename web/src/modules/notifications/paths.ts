@@ -12,6 +12,19 @@ export const NOTIFICATIONS_PATHS = {
   myEmail: '/me/email',
 } as const;
 
+/** `?status=` of the mail log: the status filter the page opens with (T-0173 E10 notice: `FAILED`). */
+export const EMAIL_LOG_STATUS_PARAM = 'status';
+
+/** The mail log opened on one delivery status, e.g. `/admin/email/log?status=FAILED`. */
+export function emailLogWithStatus(status: string): string {
+  return `${NOTIFICATIONS_PATHS.emailLog}?${new URLSearchParams({ [EMAIL_LOG_STATUS_PARAM]: status }).toString()}`;
+}
+
+/** The mail log's `?status=` as written in the URL ('' when absent); the page keeps only a status it knows. */
+export function readEmailLogStatus(search: string): string {
+  return new URLSearchParams(search).get(EMAIL_LOG_STATUS_PARAM) ?? '';
+}
+
 /** `?unread=1` → the "unread only" filter. */
 export function readUnreadFilter(search: string): boolean {
   return new URLSearchParams(search).get('unread') === '1';
