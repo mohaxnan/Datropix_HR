@@ -16,6 +16,7 @@ external systems at most once with a reconcilable outcome.
 | `upsert_schedule`, `disable_schedule`, `ScheduleSpec`, `CronSchedule`, `SAUDI_UTC_OFFSET_MINUTES` | `src/schedule.rs` | one queued occurrence per schedule (`next_job_id`); croner 5 (MIT), 5 fields only |
 | `publish`, `DomainEvent`, `OUTBOX_DISPATCH`, `subscriber_payload` | `src/outbox.rs` | event + dispatch job in one transaction; subscribers get `{event_id, event_type, event}` |
 | `enqueue_external_write`, `rerun_external_write`, `external_write_attempts`, `IdempotencyKey`, `ExternalStatus` | `src/external.rs` | ledger `job_external_actions`; duplicate key → `DuplicateIdempotencyKey`; re-run only after `Failed` / `OutcomeUnknown` |
+| `operations::{start, find, begin_attempt, succeed, fail, requeue}`, `NewOperation`, `Operation`, `OperationStatus`, `JOB_FAILED` | `src/operations.rs` | T-0244 S4, table `async_operations` (0102): one queued long action per `(kind, idempotency key)`, its job in the same transaction (advisory lock against two starts at once); the same key for another subject / request / requester → `IdempotencyKeyReused` (api: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED); a job that ended without finishing its operation reads as FAILED `JOB_FAILED`; codes only, ≤ 8 KiB |
 | `JobHandler`, `ExternalWriteHandler`, `SystemTask`, `JobContext`, `JobFailure`, `WriteOutcome`, `ReadBack` | `src/handler.rs` | object-safe (boxed futures); failure reasons are `&'static str` (no PII can reach `last_error`) |
 | `Registry`, `JobOptions`, `Backoff` | `src/registry.rs` | `jobs.` prefix reserved; subscriptions only to registered internal kinds |
 | `Worker`, `WorkerConfig`, `RecoveredClaim`, `RECONCILE` | `src/worker.rs`, `src/reconcile.rs` | claim → run under the job's tenant → finish (one tenant tx with follow-ups) → heartbeat → recovery → graceful stop |
@@ -35,6 +36,7 @@ external systems at most once with a reconcilable outcome.
 | 8a | A scheduled occurrence dead-lettered by recovery still advances its schedule (`jobs.schedule.advance`); a panicking handler stops its heartbeat so the claim is recovered | `tests/kill_recovery.rs::qa3_…`, `qa4_…` |
 | 9 | Shutdown: no new claims; running jobs finish within the grace period | `tests/queue.rs::shutdown_stops_claiming_and_lets_the_running_job_finish` |
 | 10 | The new tenant tables follow ADR-0002 and are in both isolation suites | `backend/crates/db/tests/catalog.rs`, `tests/isolation.rs` (`TENANT_TABLES`) |
+| 10a | One idempotency key = one operation and one job; a finished operation never changes (trigger `async_operations_forward`); a lost worker's attempt does not give a second result | `backend/crates/payroll/tests/run_operations_db.rs`, unit tests in `src/operations.rs` |
 | 11 | Names, cron, retry and payload are validated before SQL; errors do not echo values | unit tests in `src/names.rs`, `src/schedule.rs`, `src/enqueue.rs` |
 
 ## 4. How to change X safely

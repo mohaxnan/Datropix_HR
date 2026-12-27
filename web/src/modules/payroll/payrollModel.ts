@@ -334,6 +334,9 @@ export function actionsFor(status: RunStatus): RunAction[] {
       return ['lock', 'handover'];
     case 'LOCKED':
       return ['payments', 'handover', 'wps'];
+    case 'SKIPPED':
+      // T-0244 S5: nothing until the skip is taken back (the screen for it is claude-web's).
+      return [];
   }
 }
 

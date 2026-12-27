@@ -55,6 +55,7 @@ export function CourtDecisionDialog({ employeeId, name, onClose, onSaved }: { em
       description={t('court.lead')}
       saving={saving}
       failure={failure}
+      denied={t('amountsRight.deniedBoth')}
       hasErrors={Object.values(errors).some(Boolean)}
       onClose={onClose}
       onSubmit={submit}
@@ -121,6 +122,7 @@ function EndDialog({ decision, onClose, onEnded }: { decision: CourtDecision; on
       description={t('court.end.text')}
       saving={saving}
       failure={own ? null : failure}
+      denied={t('amountsRight.deniedBoth')}
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}
@@ -144,7 +146,10 @@ export function CourtDecisionsSection({ employeeId, name }: { employeeId: string
   const pick = usePick();
   const dates = useDateFormatters();
   const heading = useId();
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
+  const permissions = usePermissions();
+  // Recording or ending one changes what is deducted: both rights (T-0244 S3, s775-1).
+  const [manages, amounts] = [permissions.can(PERMISSION.payrollRunManage), permissions.can(PERMISSION.payrollRunEditAmounts)];
+  const mayManage = manages && amounts;
   const { state, reload } = useApiLoad(() => payrollApi.courtDecisions(client, employeeId), [client, employeeId]);
   const [adding, setAdding] = useState(false);
   const [ending, setEnding] = useState<CourtDecision | null>(null);
@@ -167,6 +172,7 @@ export function CourtDecisionsSection({ employeeId, name }: { employeeId: string
       </div>
       <Notice text={notice} />
       <p className="text-sm text-muted-foreground">{t('court.sectionHint')}</p>
+      {manages !== amounts ? <p className="text-sm text-muted-foreground">{t('amountsRight.noRightBoth')}</p> : null}
       {state.status === 'loading' ? <LoadingState lines={2} /> : null}
       {state.status === 'failed' ? <ApiFailureState failure={state.failure} onRetry={reload} headingLevel={3} /> : null}
       {state.status === 'ready' && items.length === 0 ? <p className="text-sm">{t('court.none')}</p> : null}

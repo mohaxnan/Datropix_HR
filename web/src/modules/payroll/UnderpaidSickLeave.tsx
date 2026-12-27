@@ -6,9 +6,10 @@ import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
-import { PERMISSION, usePermissions } from '@/lib/permissions';
+import { usePermissions } from '@/lib/permissions';
 import { usePick } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { mayCorrect } from './correctionModel';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
 import type { UnderpaidSickLeave } from './payrollTypes';
@@ -106,7 +107,7 @@ function UnderpaidCard({ item }: { item: UnderpaidSickLeave }) {
         <p className="text-muted-foreground">{t(`sickReview.waits.${item.waits_for}`)}</p>
       </div>
       <div className="flex flex-wrap gap-2">
-        {can(PERMISSION.payrollRunManage) ? (
+        {mayCorrect({ can }) ? (
           <Button asChild>
             <Link href={PAYROLL_PATHS.correct(item.run_id, item.employee.id)}>
               {t('sickReview.correct')} <span className="sr-only">({name}، {month})</span>

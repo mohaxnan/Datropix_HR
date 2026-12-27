@@ -70,6 +70,7 @@ export const REACH_NOT_YET_CODES: ReadonlySet<string> = new Set([
   'time.shift.manage',
   'payroll.run.read',
   'payroll.run.manage',
+  'payroll.run.edit_amounts',
   'payroll.component.manage',
   'eos.settlement.read',
   'eos.settlement.manage',

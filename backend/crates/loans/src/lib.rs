@@ -6,7 +6,8 @@
 //! - [`decision`] — the worker job that applies an approval decision (ACTIVE / REJECTED /
 //!   CANCELLED), subscribed to the approvals outbox events;
 //! - [`payroll`] — what the payroll module calls: hold the installments due in a run while it is
-//!   calculated, mark them DEDUCTED when the run is locked;
+//!   calculated, mark them DEDUCTED when the run is locked; [`postpone_month`] moves the installments of a
+//!   skipped payroll month and every later one one month on (T-0244 S5);
 //! - [`settlement`] — what the end-of-service module calls: the outstanding balance of an
 //!   employee and settling it when the settlement is confirmed;
 //! - [`paper`] — the signed paper of a loan, and who may open it (T-0208);
@@ -44,6 +45,8 @@ pub mod schedule;
 pub mod settlement;
 pub mod statement;
 pub mod timeline;
+
+pub use payroll::{MonthPostponed, postpone_month};
 
 use std::future::Future;
 use std::pin::Pin;

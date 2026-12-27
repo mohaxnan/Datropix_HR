@@ -7,6 +7,7 @@ import type {
   EmployeePay,
   EntryKind,
   EntryNameJoinInput,
+  EntrySource,
   PayComponent,
   PayComponentInput,
   PayrollRun,
@@ -136,9 +137,10 @@ export const payrollApi = {
   /**
    * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
    * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
+   * The synchronous form (200, the run): the queued form (202) is not used yet (T-0244 S4).
    */
   review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
-    client.POST('/v1/payroll/runs/{run_id}/review', {
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', {
       params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
@@ -158,8 +160,9 @@ export const payrollApi = {
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/lock', { params: run(runId) }),
   listEntries: (client: ApiClient, runId: string) =>
     draft(client).GET<RunEntryList>('/v1/payroll/runs/{run_id}/entries', { params: run(runId) }),
-  addEntry: (client: ApiClient, runId: string, body: RunEntryInput) =>
-    draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: run(runId), body }),
+  /** `source` only says in the audit row where it was typed (T-0244 S3); the server never decides by it. */
+  addEntry: (client: ApiClient, runId: string, body: RunEntryInput, source: EntrySource = 'ENTRY_LIST') =>
+    draft(client).POST<RunEntry>('/v1/payroll/runs/{run_id}/entries', { params: { ...run(runId), query: { source } }, body }),
   addEntries: (client: ApiClient, runId: string, body: RunEntriesInput) =>
     draft(client).POST<RunEntryList>('/v1/payroll/runs/{run_id}/entries/bulk', { params: run(runId), body }),
   /** One Excel file with entries of many employees (T-0170): the same file goes to the next three calls. */
@@ -186,15 +189,15 @@ export const payrollApi = {
     client.POST('/v1/payroll/company-entry-names/{code}/join', { params: { path: { code } }, body }),
   /** One column per item that occurs in the run, with its printed name. */
   columns: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/columns', { params: run(runId) }),
-  updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate) =>
+  updateEntry: (client: ApiClient, runId: string, entryId: string, body: RunEntryUpdate, source: EntrySource = 'ENTRY_LIST') =>
     draft(client).PATCH<RunEntry>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
-      params: { path: { run_id: runId, entry_id: entryId } },
+      params: { path: { run_id: runId, entry_id: entryId }, query: { source } },
       body,
     }),
   /** `expectedVersion` = the entry's `version` as it was read: one changed since is refused (409 STALE_VERSION). */
-  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number) =>
+  deleteEntry: (client: ApiClient, runId: string, entryId: string, expectedVersion: number, source: EntrySource = 'ENTRY_LIST') =>
     draft(client).DELETE<unknown>('/v1/payroll/runs/{run_id}/entries/{entry_id}', {
-      params: { path: { run_id: runId, entry_id: entryId }, query: { expected_version: expectedVersion } },
+      params: { path: { run_id: runId, entry_id: entryId }, query: { expected_version: expectedVersion, source } },
     }),
   listPayslips: (client: ApiClient, runId: string, query: { limit?: number; cursor?: string } = {}) =>
     draft(client).GET<PayslipPage>('/v1/payroll/runs/{run_id}/payslips', {

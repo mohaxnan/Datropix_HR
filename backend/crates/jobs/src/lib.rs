@@ -7,6 +7,8 @@
 //! - [`publish`] — a [`DomainEvent`] in the outbox; the worker fans it out to subscribers.
 //! - [`enqueue_external_write`] / [`rerun_external_write`] — writes to an external system: run at
 //!   most once, idempotency key, `OUTCOME_UNKNOWN` + read-back (ADR-0010 M8).
+//! - [`operations`] — a long action a person asked for, run by one job and found again by the
+//!   client's idempotency key (T-0244 S4): start, status read, and the handler's state moves.
 //!
 //! Worker side (`bins/worker`, role `app_worker`): a [`Registry`] of [`JobHandler`]s,
 //! [`ExternalWriteHandler`]s, event subscriptions and [`SystemTask`]s, run by [`Worker`]:
@@ -22,6 +24,7 @@ mod error;
 mod external;
 mod handler;
 mod names;
+pub mod operations;
 mod outbox;
 mod reconcile;
 mod registry;
@@ -29,7 +32,7 @@ mod schedule;
 mod worker;
 
 pub use enqueue::{MAX_PAYLOAD_BYTES, NewJob, Retry, enqueue};
-pub use error::JobsError;
+pub use error::{IDEMPOTENCY_KEY_FIELD, IDEMPOTENCY_KEY_REUSED, JobsError};
 pub use external::{
     ExternalAttempt, ExternalStatus, ExternalWriteJob, IdempotencyKey, enqueue_external_write,
     external_write_attempts, rerun_external_write,

@@ -64,6 +64,7 @@ use crate::routes::health::{HealthResponse, HealthStatus};
         (name = "tasks", description = "Tasks (T-0148): manual and automatic follow-up tasks, record-proven close (Rule P), role pools, checklists, comments, timeline, repeating tasks, templates, rules and the tasks report."),
         (name = "files", description = "Uploaded files (T-0111): declare, send the bytes, safety check, open through a short link. The module that owns the record decides who may attach, open and remove."),
         (name = "privacy", description = "Privacy (PDPL, T-0242): legal holds that keep an employee's personal data from the retention job while a case is open."),
+        (name = "operations", description = "Queued operations (T-0244): a long action sent with `Prefer: respond-async` and an `Idempotency-Key` answers 202 with an operation; read it here until it is finished."),
         (name = "prehire", description = "A new hire fills his own file before day one (T-0264): his pre-hire space only, the privacy notice, save and send. Nothing reaches the employee file until HR reviews it.")
     ),
     modifiers(&SecuritySchemes)

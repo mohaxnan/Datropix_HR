@@ -22,7 +22,7 @@ import { restOf } from './sendingModel';
 vi.setConfig({ testTimeout: 40_000 });
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunLock, PERMISSION.eosManage];
-const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const MONTH = monthOf(todayCivilDate());
 const today = todayCivilDate();
 
@@ -231,7 +231,7 @@ describe('more than half of the wage', () => {
     api.show(grantedPermissions(READ));
     const region = await stops();
     expect(within(region).queryByRole('button')).toBeNull();
-    expect(within(region).getByText(/Somebody who manages payroll runs repairs these/)).toBeVisible();
+    expect(within(region).getByText(/Somebody who may change the amounts in the run table repairs these/)).toBeVisible();
   });
 });
 

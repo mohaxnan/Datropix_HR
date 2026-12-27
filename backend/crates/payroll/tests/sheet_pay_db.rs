@@ -43,6 +43,42 @@ use payroll::runs::{EntryKind, PayrollRun, PayrollRunInput, RunEntryInput, RunSt
 use payroll::time_locks::LockedMonths;
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
     alerts::PERMISSIONS,
@@ -330,7 +366,7 @@ async fn run_for(w: &World, legal_entity_id: Uuid, month: &str) -> Uuid {
         legal_entity_id,
         month: month.into(),
     };
-    let run = payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &input)
+    let run = create_run(&w.module, &caller(&w.hr), &meta(), &input)
         .await
         .unwrap();
     calculate(w, run.id).await;

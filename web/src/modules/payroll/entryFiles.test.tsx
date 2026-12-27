@@ -20,7 +20,7 @@ import type { RunStatus } from './payrollTypes';
 vi.setConfig({ testTimeout: 30_000 });
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
-const MANAGE = [...READ, PERMISSION.payrollRunManage];
+const MANAGE = [...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts];
 const pdf = (name = 'fine.pdf') => new File(['%PDF-1.7 synthetic'], name, { type: 'application/pdf' });
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
