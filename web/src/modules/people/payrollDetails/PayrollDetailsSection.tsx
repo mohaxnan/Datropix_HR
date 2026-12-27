@@ -27,7 +27,6 @@ import {
   detailsServerErrors,
   detailsValues,
   droppedNumber,
-  keptNumbers,
   lastFour,
   toDetailsInput,
   validateDetails,
@@ -40,8 +39,8 @@ const save = (client: ReturnType<typeof useApiClient>, employeeId: string, body:
 
 /**
  * Where the salary of one employee goes (bank account in the Kingdom, payroll card, account abroad or cash) and his GOSI
- * facts (T-0244 S8), in his file's Pay tab. The card and foreign account numbers are shown masked to the last 4 (the
- * reveal comes with #818); they stay in this section's state only and are never logged or stored in the browser.
+ * facts (T-0244 S8), in his file's Pay tab. The server sends the card and foreign account numbers masked (#818) and
+ * they are shown to the last 4; they stay in this section's state only and are never logged or stored in the browser.
  */
 export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   const { t } = usePeopleTranslation();
@@ -129,10 +128,10 @@ function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetail
           },
         ]
       : destination === 'PAYROLL_CARD'
-        ? [{ label: t('payrollDetails.field.payroll_card_number'), value: masked(details.payroll_card_number) }]
+        ? [{ label: t('payrollDetails.field.payroll_card_number'), value: masked(details.payroll_card_number_masked) }]
         : destination === 'FOREIGN_BANK_ACCOUNT'
           ? [
-              { label: t('payrollDetails.field.foreign_account'), value: masked(details.foreign_account) },
+              { label: t('payrollDetails.field.foreign_account'), value: masked(details.foreign_account_masked) },
               { label: t('payrollDetails.field.foreign_bank_bic'), value: details.foreign_bank_bic ? <Ltr>{details.foreign_bank_bic}</Ltr> : null },
               { label: t('payrollDetails.field.foreign_bank_name'), value: details.foreign_bank_name },
             ]
@@ -204,7 +203,7 @@ function DetailsDialog({
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values, keptNumbers(details))));
+    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values, details)));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
