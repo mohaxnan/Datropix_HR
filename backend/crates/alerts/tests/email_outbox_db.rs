@@ -610,7 +610,8 @@ async fn every_delivery_outcome_ends_in_its_e10_state() {
     // The in-app notices are all there, whatever the mail did.
     let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
     let notices: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2",
+        "SELECT count(*) FROM notifications WHERE tenant_id = $1 AND recipient_membership_id = $2 \
+           AND kind <> 'EMAIL_DELIVERY_FAILING'",
     )
     .bind(w.tenant.tenant_id.as_uuid())
     .bind(w.hr.membership_id)
@@ -1759,7 +1760,9 @@ async fn ended_mail(
     let mut tx = w.db.app_worker().begin_tenant(tenant).await.unwrap();
     sqlx::query(
         "UPDATE email_outbox SET status = $3, last_result = $4, \
-           sent_at = CASE WHEN $3 = 'SENT' THEN now() END WHERE tenant_id = $1 AND id = $2",
+           sent_at = CASE WHEN $3 = 'SENT' THEN now() END, \
+           attempts = CASE WHEN $4 = 'TEMPORARY_REFUSAL' THEN 6 ELSE 1 END \
+         WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tenant.tenant_id.as_uuid())
     .bind(id)
@@ -1803,9 +1806,20 @@ async fn one_failure_at_the_server_tells_and_a_sent_mail_clears_the_count() {
         ended_mail(&w, &tenant, &staff, "FAILED", Some("MESSAGE_REFUSED")).await;
     }
     assert_eq!(recent(&w, &tenant, Utc::now()).await, (4, 0));
-    // Every retry used up on a temporary refusal is a failure at the server.
+    // Every retry used up on a temporary refusal (6 attempts) is a failure at the server.
     ended_mail(&w, &tenant, &staff, "FAILED", Some("TEMPORARY_REFUSAL")).await;
     assert_eq!(recent(&w, &tenant, Utc::now()).await, (5, 1));
+    // A "not now" that was not tried again (one attempt, e.g. to the content) is not one.
+    let mut tx = w.db.app_worker().begin_tenant(&tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE email_outbox SET attempts = 1 WHERE tenant_id = $1 AND last_result = 'TEMPORARY_REFUSAL'",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (5, 0));
     for code in ["TLS_FAILED", "UNRESOLVABLE"] {
         ended_mail(&w, &tenant, &staff, "SENT", None).await;
         ended_mail(&w, &tenant, &staff, "FAILED", Some(code)).await;

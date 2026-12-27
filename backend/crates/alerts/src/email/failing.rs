@@ -34,6 +34,7 @@ use db::TenantTx;
 use kernel::AppError;
 
 use super::digest::company_zone;
+use super::outbox::MAX_ATTEMPTS;
 use super::settings::{TransportState, transport};
 use crate::recipients::Holders;
 use crate::{
@@ -43,15 +44,15 @@ use crate::{
 /// FAILED mails (test mails left out) within [`WINDOW_HOURS`] that raise the FAILING notice.
 pub const FAILED_THRESHOLD: i64 = 5;
 
-/// The `last_result` codes of a FAILED mail that the server, not one recipient, caused (q790-3). A
-/// final `TEMPORARY_REFUSAL` means every retry was used up; a timeout ends as `CONNECT_FAILED`.
-pub const SERVER_FAILURES: [&str; 6] = [
+/// The `last_result` codes of a FAILED mail that the server, not one recipient, caused (q790-3); a
+/// timeout ends as `CONNECT_FAILED`. A `TEMPORARY_REFUSAL` counts as well, but only once every retry
+/// was used up ([`MAX_ATTEMPTS`]): a "not now" to the content is final at once (D1) and is not one.
+pub const SERVER_FAILURES: [&str; 5] = [
     "CONNECT_FAILED",
     "TLS_FAILED",
     "PLAINTEXT_NOT_ALLOWED",
     "UNRESOLVABLE",
     "FORBIDDEN_ADDRESS",
-    "TEMPORARY_REFUSAL",
 ];
 
 /// The upper bound of how far back the FAILED mails are counted, on their `created_at`.
@@ -103,7 +104,8 @@ pub async fn recent_failures(
     now: DateTime<Utc>,
 ) -> Result<RecentFailures, AppError> {
     sqlx::query_as(
-        "SELECT count(*) AS failed, count(*) FILTER (WHERE o.last_result = ANY($4)) AS at_server \
+        "SELECT count(*) AS failed, count(*) FILTER (WHERE o.last_result = ANY($4) \
+           OR (o.last_result = 'TEMPORARY_REFUSAL' AND o.attempts >= $5)) AS at_server \
          FROM email_outbox AS o \
          WHERE o.tenant_id = $1 AND o.status = 'FAILED' AND o.purpose <> 'TEST' \
            AND o.created_at > $2::timestamptz - make_interval(hours => $3) \
@@ -114,6 +116,7 @@ pub async fn recent_failures(
     .bind(now)
     .bind(WINDOW_HOURS)
     .bind(&SERVER_FAILURES[..])
+    .bind(MAX_ATTEMPTS)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count failed e-mails"))
