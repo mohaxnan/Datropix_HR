@@ -946,6 +946,148 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups:
+    get:
+      tags:
+        - payroll
+      operationId: listPayGroups
+      parameters:
+        - name: legal_entity_id
+          in: query
+          description: Only the groups of this legal entity.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The pay groups of every legal entity (or of one): each legal entity has exactly one default group (made on first use). Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createPayGroup
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupInput"
+        required: true
+      responses:
+        "201":
+          description: "The new pay group (on, not the default). 400 `legal_entity_id` NOT_FOUND, LENGTH; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroup"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}:
+    patch:
+      tags:
+        - payroll
+      operationId: updatePayGroup
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupPatch"
+        required: true
+      responses:
+        "200":
+          description: "The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroup"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/members:
+    post:
+      tags:
+        - payroll
+      operationId: placePayGroupMember
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupMemberInput"
+        required: true
+      responses:
+        "200":
+          description: "The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayGroupMember"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/runs:
+    post:
+      tags:
+        - payroll
+      operationId: createPayGroupRun
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayGroupRunInput"
+        required: true
+      responses:
+        "201":
+          description: "A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/user-link:
     put:
       tags: [ people ]
@@ -11977,6 +12119,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: pay_group_id
+          in: query
+          description: Only the runs of this pay group (T-0250 S1).
+          required: false
+          schema:
+            type: string
+            format: uuid
         - name: status
           in: query
           required: false
@@ -12570,7 +12719,7 @@ paths:
               - GIVE_BACK
       responses:
         "200":
-          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
+          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
           content:
             application/json:
               schema:
@@ -20959,6 +21108,137 @@ components:
           description: Of them, whose address is suppressed (in-app only).
         last_24h:
           $ref: "#/components/schemas/EmailDayCounts"
+    PayGroup:
+      type: object
+      description: A pay group of a legal entity.
+      required:
+        - id
+        - legal_entity_id
+        - name_ar
+        - name_en
+        - is_default
+        - active
+        - created_at
+      properties:
+        active:
+          type: boolean
+          description: "Off: no new run, nobody placed in it."
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        id:
+          type: string
+          format: uuid
+        is_default:
+          type: boolean
+          description: "The group of everybody not placed elsewhere; exactly one per legal entity, always on."
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+    PayGroupInput:
+      type: object
+      description: A new pay group.
+      required:
+        - legal_entity_id
+        - name_ar
+      properties:
+        legal_entity_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+          description: "1-100 characters, unique in the legal entity (409 `name_ar` DUPLICATE)."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: 1-100 characters.
+      additionalProperties: false
+    PayGroupList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroup"
+          description: "By legal entity, the default group first, then by Arabic name."
+    PayGroupMember:
+      type: object
+      description: The placement as stored.
+      required:
+        - employee_id
+        - pay_group_id
+        - from_month
+        - previous_pay_group_id
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        from_month:
+          type: string
+          description: "`YYYY-MM`."
+        pay_group_id:
+          type: string
+          format: uuid
+        previous_pay_group_id:
+          type: string
+          format: uuid
+          description: The group that paid him in the month before the move took effect.
+    PayGroupMemberInput:
+      type: object
+      description: Where an employee is paid from a month on.
+      required:
+        - employee_id
+        - from_month
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+          description: An employee of the group's legal entity employed in that month or later.
+        from_month:
+          type: string
+          description: "`YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet."
+          pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayGroupPatch:
+      type: object
+      description: A change of a pay group; a field left out stays.
+      properties:
+        active:
+          type:
+            - boolean
+            - "null"
+          description: "false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN)."
+        name_ar:
+          type:
+            - string
+            - "null"
+        name_en:
+          type:
+            - string
+            - "null"
+      additionalProperties: false
+    PayGroupRunInput:
+      type: object
+      description: A new run of a pay group.
+      required:
+        - month
+      properties:
+        is_trial:
+          type: boolean
+          description: A trial run (T-0244 S9) of this group instead of a live one.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+          pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
     ReopenedPayslip:
       type: object
       description: "One payslip of a locked version of a run, as it was when the run was reopened (d776-2)."
@@ -21070,6 +21350,22 @@ components:
           description: By employee code.
         page:
           $ref: "#/components/schemas/PageInfo"
+    RunPayGroup:
+      type: object
+      description: "The group a run belongs to, as shown on the run."
+      required:
+        - name_ar
+        - name_en
+        - is_default
+      properties:
+        is_default:
+          type: boolean
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -36759,6 +37055,22 @@ components:
             calculated again. False is no promise: the inputs are checked when the run is sent and locked (T-0217).
         net_total:
           $ref: "#/components/schemas/Money"
+        nobody_to_pay:
+          type: boolean
+          description: |-
+            Calculated, and every person of the run is left out (`exclusions`) or it has nobody (T-0250 S1): there is no
+            payment step; it is sent and locked like any run, so the next month of its group can open. Always sent.
+        pay_group:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/RunPayGroup"
+          description: The names of that group. Always sent.
+        pay_group_id:
+          type: string
+          format: uuid
+          description: |-
+            The pay group the run pays (T-0250 S1, `/v1/payroll/pay-groups`); the default group of its legal entity unless
+            the run was made for another group. Always sent.
         payment:
           oneOf:
             - type: "null"
@@ -38446,7 +38758,7 @@ components:
           type:
             - string
             - "null"
-          description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
+          description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
     SalaryHoldReleaseBlockCode:
       type: string
       description: "Why a release would be refused now: the 409 `status` code the release answers. HELD_RUN_SENT: The run of that month was sent for approval and is not locked yet: lock it first. TOO_MANY_CORRECTIONS: The payslip of that month has the most corrections a payslip may have: nothing more can be given back of it."

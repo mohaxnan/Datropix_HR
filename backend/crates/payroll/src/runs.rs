@@ -100,7 +100,7 @@ macro_rules! run_columns {
         "id, legal_entity_id, period_start, period_end, status, skipped_at, skip_reason, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
-         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial"
+         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id"
     };
 }
 
@@ -218,6 +218,17 @@ pub struct PayrollRun {
     /// is not added to this run. Sent only then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub previous_month_skipped: Option<String>,
+    /// The pay group the run pays (T-0250 S1, `/v1/payroll/pay-groups`); the default group of its legal entity unless
+    /// the run was made for another group. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub pay_group_id: Uuid,
+    /// The names of that group. Always sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pay_group: Option<crate::pay_groups::RunPayGroup>,
+    /// Calculated, and every person of the run is left out (`exclusions`) or it has nobody (T-0250 S1): there is no
+    /// payment step; it is sent and locked like any run, so the next month of its group can open. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub nobody_to_pay: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -243,6 +254,8 @@ pub struct PayrollRunInput {
 pub struct RunFilter {
     pub legal_entity_id: Option<Uuid>,
     pub status: Option<RunStatus>,
+    /// The runs of one pay group (T-0250 S1).
+    pub pay_group_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -398,22 +411,33 @@ pub async fn create(
     meta: &RequestMeta,
     input: &PayrollRunInput,
 ) -> Result<PayrollRun, AppError> {
-    let (from, to) = attendance::report::parse_month(&input.month)
-        .ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
+    let target = crate::pay_groups::RunTarget::Entity(input.legal_entity_id);
+    create_for(module, caller, meta, target, &input.month).await
+}
+
+/// [`create`] for the default group of a legal entity or for a chosen pay group (T-0250 S1): the month order holds
+/// per group, DUPLICATE = the group has a run of that month.
+pub(crate) async fn create_for(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    target: crate::pay_groups::RunTarget,
+    month: &str,
+) -> Result<PayrollRun, AppError> {
+    let (from, to) =
+        attendance::report::parse_month(month).ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
-    if tenancy::legal_entities::payroll_header(&mut tx, input.legal_entity_id)
-        .await?
-        .is_none()
-    {
-        return Err(invalid("legal_entity_id", "NOT_FOUND"));
-    }
+    let (legal_entity_id, group) = crate::pay_groups::resolve(&mut tx, target).await?;
     ensure_setup(&mut tx).await?;
+    // Before the insert (s852-2): a placement in a pay group ([`crate::pay_groups::place`]) holds the same lock, so it
+    // never misses a run that is being made.
+    crate::month_order::hold_month_order(&mut tx, legal_entity_id).await?;
     let by = caller.principal.membership_id;
-    let id = insert_run(&mut tx, input.legal_entity_id, (from, to), by).await?;
+    let id = insert_run(&mut tx, legal_entity_id, group, (from, to), by).await?;
     let Some(id) = id else {
         return Err(conflict(
             "This legal entity already has a payroll run for that month.",
@@ -422,7 +446,11 @@ pub async fn create(
         ));
     };
     // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
-    crate::month_order::refuse_unclosed(&mut tx, input.legal_entity_id, from).await?;
+    crate::month_order::refuse_unclosed(&mut tx, legal_entity_id, group, from).await?;
+    let mut after = json!({ "legal_entity_id": legal_entity_id, "month": month });
+    if matches!(target, crate::pay_groups::RunTarget::Group(_)) {
+        after["pay_group_id"] = json!(group);
+    }
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -432,7 +460,7 @@ pub async fn create(
             entity_type: "payroll_run",
             entity_id: Some(id),
             before: None,
-            after: Some(json!({ "legal_entity_id": input.legal_entity_id, "month": input.month })),
+            after: Some(after),
         },
     )
     .await?;
@@ -441,35 +469,40 @@ pub async fn create(
     Ok(created)
 }
 
-/// A DRAFT run; None when the entity already has one for that month.
+/// A DRAFT run of a pay group; None when the group already has one for that month.
 pub(crate) async fn insert_run(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,
+    pay_group_id: Uuid,
     (from, to): (NaiveDate, NaiveDate),
     created_by: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar(
-        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
+        "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id, \
+         pay_group_id) VALUES ($1, $2, $3, $4, $5, $6) \
+         ON CONFLICT (tenant_id, legal_entity_id, pay_group_id, period_start) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
     .bind(from)
     .bind(to)
     .bind(created_by)
+    .bind(pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert payroll run"))
 }
 
-/// The run of a legal entity for the month starting `month_start` (T-0202).
+/// The run of the default pay group of a legal entity for the month starting `month_start` (T-0202, T-0250 S1).
 pub(crate) async fn run_of_month(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,
     month_start: NaiveDate,
 ) -> Result<Option<PayrollRun>, AppError> {
     let id: Option<Uuid> = sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+        "SELECT r.id FROM payroll_runs r JOIN payroll_pay_groups g ON g.tenant_id = r.tenant_id \
+           AND g.id = r.pay_group_id AND g.is_default \
+         WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 AND r.period_start = $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
@@ -503,6 +536,7 @@ pub async fn list(
         " FROM payroll_runs WHERE tenant_id = $1 \
            AND ($2::uuid IS NULL OR legal_entity_id = $2) AND ($3::text IS NULL OR status = $3) \
            AND ($4::date IS NULL OR (period_start, id) < ($4, $5)) \
+           AND ($7::uuid IS NULL OR pay_group_id = $7) \
          ORDER BY period_start DESC, id DESC LIMIT $6"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -511,6 +545,7 @@ pub async fn list(
     .bind(after_start)
     .bind(after_id)
     .bind(i64::from(page.limit) + 1)
+    .bind(filter.pay_group_id)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list payroll runs"))?;
@@ -522,6 +557,7 @@ pub async fn list(
     flag_outdated(&mut tx, &mut items).await?;
     crate::payments::fill_summaries(&mut tx, &mut items).await?;
     crate::skip_items::fill_previous_skipped(&mut tx, &mut items).await?;
+    crate::pay_groups::fill(&mut tx, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
@@ -581,6 +617,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
     flag_outdated(tx, run.as_mut_slice()).await?;
     crate::payments::fill_summaries(tx, run.as_mut_slice()).await?;
     crate::skip_items::fill_previous_skipped(tx, run.as_mut_slice()).await?;
+    crate::pay_groups::fill(tx, run.as_mut_slice()).await?;
     Ok(run)
 }
 
@@ -719,6 +756,9 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         is_trial: row.try_get("is_trial")?,
         payment: None,
         previous_month_skipped: None,
+        pay_group_id: row.try_get("pay_group_id")?,
+        pay_group: None,
+        nobody_to_pay: false,
     })
 }
 
@@ -771,14 +811,7 @@ pub async fn add_entry_from(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    let paid = people::payroll::employees_for_period(
-        &mut tx,
-        run.legal_entity_id,
-        run.period_start.as_naive(),
-        run.period_end.as_naive(),
-        Some(input.employee_id),
-    )
-    .await?;
+    let paid = crate::pay_groups::crew(&mut tx, &run, Some(input.employee_id)).await?;
     if paid.is_empty() {
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
@@ -928,17 +961,11 @@ pub async fn add_entries(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    let paid: BTreeSet<Uuid> = people::payroll::employees_for_period(
-        &mut tx,
-        run.legal_entity_id,
-        run.period_start.as_naive(),
-        run.period_end.as_naive(),
-        None,
-    )
-    .await?
-    .iter()
-    .map(|employee| employee.id)
-    .collect();
+    let paid: BTreeSet<Uuid> = crate::pay_groups::crew(&mut tx, &run, None)
+        .await?
+        .iter()
+        .map(|employee| employee.id)
+        .collect();
     let refused: Vec<_> = input
         .employee_ids
         .iter()
@@ -1803,8 +1830,7 @@ pub(crate) async fn months_of(
 ) -> Result<Months, AppError> {
     let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
     let days_in_period = (to - from).num_days() + 1;
-    let mut employees =
-        people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None).await?;
+    let mut employees = crate::pay_groups::crew(tx, run, None).await?;
     let crew: Vec<Uuid> = employees.iter().map(|e| e.id).collect();
     if let Some(one) = only {
         employees.retain(|e| e.id == one);
