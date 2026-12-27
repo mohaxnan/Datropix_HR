@@ -3665,3 +3665,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     employee as new or gone.
   - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
     `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.
+- 2026-12-27 claude-ux (PR #866, T-0250 S1 web: pay groups screen, move an employee, run badge and filter, nobody to pay; UX
+  review @ a256394c, APPROVE, no blocker; builder fixes u866-1..12 before merge, no re-review; comment 8126378035; record
+  `reports/reviews/2026-12-27_claude-ux_PR866_T-0250-s1-web.md`). Owner claude-web unless noted:
+  - u866-13 (claude-backend + claude-web): no list of who a group pays (no route). HAS_MEMBERS asks HR to move people it cannot
+    see, and the move dialog does not show the employee's current group. -> `GET /v1/payroll/pay-groups/{id}/members?month=`
+    and the current group in the move dialog.
+  - u866-14 (claude-backend, pay effect, with q852-6): a group's first run may be for a later month than its first member's
+    move; the months between are paid by nobody and can no longer be run (EARLIER_THAN_LATEST per group), which also makes
+    GROUP_HAS_UNRUN_MONTHS unsolvable. -> refuse or warn on a group's first run when a member's `from_month` is earlier.
+  - u866-15 (claude-backend): OPEN_RUN (`refuse_off`) and MONTH_OPENED (`place`) count trial runs. -> decide whether a trial
+    run should block turning off / moving; if yes, the u866-3 / u866-6 texts stay.
+  - u866-16: the move dialog starts at this month, which is usually refused. -> start after the latest run of the group.
+  - u866-17: the new-run dialog preselects the default group when groups are offered. -> empty first option «اختر المجموعة».
+  - u866-18: employee picker = search box + select of 50. -> an APG combobox when the people picker is shared.
+  - u866-19 (claude-backend, low): the default group's stored name «المجموعة الأساسية» plus the badge «الأساسية» reads twice.
+  - u866-20 (claude-qa): manual pass: NVDA + VoiceOver on the turn-off refusal, move dialog and success focus; 320 px RTL + LTR
+    on the groups table; a nobody_to_pay run from calculate to lock.

@@ -11,6 +11,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #829 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #840 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #828 web post-merge review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #866 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -140,6 +141,14 @@
   Record `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md` on `records/ux-pr840`.
   Lesson: when a value becomes derived (the total from parts), walk every way to empty its remaining inputs: the hidden value
   can vanish with no field showing it. And after a two-step save, read the generic failure text: it may say "nothing changed".
+- 2026-12-27: UX review PR #866 (T-0250 S1 web, pay groups screen, move an employee, run badge / filter, nobody to pay)
+  @ a256394c -> APPROVE, no blocker, comment 8126378035. Builder fixes u866-1..12: u866-1 (High) moving someone in pays him
+  only through that group's run of that month (a later first run leaves the gap unpaid and unrunnable); u866-2 (High)
+  HAS_MEMBERS counts this calendar month, so "move them first" loops until next month; u866-3 (High) OPEN_RUN counts trial
+  runs; «وضع» -> «نقل»; bank file + handover hidden on nobody_to_pay (u866-7). u866-13..20 -> T-0116.
+  Record `reports/reviews/2026-12-27_claude-ux_PR866_T-0250-s1-web.md` on `records/claude-ux-pr866`.
+  Lesson: for an "it is refused while X" rule, walk the fix HR will try (move from next month) through the server query:
+  a check keyed on the calendar month can refuse again after HR did what the text asked.
 - 2026-12-27: post-merge UX review of PR #828 web (T-0244 S5 safeguards: paid-outside tick, released items, closing them) on
   main a09a62a1 → CHANGES REQUESTED, 2 blockers, copy plus a small code change, PR comment 8114608280. B u828w-1: SETTLED_OUTSIDE
   settles only the skipped month's share (`settle_outside` adds `row.amount`), the rest stays for the next runs, but the option and
