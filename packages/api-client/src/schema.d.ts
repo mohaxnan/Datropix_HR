@@ -7365,7 +7365,9 @@ export interface paths {
          *     the employees its scopes cover who were employed in the range. A punch is outside when no day of the employee
          *     has it in a window: between two days (OUTSIDE_DAY), or after the check-in window closed and before the check-out
          *     window opens (BETWEEN_WINDOWS). It is kept, and used for a day only after it is accepted. The flag is read from
-         *     the schedule, never stored: a wider window clears it.
+         *     the schedule, never stored: a wider window clears it. The windows are read as the day is judged: an approved
+         *     short absence moves them with it, and the window of a day off never hides a punch between the windows of a
+         *     work day. An ACCEPTED punch stays listed (with `reason` null once a window has it) until it is taken back.
          *     400 `to` BEFORE_FROM / RANGE_TOO_LONG (more than 31 days); `cursor` INVALID_VALUE.
          */
         get: operations["listOutsidePunches"];
@@ -16454,7 +16456,8 @@ export interface components {
             /** Format: uuid */
             punch_id: string;
             punched_at: components["schemas"]["Timestamp"];
-            reason: components["schemas"]["OutsidePunchReason"];
+            /** @description Null only on an ACCEPTED punch that a window has by now (the pattern or the roster changed after it was accepted): it still counts for `work_date` until the acceptance is taken back. */
+            reason: null | components["schemas"]["OutsidePunchReason"];
             source: components["schemas"]["PunchSource"];
             state: components["schemas"]["OutsidePunchState"];
             /** @description The day it is shown on: the day it was accepted for, else the day whose windows it is between, else its local date for the employee. */

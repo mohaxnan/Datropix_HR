@@ -1815,3 +1815,7 @@
   `cargo test -p db` stops after the lib when the gapless test is red: use `--no-fail-fast` to reach the integration tests; build with
   `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (target 1.3 GB instead of 7+ GB); `npm --prefix contracts/tools run check` works on the Mac
   (cargo allowed) and proves the server document equals the contract. State and next steps: `reports/daily/2026-12-28_claude-backend_T-0255-s1-server.md`.
+- 2026-12-28 T-0255 review lesson (#877): a new rule of the judged day must be thought through WITH an approved short absence (`DayFacts::away`):
+  every new instant derived from a period start or end (a moved end, a window edge) has to go through `uncovered` / `back_from` / `leave_from`,
+  or approved minutes come back as late / early leave and are deducted. After a merge of main, count the `TenantTable {` entries: a clean text
+  merge leaves the array length one short (148 vs 149 here).

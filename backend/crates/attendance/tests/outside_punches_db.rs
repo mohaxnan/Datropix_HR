@@ -151,7 +151,7 @@ async fn an_outside_punch_is_kept_listed_and_used_only_after_hr_accepts_it() {
     assert_eq!(
         (open.reason, open.state, open.work_date),
         (
-            OutsidePunchReason::OutsideDay,
+            Some(OutsidePunchReason::OutsideDay),
             OutsidePunchState::Open,
             civil(4)
         )
@@ -217,7 +217,7 @@ async fn an_outside_punch_is_kept_listed_and_used_only_after_hr_accepts_it() {
         (
             OutsidePunchState::Accepted,
             civil(3),
-            OutsidePunchReason::OutsideDay
+            Some(OutsidePunchReason::OutsideDay)
         )
     );
     assert_eq!(accepted.accepted_by_membership_id, Some(w.hr.membership_id));
@@ -384,7 +384,7 @@ async fn a_punch_between_the_two_windows_waits_for_hr() {
     assert_eq!(found.len(), 1, "{found:?}");
     assert_eq!(
         (found[0].punch_id, found[0].reason, found[0].work_date),
-        (punch, OutsidePunchReason::BetweenWindows, civil(3))
+        (punch, Some(OutsidePunchReason::BetweenWindows), civil(3))
     );
     assert_eq!(found[0].accept_for, vec![civil(2), civil(3)]);
     let third = day_of(&w, w.staff_employee, 3).await;
@@ -406,13 +406,34 @@ async fn a_punch_between_the_two_windows_waits_for_hr() {
     assert_eq!(third.check_out.map(|at| at.as_datetime()), Some(noon));
     assert_eq!(third.early_leave_minutes, 300);
 
-    // A wider window clears the flag by itself: nothing is listed, and the kept acceptance changes nothing.
+    // q877-2: a wider window clears the flag by itself, but the accepted punch stays listed (no reason any
+    // more), so HR can find it and take it back. The day is as before.
     raw(
         &w,
         "UPDATE time_shifts SET check_out_opens_before = NULL WHERE tenant_id = $1 AND code = 'DAY'",
     )
     .await
     .unwrap();
+    let kept = listed(&w, &w.hr, None, (1, 30), None).await.unwrap();
+    assert_eq!(kept.len(), 1, "{kept:?}");
+    assert_eq!(
+        (
+            kept[0].punch_id,
+            kept[0].reason,
+            kept[0].state,
+            kept[0].work_date
+        ),
+        (punch, None, OutsidePunchState::Accepted, civil(3))
+    );
+    assert!(
+        listed(&w, &w.hr, None, (1, 30), Some(OutsidePunchState::Open))
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(day_of(&w, w.staff_employee, 3).await, third);
+    // Taken back: gone from the list, and the day's own window has the punch now.
+    take_back(&w, &w.hr, punch).await.unwrap();
     assert!(
         listed(&w, &w.hr, None, (1, 30), None)
             .await
@@ -420,6 +441,187 @@ async fn a_punch_between_the_two_windows_waits_for_hr() {
             .is_empty()
     );
     assert_eq!(day_of(&w, w.staff_employee, 3).await, third);
+    w.db.drop_database().await;
+}
+
+/// The review of #877: an approved short absence moves the two windows with it. Check-in until 10:00,
+/// check-out from 15:00 (the DAY shift 08:00-17:00 with 120 / 120).
+#[tokio::test]
+async fn an_approved_absence_moves_the_windows_for_the_day_and_for_the_list() {
+    let w = world().await;
+    raw(
+        &w,
+        "UPDATE time_shifts SET check_in_closes_after = 120, check_out_opens_before = 120 \
+         WHERE tenant_id = $1 AND code = 'DAY'",
+    )
+    .await
+    .unwrap();
+    let everyday: Vec<u32> = (1..=30).collect();
+    let employee = hire(&w, "AWAY1", w.entity, &everyday).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    // Sunday the 1st: away 08:00-13:00, back at 13:00. Monday the 2nd: away 13:00-17:00, left at 13:00.
+    // Tuesday the 3rd: the same punches as Sunday without an absence.
+    punch(
+        &mut tx,
+        employee,
+        PunchDirection::In,
+        vec![instant(1, 13, 0), instant(2, 8, 0), instant(3, 13, 0)],
+    )
+    .await;
+    punch(
+        &mut tx,
+        employee,
+        PunchDirection::Out,
+        vec![instant(1, 17, 0), instant(2, 13, 0), instant(3, 17, 0)],
+    )
+    .await;
+    tx.commit().await.unwrap();
+    // Approved as the worker leaves them: 08:00-13:00 of the 1st and 13:00-17:00 of the 2nd, Saudi time.
+    raw(
+        &w,
+        "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+         month_minutes, reason, status, decided_at) \
+         SELECT e.tenant_id, e.id, t.day, t.starts, t.ends, t.minutes, t.minutes, 'Synthetic reason text', \
+                'APPROVED', now() \
+         FROM employees e, (VALUES \
+             (DATE '2026-11-01', TIMESTAMPTZ '2026-11-01 05:00Z', TIMESTAMPTZ '2026-11-01 10:00Z', 300), \
+             (DATE '2026-11-02', TIMESTAMPTZ '2026-11-02 10:00Z', TIMESTAMPTZ '2026-11-02 14:00Z', 240) \
+         ) AS t (day, starts, ends, minutes) \
+         WHERE e.tenant_id = $1 AND e.employee_code = 'AWAY1'",
+    )
+    .await
+    .unwrap();
+
+    // Only the punch of the day without an absence is between the windows.
+    let found = listed(&w, &w.hr, Some(employee), (1, 30), None)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(found[0].punched_at.as_datetime(), instant(3, 13, 0));
+    assert_eq!(found[0].reason, Some(OutsidePunchReason::BetweenWindows));
+    // And the two punches at the edge of an absence have nothing to accept.
+    for at in [instant(1, 13, 0), instant(2, 13, 0)] {
+        let id = punch_id(&w, employee, at).await;
+        let error = accept(&w, &w.hr, id, None).await.unwrap_err();
+        refused_with(&error, ErrorCode::Conflict, "punch_id", "INSIDE_WINDOW");
+    }
+    // The sheet judges the days with the absence: both punches are used, nothing is missing.
+    let computed = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let employees = people::directory::employees_employed_between(&mut tx, nov(1), nov(3))
+            .await
+            .unwrap();
+        let one: Vec<_> = employees.into_iter().filter(|e| e.id == employee).collect();
+        let mut days = report::compute(&w.module, &mut tx, &one, nov(1), nov(3))
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        days.remove(&employee).unwrap()
+    };
+    let figures: Vec<_> = computed
+        .iter()
+        .map(|day| {
+            let judged = day.settled();
+            (
+                judged.missing_punch,
+                judged.worked_minutes,
+                judged.late_minutes,
+                judged.early_leave_minutes,
+            )
+        })
+        .collect();
+    assert_eq!(
+        figures,
+        vec![
+            (false, 240, 0, 0),
+            (false, 300, 0, 0),
+            // No absence: the 13:00 punch waits for HR, the day has a check-out only.
+            (true, 0, 0, 0),
+        ]
+    );
+    w.db.drop_database().await;
+}
+
+/// d877-1: two take-backs at the same moment: one deletes the row, the other finds nothing and writes no audit entry.
+#[tokio::test]
+async fn two_take_backs_at_once_are_one() {
+    let w = world().await;
+    let late_out = instant(4, 2, 30);
+    manual_punch(&w, w.staff_employee, PunchDirection::Out, late_out).await;
+    let punch = punch_id(&w, w.staff_employee, late_out).await;
+    accept(&w, &w.hr, punch, Some(3)).await.unwrap();
+    let (one, two) = tokio::join!(take_back(&w, &w.hr, punch), take_back(&w, &w.owner, punch));
+    let refused = match (one, two) {
+        (Ok(()), Err(error)) | (Err(error), Ok(())) => error,
+        other => panic!("exactly one take-back succeeds: {other:?}"),
+    };
+    assert_eq!(refused.code, ErrorCode::NotFound);
+    assert_eq!(count(&w, ACCEPTANCES).await, 0);
+    assert_eq!(count(&w, TAKEN_BACK_AUDITS).await, 1);
+    w.db.drop_database().await;
+}
+
+/// q877-1 through the stored pattern: a night shift 22:00-06:00 (check-in until 00:00, check-out from 04:00).
+/// A check-out at 02:00 of Friday belongs to Thursday's shift and is between its windows: it is listed for
+/// Thursday and accepted for it, whatever Friday (the weekly rest day) is.
+#[tokio::test]
+async fn a_night_shift_punch_between_the_windows_is_accepted_for_the_day_of_its_shift() {
+    let w = world().await;
+    raw(
+        &w,
+        "UPDATE time_shifts SET start_time = '22:00', end_time = '06:00', check_in_closes_after = 120, \
+         check_out_opens_before = 120 WHERE tenant_id = $1 AND code = 'DAY'",
+    )
+    .await
+    .unwrap();
+    raw(
+        &w,
+        "UPDATE time_shift_periods SET start_time = '22:00', end_time = '06:00', ends_next_day = true \
+         WHERE tenant_id = $1",
+    )
+    .await
+    .unwrap();
+    let everyday: Vec<u32> = (1..=30).collect();
+    let employee = hire(&w, "NIGHT1", w.entity, &everyday).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    punch(
+        &mut tx,
+        employee,
+        PunchDirection::In,
+        vec![instant(5, 22, 0)],
+    )
+    .await;
+    punch(
+        &mut tx,
+        employee,
+        PunchDirection::Out,
+        vec![instant(6, 2, 0)],
+    )
+    .await;
+    tx.commit().await.unwrap();
+    let out = punch_id(&w, employee, instant(6, 2, 0)).await;
+
+    let found = listed(&w, &w.hr, Some(employee), (1, 30), None)
+        .await
+        .unwrap();
+    assert_eq!(found.len(), 1, "{found:?}");
+    assert_eq!(
+        (found[0].punch_id, found[0].reason, found[0].work_date),
+        (out, Some(OutsidePunchReason::BetweenWindows), civil(5))
+    );
+    assert_eq!(found[0].accept_for, vec![civil(5), civil(6)]);
+    let thursday = day_of(&w, employee, 5).await;
+    assert!(thursday.missing_punch && thursday.check_out.is_none());
+
+    let accepted = accept(&w, &w.hr, out, None).await.unwrap();
+    assert_eq!(accepted.work_date, civil(5));
+    let thursday = day_of(&w, employee, 5).await;
+    assert!(!thursday.missing_punch);
+    assert_eq!(
+        thursday.check_out.map(|at| at.as_datetime()),
+        Some(instant(6, 2, 0))
+    );
+    assert_eq!(thursday.worked_minutes, 240);
     w.db.drop_database().await;
 }
 

@@ -6,7 +6,11 @@
 //!   window but after the check-in window closed and before the check-out window opens
 //!   (`BETWEEN_WINDOWS`: only patterns with both limits have such hours). The schedule of the day
 //!   decides ([`crate::compute::window_place`]), so a wider window or another roster clears the flag
-//!   by itself.
+//!   by itself. The windows are read as the judged day reads them, approved short absences included:
+//!   a punch the day uses is never listed. A window of a day off does not hide a punch that is
+//!   between the windows of a work day (a night shift before a rest day).
+//! - An ACCEPTED punch stays in the list whatever the schedule says later (`reason` is then null when
+//!   a window has it now), so HR can always find it and take it back.
 //! - Accepting writes one `time_punch_acceptances` row (punch + work day); the punch itself is never
 //!   changed. From then on [`AcceptedPunches`] gives the punch to that day's computation, where it
 //!   passes the window rules ([`crate::compute::DayFacts::accepted`]). Taking the acceptance back
@@ -28,7 +32,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::book::{ShiftBook, load_book, unit_chains};
-use crate::compute::{Punch, PunchDirection, WindowPlace, window_place};
+use crate::compute::{Away, Punch, PunchDirection, WindowPlace, window_place};
 use crate::punches::PunchSource;
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::zones::LocationZones;
@@ -41,6 +45,8 @@ pub const PUNCH_ACCEPT: Action = Action::new("time.punch.accept_outside");
 pub const PUNCH_UNACCEPT: Action = Action::new("time.punch.unaccept_outside");
 /// Longest range of an outside-punch list (days).
 pub const MAX_RANGE_DAYS: i64 = 31;
+/// The days before a punch's local date whose windows can reach it (and one day after is asked too).
+const DAYS_AROUND: i64 = 2;
 
 /// Why a punch is outside every window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -75,7 +81,10 @@ pub struct OutsidePunch {
     /// The day it is shown on: the day it was accepted for, else the day whose windows it is between,
     /// else its local date for the employee.
     pub work_date: CivilDate,
-    pub reason: OutsidePunchReason,
+    /// Null only on an ACCEPTED punch that a window has by now (the pattern or the roster changed
+    /// after it was accepted): it still counts for `work_date` until the acceptance is taken back.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub reason: Option<OutsidePunchReason>,
     pub state: OutsidePunchState,
     /// The days it can be accepted for: its local date for the employee, and the day before (a
     /// night shift, a late check-out).
@@ -294,14 +303,26 @@ struct Schedule {
     book: ShiftBook,
     units: HashMap<Uuid, Vec<Uuid>>,
     zones: LocationZones,
+    /// The approved short absences per (employee, work day): they move the windows of that day.
+    absences: HashMap<(Uuid, NaiveDate), Vec<Away>>,
 }
 
 impl Schedule {
-    async fn read(tx: &mut TenantTx, employees: &[EmployeeFacts]) -> Result<Self, AppError> {
+    /// The schedule of `employees` for punches whose local date is in `from..=to` (the days around
+    /// them are read too).
+    async fn read(
+        tx: &mut TenantTx,
+        employees: &[EmployeeFacts],
+        from: NaiveDate,
+        to: NaiveDate,
+    ) -> Result<Self, AppError> {
+        let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
+        let reach = Duration::days(DAYS_AROUND);
         Ok(Schedule {
             book: load_book(tx).await?,
             units: unit_chains(tx, employees).await?,
             zones: LocationZones::read(tx, employees).await?,
+            absences: crate::short_absence::approved(tx, &ids, from - reach, to + reach).await?,
         })
     }
 
@@ -315,29 +336,34 @@ impl Schedule {
     ) -> Option<(NaiveDate, OutsidePunchReason)> {
         let local = self.zones.local_date(employee, at);
         let chain = self.units.get(&employee).map_or(&[][..], Vec::as_slice);
-        let mut between = None;
-        for date in (local - Duration::days(2)).iter_days().take(4) {
+        let mut places = Vec::with_capacity(4);
+        for date in (local - Duration::days(DAYS_AROUND)).iter_days().take(4) {
             let resolved = self.book.resolve(employee, chain, date, false);
             let plan = self
                 .book
                 .plan(&resolved, date, self.book.ramadan(employee, date));
             let (plan, window) = self.zones.day(employee, plan, date);
-            match window_place(plan.as_ref(), date, window, at) {
-                WindowPlace::Inside => return None,
-                WindowPlace::BetweenWindows => between = between.or(Some(date)),
-                WindowPlace::OutsideDay => {}
-            }
+            let away = self
+                .absences
+                .get(&(employee, date))
+                .map_or(&[][..], Vec::as_slice);
+            let work_day = plan.as_ref().is_some_and(|plan| plan.work_day);
+            let place = window_place(plan.as_ref(), date, window, away, at);
+            places.push((date, work_day, place));
         }
-        Some(match between {
-            Some(date) => (date, OutsidePunchReason::BetweenWindows),
-            None => (local, OutsidePunchReason::OutsideDay),
-        })
+        outside_of(&places, local)
     }
 
-    /// The outside punch of `stored`, when it is one.
+    /// The outside punch of `stored`, when it is one. An accepted punch always is: it stays listed
+    /// (without a reason) when a later change of the schedule put it inside a window.
     fn view(&self, stored: &Stored) -> Option<OutsidePunch> {
-        let (shown_on, reason) = self.outside(stored.employee_id, stored.at)?;
+        let outside = self.outside(stored.employee_id, stored.at);
         let local = self.zones.local_date(stored.employee_id, stored.at);
+        let (shown_on, reason) = match (outside, stored.acceptance) {
+            (Some((day, reason)), _) => (day, Some(reason)),
+            (None, Some((day, ..))) => (day, None),
+            (None, None) => return None,
+        };
         let accept_for = [local.pred_opt(), Some(local)]
             .into_iter()
             .flatten()
@@ -363,6 +389,39 @@ impl Schedule {
             accepted_by_membership_id: stored.acceptance.map(|(.., by)| by),
         })
     }
+}
+
+/// Whether a punch is outside every window, from where it stands on each day around it
+/// (`places`: day, work day?, place; oldest day first), and the day it is shown on. `local` is its
+/// local date.
+fn outside_of(
+    places: &[(NaiveDate, bool, WindowPlace)],
+    local: NaiveDate,
+) -> Option<(NaiveDate, OutsidePunchReason)> {
+    // A work day has it in a check-in or check-out window: it is used there.
+    if places
+        .iter()
+        .any(|(_, work_day, place)| *work_day && *place == WindowPlace::Inside)
+    {
+        return None;
+    }
+    // Between the windows of a work day: that day asks for it, also when a day off has it in its
+    // calendar day (02:00 of a night shift whose next day is a rest day). A day off has no check-in
+    // or check-out window of its own.
+    if let Some((date, ..)) = places
+        .iter()
+        .find(|(_, _, place)| *place == WindowPlace::BetweenWindows)
+    {
+        return Some((*date, OutsidePunchReason::BetweenWindows));
+    }
+    if places
+        .iter()
+        .any(|(_, _, place)| *place == WindowPlace::Inside)
+    {
+        // Only a day off has it: work on a rest day, read by that day.
+        return None;
+    }
+    Some((local, OutsidePunchReason::OutsideDay))
 }
 
 // --- services ---------------------------------------------------------------------------------------
@@ -394,7 +453,14 @@ pub async fn list(
     };
     ensure_setup(&mut tx).await?;
     let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
-    let schedule = Schedule::read(&mut tx, &employees).await?;
+    // A punch shown on a day of the range has a local date at most one day away from it.
+    let schedule = Schedule::read(
+        &mut tx,
+        &employees,
+        from - Duration::days(1),
+        to + Duration::days(1),
+    )
+    .await?;
     // A punch shown on a day of the range is at most two days away from it, in any time zone.
     let (start, end) = crate::punches::local_range(from, to);
     let stored = stored_between(
@@ -517,7 +583,15 @@ pub async fn accept(
     if stored.acceptance.is_some() {
         return Err(already_accepted());
     }
-    let schedule = Schedule::read(&mut tx, std::slice::from_ref(&employee)).await?;
+    // Its local date is within a day of the Saudi date of the instant, in any time zone.
+    let around = crate::compute::local_date(stored.at);
+    let schedule = Schedule::read(
+        &mut tx,
+        std::slice::from_ref(&employee),
+        around - Duration::days(1),
+        around + Duration::days(1),
+    )
+    .await?;
     let Some(open) = schedule.view(&stored) else {
         return Err(conflict(
             "punch_id",
@@ -573,12 +647,18 @@ pub async fn unaccept(
     let Some((day, ..)) = stored.acceptance else {
         return Err(AppError::not_found());
     };
-    sqlx::query("DELETE FROM time_punch_acceptances WHERE tenant_id = $1 AND punch_id = $2")
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(punch_id)
-        .execute(&mut *tx)
-        .await
-        .map_err(query_failed("take back outside punch acceptance"))?;
+    let deleted =
+        sqlx::query("DELETE FROM time_punch_acceptances WHERE tenant_id = $1 AND punch_id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(punch_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query_failed("take back outside punch acceptance"))?
+            .rows_affected();
+    if deleted == 0 {
+        // Somebody took it back at the same moment: nothing changed here, nothing to audit.
+        return Err(AppError::not_found());
+    }
     decided(module, &mut tx, caller, meta, false, &stored, day).await?;
     tx.commit().await?;
     Ok(())
@@ -696,6 +776,38 @@ mod tests {
         // Somebody else is not touched.
         let other = accepted.day(Uuid::from_u128(2), day(2), window(2, 4, 23), &own);
         assert!(matches!(other.punches, Cow::Borrowed(_)));
+    }
+
+    /// q877-1: the window of a day off never hides a punch between the windows of a work day.
+    #[test]
+    fn a_work_days_windows_win_over_a_day_off() {
+        use WindowPlace::{BetweenWindows, Inside, OutsideDay};
+        let between = Some((day(5), OutsidePunchReason::BetweenWindows));
+        // 02:00 of the 6th: between the windows of the night shift of the 5th, and in the calendar
+        // day of the 6th, a rest day.
+        let night_before_rest = [
+            (day(4), true, OutsideDay),
+            (day(5), true, BetweenWindows),
+            (day(6), false, Inside),
+            (day(7), true, OutsideDay),
+        ];
+        assert_eq!(outside_of(&night_before_rest, day(6)), between);
+        // The next day is a work day that has it in a window: used there, not outside.
+        let used = [(day(5), true, BetweenWindows), (day(6), true, Inside)];
+        assert_eq!(outside_of(&used, day(6)), None);
+        // Only a rest day has it: work on a rest day, as before.
+        let rest_day_work = [(day(5), true, OutsideDay), (day(6), false, Inside)];
+        assert_eq!(outside_of(&rest_day_work, day(6)), None);
+        // Nobody has it.
+        let nowhere = [(day(5), true, OutsideDay), (day(6), true, OutsideDay)];
+        assert_eq!(
+            outside_of(&nowhere, day(6)),
+            Some((day(6), OutsidePunchReason::OutsideDay))
+        );
+        assert_eq!(
+            outside_of(&[(day(5), true, BetweenWindows)], day(6)),
+            between
+        );
     }
 
     #[test]

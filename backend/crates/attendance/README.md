@@ -61,18 +61,25 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 
 ## Flexible start, check-out window, punches outside the windows (`compute`, `patterns`, `outside`, T-0255 slice 1, migration 0117)
 - **Flexible start** (`time_shifts.flexible_start_minutes`, 0-360, 0 = fixed): the period start is the earliest start, start + minutes
-  the latest. The end moves by the minutes the check-in came after the start, at most the flexible minutes
-  (`DayPlan::moved_minutes`), so the required hours stay the same. Late is counted after the latest start (the late grace after it too);
+  the latest. The end moves by the minutes between the start and the check-in that he owes, at most the flexible minutes
+  (`DayPlan::moved_minutes`), so the required hours stay the same. Minutes an approved short absence covers are NOT owed (review of
+  #877: they came back as early leave and were deducted), and minutes after the latest start are late, not owed a second time. Late is counted after the latest start (the late grace after it too);
   leaving before the moved end is `early_leave_minutes` (with the early-leave grace), not `short_minutes`; UNTIL_END, overtime AFTER_END
   and the day window follow the moved end, and the check-in cut-off is counted from the latest start. Only a FIXED day with ONE period
   moves (`DayPlan::flexible_minutes`); `normalize` refuses it on a pattern with several periods on a day (`ONE_PERIOD_ONLY`) and on an
   OPEN pattern (`OPEN_PATTERN`). A check-in before the earliest start moves nothing.
 - **Check-out window** (`check_out_opens_before`, 0-720, NULL = no limit): minutes before a period end from which a punch can be its
   check-out. Together with `check_in_closes_after` it leaves hours that belong to neither window (`DayPlan::gaps`, both ends exclusive);
-  a pattern without both limits has none, so every older pattern is judged as before.
+  a pattern without both limits has none, so every older pattern is judged as before. An approved short absence moves both windows
+  with it: the check-in window is counted from the end of an absence that covers the start (`back_from`), the check-out window opens
+  before the start of an absence that runs to the end (`leave_from`). `window_place` takes the absences of the day, so the list and
+  the judged day (the one WITH absences, `ComputedDay::with_absence`) use one rule.
 - **Nothing is dropped and no flag is stored.** A punch is "outside" when no day of the employee has it in a window
   (`compute::window_place` over the days around it): `OUTSIDE_DAY` (between two days) or `BETWEEN_WINDOWS`. `outside::list` reads that
-  from the schedule each time, so a wider window or another roster clears the flag by itself.
+  from the schedule each time, so a wider window or another roster clears the flag by itself. `outside::outside_of` decides: a work
+  day that has it in a window uses it; else a work day whose windows it is between asks for it, also when a day off has it in its
+  calendar day (a night shift before a rest day); else a day off that has it reads it as rest-day work. An ACCEPTED punch stays in the
+  list whatever the schedule says later (`reason` null once a window has it), so HR can always take it back.
 - **Accepting** (`outside::accept`, `time.punch.manage` covering the employee) writes one `time_punch_acceptances` row: the punch and
   the work day (its local date or the day before). The punch is never changed. `AcceptedPunches::day` then gives it to that day and
   takes it out of any other day; `DayFacts::accepted` lets it pass both window rules. `report.rs` and `now.rs` are the only two places
@@ -80,7 +87,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   Both are audited (`time.punch.accept_outside` / `time.punch.unaccept_outside`: ids, the instant, the day) and call
   `sheet::fact_changed` with cause PUNCH: on a confirmed month the day becomes a difference, like a punch entered by hand.
 - Two requests at once: the unique key (company, punch) lets one in, the other answers 409 `ALREADY_ACCEPTED`. There is no row lock on
-  the punch: `time_punches` has no UPDATE grant.
+  the punch: `time_punches` has no UPDATE grant. Two take-backs at once: the one that deletes no row answers 404 and writes no audit entry.
 - Not here: the screen (web slice of T-0255), automatic overtime per pattern (S2), several shifts or a location per weekday (S3).
 
 ## Punch places (`punch_location`, T-0242 slice 1, migration 0072)

@@ -531,17 +531,34 @@ impl DayPlan {
         }
     }
 
-    /// T-0255: how far the end of a flexible day moved: the minutes the check-in came after
-    /// `start`, at most the flexible minutes (0 on any other day).
-    fn moved_minutes(&self, start: DateTime<Utc>, check_in: Option<DateTime<Utc>>) -> i64 {
+    /// T-0255: how far the end of a flexible day moved: the minutes between `start` and the
+    /// check-in that he owes, at most the flexible minutes (0 on any other day). Minutes an approved
+    /// absence covers are not owed (they would come back as early leave at the moved end), and
+    /// minutes after the latest start are not counted here: they are late minutes already.
+    fn moved_minutes(
+        &self,
+        start: DateTime<Utc>,
+        check_in: Option<DateTime<Utc>>,
+        away: &[Away],
+    ) -> i64 {
         let flexible = self.flexible_minutes();
-        check_in.map_or(0, |at| (at - start).num_minutes().clamp(0, flexible))
+        if flexible == 0 {
+            return 0;
+        }
+        let latest_start = start + Duration::minutes(flexible);
+        check_in.map_or(0, |at| {
+            uncovered(start, at.min(latest_start), away).clamp(0, flexible)
+        })
     }
 
     /// T-0255: the hours of each period that are after its check-in window and before its
     /// check-out window (both ends exclusive): a punch there belongs to neither. Empty unless the
     /// pattern has both a check-in cut-off and a check-out opening, so every older pattern has none.
-    pub fn gaps(&self, date: NaiveDate) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+    /// An approved absence (`away`) moves both windows with it: the check-in window is counted from
+    /// the end of an absence that covers the start ([`back_from`]), the check-out window opens
+    /// before the start of an absence that runs to the end ([`leave_from`]). So coming back when the
+    /// absence ends, and leaving when it begins, are never between the windows.
+    pub fn gaps(&self, date: NaiveDate, away: &[Away]) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
         let (Some(closes), Some(opens)) = (
             self.tolerance.check_in_closes_after,
             self.tolerance.check_out_opens_before,
@@ -556,8 +573,8 @@ impl DayPlan {
             .iter()
             .filter_map(|period| {
                 let (start, end) = period.bounds_at(date, self.offset);
-                let from = start + Duration::minutes(flexible + closes);
-                let to = end - Duration::minutes(opens);
+                let from = back_from(start, away) + Duration::minutes(flexible + closes);
+                let to = leave_from(end, away) - Duration::minutes(opens);
                 (from < to).then_some((from, to))
             })
             .collect()
@@ -627,11 +644,13 @@ pub enum WindowPlace {
 }
 
 /// Where `at` stands against the day `date` with punch window `window` (the pair [`day_window_at`]
-/// gave for `plan`). Only a FIXED work day has windows inside the day.
+/// gave for `plan`) and the approved absences `away` of that day, read exactly as the judged day
+/// reads them ([`DayPlan::gaps`]). Only a FIXED work day has windows inside the day.
 pub fn window_place(
     plan: Option<&DayPlan>,
     date: NaiveDate,
     window: (DateTime<Utc>, DateTime<Utc>),
+    away: &[Away],
     at: DateTime<Utc>,
 ) -> WindowPlace {
     if at < window.0 || at >= window.1 {
@@ -639,7 +658,7 @@ pub fn window_place(
     }
     let between = plan
         .filter(|plan| plan.work_day)
-        .is_some_and(|plan| in_a_gap(&plan.gaps(date), at));
+        .is_some_and(|plan| in_a_gap(&plan.gaps(date, away), at));
     if between {
         WindowPlace::BetweenWindows
     } else {
@@ -896,7 +915,7 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
                 .and_then(|last| {
                     let (start, end) = last.bounds_at(facts.date, plan.offset);
                     // A flexible day ends later by the minutes it started later (T-0255).
-                    let moved = plan.moved_minutes(start, result.check_in);
+                    let moved = plan.moved_minutes(start, result.check_in, facts.away);
                     let end = end + Duration::minutes(moved);
                     result.check_out.map(|out| (out - end).num_minutes().max(0))
                 })
@@ -981,7 +1000,7 @@ fn fixed_day(
     // T-0255: a flexible start (one period only), the hours between the windows, and the punches
     // HR accepted, which pass both window rules.
     let flexible = plan.flexible_minutes();
-    let gaps = plan.gaps(date);
+    let gaps = plan.gaps(date, facts.away);
     let accepted = |at: DateTime<Utc>| facts.accepted.contains(&at);
     let mut outcomes = Vec::with_capacity(periods.len());
     for (index, period) in periods.iter().enumerate() {
@@ -1027,8 +1046,9 @@ fn fixed_day(
             outcomes.push(outcome);
             continue;
         }
-        // The end he owes: the period end, later by the minutes he started later (flexible only).
-        let end = end + Duration::minutes(plan.moved_minutes(start, check_in));
+        // The end he owes: the period end, later by the minutes he started later (flexible only;
+        // never the minutes of an approved absence).
+        let end = end + Duration::minutes(plan.moved_minutes(start, check_in, facts.away));
         if check_out.is_none()
             && tolerance.missing_out == MissingOutRule::UntilEnd
             && check_in.is_some_and(|at| at < end)
@@ -1087,6 +1107,16 @@ fn back_from(start: DateTime<Utc>, away: &[Away]) -> DateTime<Utc> {
     let mut expected = start;
     while let Some(next) = away.iter().find(|a| a.from <= expected && expected < a.to) {
         expected = next.to;
+    }
+    expected
+}
+
+/// Until when he was expected: the end of the period, or the start of the approved absence that
+/// runs to it (the mirror of [`back_from`]).
+fn leave_from(end: DateTime<Utc>, away: &[Away]) -> DateTime<Utc> {
+    let mut expected = end;
+    while let Some(next) = away.iter().find(|a| a.from < expected && expected <= a.to) {
+        expected = next.from;
     }
     expected
 }
@@ -2038,7 +2068,7 @@ mod tests {
         let d = sunday();
         let plan = rule.plan(d, false);
         let window = day_window(Some(&plan), d);
-        let place = |h, m| window_place(Some(&plan), d, window, at(d, h, m));
+        let place = |h, m| window_place(Some(&plan), d, window, &[], at(d, h, m));
         assert_eq!(place(6, 59), WindowPlace::OutsideDay);
         assert_eq!(place(7, 0), WindowPlace::Inside);
         assert_eq!(place(12, 0), WindowPlace::Inside);
@@ -2091,10 +2121,10 @@ mod tests {
             day_shift(),
         ] {
             let plan = rule.plan(d, false);
-            assert!(plan.gaps(d).is_empty());
+            assert!(plan.gaps(d, &[]).is_empty());
             let window = day_window(Some(&plan), d);
             assert_eq!(
-                window_place(Some(&plan), d, window, at(d, 14, 0)),
+                window_place(Some(&plan), d, window, &[], at(d, 14, 0)),
                 WindowPlace::Inside
             );
             let result = run(&rule, d, &[punch(d, 8, 0, In), punch(d, 14, 0, Out)]);
@@ -2107,12 +2137,228 @@ mod tests {
         let rest = DayPlan::rest();
         let window = day_window(Some(&rest), d);
         assert_eq!(
-            window_place(Some(&rest), d, window, at(d, 14, 0)),
+            window_place(Some(&rest), d, window, &[], at(d, 14, 0)),
             WindowPlace::Inside
         );
         let window = day_window(None, d);
         assert_eq!(
-            window_place(None, d, window, at(d, 14, 0)),
+            window_place(None, d, window, &[], at(d, 14, 0)),
+            WindowPlace::Inside
+        );
+    }
+
+    // --- T-0255 S1, review of #877: the new day rules and an approved short absence -----------------
+
+    fn hours_away(from: (u32, u32), to: (u32, u32)) -> Away {
+        let d = sunday();
+        Away {
+            from: at(d, from.0, from.1),
+            to: at(d, to.0, to.1),
+        }
+    }
+
+    /// The day judged with approved absences.
+    fn run_away(rule: &ShiftRule, punches: &[Punch], away: &[Away]) -> DayResult {
+        let d = sunday();
+        let plan = rule.plan(d, false);
+        compute_day(&DayFacts {
+            away,
+            ..facts(&plan, punches)
+        })
+    }
+
+    /// Approved time away at the start of a flexible day does not move the end: it would come back
+    /// as early leave and be deducted. 07:00-15:00, the start may move up to 09:00, no grace.
+    #[test]
+    fn approved_hours_do_not_move_the_end_of_a_flexible_day() {
+        use PunchDirection::{In, Out};
+        let rule = flexible_rule(0);
+        let d = sunday();
+        // (absence, in, out, late, early leave, worked)
+        let cases = [
+            // The two rows of the review: 90 and 120 minutes of early leave before the fix.
+            (((7, 0), (8, 30)), (8, 30), (15, 0), 0, 0, 390),
+            (((7, 0), (10, 0)), (10, 0), (15, 0), 0, 0, 300),
+            // Part of the late start is covered: back at 08:00, in at 08:30 = 30 minutes owed.
+            (((7, 0), (8, 0)), (8, 30), (15, 30), 0, 0, 420),
+            (((7, 0), (8, 0)), (8, 30), (15, 0), 0, 30, 390),
+            // In after the absence AND after the latest start: 60 minutes move the end (08:00 to
+            // 09:00), the 30 after 09:00 are late and are not owed a second time at the end.
+            (((7, 0), (8, 0)), (9, 30), (16, 0), 30, 0, 390),
+            (((7, 0), (10, 0)), (10, 30), (15, 0), 30, 0, 270),
+            // The absence begins inside the flexible hours: 07:00-08:30 is owed, 08:30-10:00 is not.
+            (((8, 30), (10, 0)), (10, 0), (16, 30), 0, 0, 390),
+            (((8, 30), (10, 0)), (10, 0), (15, 0), 0, 90, 300),
+            // In the middle of the day: the end moves as without it (in 08:30 = end 16:30).
+            (((11, 0), (12, 0)), (8, 30), (16, 30), 0, 0, 480),
+            (((11, 0), (12, 0)), (8, 30), (16, 0), 0, 30, 450),
+            // At the end of the clock shift: the moved end (16:30) is still owed after it.
+            (((14, 0), (15, 0)), (8, 30), (14, 0), 0, 90, 330),
+            (((14, 0), (15, 0)), (7, 0), (14, 0), 0, 0, 420),
+        ];
+        for ((from, to), (ih, im), (oh, om), late, early, worked) in cases {
+            let away = [hours_away(from, to)];
+            let punches = [punch(d, ih, im, In), punch(d, oh, om, Out)];
+            let result = run_away(&rule, &punches, &away);
+            assert_eq!(
+                (
+                    result.late_minutes,
+                    result.early_leave_minutes,
+                    result.worked_minutes
+                ),
+                (late, early, worked),
+                "away {from:?}-{to:?} in {ih}:{im:02} out {oh}:{om:02}"
+            );
+            assert_eq!(result.status, DayStatus::Present);
+        }
+        // The same day with a fixed start: the flexible start must not cost more early leave.
+        let fixed_start = fixed(
+            vec![period(7, 0, 15, 0)],
+            Tolerance {
+                late_grace_minutes: 0,
+                ..spec_tolerance()
+            },
+        );
+        for (from, to) in [((7, 0), (8, 30)), ((7, 0), (10, 0))] {
+            let away = [hours_away(from, to)];
+            let punches = [punch(d, to.0, to.1, In), punch(d, 15, 0, Out)];
+            let flexible = run_away(&rule, &punches, &away);
+            let plain = run_away(&fixed_start, &punches, &away);
+            assert_eq!(
+                (flexible.early_leave_minutes, flexible.late_minutes),
+                (plain.early_leave_minutes, plain.late_minutes)
+            );
+            assert_eq!(flexible.early_leave_minutes, 0);
+        }
+    }
+
+    /// The other readers of the moved end follow the same rule: overtime after the end and UNTIL_END.
+    #[test]
+    fn overtime_and_until_end_read_the_end_without_the_approved_hours() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        let away = [hours_away((7, 0), (8, 30))];
+        // Back at 08:30 from an approved absence: the end stays 15:00, so 16:00 is an hour more.
+        let result = run_away(
+            &flexible_rule(0),
+            &[punch(d, 8, 30, In), punch(d, 16, 0, Out)],
+            &away,
+        );
+        assert_eq!(result.overtime_minutes, 60);
+        // Without the absence the same times are a moved day with 30 minutes missing.
+        let result = run_away(
+            &flexible_rule(0),
+            &[punch(d, 8, 30, In), punch(d, 16, 0, Out)],
+            &[],
+        );
+        assert_eq!(
+            (result.overtime_minutes, result.early_leave_minutes),
+            (0, 30)
+        );
+        let until_end = fixed(
+            vec![period(7, 0, 15, 0)],
+            Tolerance {
+                missing_out: MissingOutRule::UntilEnd,
+                flexible_start_minutes: 120,
+                ..spec_tolerance()
+            },
+        );
+        let result = run_away(&until_end, &[punch(d, 8, 30, In)], &away);
+        assert_eq!(result.check_out, Some(at(d, 15, 0)));
+        assert_eq!(result.early_leave_minutes, 0);
+    }
+
+    /// 08:00-17:00, check-in until 12:00, check-out from 16:00: an approved absence moves both
+    /// windows with it, so coming back when it ends and leaving when it begins need no acceptance.
+    #[test]
+    fn approved_hours_move_the_two_windows_with_them() {
+        use PunchDirection::{In, Out};
+        let rule = windowed_rule();
+        let d = sunday();
+        let plan = rule.plan(d, false);
+        let window = day_window(Some(&plan), d);
+        let place = |away: &[Away], h, m| window_place(Some(&plan), d, window, away, at(d, h, m));
+
+        // The rows of the review. Away 08:00-13:00, in 13:00, out 17:00.
+        let morning = [hours_away((8, 0), (13, 0))];
+        let result = run_away(
+            &rule,
+            &[punch(d, 13, 0, In), punch(d, 17, 0, Out)],
+            &morning,
+        );
+        assert_eq!(
+            (
+                result.check_in,
+                result.missing_punch,
+                result.worked_minutes,
+                result.late_minutes
+            ),
+            (Some(at(d, 13, 0)), false, 240, 0)
+        );
+        assert_eq!(place(&morning, 13, 0), WindowPlace::Inside);
+        assert_eq!(place(&[], 13, 0), WindowPlace::BetweenWindows);
+        // Away 14:00-17:00, in 08:00, out 14:00.
+        let afternoon = [hours_away((14, 0), (17, 0))];
+        let result = run_away(
+            &rule,
+            &[punch(d, 8, 0, In), punch(d, 14, 0, Out)],
+            &afternoon,
+        );
+        assert_eq!(
+            (
+                result.check_out,
+                result.missing_punch,
+                result.worked_minutes,
+                result.early_leave_minutes
+            ),
+            (Some(at(d, 14, 0)), false, 360, 0)
+        );
+        assert_eq!(place(&afternoon, 14, 0), WindowPlace::Inside);
+        assert_eq!(place(&[], 14, 0), WindowPlace::BetweenWindows);
+        // The check-out window opens its hour before the absence, not earlier.
+        assert_eq!(place(&afternoon, 13, 0), WindowPlace::Inside);
+        assert_eq!(place(&afternoon, 12, 30), WindowPlace::BetweenWindows);
+        let result = run_away(
+            &rule,
+            &[punch(d, 8, 0, In), punch(d, 12, 30, Out)],
+            &afternoon,
+        );
+        assert_eq!((result.check_out, result.missing_punch), (None, true));
+
+        // Away 08:00-10:00: the check-in window closes four hours after he was expected (14:00).
+        let short_morning = [hours_away((8, 0), (10, 0))];
+        assert_eq!(place(&short_morning, 13, 0), WindowPlace::Inside);
+        assert_eq!(place(&short_morning, 14, 30), WindowPlace::BetweenWindows);
+        // An absence in the middle of the day touches neither window.
+        let middle = [hours_away((12, 30), (13, 30))];
+        assert_eq!(plan.gaps(d, &middle), plan.gaps(d, &[]));
+        assert_eq!(plan.gaps(d, &[]), vec![(at(d, 12, 0), at(d, 16, 0))]);
+    }
+
+    /// q877-1: 02:00 after a 22:00-06:00 shift (check-in until 00:00, check-out from 04:00) is
+    /// between the windows of the shift's day and in the calendar day of a rest day that follows.
+    /// `outside::outside_of` lets the work day win.
+    #[test]
+    fn a_night_shift_punch_is_between_its_windows_and_in_the_next_calendar_day() {
+        let night = fixed(
+            vec![period(22, 0, 6, 0)],
+            Tolerance {
+                check_in_closes_after: Some(120),
+                check_out_opens_before: Some(120),
+                ..spec_tolerance()
+            },
+        );
+        let d = sunday();
+        let next = d.succ_opt().unwrap();
+        let two = at(next, 2, 0);
+        let plan = night.plan(d, false);
+        assert_eq!(
+            window_place(Some(&plan), d, day_window(Some(&plan), d), &[], two),
+            WindowPlace::BetweenWindows
+        );
+        let rest = DayPlan::rest();
+        assert_eq!(
+            window_place(Some(&rest), next, day_window(Some(&rest), next), &[], two),
             WindowPlace::Inside
         );
     }
