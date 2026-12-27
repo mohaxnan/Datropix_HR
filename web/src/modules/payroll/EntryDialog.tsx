@@ -508,6 +508,10 @@ export function EntryDialog({
             <InlineMessage tone="danger" role="alert">
               {t(editing ? 'edit.closed' : monthField ? 'err.closed' : 'err.closedRun')}
             </InlineMessage>
+          ) : refusal?.reason === 'trial' ? (
+            <InlineMessage tone="danger" role="alert">
+              {t('trial.noEntries')}
+            </InlineMessage>
           ) : null}
           {monthField?.(notInRun ? 'notInRun' : null)}
           {notInRun && !monthField && !employees ? (
@@ -775,6 +779,7 @@ export function DeleteEntryDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const closed = !!failure && entryRefusalOf(failure.details) === 'closed';
+  const trial = !!failure && entryRefusalOf(failure.details) === 'trial';
   // Somebody changed it after it was shown (q552-2): nothing is deleted, and the screen reads it again.
   const changed = !!failure && failure.details.some(({ code }) => code === 'STALE_VERSION');
 
@@ -799,7 +804,7 @@ export function DeleteEntryDialog({
       title={t('del.title', { type: lineLabel(entry), month: monthLabel(month) })}
       description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
-      failure={closed || changed ? null : failure}
+      failure={closed || changed || trial ? null : failure}
       denied={t('amountsRight.denied')}
       hasErrors={false}
       onClose={onClose}
@@ -816,6 +821,11 @@ export function DeleteEntryDialog({
       {changed ? (
         <InlineMessage tone="warning" role="alert">
           {t('err.deleteChanged')}
+        </InlineMessage>
+      ) : null}
+      {trial ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('trial.noEntries')}
         </InlineMessage>
       ) : null}
     </FormDialog>

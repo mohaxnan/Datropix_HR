@@ -2317,14 +2317,20 @@
       "reason": "Reason for ending the hold",
       "saveStop": "Stop the hold",
       "saveGiveBack": "End and give back",
-      "reading": "Reading the held months…",
-      "unread": "The held months could not be read here. The answer after ending the hold says what was done with each one.",
+      "reading": "Working out what ending the hold would do…",
+      "unread": "What ending the hold would do could not be read. Try again before ending it: ending the hold cannot be undone.",
+      "retry": "Try again",
       "nothingHeld": "No payslip has held anything yet.",
-      "asNow": "From his payslips as they are now (the answer after ending the hold is what counts):",
-      "blocked": "The run of {{month}} was sent for approval and is not locked: ending the hold will be refused until it is locked.",
+      "asNow": "If the hold ends now:",
+      "toMonth": "The hold stays up to {{month}}, the last month whose run was sent.",
+      "noneSent": "No run of his has been sent since the hold began.",
+      "stopsFrom": "From {{month}} on, no run keeps anything back.",
+      "paidIn": "Paid back once in the run of {{month}}, when that run is calculated.",
+      "paidInNext": "Paid back once, in his next run when it is created.",
+      "blocked": "The run of {{month}} was sent for approval and is not locked yet, so nothing can be given back now. Lock that run or reopen it for changes, then end the hold. Do not choose “Stop the hold” instead: after a stop, nothing that was held is given back.",
       "willGiveBack": "Will be given back",
       "noneToGiveBack": "No locked month held anything: nothing will be given back.",
-      "staysHeld": "Stays held for the court",
+      "staysHeld": "Stays held for the court or the creditor",
       "willRecalculate": "Calculated again without the hold",
       "total": "Total",
       "doneStop": "The hold is stopped. What sent months held stays for the court or the creditor, and nothing of it is given back.",
@@ -2336,9 +2342,10 @@
       "recalculateHint": "Calculate these runs again: then they hold nothing.",
       "close": "Done",
       "reasonHintGiveBack": "{{min}} to {{max}} characters. It is also the reason of each correction that pays a held month back.",
-      "doneNoticeStop": "The hold has ended. What sent months held stays for the court.",
+      "doneNoticeStop": "The hold has ended. What sent months held stays for the court or the creditor.",
       "doneNoticeGiveBack": "The hold has ended. His next run pays back what locked months held."
-    }
+    },
+    "onPayslip": "Kept back by a court order (included in the deductions above)"
   },
   "exclusions": {
     "loading": "Loading the employees this run does not pay…",
@@ -2364,6 +2371,7 @@
       "NET_NEGATIVE": "The deductions are more than his pay. Check the deductions on his payslip before sending."
     },
     "net": "Net:",
+    "held": "Kept back by a court order:",
     "fix": {
       "hold": "Open the hold",
       "contract": "Open the contracts",
@@ -2511,6 +2519,47 @@
       "FULL_TIME": "Full time",
       "PART_TIME": "Part time"
     }
+  },
+  "trial": {
+    "badge": "Trial",
+    "new": "Create trial run",
+    "newTitle": "Trial payroll run",
+    "newHint": "Try a month's payroll before this legal entity's first run is locked: calculate it, check the table and download its payslips, table and summary.",
+    "create": "Create trial run",
+    "point": {
+      "never": "It is never sent for approval, skipped, locked or paid, and employees never see its payslips.",
+      "slot": "It takes its month's place: delete it before you create the real run of that month.",
+      "firstLock": "Only before the first run of this legal entity is locked, and no run of it is locked while the trial run exists."
+    },
+    "noteTitle": "This is a trial run",
+    "noteWhat": "Calculate it, check the table and download its payslips, table and summary as often as you like. It is never sent for approval or paid, it has no WPS file, and employees never see its payslips.",
+    "noteSlot": "It takes the place of the {{month}} run: delete it before you create the real run of that month, and before any run of this legal entity is locked.",
+    "whyNoSend": "A trial run is never sent for approval, skipped or locked, so the send, skip and lock buttons are not shown.",
+    "dropAbout": "The trial run is deleted for good. Nothing of it was paid or seen by employees, and the month is free for the real run.",
+    "err": {
+      "TRIAL_RUN": "A trial run is never sent for approval or skipped. Delete it, then create the real run of this month.",
+      "LIVE_RUN_LOCKED": "Trial runs are only allowed before the first run of this legal entity is locked, and one was locked already.",
+      "TRIAL_RUN_EXISTS": "Delete the trial run of this legal entity first, then try the lock again.",
+      "trialMonth": "The trial run is the {{month}} run.",
+      "openRuns": "Open the runs of this legal entity",
+      "monthTaken": "This legal entity already has a run for this month, and a trial run takes the month's place. Choose another month or delete that run first.",
+      "monthHeld": "A trial run holds this month. Delete it first, then create the real run.",
+      "calcLocked": "This trial run can no longer be calculated, because a run of this legal entity has been locked. Delete it to free the month for the real run."
+    },
+    "employeeCard": "Trial run: this pay is only a trial and is never paid.",
+    "printNote": "Every page says TRIAL RUN, because this run is never locked or paid.",
+    "noEntries": "A trial run takes no items (additions, deductions or overtime), because they would be deleted with it. Enter them in the real run.",
+    "entryWhy": "The {{month}} run is a trial run and takes no items. Create the {{next}} run, or delete the trial run and then create the real run of its month."
+  },
+  "summaryPdf": {
+    "button": "Run summary PDF",
+    "busy": "Preparing the summary…",
+    "in": {
+      "AR": "In Arabic",
+      "EN": "In English"
+    },
+    "notCalculated": "Calculate the run first: the summary is built from the last calculation.",
+    "denied": "The summary was not downloaded: you don't have the right \"Export the bank transfer file\". Ask the account owner for it."
   },
   "reopen": {
     "button": "Reopen the run",

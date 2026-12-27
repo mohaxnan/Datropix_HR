@@ -34,8 +34,6 @@ describe('skipModel (T-0244 S5)', () => {
     expect(maySkip({ ...run, status: 'CALCULATED' })).toBe(true);
     expect(maySkip({ ...run, status: 'CALCULATED', reviewed_at: '2026-12-01T00:00:00Z' })).toBe(false);
     expect(maySkip({ ...run, approval_request_id: 'x' })).toBe(false);
-    expect(maySkip({ ...run, is_trial: true })).toBe(false);
-    expect(maySkip({ ...run, is_trial: false })).toBe(true);
     for (const status of ['REVIEWED', 'APPROVED', 'LOCKED', 'SKIPPED'] as const) expect(maySkip({ ...run, status })).toBe(false);
   });
 

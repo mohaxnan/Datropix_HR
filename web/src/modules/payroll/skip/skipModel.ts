@@ -21,8 +21,8 @@ export type SkipRefusal = 'hasEntries' | 'wasSent' | 'notOpen' | 'laterRun' | 't
 export type UnskipRefusal = 'notSkipped' | 'laterRun' | 'gone' | 'denied';
 
 /** The skip is offered where the server may take it: open and never sent (the entries and later runs it checks itself). */
-export const maySkip = (run: Pick<PayrollRun, 'status' | 'reviewed_at' | 'approval_request_id' | 'is_trial'>): boolean =>
-  (run.status === 'DRAFT' || run.status === 'CALCULATED') && run.reviewed_at === null && run.approval_request_id === null && !run.is_trial;
+export const maySkip = (run: Pick<PayrollRun, 'status' | 'reviewed_at' | 'approval_request_id'>): boolean =>
+  (run.status === 'DRAFT' || run.status === 'CALCULATED') && run.reviewed_at === null && run.approval_request_id === null;
 
 /** null when the server would take it; else the i18n key of the problem. */
 export function skipReasonProblem(text: string): 'required' | 'short' | 'long' | null {

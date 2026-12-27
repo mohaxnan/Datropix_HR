@@ -66,15 +66,8 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     second.unmount();
 
-    const third = await openPage(api);
-    expect(await screen.findByRole('button', { name: BUTTON })).toBeInTheDocument();
-    third.unmount();
-
-    // A trial run is never skipped (T-0244 S9).
-    api.draft.is_trial = true;
     await openPage(api);
-    await screen.findAllByRole('button', { name: /احسب المسير/ }, { timeout: LATER });
-    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    expect(await screen.findByRole('button', { name: BUTTON })).toBeInTheDocument();
   });
 
   it('says what happens and that the wage is not added later, asks for a reason, and the page shows the skipped month', async () => {

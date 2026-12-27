@@ -1786,6 +1786,19 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+## 2026-12-27 — T-0244 S7 web-2: release preview from the server + held_amount (IN REVIEW, PR #838, branch `task/T-0244-s7-web-2` from ca27fdee)
+- `holdsApi.releasePreview(client, employeeId, holdId, mode)` = `previewSalaryHoldRelease`; the dialog loads it with `useApiLoad`
+  keyed on the mode and ignores an answer whose `mode` is not the chosen one (`previewOf`). The client-side preview is gone
+  (`loadHeldMonths`, `previewRelease`, `heldIn`, `HeldMonth`, `HELD_LINE`, `MAX_PREVIEW_MONTHS`).
+- `blocked_by` → one warning line + `FormDialog submitDisabled` (new optional prop, approvalsUi). Preview refusal codes reuse
+  `releaseServerErrors(...).whole`; other failures → `holds.release.unread` + retry.
+- STOP line: `to_month >= hold.from_month` → `toMonth`, else `noneSent` (server sends the month before `from_month` when none sent).
+- `held_amount` is optional + nullable on both schemas (q827-4 not done server-side); show only when truthy.
+- Mock: `fateOf` in `salaryHoldsMock.ts` is the one rule for the release and the preview; `heldAmountField(lines)` on payslips.
+- #838 ux round (u838-1..7): copy from the review comment; a preview refusal (`releaseServerErrors(...).whole`) also disables
+  submit; `noneToGiveBack` hidden when `blocked_by` is set. One wording for the held amount: «محجوز بأمر قضائي» / "Kept back by a court order".
+- Flaky `employeePay.test.tsx` (main red on ca27fdee): fixed Date only (`vi.useFakeTimers({ toFake: ['Date'], now })`) before
+  THIS / NEXT are computed, plus 5 s waits on the send button / confirm dialog, re-queried before each click.
 ## 2026-12-27 — T-0244 S5 web: skip a payroll month (IN REVIEW, PR #831, branch `task/T-0244-s5-web` from 9b2d2730)
 - Folder `payroll/skip/`: `skipModel.ts` (pure), `SkipRunDialog` + `SkippedRun` (with unskip), both lazy from `PayrollRunPage`.
   Skip button: manage AND `maySkip` (open, never sent). SKIPPED page: `SkippedRun` replaces `RunSteps`.
@@ -1806,3 +1819,21 @@
 - Copy: "the next run takes them" back for attendance differences (0105 counts SKIPPED in `locked_months`).
 - Mock: `seedSkipItems(db, runId, items)`; wages due = payslips with gross > 0 (a never-calculated DRAFT has 0).
 
+## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
+- Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --
+  packages/api-client contracts` (main had no contract change since their merge-base). Rebase when #821 merges.
+- Folder `payroll/trial/`: `trialModel.ts` (`trialRefusalOf` reads each code only from its field: TRIAL_RUN=status,
+  LIVE_RUN_LOCKED=legal_entity_id, TRIAL_RUN_EXISTS=run; `trialMonthOf` = detail field `trial_month:<YYYY-MM>`; `wasLocked` =
+  LOCKED or reopen_count > 0; `lockedEntities`), `TrialUi.tsx` (TrialBadge, TrialRunNote, TrialRefusalMessage), lazy
+  `SummaryPdfButton.tsx` (Radix dropdown AR / EN, `summaryFileName`).
+- `PayrollRun.is_trial?` (contract: always sent, not required). `payrollApi.createTrialRun` uses `draft(...).POST<PayrollRun>` like
+  createRun (same result type in the dialog's union call).
+- Runs list: the trial dialog's entity list is fixed when it opens (`trialChoice`), so a 409-refused entity stays beside its error;
+  `refusedTrial` hides the button for that entity afterwards.
+- No skip button exists on main (S5 web not built): "hide skip" = nothing to hide; the one-line reason names skip anyway.
+- Mock `mocks/payrollTrialHandlers.ts` registered FIRST in `createPayrollHandlers`; resolvers return undefined to fall through.
+  `trialOf(db)` WeakMap store: `exportAllowed`, `summaryPdfs`. `newRun` sets `is_trial: false`.
+- Nothing run locally (machine rule); CI only.
+- #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
+  a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
+  `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
