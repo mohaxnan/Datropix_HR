@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
-import { skipRun } from '@/mocks/payrollSkipHandlers';
+import { seedSkipItems, skipMockOf, skipRun } from '@/mocks/payrollSkipHandlers';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { shiftMonth } from '@/modules/leave/leaveModel';
@@ -76,8 +76,8 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     expect(dialog.getByText(NOT_ADDED)).toBeInTheDocument();
     expect(dialog.getByText(/تتأخر شهرًا واحدًا أقساطُ السلف/)).toBeInTheDocument();
     expect(dialog.getByText(/ولو لموظف واحد/)).toBeInTheDocument();
-    // Attendance differences of the skipped month are taken by no other run today (B1).
-    expect(dialog.getByText(/فلا يأخذها أي مسير آخر/)).toBeInTheDocument();
+    // 0105: the next run takes the attendance differences of a skipped month too.
+    expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
 
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(dialog.getByText('اكتب سبب التخطّي.')).toBeInTheDocument();
@@ -131,6 +131,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
   it.each([
     [[{ field: 'status', code: 'WAS_SENT' }], /أُرسل هذا المسير للاعتماد من قبل/],
     [[{ field: 'status', code: 'RUN_NOT_OPEN' }], /لم يعد المسير مفتوحًا/],
+    [[{ field: 'status', code: 'TRIAL_RUN' }], /هذا مسير تجريبي لمراجعة الأرقام فقط/],
   ])('409 %j: a plain sentence', async (details, sentence) => {
     const api = setup({ extra: [refusal('skip', details)] });
     const { user, dialog } = await openDialog(api);
@@ -229,5 +230,157 @@ describe('a new run out of month order (T-0244 S5)', () => {
     const api = setup({ extra: [createRefused([{ field: 'month', code: 'EARLIER_THAN_LATEST' }, { field: 'latest_month:2026-12', code: 'DRAFT' }])] });
     const dialog = await create(api);
     expect(await dialog.findByText(/A new run must be for a later month\./)).toBeInTheDocument();
+  });
+});
+
+describe('the skip safeguards (T-0244 S5, 0105)', () => {
+  const PAID = 'دُفعت أجور هذا الشهر خارج هذا النظام';
+
+  function seed(api: ReturnType<typeof setup>) {
+    const [first, second] = api.people.employees;
+    const ref = (person: typeof first) => ({
+      id: person!.id,
+      employee_code: person!.employee_code,
+      full_name_ar: person!.full_name_ar,
+      full_name_en: person!.full_name_en,
+    });
+    seedSkipItems(api.payroll, api.draft.id, [
+      { kind: 'PENALTY', item_id: '96000000-0000-4000-8000-000000000001', employee: ref(first), amount: 15_000, difference_ids: [] },
+      {
+        kind: 'ATTENDANCE_DIFFERENCE',
+        item_id: '96000000-0000-4000-8000-000000000002',
+        employee: ref(second),
+        amount: -5_000,
+        difference_ids: ['96000000-0000-4000-8000-000000000002'],
+      },
+      { kind: 'LOAN_INSTALLMENT', item_id: '96000000-0000-4000-8000-000000000003', employee: ref(first), amount: 50_000, difference_ids: [] },
+    ]);
+    return first!;
+  }
+
+  it('the dialog lists what goes back to waiting, by kind, and says each can be closed after the skip', async () => {
+    const api = setup();
+    seed(api);
+    const { dialog } = await openDialog(api);
+    const list = within(await dialog.findByRole('region', { name: 'ما يعود إلى الانتظار عند تخطّي الشهر' }, { timeout: LATER }));
+    expect(list.getByText(/جزاء: بند واحد/)).toBeInTheDocument();
+    expect(list.getByText(/يأخذه المسير التالي. لتسويته خارج هذا النظام/)).toBeInTheDocument();
+    expect(list.getByText('تأخر شهرًا واحدًا، ويُخصم كما كان.')).toBeInTheDocument();
+    expect(list.getByText(/بعد التخطّي يمكنك من صفحة المسير/)).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
+    // The next run takes the differences again (0105 counts a skipped month).
+    expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
+  });
+
+  it('wages due in the calculation: the count is said and the paid-outside confirmation is required', async () => {
+    const api = setup();
+    await payrollApi.calculate(api.client, api.draft.id);
+    const due = (api.payroll.payslips.get(api.draft.id) ?? []).filter((slip) => slip.gross_amount > 0).length;
+    expect(due).toBeGreaterThan(0);
+    const { user, dialog } = await openDialog(api);
+    expect(await dialog.findByText(/أجر مستحق في حساب هذا الشهر/, {}, { timeout: LATER })).toBeInTheDocument();
+    await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    expect(dialog.getByText('ضع علامة على هذا الإقرار أولًا.')).toBeInTheDocument();
+    expect(skipMockOf(api.payroll).sent).toHaveLength(0);
+
+    await user.click(dialog.getByRole('checkbox', { name: PAID }));
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    await waitFor(() => expect(api.draft.status).toBe('SKIPPED'));
+    expect(skipMockOf(api.payroll).sent).toEqual([{ reason: WHY, wages_paid_outside: true }]);
+  });
+
+  it('the server asks for the confirmation (calculated meanwhile): the count, then the same reason sent again', async () => {
+    const api = setup();
+    const { user, dialog } = await openDialog(api);
+    await dialog.findByRole('region', { name: 'ما يعود إلى الانتظار عند تخطّي الشهر' }, { timeout: LATER });
+    expect(dialog.queryByRole('checkbox', { name: PAID })).toBeNull();
+    await payrollApi.calculate(api.client, api.draft.id);
+    await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    expect(await dialog.findByRole('checkbox', { name: PAID })).not.toBeChecked();
+    expect(dialog.getByRole('alert', { name: /أجر مستحق في حساب هذا الشهر/ })).toBeInTheDocument();
+    expect(api.draft.status).toBe('CALCULATED');
+    await user.click(dialog.getByRole('checkbox', { name: PAID }));
+    await user.click(dialog.getByRole('button', { name: CONFIRM }));
+    await waitFor(() => expect(api.draft.status).toBe('SKIPPED'));
+  });
+
+  it('the skipped page lists what it gave back, and HR closes a penalty as settled outside', async () => {
+    const api = setup();
+    const first = seed(api);
+    skipRun(api.payroll, api.draft, WHY);
+    const { user } = await openPage(api);
+    const list = within(await screen.findByRole('region', { name: 'ما أعاده التخطّي إلى الانتظار' }, { timeout: LATER }));
+    expect(list.getByRole('link', { name: 'الفروقات المفتوحة لهذا الموظف' })).toBeInTheDocument();
+    expect(list.getAllByRole('button', { name: /^أغلق هذا البند/ })).toHaveLength(1);
+
+    await user.click(list.getByRole('button', { name: /^أغلق هذا البند/ }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
+    expect(dialog.getByText('اختر كيف سُوّي.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: /^سُوّي خارج هذا النظام/ }));
+    await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'حُسم في النظام السابق');
+    await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'حُسم في النظام السابق' }]);
+    expect(list.getByText('حُسم في النظام السابق')).toBeInTheDocument();
+    expect(list.getByText('سُوّي خارج هذا النظام')).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
+    expect(first.id).toBeTruthy();
+  });
+
+  it.each([
+    [[{ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }], /وقد أُرسل للاعتماد، فلا يمكن إغلاقه الآن/],
+    [[{ field: 'item', code: 'NOT_WAITING' }], /خصمه مسير بعد ذلك، أو أغلقه شخص آخر/],
+    [[{ field: 'item', code: 'OBJECTION_OPEN' }], /اعتراض الموظف عليه ما زال مفتوحًا/],
+    [[{ field: 'outcome', code: 'CLOSED_ALREADY' }], /أُغلق هذا البند من قبل/],
+  ])('closing refused %j: a sentence that takes the focus', async (details, sentence) => {
+    const api = setup({
+      extra: [
+        http.post('*/v1/payroll/runs/:runId/skip-items/:itemId/close', () =>
+          HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r-1', details } }, { status: 409 }),
+        ),
+      ],
+    });
+    seed(api);
+    skipRun(api.payroll, api.draft, WHY);
+    const { user } = await openPage(api);
+    await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: /^إلغاء ما بقي/ }));
+    await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');
+    await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
+    const alert = await dialog.findByRole('alert');
+    expect(within(alert).getByText(sentence)).toBeInTheDocument();
+    await waitFor(() => expect(alert.closest('[tabindex="-1"]')).toHaveFocus());
+  });
+
+  it('PAYROLL_BUSY keeps the form, to be sent again', async () => {
+    const api = setup({
+      extra: [
+        http.post('*/v1/payroll/runs/:runId/skip-items/:itemId/close', () =>
+          HttpResponse.json({ error: { code: 'CONFLICT', message: 'x', request_id: 'r-1', details: [{ field: 'item', code: 'PAYROLL_BUSY' }] } }, { status: 409 }),
+        ),
+      ],
+    });
+    seed(api);
+    skipRun(api.payroll, api.draft, WHY);
+    const { user } = await openPage(api);
+    await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('radio', { name: /^إلغاء ما بقي/ }));
+    await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');
+    await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
+    expect(await dialog.findByText('يجري حساب مسير الآن. حاول مرة أخرى بعد قليل.')).toBeInTheDocument();
+    expect(dialog.getByRole('button', { name: 'أغلق البند' })).toBeInTheDocument();
+  });
+
+  it('the run after a skipped month says its wage is not added', async () => {
+    const api = setup();
+    api.draft.previous_month_skipped = api.locked.month;
+    await openPage(api);
+    expect(await screen.findByText(/متخطّى: أجره لا يُضاف إلى هذا المسير\./)).toBeInTheDocument();
   });
 });

@@ -1824,6 +1824,15 @@
 - Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
 - u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
 - Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+## 2026-12-27 — T-0244 S5 safeguards web, pushed onto #828 (branch task/T-0244-s5-safeguards, local branch web/T-0244-s5-safeguards)
+- The server branch is checked out in another worktree: push with `git push origin HEAD:task/T-0244-s5-safeguards`.
+- Skip answers `{run, released}`; 409 `wages_paid_outside` WAGES_DUE_CONFIRM + detail `{field: 'wages_due_count:<n>', code: 'WAGES_DUE'}`
+  → checkbox, resend with `wages_paid_outside: true`. `GET skip-items`: preview (id null, closable false, wages_due_count) or
+  stored (SKIPPED, wages_due_count null). Close: outcome SETTLED_OUTSIDE / CANCELLED + reason 10-300; refusals `item` NOT_WAITING /
+  IN_RUN (detail `run_month:`) / OBJECTION_OPEN / PAYROLL_BUSY, `outcome` CLOSED_ALREADY, `kind` NO_ACTION, `status` NOT_SKIPPED.
+- PAYROLL_BUSY keeps the form (one warning line), every other refusal replaces it and takes the focus.
+- Copy: "the next run takes them" back for attendance differences (0105 counts SKIPPED in `locked_months`).
+- Mock: `seedSkipItems(db, runId, items)`; wages due = payslips with gross > 0 (a never-calculated DRAFT has 0).
 
 ## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
 - Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --

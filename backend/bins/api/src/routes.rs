@@ -625,6 +625,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::preview_payroll_run_deletion))
         .routes(routes!(payroll_month_order::skip_payroll_run))
         .routes(routes!(payroll_month_order::unskip_payroll_run))
+        .routes(routes!(payroll_month_order::get_payroll_run_skip_items))
+        .routes(routes!(payroll_month_order::close_payroll_skip_item))
         .routes(routes!(
             payroll::list_payroll_entries,
             payroll::create_payroll_entry

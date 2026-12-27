@@ -55,7 +55,15 @@ export interface PayrollRun {
   skip_reason?: string | null;
   /** When the month was skipped; null unless SKIPPED. */
   skipped_at?: string | null;
+  /** `YYYY-MM` of the month right before this one when it was skipped: its wage is not added to this run (T-0244 S5). */
+  previous_month_skipped?: string | null;
 }
+
+/** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */
+export type PayrollSkipItems = Schemas['PayrollSkipItems'];
+export type PayrollSkipItem = Schemas['PayrollSkipItem'];
+export type PayrollSkipItemKind = Schemas['PayrollSkipItemKind'];
+export type PayrollSkipItemOutcome = Schemas['PayrollSkipItemOutcome'];
 
 export interface PayrollRunPage {
   items: PayrollRun[];
