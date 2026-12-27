@@ -267,6 +267,12 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   client generation run (node). CI: see the PR.
 
 ## Log
+- 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
+  `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /
+  `stops_from` / `kept` / `recalculate`; GIVE_BACK `given_back` + total, `paid_in` (null = next run once it exists), `recalculate`,
+  `blocked_by` one line + confirm disabled (`FormDialog submitDisabled`). `held_amount` on the exclusions row and under the payslip
+  net. MSW: preview + release share `fateOf`; `held_amount` on mock payslips / exclusions. Tests in holds.test.tsx,
+  runExclusions.test.tsx, holdsModel.test.ts (ar keys hold Arabic letters). Nothing run locally; CI on the PR.
 - 2026-12-27 claude-backend: S7 follow-ups on branch task/T-0244-s7-preview, PR #827, no migration (T-0116 u811-16, u811-17).
   `GET /v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview?mode=STOP|GIVE_BACK` (read only, right
   payroll.run.manage, 404 / 403 OWN_PAYSLIP / 409 ALREADY_RELEASED as the release). The release loop and the preview share

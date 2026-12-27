@@ -1786,3 +1786,12 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+## 2026-12-27 — T-0244 S7 web-2: release preview from the server + held_amount (IN REVIEW, PR #838, branch `task/T-0244-s7-web-2` from ca27fdee)
+- `holdsApi.releasePreview(client, employeeId, holdId, mode)` = `previewSalaryHoldRelease`; the dialog loads it with `useApiLoad`
+  keyed on the mode and ignores an answer whose `mode` is not the chosen one (`previewOf`). The client-side preview is gone
+  (`loadHeldMonths`, `previewRelease`, `heldIn`, `HeldMonth`, `HELD_LINE`, `MAX_PREVIEW_MONTHS`).
+- `blocked_by` → one warning line + `FormDialog submitDisabled` (new optional prop, approvalsUi). Preview refusal codes reuse
+  `releaseServerErrors(...).whole`; other failures → `holds.release.unread` + retry.
+- STOP line: `to_month >= hold.from_month` → `toMonth`, else `noneSent` (server sends the month before `from_month` when none sent).
+- `held_amount` is optional + nullable on both schemas (q827-4 not done server-side); show only when truthy.
+- Mock: `fateOf` in `salaryHoldsMock.ts` is the one rule for the release and the preview; `heldAmountField(lines)` on payslips.
