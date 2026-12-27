@@ -1772,3 +1772,14 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+
+- 2026-12-27 T-0244 S6 (branch `task/T-0244-s6-attendance`, migration 0116, WIP pushed before the machine move):
+  the card's S6 is the sheet REVIEW CHAIN as pay gate, not minute pricing (pricing already exists in payroll). Design that
+  kept payroll untouched: a sheet in review keeps `current_version_id` (days frozen) + `time_sheets.review_pending`; the
+  pay-facing readers in `attendance/src/sheet/pay.rs` hide it. A new request kind touches MANY lists: `approvals/kinds.rs`,
+  `money.rs` OLD list, `request_names.rs` OLD list, `approvals/tests/approvals_db.rs` builtin_facts, `bins/api/ops/
+  builtin_request_facts.sql` + `permission_matrix.rs`, `money_types.rs`, worker `wired_kinds`, and the fact names must have
+  words in `reports/request_print.rs` (reuse payroll_run's names). Kinds of one module share ONE DecisionJob (incl.
+  `on_returned`). New FK = new FkProbe in `tests/isolation/src/registry.rs`. `SETTINGS` array length is typed (76 now).
+  Edit helper: python with exact-count replace; `rustfmt --edition 2024 --config skip_children=true <file>` is a cheap
+  syntax + format check without cargo. Next: read CI of the PR, fix compile errors first (nothing was compiled locally).

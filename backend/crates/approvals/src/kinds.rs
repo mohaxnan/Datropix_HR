@@ -93,6 +93,13 @@ const fn decided(job: &'static str) -> DecisionJob {
     }
 }
 
+/// The attendance job: it also hears a returned request, because a returned sheet review opens the sheet again
+/// (T-0244 S6). A returned request of its other kinds changes nothing there.
+const TIME_DECISION: DecisionJob = DecisionJob {
+    job: "time.correction.decided",
+    on_returned: true,
+};
+
 const fn pay(
     permission: &'static str,
     company_wide: bool,
@@ -135,7 +142,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         condition_facts: &["work_date"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     RequestKindDescriptor {
         code: "short_absence",
@@ -153,7 +160,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         ],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     // Overtime asked for (T-0207): HR accepts the minutes on the sheet, approval pays nothing.
     RequestKindDescriptor {
@@ -165,7 +172,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         condition_facts: &["work_date", "minutes", "worked_minutes"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
     },
     // A new phone for self check-in (T-0242 slice 3): approved, it becomes the employee's bound phone. Never the key.
     RequestKindDescriptor {
@@ -177,7 +184,25 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         condition_facts: &["platform", "label"],
         record_type: None,
         task_event: None,
-        decision: decided("time.correction.decided"),
+        decision: TIME_DECISION,
+    },
+    // The monthly sheet sent for review (T-0244 S6): approved, pay reads it as confirmed; returned, rejected or
+    // cancelled, it is open again. Nothing in it is an amount.
+    RequestKindDescriptor {
+        code: "attendance_review",
+        module: "time",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &[
+            "month",
+            "legal_entity_name_ar",
+            "legal_entity_name_en",
+            "employee_count",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: TIME_DECISION,
     },
     RequestKindDescriptor {
         code: "payroll_run",
@@ -459,8 +484,11 @@ mod tests {
             .filter(|decision| decision.on_returned)
             .map(|decision| decision.job)
             .collect();
-        assert_eq!(returned, ["payroll.run.decided"]);
+        assert_eq!(returned, ["time.correction.decided", "payroll.run.decided"]);
         assert_eq!(decisions[0].events().len(), 3);
+        // Attendance opens a returned sheet review again.
+        assert_eq!(decisions[1].job, "time.correction.decided");
+        assert_eq!(decisions[1].events().len(), 4);
         // Payroll reopens a returned run.
         assert_eq!(decisions[2].job, "payroll.run.decided");
         assert_eq!(decisions[2].events().len(), 4);

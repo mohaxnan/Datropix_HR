@@ -3,7 +3,9 @@
 //!
 //! Every day comes from the sheet of the legal entity that employed the person on it, so somebody who
 //! moved has days of two sheets. A confirmed sheet gives its stored days; an open one gives the days as
-//! they are now, with the answers given so far.
+//! they are now, with the answers given so far. A sheet that waits for its approval chain (T-0244 S6) is not
+//! confirmed for pay: it is read with its stored days but without a version, so a run calculated from it is a
+//! trial and is not sent.
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -93,6 +95,7 @@ pub async fn pay_month(
         let records = records_with(module.calendar.as_ref(), tx, &scope, &here).await?;
         let version = scope
             .stored
+            .filter(|stored| stored.review.is_none())
             .and_then(|stored| Some((stored, stored.version?)));
         let version = version.map(|(stored, version)| PayVersion {
             id: version.id,
@@ -134,7 +137,7 @@ pub async fn pay_month(
 }
 
 /// The version in force of each confirmed sheet among `sheets` (legal entity, first day of the month);
-/// an open one is missing.
+/// an open one is missing, and so is one that waits for its review (T-0244 S6).
 pub async fn versions_in_force(
     tx: &mut TenantTx,
     sheets: &BTreeSet<(Uuid, NaiveDate)>,
@@ -147,7 +150,7 @@ pub async fn versions_in_force(
         "SELECT s.legal_entity_id, s.month, s.current_version_id FROM time_sheets s \
          JOIN UNNEST($2::uuid[], $3::date[]) AS wanted(entity, month) \
            ON wanted.entity = s.legal_entity_id AND wanted.month = s.month \
-         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL",
+         WHERE s.tenant_id = $1 AND s.current_version_id IS NOT NULL AND NOT s.review_pending",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entities)

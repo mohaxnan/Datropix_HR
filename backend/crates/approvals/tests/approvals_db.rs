@@ -656,6 +656,11 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"platform": "ANDROID", "label": "Synthetic phone"}),
             "platform",
         ),
+        "attendance_review" => (
+            "time",
+            json!({"month": "2026-11", "employee_count": 3}),
+            "employee_count",
+        ),
         "letter" => (
             "letters",
             json!({"letter_type": "SALARY_TRANSFER", "language": "AR"}),
@@ -747,9 +752,12 @@ async fn a_builtin_request_starts_only_from_its_module() {
     assert_eq!(count().await, i64::try_from(types.len()).unwrap() + 1);
 }
 
+/// The types whose returned request is never sent again: the module sends a new one (T-0185, T-0244 S6).
+const SENT_FROM_RECORD: [&str; 2] = ["payroll_run", "attendance_review"];
+
 /// T-0186: for EVERY built-in type the facts stay those of the record, and the path is chosen from
-/// them, whatever the resubmit carries; the request goes on as usual. A payroll run is not
-/// resubmitted at all (T-0185).
+/// them, whatever the resubmit carries; the request goes on as usual. A payroll run and the review of an
+/// attendance sheet are not resubmitted at all (T-0185, T-0244 S6).
 #[tokio::test]
 async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
     let w = World::new().await;
@@ -799,7 +807,7 @@ async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
                 },
             )
             .await;
-            if *code == "payroll_run" {
+            if SENT_FROM_RECORD.contains(code) {
                 assert_eq!(sent.unwrap_err().details[0].code, "SENT_FROM_RECORD");
                 break;
             }
@@ -810,7 +818,7 @@ async fn a_resubmitted_builtin_request_keeps_the_facts_of_its_record() {
             assert_eq!(again.round, request.round + 1, "{code}");
             request = again;
         }
-        if *code != "payroll_run" {
+        if !SENT_FROM_RECORD.contains(code) {
             let done = w
                 .decide(w.owner, request.id, Decision::Approve, request.activation)
                 .await

@@ -7070,7 +7070,9 @@ export interface paths {
          *     `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
          *     before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
-         *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
+         *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_review_by_chain` `false`
+         *     (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
+         *     confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
          *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
@@ -8029,6 +8031,14 @@ export interface paths {
          *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
          *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
          *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
+         *
+         *     With the setting `time.sheet_review_by_chain` on, the same call also sends the sheet for review (built-in request
+         *     kind `attendance_review`, the company's own chain) and answers with `review_request_id`. The version holds its
+         *     numbers and nobody changes a day meanwhile, but a pay run does not read the sheet as confirmed (its calculation is
+         *     a trial and sending answers 409 `run` ATTENDANCE_NOT_CONFIRMED) until the request is approved; the employees are
+         *     told then. A request that is returned, rejected or cancelled opens the sheet again (history `REOPENED` with the
+         *     reason `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`); it is never sent again: correct the sheet and
+         *     confirm it, which sends a new request.
          */
         post: operations["confirmTimeSheet"];
         delete?: never;
@@ -8251,7 +8261,8 @@ export interface paths {
          *     NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
          *     `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
          *     payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
-         *     Audited without the reason.
+         *     409 `month` IN_REVIEW while the sheet waits for its approval chain (`review_request_id`): cancelling that request
+         *     opens the sheet. Audited without the reason.
          */
         post: operations["reopenTimeSheet"];
         delete?: never;
@@ -20999,6 +21010,11 @@ export interface components {
         /** @description The sheet after it was confirmed or reopened. */
         SheetChange: {
             at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description The approval request the confirmation was sent to (setting `time.sheet_review_by_chain`, T-0244 S6): pay reads the sheet as confirmed only once it is approved. Absent when no chain reviews the sheet.
+             */
+            review_request_id?: string | null;
             status: components["schemas"]["SheetStatus"];
             /**
              * Format: int32
@@ -21315,7 +21331,7 @@ export interface components {
             /** @description The last day that version judged. */
             closed_through: components["schemas"]["CivilDate"] | null;
             kind: components["schemas"]["SheetEventKind"];
-            /** @description Why it was reopened, or confirmed without effect. */
+            /** @description Why it was reopened, or confirmed without effect. When the approval chain opened it (T-0244 S6): the code `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`, and `actor` is who had sent the sheet. */
             reason: string | null;
             /**
              * Format: int32
@@ -23070,6 +23086,11 @@ export interface components {
             policy: components["schemas"]["SheetPolicy"];
             /** @description Open again after a confirmation. */
             reopened: boolean;
+            /**
+             * Format: uuid
+             * @description The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244 S6). While it is there the numbers do not change, but a pay run does not read the sheet as confirmed. Absent once the chain approved, and on a sheet confirmed without a chain.
+             */
+            review_request_id?: string | null;
             status: components["schemas"]["SheetStatus"];
             /** @description Days on which more than half of the scheduled people have no punch. */
             suspicious_days: components["schemas"]["SheetSuspiciousDay"][];

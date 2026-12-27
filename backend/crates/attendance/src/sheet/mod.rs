@@ -47,6 +47,7 @@ mod pay;
 mod read;
 mod ready;
 mod reconcile;
+mod review;
 mod shapes;
 mod value;
 mod write;
@@ -86,6 +87,10 @@ pub use read::{ItemFilter, PeopleFilter, employees, items, sheet};
 pub use ready::{clear_ready, mark_ready, ready_days};
 pub(crate) use reconcile::{Affected, any_confirmed, refuse_confirmed_days};
 pub use reconcile::{FactDays, fact_changed, holiday_changed};
+pub use review::{
+    APPROVAL_TYPE_CODE as REVIEW_TYPE_CODE, REVIEW_DECIDED, ReviewApplied, ReviewDecisionHandler,
+    apply as apply_review, approval_type as review_type,
+};
 pub use shapes::*;
 pub use write::{decide, exclude, include, opinion, team_review, undo};
 
@@ -121,6 +126,9 @@ struct Stored {
     version: Option<Version>,
     /// The days after the closing day were judged for this version.
     later_days_judged: bool,
+    /// The approval request the version in force still waits for (T-0244 S6): the numbers hold, but pay does
+    /// not read the sheet as confirmed yet.
+    review: Option<Uuid>,
 }
 
 impl Stored {
@@ -402,7 +410,8 @@ macro_rules! stored_columns {
         "s.id, s.legal_entity_id, s.month, s.version_count, \
          s.later_days_version_id IS NOT DISTINCT FROM s.current_version_id AS later_days_judged, \
          v.id AS version_id, v.confirmed_by_membership_id, v.confirmed_at, v.closed_through, \
-         v.without_effect, v.policy"
+         v.without_effect, v.policy, \
+         CASE WHEN s.review_pending THEN v.review_request_id END AS review_request_id"
     };
 }
 pub(crate) use stored_columns;
@@ -434,6 +443,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         version_count: row.try_get("version_count").map_err(read())?,
         version,
         later_days_judged: row.try_get("later_days_judged").map_err(read())?,
+        review: row.try_get("review_request_id").map_err(read())?,
     })
 }
 

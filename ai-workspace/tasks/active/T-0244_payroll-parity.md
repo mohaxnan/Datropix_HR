@@ -345,6 +345,32 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (new target AsyncOperation); restore-drill seed; worker wiring test. Local compile / test: not run (no local cargo, machine
   limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
 
+### Evidence — S6 server (claude-backend, 2026-12-27, branch `task/T-0244-s6-attendance`) — WIP, CI not seen yet
+- Built as the card's S6 says (review of the monthly sheet through an approval chain, as the pay gate). The dispatch brief
+  listed pricing of late / early / absence minutes, the monthly late allowance and recalculation: those exist already
+  (`payroll/src/attendance_month.rs`, `calc.rs` `LateRule`, 409 `ATTENDANCE_CHANGED`) and were not touched.
+- Setting `time.sheet_review_by_chain` (boolean, default false; the card's name `attendance.review_by_chain` was changed to
+  the `time.sheet_*` family). Request kind `attendance_review` (module `time`, not money, facts: month, legal entity names,
+  employee_count; returned = final, a new confirmation sends a new request). Migration `0116_attendance_sheet_review.sql`,
+  stripped sha256 `420f5924d170e478c997225c9f230de9e7e838d190480f10ad23c946a020fd07`.
+- Confirm with the setting on = version written + request sent in one transaction; `review_request_id` on the sheet and on
+  the confirm answer. While it waits: days frozen, manual reopen 409 `month` IN_REVIEW, pay reads the sheet as not
+  confirmed (`sheet::pay::versions_in_force`, `pay_month`, `confirmed_at`), so payroll needs no change: trial calculation,
+  send 409 `ATTENDANCE_NOT_CONFIRMED`, after approval `ATTENDANCE_CHANGED` until calculated again.
+- Decision job (`sheet/review.rs`, wired in the worker under the attendance decision job, which now also hears RETURNED):
+  APPROVED = confirmed + employees told; RETURNED / REJECTED / CANCELLED = open again (history REOPENED with reason code
+  `REVIEW_*`); if the run was sent meanwhile or a difference was settled, the sheet stays confirmed (audited).
+- Tests written, NOT yet run (no local cargo; CI is the first run): `attendance/tests/sheet_review_db.rs` (4), kinds /
+  money / request_names lists, `approvals_db.rs`, `permission_matrix.rs` fact check + `ops/builtin_request_facts.sql`,
+  `money_types.rs`, worker wiring tests, tenancy settings lists, FK probe in `tests/isolation`.
+- NOT done: (1) the payroll-level test "send refused until the chain approves" in `payroll/tests/sheet_pay_db.rs` (the
+  mechanism is tested at the attendance boundary only); (2) the same gate in the final settlement (`eos/settlements.rs`):
+  left out on purpose, it needs a decision: a sheet cannot be confirmed before its days are over (409 NOT_OVER), so a leaver
+  in mid-month would wait for the month end, and companies with attendance source LIVE / NONE must not be blocked;
+  (3) web: setting row, "in review" state of the sheet, labels of the new request kind and of the `REVIEW_*` reason codes
+  (claude-web card needed; `packages/i18n` is not in the backend zone); (4) spec `ux/15` §8 does not list the new key yet.
+- q864-3 and q864-7 do not belong to this slice (excuse figures and excuse limits); they stay in T-0116.
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -505,3 +531,5 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: S4 follow-ups (queued reopen, queued payslip files) built on task/T-0244-s4-followups, migration 0107
   (orch). Touched outside the slice list, flagged: `backend/crates/files/**` (`store_generated`, owner of the generated file
   rows), `tests/isolation/**`, db `tests/common/mod.rs`, restore-drill seed. Trial-run guard added after 0104 merged (s4f-1 done).
+- 2026-12-27 claude-backend: S6 server written on `task/T-0244-s6-attendance` (migration 0116), pushed as a WIP draft PR
+  before the move to another computer; CI not seen yet. See "Evidence — S6 server". Card stays ACTIVE.
