@@ -1,6 +1,6 @@
 import { MailIcon } from 'lucide-react';
 import { type FormEvent, useCallback, useEffect, useRef, useState } from 'react';
-import { Link } from '@/app/router';
+import { Link, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -20,6 +20,7 @@ import {
   type SuppressedMember,
   isLogFiltered,
   logFilterRefusal,
+  logFiltersFromSearch,
   sendingKeyOf,
   toLogQuery,
   validateLogFilters,
@@ -50,23 +51,26 @@ type Open =
 export function EmailLogPage() {
   const { t } = useNotificationsTranslation();
   const { can } = usePermissions();
+  // `?status=FAILED` (the E10 notice) opens the log on that status; a new link while the page is open starts it again.
+  const search = useLocationSearch();
+  const initial = logFiltersFromSearch(search);
   return (
     <>
       <PageHeader title={t('email.log.title')} subtitle={t('email.log.subtitle')} />
-      {can(EMAIL_MANAGE) ? <LoadedEmailLog /> : <DeniedState />}
+      {can(EMAIL_MANAGE) ? <LoadedEmailLog key={initial.status} initial={initial} /> : <DeniedState />}
     </>
   );
 }
 
-function LoadedEmailLog() {
+function LoadedEmailLog({ initial }: { initial: EmailLogFilters }) {
   const { t } = useNotificationsTranslation();
   const client = useApiClient();
   const settings = useApiLoad(() => emailApi.getSettings(client), [client]);
   const sendingKey = settings.state.status === 'ready' ? sendingKeyOf(settings.state.data) : null;
   const summary = useApiLoad(() => emailApi.summary(client), [client]);
   const suppressions = useApiLoad(() => emailApi.suppressions(client), [client]);
-  const [draft, setDraft] = useState<EmailLogFilters>(NO_LOG_FILTERS);
-  const [applied, setApplied] = useState<EmailLogFilters>(NO_LOG_FILTERS);
+  const [draft, setDraft] = useState<EmailLogFilters>(initial);
+  const [applied, setApplied] = useState<EmailLogFilters>(initial);
   const [filterError, setFilterError] = useState<'after_to' | null>(null);
   const [list, setList] = useState<ListState>({ status: 'loading' });
   const [attempt, setAttempt] = useState(0);

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (hardening: start-up JS budget headroom, PR #785)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 web: EMAIL_DELIVERY_FAILING notice)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1630,7 +1630,7 @@
   (demo in mockApiClient). Cursor = offset string; day filter = Saudi day of `created_at`.
 - i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
   `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
-- Open: EMAIL_DELIVERY_FAILING in-app notice (needs a server kind).
+- EMAIL_DELIVERY_FAILING in-app notice: built 2026-12-27 (E10 web, see the section at the end).
 - 2026-12-27 CI pass: merged main 8070a335 (only notebook + T-0173 card conflicted; union). Contracts not touched by this
   branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
   `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
@@ -1689,3 +1689,15 @@
 - 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
   there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
   (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
+
+## 2026-12-27 — T-0173 E10 web: EMAIL_DELIVERY_FAILING notice (IN REVIEW, branch `task/T-0173-e10-web` from 2bc100cd)
+- Server (#790): kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (`entity_id` = company), `params.state` AUTH_FAILED / FAILING,
+  to company-wide `alerts.email.manage` holders, in-app only. Copy = spec 17 §5.7 (`kind.EMAIL_DELIVERY_FAILING[_AUTH]`);
+  an unknown state reads the general line. Test pins "no now" (q790-4) in both languages.
+- Link rule: `notificationHref(n, { managesEmail })` → `/admin/email/log?status=FAILED` only with `alerts.email.manage`
+  (EMAIL_MANAGE from emailApi, a constants-only module, so the bell chunk stays small); else null (bell opens the list).
+- The mail log reads `?status=` now (`paths.ts` `EMAIL_LOG_STATUS_PARAM`, `emailLogModel.logFiltersFromSearch`, page keyed
+  by it). Any value not in EMAIL_STATUSES is dropped. Tests that set the URL in emailLog.test reset it in `finally`
+  (that file has no beforeEach URL reset).
+- Trap: on /notifications the page has a "/me/email" link, so "no e-mail link" must be checked by href, not by name.
+

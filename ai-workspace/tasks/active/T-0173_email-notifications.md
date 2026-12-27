@@ -469,3 +469,13 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   PLAINTEXT_NOT_ALLOWED, UNRESOLVABLE, FORBIDDEN_ADDRESS, or a final TEMPORARY_REFUSAL = retries used up), recipient
   refusals still need 5. Tests: per-state case, q790-3/q790-1, 24 h window (q790-7), A-fails / B-checks isolation (q790-8).
   q790-5 / q790-6 stay on T-0116. Web lines + link: claude-web after #772.
+- 2026-12-27 claude-web: E10 web built (orch brief; branch `task/T-0173-e10-web` from main 2bc100cd, no new dependency).
+  `EMAIL_DELIVERY_FAILING` in KNOWN_KINDS; sentence = spec 17 §5.7 verbatim: `state` AUTH_FAILED → `kind.EMAIL_DELIVERY_FAILING_AUTH`
+  (points to the e-mail settings), any other state → `kind.EMAIL_DELIVERY_FAILING`; neither says "now" (q790-4, pinned by a
+  test). Entity `EMAIL_SENDING` links to `/admin/email/log?status=FAILED` only for who holds `alerts.email.manage`
+  (`notificationHref` `managesEmail`; list + bell); others read the sentence without a link (the bell opens the list).
+  The #772 log page did not read the URL: `paths.ts` `EMAIL_LOG_STATUS_PARAM` / `emailLogWithStatus` / `readEmailLogStatus`,
+  `emailLogModel.logFiltersFromSearch` (only a contract status, else none); `EmailLogPage` opens on it (keyed, so a new
+  link while the page is open starts again). Icon MailWarning. Mock `emailFailingNotifications()`. MSW tests in
+  notifications.test (model, page ar/en with and without the right, bell) and emailLog.test (`?status=FAILED`).
+  Not done: `settings.kinds.EMAIL_DELIVERY_FAILING` of §5.7 (the kind is never mailed, so no e-mail kinds list shows it).

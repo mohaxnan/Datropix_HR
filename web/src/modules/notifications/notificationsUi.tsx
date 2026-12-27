@@ -15,6 +15,7 @@ import {
   HourglassIcon,
   InboxIcon,
   type LucideIcon,
+  MailWarningIcon,
   PackageIcon,
   ReceiptTextIcon,
   UserCheckIcon,
@@ -65,6 +66,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   OVERTIME_REQUEST_WITHDRAWN: CalendarClockIcon,
   LOAN_CONSENT_ASKED: HandCoinsIcon,
   LOAN_CONSENT_ANSWERED: HandCoinsIcon,
+  EMAIL_DELIVERY_FAILING: MailWarningIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

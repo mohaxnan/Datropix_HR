@@ -11,12 +11,14 @@ import {
   type NotificationsDb,
   createNotificationsDb,
   createNotificationsHandlers,
+  emailFailingNotifications,
   notificationId,
   sampleNotifications,
 } from '@/mocks/notificationsHandlers';
 import { initialTab } from '@/modules/people/EmployeeProfilePage';
 import { renderScreen } from '@/test/fakeApi';
 import { AlertSettingsPage } from './AlertSettingsPage';
+import { EMAIL_MANAGE } from './emailApi';
 import { NotificationBell, badgeText } from './NotificationBell';
 import { NotificationsPage } from './NotificationsPage';
 import type { Notification } from './notificationsApi';
@@ -590,5 +592,75 @@ describe('alert settings', () => {
     const { user } = renderScreen(<AlertSettingsPage />, { client, permissions: HR, locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Enter a whole number from 1 to 90.')).toBeInTheDocument();
+  });
+});
+
+describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
+  const LOG_FAILED = '/admin/email/log?status=FAILED';
+  const failing = (state: string | null) =>
+    notification({ kind: 'EMAIL_DELIVERY_FAILING', entity_type: 'EMAIL_SENDING', employee: null, params: { state } });
+
+  it('picks the sign-in sentence for AUTH_FAILED and the general one for any other state', () => {
+    expect(sentenceKey(failing('AUTH_FAILED'))).toEqual({ key: 'kind.EMAIL_DELIVERY_FAILING_AUTH' });
+    expect(sentenceKey(failing('FAILING'))).toEqual({ key: 'kind.EMAIL_DELIVERY_FAILING' });
+    // A state this build does not know (a newer server) still reads as mail failing, never the generic sentence.
+    expect(sentenceKey(failing('SOMETHING_NEW'))).toEqual({ key: 'kind.EMAIL_DELIVERY_FAILING' });
+    expect(sentenceKey(failing(null))).toEqual({ key: 'kind.EMAIL_DELIVERY_FAILING' });
+  });
+
+  it('links to the failed mails only for who may open the mail log', () => {
+    expect(notificationHref(failing('FAILING'), { managesEmail: true })).toBe(LOG_FAILED);
+    expect(notificationHref(failing('AUTH_FAILED'), { managesEmail: true })).toBe(LOG_FAILED);
+    expect(notificationHref(failing('FAILING'))).toBeNull();
+    expect(notificationHref(failing('AUTH_FAILED'), { managesCustody: true })).toBeNull();
+  });
+
+  it('never promises "now": the notice can come hours after the failures began (q790-4)', () => {
+    for (const { kind } of [notificationsResources.ar, notificationsResources.en]) {
+      for (const line of [kind.EMAIL_DELIVERY_FAILING, kind.EMAIL_DELIVERY_FAILING_AUTH]) {
+        expect(line).not.toMatch(/الآن|حالياً|حاليًا|\bnow\b|currently/i);
+        expect(line).not.toContain('{{');
+      }
+    }
+    // AUTH_FAILED sends the reader to the e-mail settings, where the sign-in is fixed.
+    expect(notificationsResources.ar.kind.EMAIL_DELIVERY_FAILING_AUTH).toContain('إعدادات البريد');
+    expect(notificationsResources.en.kind.EMAIL_DELIVERY_FAILING_AUTH).toContain('e-mail settings');
+  });
+
+  it('lists both states in Arabic with a link to the failed mails for HR', async () => {
+    const { client } = mockApi(createNotificationsDb(emailFailingNotifications()));
+    renderScreen(<NotificationsPage />, { client, permissions: grantedPermissions([EMAIL_MANAGE]) });
+    const general = await screen.findByRole('link', { name: /^تعذّر إرسال بعض رسائل البريد\. الإشعارات داخل النظام تصل كالمعتاد/ });
+    expect(general).toHaveAttribute('href', LOG_FAILED);
+    const auth = screen.getByRole('link', { name: /^توقف إرسال البريد: رفض الخادم بيانات الدخول\. حدّث كلمة المرور في إعدادات البريد\.$/ });
+    expect(auth).toHaveAttribute('href', LOG_FAILED);
+  });
+
+  it('shows the sentence without a link to a reader who cannot open the mail log', async () => {
+    const { client } = mockApi(createNotificationsDb(emailFailingNotifications()));
+    renderScreen(<NotificationsPage />, { client, permissions: grantedPermissions([]), locale: 'en' });
+    expect(
+      await screen.findByText('E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings.'),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/^Some e-mails could not be sent\./)).toBeInTheDocument();
+    expect(screen.queryAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/admin/email'))).toEqual([]);
+  });
+
+  it('the bell opens the failed mails for HR, and the full list for anyone else', async () => {
+    const { client, db } = mockApi(createNotificationsDb(emailFailingNotifications()));
+    window.history.replaceState(null, '', '/');
+    const { user, unmount } = renderScreen(<NotificationBell />, { client, permissions: grantedPermissions([EMAIL_MANAGE]), locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Notifications, unread: 2' }));
+    await user.click(await screen.findByRole('menuitem', { name: /E-mail sending is paused/ }));
+    await waitFor(() => expect(db.items[1]!.read).toBe(true));
+    expect(`${window.location.pathname}${window.location.search}`).toBe(LOG_FAILED);
+    unmount();
+
+    window.history.replaceState(null, '', '/');
+    const other = renderScreen(<NotificationBell />, { client, permissions: grantedPermissions([]), locale: 'en' });
+    await other.user.click(await screen.findByRole('button', { name: 'Notifications, unread: 1' }));
+    await other.user.click(await screen.findByRole('menuitem', { name: /Some e-mails could not be sent/ }));
+    await waitFor(() => expect(db.items[0]!.read).toBe(true));
+    expect(window.location.pathname).toBe('/notifications');
   });
 });
