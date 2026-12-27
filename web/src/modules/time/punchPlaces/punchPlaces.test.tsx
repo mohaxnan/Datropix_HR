@@ -46,7 +46,8 @@ function open(api: ReturnType<typeof setup>, permissions: readonly string[] = MA
   return renderScreen(<PunchPlacesPage />, { client: api.client, locale, permissions: grantedPermissions(permissions) });
 }
 
-const writes = (api: ReturnType<typeof setup>) => api.sent.filter((request) => request.method !== 'GET');
+/** What was sent to be stored; the conflict preview of a policy stores nothing (T-0237 slice 2). */
+const writes = (api: ReturnType<typeof setup>) => api.sent.filter((request) => request.method !== 'GET' && request.path !== '/v1/time/policies/conflicts');
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
 afterEach(() => {
@@ -231,6 +232,7 @@ describe('punch places — location policies (T-0242 W1)', () => {
       applies_to_all: true,
       org_unit_ids: [],
       employee_ids: [],
+      group_ids: [],
       punch_location: { mode: 'LOCATION_GROUP', channels: ['WEB'], location_group_id: group.id, keep_outside_position: true },
     });
   });
@@ -239,12 +241,14 @@ describe('punch places — location policies (T-0242 W1)', () => {
     const api = setup();
     const { user } = open(api, MANAGE, '/admin/time/punch-places?tab=policies');
     await screen.findByRole('list', { name: 'Punch place policies in order' });
-    addPolicy(api.time.policies, 'PUNCH_LOCATION', {
+    const added = addPolicy(api.time.policies, 'PUNCH_LOCATION', {
       name: 'Office',
       applies_to_all: false,
       org_unit_ids: [api.people.employees[0]!.org_unit_id!],
       punch_location: { mode: 'ANY_COMPANY_LOCATION', channels: ['MOBILE', 'WEB'], location_group_id: null },
     });
+    // Where the server puts a new location policy: above the last one, which covers everybody.
+    for (const policy of api.time.policies.items) if (policy.kind === 'PUNCH_LOCATION') policy.position = policy.id === added.id ? 1 : 2;
     await user.click(screen.getByRole('tab', { name: 'Location groups' }));
     await user.click(await screen.findByRole('tab', { name: 'Place policies' }));
     const list = await screen.findByRole('list', { name: 'Punch place policies in order' });

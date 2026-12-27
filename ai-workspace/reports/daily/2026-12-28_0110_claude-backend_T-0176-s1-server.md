@@ -30,7 +30,7 @@ session holds.
   The built-in letters send exactly the inputs they sent before (test).
 - API: `GET/POST /v1/letters/kinds`, `PATCH /v1/letters/kinds/{code}`, `PUT /v1/letters/kinds/{code}/templates/{language}`,
   `GET …/versions`, `GET /v1/letters/placeholders`, `POST /v1/letters/preview`. Contract first, client regenerated.
-- Guards: db `TENANT_TABLES` 147 → 149 + seed rows, isolation registry (2 tables, `FkTarget::LetterKindCode`, 2 FK
+- Guards: db `TENANT_TABLES` + 2 (150 after merging main at 0113) + seed rows, isolation registry (2 tables, `FkTarget::LetterKindCode`, 2 FK
   probes), restore-drill seed, permission matrix (7 cases).
 
 ## Libraries reused (no hand-written protocol or calendar code)
@@ -62,8 +62,8 @@ None filed. Known limits are on the card (preview not rate-limited: no PDF route
 shape-checked only).
 
 ## Conflicts or Warnings
-- The gapless-migration test is red on this PR until 0113–0122 are merged (expected, playbook §2.3).
-- `TENANT_TABLES` is 149 here from 147 on main: every other open migration PR changes the same number, so the merge
+- The gapless-migration test is red on this PR until 0114–0122 are merged (expected, playbook §2.3).
+- `TENANT_TABLES` is 150 here (148 on main + 2): every other open migration PR changes the same number, so the merge
   needs the count recomputed.
 - `backend/migrations/AREA.md`, the notebook and `contracts/openapi.yaml` will conflict with other open PRs in the usual way.
 
@@ -81,7 +81,7 @@ shape-checked only).
   `source ~/dev/BUILD-LIMITS.env && cargo test -p letters` inside `backend/` of the worktree.
 - Traps / gotchas found:
   - DB tests on the Mac need an own throwaway PostgreSQL (`initdb`, then `TEST_DATABASE_ADMIN_URL`), and while lower
-    migration numbers are unmerged, untracked placeholder files `0113…0122` so `db::migrations` sees no gap. Never commit them.
+    migration numbers are unmerged, untracked placeholder files `0114…0122` so `db::migrations` sees no gap. Never commit them.
   - Never use a cargo target shared between worktrees (it can run another branch's binary). One target per worktree,
     removed after the push.
   - `audit::record` returns the event id, not `()`.

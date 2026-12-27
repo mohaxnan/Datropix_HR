@@ -798,6 +798,39 @@ async fn withdrawal_and_cancel_follow_the_dates() {
         settlement_row(&w, confirmed.settlement_id.unwrap()).await.0,
         "CANCELLED"
     );
+    // T-0258: the task engine was told of the confirmation (it opens the exit plan) and of the cancel
+    // (it ends the open tasks): the case as the source, on its settlement, ids and codes only. The
+    // case withdrawn as a draft told it nothing.
+    let told = async |case: Uuid| -> Vec<serde_json::Value> {
+        let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+            .await
+            .unwrap();
+        let payloads = sqlx::query_scalar(
+            "SELECT payload FROM outbox_events WHERE tenant_id = $1 AND event_type = 'record.state_changed' \
+               AND payload->>'source_ref' = $2 ORDER BY (payload->>'cancelled')::boolean",
+        )
+        .bind(*w.tenant.tenant_id.as_uuid())
+        .bind(case.to_string())
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap();
+        tx.rollback().await.unwrap();
+        payloads
+    };
+    let event = |state: &str, cancelled: bool| {
+        serde_json::json!({
+            "record_type": "EOS_SETTLEMENT", "record_id": confirmed.settlement_id.unwrap(), "state": state,
+            "cancelled": cancelled, "source_ref": late_case.id, "employee_id": late,
+        })
+    };
+    assert_eq!(
+        told(late_case.id).await,
+        [
+            event("EXIT_CONFIRMED", false),
+            event("EXIT_CANCELLED", true)
+        ]
+    );
+    assert_eq!(told(fresh_case.id).await, Vec::<serde_json::Value>::new());
     // A closed case never changes again.
     let reopened = eos::exit_cases::update(
         &w.eos,

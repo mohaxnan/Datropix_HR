@@ -1,5 +1,5 @@
 import { PaperclipIcon } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Attachments, UNSENT_OWNER_TYPE, type UnsentFiles, noUnsentFiles, unsentIds } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
@@ -34,10 +34,13 @@ import {
   toCivil,
   toLeaveRequestInput,
   validateLeaveForm,
+  withHalfDay,
 } from './leaveModel';
 import { availabilityKey } from './balanceYearModel';
+import { DAY_PARTS, halfDayRefusal, offersHalfDay } from './halfDayModel';
 import { leaveApi } from './leaveApi';
-import type { DayCountResult, LeaveBalance, LeaveRequest } from './leaveTypes';
+import type { DayCountResult, DayPart, LeaveBalance, LeaveRequest } from './leaveTypes';
+import { useHalfDayText } from './HalfDayUi';
 import {
   OUTSIDE_WINDOW_PERMISSION,
   WINDOW_REASON_MAX,
@@ -47,13 +50,19 @@ import {
   windowReasonRefusal,
   windowSentence,
 } from './requestWindowModel';
-import { useCompanyWindow } from './useCompanyWindow';
+import { useCompanyLeaveSettings } from './useCompanyWindow';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 /** How long typing must pause before the day count is asked for. */
 export const DAY_COUNT_DELAY_MS = 300;
 
-type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; data: DayCountResult } | { status: 'failed' };
+type Count =
+  | { status: 'idle' }
+  | { status: 'loading' }
+  | { status: 'ready'; data: DayCountResult }
+  | { status: 'failed' }
+  // T-0253: the half cannot be taken on that day (no shift, an open pattern…): the server's reason, said under the choice.
+  | { status: 'refused'; key: string };
 
 /**
  * Request leave: type, dates in Gregorian (date picker) or Hijri (typed, Umm al-Qura), the day count
@@ -71,6 +80,9 @@ type Count = { status: 'idle' } | { status: 'loading' } | { status: 'ready'; dat
  * out from the type and the company settings when readable) bound the date picker and are said under the type; a start
  * outside is refused with those dates. A holder of `leave.request.outside_window` recording for someone else gives a
  * reason instead (the server checks his reach; it asks for the reason itself when the form could not tell).
+ * T-0253: a type that takes half days offers "whole days / first half / second half". A half is one day (no end date);
+ * the day count is asked with the half, so the form shows the half's clock times from the employee's shift and half a
+ * day, or the server's reason why that day cannot be cut.
  */
 export function RequestLeaveDialog({
   types,
@@ -111,29 +123,46 @@ export function RequestLeaveDialog({
   const [paperProblem, setPaperProblem] = useState<string | null>(null);
   const permissions = usePermissions();
   const today = useTodayCivilDate();
-  const company = useCompanyWindow(!!employeeId);
+  const company = useCompanyLeaveSettings(!!employeeId);
+  const partErrorId = useId();
+  const halfText = useHalfDayText();
+  // What the server said of the half when the request was sent; the day count says it earlier (`count` refused).
+  const [partRefused, setPartRefused] = useState<string | null>(null);
   const [windowReason, setWindowReason] = useState('');
   const [reasonProblem, setReasonProblem] = useState<string | null>(null);
   // The server asked for a reason (the form could not tell the date was outside), or refused one (no right on him).
   const [reasonAsked, setReasonAsked] = useState(false);
   const [windowDenied, setWindowDenied] = useState(false);
 
-  const range = formRange(values);
   const code = values.leave_type_code;
-  const rangeKey = range && code ? `${code}|${range.start}|${range.end}` : null;
-  const accrual = types.find((type) => type.code === code)?.balance_rule === 'ACCRUAL';
+  const chosenType = types.find((type) => type.code === code);
+  const halfOffered = !!chosenType && offersHalfDay(chosenType, company.halfDay);
+  // A half kept from another type is not sent with a type that takes whole days only.
+  const part: DayPart | '' = halfOffered ? values.day_part : '';
+  const asked = withHalfDay({ ...values, day_part: part });
+  const range = formRange(asked);
+  const rangeKey = range && code ? `${code}|${range.start}|${range.end}|${part}` : null;
+  const accrual = chosenType?.balance_rule === 'ACCRUAL';
 
   useEffect(() => {
     if (!rangeKey) {
       setCount({ status: 'idle' });
       return;
     }
-    const [leave_type_code, start_date, end_date] = rangeKey.split('|') as [string, string, string];
+    const [leave_type_code, start_date, end_date, day_part] = rangeKey.split('|') as [string, string, string, DayPart | ''];
     let active = true;
     setCount({ status: 'loading' });
     const timer = window.setTimeout(() => {
-      void callApi(() => leaveApi.dayCount(client, { leave_type_code, start_date, end_date, employee_id: employeeId })).then((outcome) => {
-        if (active) setCount(outcome.ok ? { status: 'ready', data: outcome.data } : { status: 'failed' });
+      void callApi(() =>
+        leaveApi.dayCount(client, { leave_type_code, start_date, end_date, employee_id: employeeId, day_part: day_part || undefined }),
+      ).then((outcome) => {
+        if (!active) return;
+        if (outcome.ok) {
+          setCount({ status: 'ready', data: outcome.data });
+          return;
+        }
+        const refused = halfDayRefusal(outcome.failure.details);
+        setCount(refused ? { status: 'refused', key: refused } : { status: 'failed' });
       });
     }, DAY_COUNT_DELAY_MS);
     return () => {
@@ -150,6 +179,7 @@ export function RequestLeaveDialog({
       setReasonAsked(false);
       setWindowDenied(false);
     }
+    if (field === 'start_date' || field === 'leave_type_code' || field === 'day_part') setPartRefused(null);
   }
 
   function switchCalendar(calendar: CalendarChoice) {
@@ -164,7 +194,7 @@ export function RequestLeaveDialog({
   }
 
   async function submit(): Promise<boolean> {
-    const found = validateLeaveForm(values, eventRule);
+    const found = validateLeaveForm(asked, eventRule);
     if (!found.start_date && miss && !askReason) found.start_date = `leave:error.${miss}_REQUEST_WINDOW`;
     setErrors(found);
     const paperFound = paperError(paper.files, needsPaper);
@@ -174,12 +204,13 @@ export function RequestLeaveDialog({
     setFailure(null);
     setPersonError(null);
     setPrivateDenied(false);
+    setPartRefused(null);
     if (Object.keys(found).length > 0 || paperFound || reasonFound) return true;
     setSaving(true);
     const outcome = await callApi(() =>
       leaveApi.submitRequest(
         client,
-        toLeaveRequestInput(values, employeeId, unsentIds(paper.files), eventRule, askReason ? windowReason : null),
+        toLeaveRequestInput(asked, employeeId, unsentIds(paper.files), eventRule, askReason ? windowReason : null),
       ),
     );
     setSaving(false);
@@ -208,14 +239,17 @@ export function RequestLeaveDialog({
       setReasonAsked(false);
     }
     setReasonProblem(refusedReason);
+    const refusedPart = halfDayRefusal(outcome.failure.details);
+    setPartRefused(refusedPart);
     setFailure(employeeError ? null : outcome.failure);
-    return Object.keys(fieldErrors).length > 0 || refusedPaper !== null || refusedReason !== null;
+    return Object.keys(fieldErrors).length > 0 || refusedPaper !== null || refusedReason !== null || refusedPart !== null;
   }
 
   const hijri = values.calendar === 'HIJRI';
-  const selected = types.find((type) => type.code === code);
+  const selected = chosenType;
   const eventRule = selected?.event_rule ?? 'NONE';
-  const startWindow = startWindowOf(selected, company, today);
+  const startWindow = startWindowOf(selected, company.window, today);
+  const partProblem = part ? (count.status === 'refused' ? count.key : partRefused) : null;
   const miss = windowMiss(toCivil(values.start_date, values.calendar), startWindow);
   const mayPass = !!employeeId && permissions.can(OUTSIDE_WINDOW_PERMISSION) && !windowDenied;
   const askReason = (miss !== null && mayPass) || reasonAsked;
@@ -236,6 +270,10 @@ export function RequestLeaveDialog({
   };
   const balance = balances.find((item) => item.leave_type_code === code && item.balance_rule === 'ACCRUAL');
   const counted = count.status === 'ready' ? count.data.days : null;
+  // What the request takes from a balance: half a day for a half (its `days` stays 1, the counted date).
+  const countedX100 = count.status === 'ready' ? (count.data.days_x100 ?? count.data.days * 100) : null;
+  const countedText = countedX100 === null ? '' : formatDaysX100(countedX100);
+  const half = count.status === 'ready' ? (count.data.half_day ?? null) : null;
   const paperRule = selected?.paper_after_days;
   const needsPaper = count.status === 'ready' && count.data.paper_required !== undefined ? count.data.paper_required : paperRequired(paperRule, counted);
   // Always in sight where a paper is usual or was chosen already; elsewhere one press away.
@@ -244,7 +282,7 @@ export function RequestLeaveDialog({
   // The balance for the dates in the form, as the server checks it; absent = not given (no right, other rule).
   const forDates = count.status === 'ready' && accrual ? (count.data.available_x100 ?? undefined) : undefined;
   const rule = count.status === 'ready' ? availabilityKey(count.data.availability) : 'ACCRUED';
-  const short = needsMoreThan(counted, forDates);
+  const short = needsMoreThan(countedX100 === null ? null : countedX100 / 100, forDates);
   const law = selected
     ? lawLineParts(selected).map((part) =>
         t(part.key, {
@@ -291,7 +329,7 @@ export function RequestLeaveDialog({
       description={t('request.description')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.values(errors).some(Boolean) || paperProblem !== null || reasonProblem !== null}
+      hasErrors={Object.values(errors).some(Boolean) || paperProblem !== null || reasonProblem !== null || partProblem !== null}
       stickyActions
       onClose={onClose}
       onSubmit={submit}
@@ -366,16 +404,44 @@ export function RequestLeaveDialog({
             ...eventRuleHints(selected).map((hint) => t(hint.key, { n: hint.n })),
           ])
         : null}
+      {halfOffered ? (
+        <fieldset className="flex flex-col gap-2">
+          <legend className="mb-1 text-sm font-medium">{t('half.legend')}</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-2">
+            {(['', ...DAY_PARTS] as const).map((option) => (
+              <label key={option || 'WHOLE'} className="inline-flex items-center gap-2 text-sm">
+                <input
+                  type="radio"
+                  name="day_part"
+                  value={option}
+                  checked={part === option}
+                  onChange={() => set('day_part', option)}
+                  aria-invalid={partProblem && part === option ? true : undefined}
+                  aria-describedby={partProblem && part === option ? partErrorId : undefined}
+                  className="size-4 accent-primary"
+                />
+                {t(`half.choice.${option || 'WHOLE'}`)}
+              </label>
+            ))}
+          </div>
+          <p className="text-xs text-muted-foreground">{t(employeeId ? 'half.hintOf' : 'half.hintMine')}</p>
+          {partProblem ? (
+            <p id={partErrorId} role="alert" className="text-xs font-medium text-danger-fg">
+              {t(partProblem)}
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {dateField(
           'start_date',
-          t('request.field.start_date'),
+          part ? t('half.day') : t('request.field.start_date'),
           true,
           windowLine ? [windowLine] : [],
           // The picker offers only the allowed days, unless the reader may pass them with a reason.
           mayPass ? {} : { min: startWindow.earliest ?? undefined, max: startWindow.latest ?? undefined },
         )}
-        {dateField('end_date', t('request.field.end_date'), true)}
+        {part ? null : dateField('end_date', t('request.field.end_date'), true)}
       </div>
       {askReason ? (
         <div className="flex flex-col gap-3">
@@ -411,13 +477,13 @@ export function RequestLeaveDialog({
           <InlineMessage tone={short ? 'warning' : 'info'}>
             <p className="font-medium">
               {selected?.balance_rule !== 'ACCRUAL'
-                ? t('request.counted', { n: count.data.days })
+                ? t('request.counted', { n: countedText })
                 : employeeId
-                  ? t('request.countedOf', { n: count.data.days, name: employeeName })
-                  : t('request.countedMine', { n: count.data.days })}
+                  ? t('request.countedOf', { n: countedText, name: employeeName })
+                  : t('request.countedMine', { n: countedText })}
             </p>
             <p className="text-xs">
-              {t('request.countBreakdown', { working: count.data.working_days, calendar: count.data.calendar_days })}
+              {half ? halfText(half) : t('request.countBreakdown', { working: count.data.working_days, calendar: count.data.calendar_days })}
             </p>
             {forDates !== undefined && range ? (
               <p className="text-xs">

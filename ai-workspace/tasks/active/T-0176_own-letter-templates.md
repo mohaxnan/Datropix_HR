@@ -298,7 +298,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   - NOT counted (run on a target shared between worktrees before claude-orch forbade it; CI must confirm):
     `cargo test -p db --test catalog --test isolation` (10 + 6 passed there). NOT run locally: the `isolation-tests`
     crate, the restore drill, the web type check against the regenerated client, `permission_matrix` (see the PR checks).
-  - Local DB runs used untracked placeholder files for 0113–0122; on CI the gapless test is red until those merge.
+  - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
 
 ## Log

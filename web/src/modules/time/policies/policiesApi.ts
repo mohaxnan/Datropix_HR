@@ -11,6 +11,9 @@ export const policiesApi = {
   remove: (client: ApiClient, id: string, expectedVersion: number) =>
     client.DELETE('/v1/time/policies/{policy_id}', { params: { path: { policy_id: id }, query: { expected_version: expectedVersion } } }),
   order: (client: ApiClient, kind: TimePolicyKind, ids: string[]) => client.POST('/v1/time/policies/order', { body: { kind, policy_ids: ids } }),
+  /** Who the policy as it would be saved names together with another one; nothing is stored. `policyId`: the one being changed. */
+  conflicts: (client: ApiClient, body: TimePolicyInput, policyId?: string) =>
+    client.POST('/v1/time/policies/conflicts', { params: { query: policyId ? { policy_id: policyId } : {} }, body }),
   effective: (client: ApiClient, employeeId: string) =>
     client.GET('/v1/time/policies/effective', { params: { query: { employee_id: employeeId } } }),
 };

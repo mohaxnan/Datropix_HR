@@ -10,8 +10,10 @@ import { Notice, NotSet, usePersonLabel, usePick } from '@/modules/approvals/app
 import { peopleApi } from '@/modules/people/peopleApi';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { CancelLeaveDialog, useMayCancelLeave } from './CancelLeaveDialog';
+import { useHalfDayText } from './HalfDayUi';
 import { LeavePaperCell } from './LeavePapers';
-import { dayWords, eventKind, isMaskedLeave, leaveFacts, leaveTypeLabel, payPercent } from './leaveModel';
+import { requestX100 } from './halfDayModel';
+import { dayWords, eventKind, formatDaysX100, isMaskedLeave, leaveFacts, leaveTypeLabel, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { LEAVE_APPROVAL_TYPE_CODE, type LeaveRequest } from './leaveTypes';
 import { CancellationNote, LeaveStatusBadge, useLeaveTypes } from './leaveUi';
@@ -36,12 +38,12 @@ export function LeaveFactsLine({ facts }: { facts: unknown }) {
   const { t } = useLeaveTranslation();
   const names = useContext(LeaveTypeNames);
   const name = names ?? ((code: string) => leaveTypeLabel(code, [], (ar) => ar, t('common.privateType')));
-  const { leaveTypeCode, days } = leaveFacts(facts);
+  const { leaveTypeCode, days, dayPart } = leaveFacts(facts);
   if (!leaveTypeCode) return null;
   return (
     <span className="block text-xs font-normal text-muted-foreground">
       {name(leaveTypeCode)}
-      {days !== null ? ` · ${t('common.days', { ...dayWords(days) })}` : ''}
+      {dayPart ? ` · ${t('half.fact', { part: t(`half.part.${dayPart}`) })}` : days !== null ? ` · ${t('common.days', { ...dayWords(days) })}` : ''}
     </span>
   );
 }
@@ -78,6 +80,7 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
   const person = usePersonLabel();
   const mayCancel = useMayCancelLeave();
   const me = useMyEmployee();
+  const halfText = useHalfDayText();
   const [cancelling, setCancelling] = useState<LeaveRequest | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const { state, reload, setData } = useApiLoad(() => leaveApi.getRequest(client, leaveRequestId), [client, leaveRequestId]);
@@ -89,7 +92,13 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
     const request = state.data;
     const name = <EmployeeName id={request.employee_id} known={employee} />;
     const pay = request.pay_breakdown
-      .map((tier) => t('approval.payTier', { days: t('common.days', { ...dayWords(tier.days) }), pay: payPercent(tier.pay_bp) }))
+      // A half day keeps `days` 1 (the counted date) in its pay line too: said as what it takes, half a day.
+      .map((tier) =>
+        t('approval.payTier', {
+          days: t('common.days', { ...dayWords(request.half_day ? formatDaysX100(requestX100(request)) : tier.days) }),
+          pay: payPercent(tier.pay_bp),
+        }),
+      )
       .join(' · ');
     const items: Array<{ label: string; value: ReactNode }> = [
       { label: t('col.employee'), value: name },
@@ -100,7 +109,8 @@ export function LeaveApprovalDetails({ leaveRequestId, employee }: { leaveReques
         : []),
       { label: t('col.from'), value: dates.civil(request.start_date) },
       { label: t('col.to'), value: dates.civil(request.end_date) },
-      { label: t('col.days'), value: t('common.days', { ...dayWords(request.days) }) },
+      { label: t('col.days'), value: t('common.days', { ...dayWords(formatDaysX100(requestX100(request))) }) },
+      ...(request.half_day ? [{ label: t('half.label'), value: halfText(request.half_day) }] : []),
       { label: t('approval.pay'), value: pay || null },
       { label: t('col.status'), value: <LeaveStatusBadge status={request.status} /> },
       { label: t('request.field.note'), value: request.note },
