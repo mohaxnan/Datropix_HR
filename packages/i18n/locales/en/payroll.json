@@ -2735,7 +2735,8 @@
         "notSkipped": "The month is no longer skipped: someone may have taken the skip back. The page shows the run as it is now.",
         "gone": "This item was not found. The list shows what is there now.",
         "denied": "You do not have the right to manage payroll runs.",
-        "settleOnly": "A loan installment can only be marked as deducted outside this system. Change the loan itself on the loan's page."
+        "settleOnly": "A loan installment can only be marked as deducted outside this system. Change the loan itself on the loan's page.",
+        "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page."
       },
       "loanOutcome": "This month's installment was deducted outside this system",
       "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's later installments move back to their months, so the loan ends when it was planned to. A loan installment cannot be waived here: change the loan itself on the loan's page."

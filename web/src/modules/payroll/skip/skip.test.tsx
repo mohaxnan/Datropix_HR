@@ -366,6 +366,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     [[{ field: 'item', code: 'OBJECTION_OPEN' }], /اعتراض الموظف عليه ما زال مفتوحًا/],
     [[{ field: 'outcome', code: 'CLOSED_ALREADY' }], /أُغلق هذا البند من قبل/],
     [[{ field: 'outcome', code: 'SETTLE_ONLY' }], /قسط السلفة يُعلَّم فقط بأنه خُصم خارج هذا النظام/],
+    [[{ field: 'item', code: 'SKIP_LATER_RUN_HOLDS_INSTALLMENT' }], /قسطًا لاحقًا من هذه السلفة، فإغلاق هذا القسط الآن يجعل شهرًا واحدًا يخصم قسطين/],
   ])('closing refused %j: a sentence that takes the focus', async (details, sentence) => {
     const api = setup({
       extra: [

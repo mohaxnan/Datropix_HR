@@ -1262,6 +1262,9 @@ pub enum SkipSettlement {
     NotWaiting,
     /// A payroll run took or gave back the installment while the caller waited.
     Busy,
+    /// This run holds a LATER installment of the loan (d847-3): it stays in its month while the next free one would
+    /// come back into the same month, so that month would deduct two. The run must let it go first.
+    LaterRunHolds(Uuid),
 }
 
 /// The installment that the skip of the payroll month starting `skipped_month` moved one month on was taken outside
@@ -1308,6 +1311,21 @@ pub async fn settle_after_skip(
     }
     if held_by != holder {
         return Ok(SkipSettlement::Busy);
+    }
+    // A held row never moves (0036): with one held after the skipped month, a month would deduct two (d847-3).
+    let later_held: Option<Uuid> = sqlx::query_scalar(
+        "SELECT payroll_run_id FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND id <> $3 \
+           AND status = 'SCHEDULED' AND payroll_run_id IS NOT NULL AND due_month > $4 ORDER BY due_month, seq LIMIT 1",
+    )
+    .bind(tenant)
+    .bind(loan_id)
+    .bind(installment_id)
+    .bind(skipped_month)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find a later held installment"))?;
+    if let Some(run) = later_held {
+        return Ok(SkipSettlement::LaterRunHolds(run));
     }
     let last: Option<(String, Option<NaiveDate>)> = sqlx::query_as(
         "SELECT kind, month FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 \

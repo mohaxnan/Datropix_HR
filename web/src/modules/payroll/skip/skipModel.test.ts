@@ -89,6 +89,9 @@ describe('skipModel (T-0244 S5)', () => {
     expect(closeRefusal(conflict({ field: 'outcome', code: 'CLOSED_ALREADY' }))?.refusal).toBe('closedAlready');
     expect(closeRefusal(conflict({ field: 'kind', code: 'NO_ACTION' }))?.refusal).toBe('noAction');
     expect(closeRefusal(conflict({ field: 'outcome', code: 'SETTLE_ONLY' }))?.refusal).toBe('settleOnly');
+    expect(
+      closeRefusal(conflict({ field: 'item', code: 'SKIP_LATER_RUN_HOLDS_INSTALLMENT' }, { field: 'run_month:2027-03', code: 'CALCULATED' })),
+    ).toEqual({ refusal: 'laterRunHolds', month: '2027-03' });
     expect(closeRefusal(conflict({ field: 'status', code: 'NOT_SKIPPED' }))?.refusal).toBe('notSkipped');
     expect(closeRefusal({ kind: 'error', code: 'NOT_FOUND', requestId: null, details: [] })?.refusal).toBe('gone');
     expect(closeRefusal(conflict({ field: 'x', code: 'OTHER' }))).toBeNull();

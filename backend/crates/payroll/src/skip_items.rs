@@ -19,8 +19,9 @@
 //! lists the same before the skip (a calculation that rolls back) and after it (the stored rows).
 //!
 //! The calculation a skip makes is undone inside the skip ([`month_now`], a savepoint): it never stays, and nothing it
-//! would tell an employee is sent (q828-1). A month that cannot be calculated (before go-live, imported, or the
-//! calculation fails) is skipped only with `wages_paid_outside`: who has a wage due is not known (q828-4). When the
+//! would tell an employee is sent (q828-1). A month the calculation refuses is skipped only with
+//! `wages_paid_outside`: who has a wage due is not known (q828-4); a server error or PAYROLL_BUSY is answered as it
+//! is and skips nothing (q847-2). When the
 //! skip is taken back, what HR settled outside stays settled: the month's new calculation never takes it again
 //! ([`settled_outside_of`], q828-5), and a run with closed items is never deleted.
 //!
@@ -33,7 +34,7 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Utc};
 use db::TenantTx;
 use discipline::rules::PenaltyKind;
-use kernel::{AppError, EmployeeRef, Money, Timestamp};
+use kernel::{AppError, EmployeeRef, ErrorCode, Money, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
@@ -53,6 +54,10 @@ pub const NO_ACTION: &str = "NO_ACTION";
 /// 409 detail code (field `outcome`): a loan installment is only SETTLED_OUTSIDE; the loan itself is changed on the
 /// loan.
 pub const SETTLE_ONLY: &str = "SETTLE_ONLY";
+/// 409 detail code (field `item`, a loan installment): a payroll run holds a later installment of the same loan, so
+/// settling this one now would make one month deduct two (d847-3). Delete that run first if it was never sent, or
+/// change the loan on the loan. Detail `run_month:<YYYY-MM>`.
+pub const SKIP_LATER_RUN_HOLDS_INSTALLMENT: &str = "SKIP_LATER_RUN_HOLDS_INSTALLMENT";
 /// 409 detail code (field `run`, deleting a run): HR closed items a skip of this month gave back, so the run is kept.
 pub const SKIP_ITEMS_CLOSED: &str = "SKIP_ITEMS_CLOSED";
 /// 409 detail code (field `outcome`): the item is closed already.
@@ -328,9 +333,10 @@ pub(crate) async fn found_in(
 }
 
 /// The open `run`'s month as it would be paid now, and its people: calculated inside a savepoint that is rolled back,
-/// so the calculation never stays and nothing it would tell an employee is sent (q828-1). When the month cannot be
-/// calculated (before go-live, imported, or any failure of the calculation), what the run holds now is read
-/// instead and `wages_due` is None (q828-4). The caller holds the run.
+/// so the calculation never stays and nothing it would tell an employee is sent (q828-1). When the calculation
+/// refuses the month ([`cannot_calculate`]), what the run holds now is read instead and `wages_due` is None
+/// (q828-4). Any other failure (the database, a lock, PAYROLL_BUSY) is returned as it is: a passing failure never
+/// lets the month be skipped as unknown (q847-2). The caller holds the run.
 pub(crate) async fn month_now(
     module: &Payroll,
     tx: &mut TenantTx,
@@ -348,9 +354,17 @@ pub(crate) async fn month_now(
             let found = found_in(tx, &calculated, &people).await?;
             Some((found, people))
         }
-        Err(error) => {
+        Err(error) if cannot_calculate(&error) => {
             tracing::info!(code = ?error.code, "a month to skip could not be calculated");
             None
+        }
+        Err(error) => {
+            // The savepoint is undone first so the transaction ends cleanly; the failure is the answer.
+            sqlx::query("ROLLBACK TO SAVEPOINT payroll_skip")
+                .execute(&mut **tx)
+                .await
+                .map_err(query_failed("undo the failed skip calculation"))?;
+            return Err(error);
         }
     };
     sqlx::query("ROLLBACK TO SAVEPOINT payroll_skip")
@@ -370,6 +384,19 @@ pub(crate) async fn month_now(
             Ok((found, people))
         }
     }
+}
+
+/// Whether the calculation refused the month for a reason of the month itself (409 or 400 with its code): only then is
+/// it skipped with the count unknown. A server error (the database, a lock or serialization failure, a service down)
+/// and PAYROLL_BUSY (the pay data is changing right now) pass: they are answered as they are (q847-2).
+fn cannot_calculate(error: &AppError) -> bool {
+    matches!(
+        error.code,
+        ErrorCode::Conflict | ErrorCode::ValidationFailed
+    ) && !error
+        .details
+        .iter()
+        .any(|detail| detail.code == PAYROLL_BUSY)
 }
 
 /// The items HR settled outside when the month of `run` was skipped before (any skip of it): its calculation leaves
@@ -682,7 +709,8 @@ pub async fn preview(
 
 /// Closes item `item_id` of the skipped `run_id`. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run
 /// or item; 409 `status` NOT_SKIPPED; 409 `outcome` [`CLOSED_ALREADY`]; 409 `kind` [`NO_ACTION`]; 409 `item`
-/// [`NOT_WAITING`], [`IN_RUN`], [`OBJECTION_OPEN`] (only SETTLED_OUTSIDE), [`PAYROLL_BUSY`]. A calculated run that
+/// [`NOT_WAITING`], [`IN_RUN`], [`OBJECTION_OPEN`] (only SETTLED_OUTSIDE), [`PAYROLL_BUSY`],
+/// [`SKIP_LATER_RUN_HOLDS_INSTALLMENT`]; 409 `outcome` [`SETTLE_ONLY`]. A calculated run that
 /// held the item gives it up and asks for a new calculation. Audited (codes only).
 pub async fn close(
     module: &Payroll,
@@ -958,6 +986,21 @@ async fn close_installment(
         loans::lifecycle::SkipSettlement::Settled => {}
         loans::lifecycle::SkipSettlement::NotWaiting => return Err(not_waiting()),
         loans::lifecycle::SkipSettlement::Busy => return Err(busy()),
+        loans::lifecycle::SkipSettlement::LaterRunHolds(holding) => {
+            let mut error = conflict(
+                "A payroll run holds a later installment of this loan, so one month would deduct two. Delete that run \
+                 first if it was never sent, or change the loan on the loan.",
+                "item",
+                SKIP_LATER_RUN_HOLDS_INSTALLMENT,
+            );
+            if let Some(found) = load(tx, holding).await? {
+                error.details.push(field_error(
+                    format!("run_month:{}", found.month),
+                    found.status.db_value(),
+                ));
+            }
+            return Err(error);
+        }
     }
     for run in runs.iter().chain(holder_run.as_ref()) {
         mark_stale(tx, run).await?;
@@ -1010,6 +1053,28 @@ pub(crate) async fn fill_previous_skipped(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_refusal_of_the_month_counts_as_a_month_that_cannot_be_calculated() {
+        assert!(cannot_calculate(&crate::conflict(
+            "refused",
+            "run",
+            "ENTRIES_CHANGED"
+        )));
+        assert!(cannot_calculate(&crate::invalid("amount", "OUT_OF_RANGE")));
+        // A passing failure is answered as it is, never taken as "unknown".
+        assert!(!cannot_calculate(&AppError::internal()));
+        let down: AppError = db::DbError::Unavailable(sqlx::Error::PoolTimedOut).into();
+        assert!(!cannot_calculate(&down));
+        let failed: AppError = db::DbError::from(sqlx::Error::RowNotFound).into();
+        assert!(!cannot_calculate(&failed));
+        assert!(!cannot_calculate(&crate::conflict(
+            "busy",
+            "run",
+            PAYROLL_BUSY
+        )));
+        assert!(!cannot_calculate(&AppError::not_found()));
+    }
 
     #[test]
     fn kinds_and_outcomes_round_trip_their_database_values() {

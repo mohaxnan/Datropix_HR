@@ -193,9 +193,9 @@ pub(crate) async fn held(
 /// Skips the run's month. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run (also another
 /// company's); 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or [`WAS_SENT`];
 /// 409 `run` [`HAS_ENTRIES`]; 409 `month` [`LATER_RUN_EXISTS`]; 409 `wages_paid_outside` [`WAGES_DUE_CONFIRM`]
-/// (detail `wages_due_count:<n>`, or `wages_due_count:unknown` when the month cannot be calculated: before go-live,
-/// imported, or the calculation fails). The month's calculation is undone inside the skip (q828-1). Audited with the
-/// reason, the confirmation, the count (`"unknown"` when not known) and what moved (no amount).
+/// (detail `wages_due_count:<n>`, or `wages_due_count:unknown` when the calculation refuses the month; a server error
+/// or PAYROLL_BUSY of the calculation is answered as it is). The month's calculation is undone inside the skip
+/// (q828-1). Audited with the reason, the confirmation, the count (`"unknown"` when not known) and what moved (no amount).
 pub async fn skip(
     module: &Payroll,
     caller: &Caller<'_>,

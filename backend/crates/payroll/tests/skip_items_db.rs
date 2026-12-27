@@ -885,6 +885,45 @@ async fn the_skip_tells_nobody_of_its_own_calculation_and_a_moved_installment_is
         "SELECT coalesce(sum(amount), 0)::bigint FROM loan_installments WHERE payroll_run_id = $1";
     assert_eq!(count(&w, HELD, february).await, 30_000);
 
+    // d847-3: a run that holds a LATER installment of the loan (here put in by hand: February holding March's)
+    // would deduct two in one month once the free ones come back, so the close is refused and nothing changes.
+    const HOLD_LATER: &str = "UPDATE loan_installments SET payroll_run_id = $2 WHERE status = 'SCHEDULED' \
+         AND due_month = DATE '2027-03-01' AND loan_id = (SELECT loan_id FROM loan_installments WHERE id = $1)";
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(HOLD_LATER)
+        .bind(small.item_id)
+        .bind(february)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let error = close(
+        &w,
+        &w.hr,
+        january,
+        small.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap_err();
+    assert_conflict(&error, "item", "SKIP_LATER_RUN_HOLDS_INSTALLMENT");
+    assert_eq!(error.details[1].field, "run_month:2027-02");
+    assert_eq!(
+        open_months(&w, small.item_id).await,
+        ["2027-02", "2027-03", "2027-04"]
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loan_installments SET payroll_run_id = NULL WHERE due_month = DATE '2027-03-01' \
+         AND loan_id = (SELECT loan_id FROM loan_installments WHERE id = $1)",
+    )
+    .bind(small.item_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
     // q828-9: never cancelled here; settled outside, that one installment only, and the loan ends as planned.
     let error = close(
         &w,
@@ -977,12 +1016,12 @@ async fn the_skip_tells_nobody_of_its_own_calculation_and_a_moved_installment_is
 }
 
 #[tokio::test]
-async fn a_month_that_cannot_be_calculated_is_skipped_only_as_paid_outside_with_the_count_unknown()
-{
+async fn a_calculation_that_fails_is_answered_as_it_is_and_never_skips_the_month_as_unknown() {
     let w = world().await;
     penalties_and_loan(&w).await;
     let january = create(&w, "2027-01").await.id;
-    // Test-only sabotage, as the table owner: no payslip can be written, so no calculation ends (q828-4).
+    // Test-only sabotage, as the table owner: no payslip can be written, so every calculation fails with a database
+    // error, like a lock or serialization failure would (q847-2).
     sqlx::raw_sql(
         "CREATE FUNCTION test_fail_payslip() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN RAISE EXCEPTION 'synthetic calculation failure'; END $$; \
@@ -993,32 +1032,16 @@ async fn a_month_that_cannot_be_calculated_is_skipped_only_as_paid_outside_with_
     .await
     .unwrap();
 
-    // The preview says it does not know; what the draft holds is nothing, the installment due in January moves.
-    let before = preview(&w, &w.hr, january).await.unwrap();
-    assert_eq!(before.wages_due_count, None);
-    assert_eq!(
-        kinds(&before),
-        vec![(PayrollSkipItemKind::LoanInstallment, 30_000)]
-    );
-    let error = skip(&w, &w.hr, january, false).await.unwrap_err();
-    assert_conflict(&error, "wages_paid_outside", "WAGES_DUE_CONFIRM");
-    assert_eq!(
-        (
-            error.details[1].field.as_str(),
-            error.details[1].code.as_str()
-        ),
-        ("wages_due_count:unknown", "WAGES_DUE")
-    );
-    let skipped = skip(&w, &w.hr, january, true).await.unwrap();
-    assert_eq!(skipped.run.status, RunStatus::Skipped);
-    assert_eq!(skipped.released.wages_due_count, None);
-    assert_eq!(
-        kinds(&skipped.released),
-        vec![(PayrollSkipItemKind::LoanInstallment, 30_000)]
-    );
-    let audit = audit_of_skip(&w, january).await;
-    assert_eq!(audit["wages_due_count"], "unknown");
-    assert_eq!(audit["wages_paid_outside"], true);
+    // Neither the preview nor the skip takes the failure for "the month cannot be calculated".
+    let error = preview(&w, &w.hr, january).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+    let error = skip(&w, &w.hr, january, true).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+    const STATUS: &str = "SELECT status FROM payroll_runs WHERE id = $1";
+    assert_eq!(text_of(&w, STATUS, january).await, "DRAFT");
+    const SKIPS: &str =
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.skip'";
+    assert_eq!(count(&w, SKIPS, january).await, 0);
     w.db.drop_database().await;
 }
 
