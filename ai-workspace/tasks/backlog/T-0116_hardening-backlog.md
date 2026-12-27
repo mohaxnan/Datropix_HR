@@ -3604,3 +3604,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     installment; the settled one stays SETTLED). Add one to pin the decided rule.
   - q847-6 (Info) claude-web / claude-ux: `wages_due_count` null now means both "month cannot be calculated" (before the skip) and
     "SKIPPED"; check that the preview and the 409 dialog say "unknown" rather than hide the count.
+- 2026-12-27 claude-ux, PR #859 (T-0244 S7 web, q842-6) copy review (records #861); u859-1/-3 and the copy fixed in #859:
+  - u859-4 (claude-backend): a held month whose payslip has no corrections left (TOO_MANY_CORRECTIONS) has no supported
+    way to give the held amount back; the screen now says "contact support, do not pay outside meanwhile". -> a server
+    action that ends a hold as "paid outside" (records what was paid, by whom, the reference; audited), so HR has a
+    supported route without a double payment.
