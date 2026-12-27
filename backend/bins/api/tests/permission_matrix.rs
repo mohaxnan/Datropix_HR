@@ -5910,6 +5910,7 @@ fn the_matrix_lists_every_documented_operation() {
             corrected: Uuid::nil(),
             correction: Uuid::nil(),
             locked: Uuid::nil(),
+            fresh_entity: Uuid::nil(),
             correction_check: "",
             unpaid: Uuid::nil(),
             unpaid_payslip: Uuid::nil(),
