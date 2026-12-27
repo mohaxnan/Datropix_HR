@@ -23,6 +23,7 @@ use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
+use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslipPage};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
@@ -628,6 +629,76 @@ pub async fn lock_payroll_run(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::runs::lock(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/reopen",
+    tag = "payroll",
+    operation_id = "reopenPayrollRun",
+    params(PayrollRunPath),
+    request_body = PayrollRunReopenInput,
+    responses(
+        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reopen_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<PayrollRunReopenInput>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::reopen::reopen(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ReopenedPayslipQuery {
+    /// Which reopening: the run's `reopen_count` after it, 1–1000 (1 = the version locked first).
+    #[param(minimum = 1, maximum = 1000)]
+    pub reopen_count: i32,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/reopened-payslips",
+    tag = "payroll",
+    operation_id = "listReopenedPayslips",
+    params(PayrollRunPath, ReopenedPayslipQuery),
+    responses(
+        (status = 200, description = "A page of the payslips of a locked version of the run as they were when it was reopened (T-0244 S2), by employee code; empty when that reopening did not happen. Needs `payroll.run.read`. 404 unknown run; 400 `reopen_count` OUT_OF_RANGE.", body = ReopenedPayslipPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_reopened_payslips(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<ReopenedPayslipQuery>,
+) -> Result<ApiJson<ReopenedPayslipPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::reopen::reopened_payslips(
+            &module(&state),
+            &caller,
+            path.run_id,
+            query.reopen_count,
+            &page,
+        )
+        .await?,
     ))
 }
 

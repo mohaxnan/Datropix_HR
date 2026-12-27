@@ -630,6 +630,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))
+        .routes(routes!(payroll::reopen_payroll_run))
+        .routes(routes!(payroll::list_reopened_payslips))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(
