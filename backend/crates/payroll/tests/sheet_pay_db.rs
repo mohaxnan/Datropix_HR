@@ -2222,3 +2222,144 @@ async fn the_database_changes_an_added_difference_in_two_ways_only() {
     assert_eq!(stored(&w, again, id).await, check, "settled");
     w.db.drop_database().await;
 }
+
+/// q852-4 (T-0250): whether the month HR added a difference to has passed is judged by the pay group that held the
+/// employee in THAT month. He is in the default group in December and moves to the branch group from January. The
+/// branch group skips its (empty) December, the default group has not run December yet: the branch group's January
+/// must not take the difference early. The default group's December pays it, once.
+#[tokio::test]
+async fn a_difference_waits_for_the_month_of_the_group_that_held_the_employee() {
+    use payroll::month_order::PayrollRunSkipInput;
+    use payroll::pay_groups::{self, PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
+    let w = world().await;
+    let hr = caller(&w.hr);
+    confirm(&w).await;
+    paid_november(&w).await;
+    let found = he_was_there(&w).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    source(&w, "LIVE").await;
+    add_to_december(&w, found).await;
+
+    let branch = pay_groups::create(
+        &w.module,
+        &hr,
+        &meta(),
+        &PayGroupInput {
+            legal_entity_id: w.entity,
+            name_ar: "مجموعة الفرع".into(),
+            name_en: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let moved = PayGroupMemberInput {
+        employee_id: w.absent,
+        from_month: JANUARY.into(),
+    };
+    pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
+        .await
+        .unwrap();
+    let branch_run = async |month: &str| {
+        let input = PayGroupRunInput {
+            month: month.into(),
+            is_trial: false,
+        };
+        pay_groups::create_run(&w.module, &hr, &meta(), branch, &input)
+            .await
+            .unwrap()
+            .id
+    };
+    // The branch group has nobody in December and skips it.
+    let branch_december = branch_run(DECEMBER).await;
+    let skip = PayrollRunSkipInput {
+        reason: "Nobody in this group yet".into(),
+        wages_paid_outside: false,
+    };
+    payroll::month_order::skip(&w.module, &hr, &meta(), branch_december, &skip)
+        .await
+        .unwrap();
+
+    // Its January pays him, but December of HIS group in December (the default group) has not passed.
+    let branch_january = branch_run(JANUARY).await;
+    calculate(&w, branch_january).await;
+    let early = payslip(&w, branch_january, w.absent).await;
+    assert_eq!(line(&early, DIFFERENCE), None, "taken a month early");
+
+    // The default group's December takes it, as HR said.
+    let december = run_of(&w, DECEMBER).await;
+    let slip = payslip(&w, december, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    send(&w, december).await.unwrap();
+    approve_and_lock(&w, december).await.unwrap();
+    calculate(&w, branch_january).await;
+    let after = payslip(&w, branch_january, w.absent).await;
+    assert_eq!(line(&after, DIFFERENCE), None, "paid once");
+    w.db.drop_database().await;
+}
+
+/// q852-4, the other way: the group that held him in December skipped December, so the month has passed for him and
+/// the next run that pays him takes the difference, also when that is the run of another group.
+#[tokio::test]
+async fn a_difference_of_a_passed_month_is_taken_by_his_new_group() {
+    use payroll::month_order::PayrollRunSkipInput;
+    use payroll::pay_groups::{self, PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
+    let w = world().await;
+    let hr = caller(&w.hr);
+    confirm(&w).await;
+    paid_november(&w).await;
+    let found = he_was_there(&w).await;
+    w.clock
+        .set(Utc.with_ymd_and_hms(2027, 2, 2, 9, 0, 0).unwrap());
+    source(&w, "LIVE").await;
+    add_to_december(&w, found).await;
+    let branch = pay_groups::create(
+        &w.module,
+        &hr,
+        &meta(),
+        &PayGroupInput {
+            legal_entity_id: w.entity,
+            name_ar: "مجموعة الفرع".into(),
+            name_en: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let moved = PayGroupMemberInput {
+        employee_id: w.absent,
+        from_month: JANUARY.into(),
+    };
+    pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
+        .await
+        .unwrap();
+    let input = PayrollRunInput {
+        legal_entity_id: w.entity,
+        month: DECEMBER.into(),
+    };
+    let december = payroll::runs::create(&w.module, &hr, &meta(), &input)
+        .await
+        .unwrap()
+        .id;
+    let skip = PayrollRunSkipInput {
+        reason: "Paid outside this system".into(),
+        wages_paid_outside: true,
+    };
+    payroll::month_order::skip(&w.module, &hr, &meta(), december, &skip)
+        .await
+        .unwrap();
+
+    let input = PayGroupRunInput {
+        month: JANUARY.into(),
+        is_trial: false,
+    };
+    let branch_january = pay_groups::create_run(&w.module, &hr, &meta(), branch, &input)
+        .await
+        .unwrap()
+        .id;
+    calculate(&w, branch_january).await;
+    let slip = payslip(&w, branch_january, w.absent).await;
+    assert_eq!(line(&slip, DIFFERENCE), Some((None, 20_000)));
+    w.db.drop_database().await;
+}

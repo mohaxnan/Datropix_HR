@@ -16536,7 +16536,7 @@ export interface components {
             /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the last step of its payment history. */
             since: components["schemas"]["Timestamp"];
             status: components["schemas"]["OpenSalaryStatus"];
-            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet. */
+            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet. */
             with_month: string | null;
         };
         /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
@@ -17234,6 +17234,16 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
         };
+        /** @description A pay group that has somebody placed in it for a month it never ran (q852-6). */
+        PayGroupUnrunMonth: {
+            is_default: boolean;
+            /** @description `YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`. */
+            month: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+        };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
             /** Format: uuid */
@@ -17558,6 +17568,8 @@ export interface components {
              * @description People with at least one reason that STOPS the salary.
              */
             stopped_count: number;
+            /** @description `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description Where the payroll month of one legal entity stands. */
         PayrollMonthState: {
@@ -17573,6 +17585,8 @@ export interface components {
             run: components["schemas"]["PayrollRun"] | null;
             /** @description All six, in order. */
             steps: components["schemas"]["PayrollMonthStep"][];
+            /** @description `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description One step of a payroll month. */
         PayrollMonthStep: {
@@ -20750,7 +20764,7 @@ export interface components {
             month: string | null;
             /**
              * Format: uuid
-             * @description The later run; null while the legal entity has no open one.
+             * @description The later run; null while the employee's pay group has no open one.
              */
             run_id: string | null;
         };
