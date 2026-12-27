@@ -466,3 +466,6 @@
 - 2026-12-27: signed off 0110 (pay groups: `payroll_pay_groups`, `payroll_pay_group_members`, `payroll_runs.pay_group_id` + key swap, 0101/0104 functions per group; PR #852, head d6e43a34). APPROVE. Hash 2f70ad2b0c6c9acb matches. Not expand only, accepted once (d852-1). d852-1..7 to T-0116. Comment 8124138639.
   Lesson: when a migration CREATE OR REPLACEs an older trigger function, check that no later migration (merged or in an open PR) replaced it first. Otherwise the replacement silently reverts that later change.
   Lesson: a BEFORE INSERT trigger that inserts a parent row ON CONFLICT is oracle-safe only if every unique index it can hit starts with tenant_id.
+- 2026-12-27: signed off 0112 (half-day leave: `leave_types.half_day_allowed`, `leave_requests.day_part` + minute window, generated STORED `days_x100`, partial unique `leave_requests_one_half`; PR #865, head d822d7bb). APPROVE. sha f2420cb8... matches. d865-1..4 to T-0116. Comment 8127209785.
+  Lesson: before a CHECK pins a column that another writer updates (here `days = 1` against the 0093 holiday recount), trace that writer's paths. The recount never stores 0, so the CHECK is safe.
+  Lesson: check each seed `JOIN leave_types` against new unique indexes. A seed tenant with more than one type would create duplicate halves.
