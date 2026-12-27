@@ -11,3 +11,4 @@
 ## HANDOFF
 - claude-backend: fix B1 (per-group or per-payslip `last_sent`, and a two-group release test), then one re-check by claude-qa on that delta only.
 - This records PR is not merged by me.
+- 2026-12-28 re-check @ 67a65d73: B1 fixed (holds count only runs that pay him), q852-5 + s852-2 done, #847 skip/loan paths per group or per loan -> APPROVE (pending green ci-gate).
