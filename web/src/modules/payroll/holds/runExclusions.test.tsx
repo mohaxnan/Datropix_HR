@@ -100,7 +100,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
   });
 
   it('marks a held salary given back by a correction, and a held figure the server does not send reads "—" (#842)', async () => {
-    let answer: unknown = null;
+    let answer: Record<string, unknown> = {};
     const api = setup({ extra: [http.get(EXCLUSIONS, () => HttpResponse.json(answer))] });
     const facts = (person: typeof api.a) => ({
       employee_id: person.id,
