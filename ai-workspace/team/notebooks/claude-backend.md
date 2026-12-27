@@ -1850,6 +1850,18 @@
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
 
+- 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
+  list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
+  needs its row there or `every_builtin_fact_has_its_type_and_nothing_else_has_one` fails (open PRs that add a kind, e.g.
+  #876 resignation, must add it after this merges). A string enum in the contract must be UPPER_SNAKE (lint), so the
+  operators go out as plain strings (`eq`, `not_in`). The condition parser already refuses `gt` on a yes/no: test an
+  operator that does not fit with `in`. Never `s.replace(s[i:j], …)` with an unchecked slice in a Python edit: an empty
+  slice rewrote a whole file (restored with git checkout). Mac: the compose Postgres does not start (init script "bad
+  interpreter: Permission denied", infra); a throwaway `initdb` in the scratchpad on its own port works with
+  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Build rules of orch (final, same night): `source ~/dev/BUILD-LIMITS.env` before cargo / npm; NO shared cargo target
+  (it can run another branch's binary: a test there once failed to find my own new module); own `backend/target`, `-p` tests only,
+  `rm -rf backend/target` after the push; a full run only with `~/dev/_fulltest.lock`. PR #881 green at 46b99490.
+
 - 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
   (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
   member choice at send / suppression hash). Lessons: many T-0116 rows are already fixed on main without a mark, so read the
