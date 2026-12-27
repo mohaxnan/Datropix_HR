@@ -127,6 +127,11 @@ export const payrollApi = {
   /** A LOCKED run back to CALCULATED, by `payroll.run.reopen` with a reason (T-0244 S2). */
   reopen: (client: ApiClient, runId: string, body: Schemas['PayrollRunReopenInput']) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
+  /** The month gets no salary run: a DRAFT / CALCULATED run never sent, by `payroll.run.manage` with a reason (T-0244 S5). */
+  skip: (client: ApiClient, runId: string, body: Schemas['PayrollRunSkipInput']) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/skip', { params: run(runId), body }),
+  /** The skip taken back: the run is DRAFT again (T-0244 S5). */
+  unskip: (client: ApiClient, runId: string) => draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/unskip', { params: run(runId) }),
   /** The payslips of a locked version as they were when reopening number `reopenCount` took it apart. */
   reopenedPayslips: (client: ApiClient, runId: string, reopenCount: number, cursor?: string) =>
     client.GET('/v1/payroll/runs/{run_id}/reopened-payslips', {

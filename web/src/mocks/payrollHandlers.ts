@@ -38,6 +38,7 @@ import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } 
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
 import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
+import { createSkipHandlers } from './payrollSkipHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -140,6 +141,8 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     reopen_count: 0,
     reopened_at: null,
     wps_exported_at: null,
+    skip_reason: null,
+    skipped_at: null,
   };
 }
 
@@ -860,6 +863,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...runAttendanceHandlers(db),
     ...lawHandlers(db),
     ...createReopenHandlers(db),
+    ...createSkipHandlers(db),
     ...createSalaryHoldHandlers(db, { facts: (slip) => rowFacts(db, slip) }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
