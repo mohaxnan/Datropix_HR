@@ -114,6 +114,8 @@ pub struct Tenant {
     /// undecided review of that contract with an opinion (review FK probes update it).
     pub contract: Uuid,
     pub employment_event: Uuid,
+    /// T-0244 S7: an open salary hold (court order) of the tenant's employee.
+    pub salary_hold: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -585,6 +587,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         email_outbox: Uuid::nil(),
         contract: Uuid::nil(),
         employment_event: Uuid::nil(),
+        salary_hold: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1099,6 +1102,18 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("contract review");
+    // T-0244 S7: his salary held on a court order (the release probe closes it).
+    tenant.salary_hold = sqlx::query_scalar(
+        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, reason, \
+         created_by_membership_id) VALUES ($1, $2, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', $3, $4) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .bind(format!("Synthetic hold {}", tenant.marker))
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("salary hold");
     tx.commit().await.expect("commit approval request");
     tenant
 }

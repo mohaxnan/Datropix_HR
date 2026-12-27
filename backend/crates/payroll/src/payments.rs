@@ -1434,7 +1434,7 @@ pub(crate) async fn not_to_send(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read who is paid in a run"))?;
-    Ok(rows
+    let mut left_out: HashMap<Uuid, SkipReason> = rows
         .into_iter()
         .map(|(employee, waits)| {
             let reason = if waits {
@@ -1444,7 +1444,12 @@ pub(crate) async fn not_to_send(
             };
             (employee, reason)
         })
-        .collect())
+        .collect();
+    // T-0244: a salary still held has no place yet: it is not paid until the hold is released.
+    for employee in crate::holds::held_in(tx, run_id).await? {
+        left_out.entry(employee).or_insert(SkipReason::SalaryHeld);
+    }
+    Ok(left_out)
 }
 
 // --- change -------------------------------------------------------------------------------------
@@ -1631,6 +1636,19 @@ pub(crate) async fn pick(
         .into_iter()
         .map(|amount| (amount.payslip_id, amount))
         .collect();
+    // T-0244: a salary HR holds is neither paid nor put with the next one until the hold is released.
+    let paying = matches!(
+        action,
+        SalaryPaymentAction::Record | SalaryPaymentAction::Carry
+    );
+    let held: HashSet<Uuid> = if paying {
+        crate::holds::held_in(tx, run_id)
+            .await?
+            .into_iter()
+            .collect()
+    } else {
+        HashSet::new()
+    };
     let mut picked = Vec::with_capacity(targets.len());
     let (mut wrong, mut refused) = (Vec::new(), Vec::new());
     for (index, target) in targets.iter().enumerate() {
@@ -1641,6 +1659,8 @@ pub(crate) async fn pick(
         };
         if own == Some(amount.employee_id) {
             wrong.push(field_error(field, "OWN_SALARY"));
+        } else if amount.run_id == run_id && held.contains(&amount.employee_id) {
+            refused.push(field_error(field, "SALARY_HELD"));
         } else if let Some(code) = refusal(&amount, action, target.expected_version) {
             refused.push(field_error(field, code));
         } else {

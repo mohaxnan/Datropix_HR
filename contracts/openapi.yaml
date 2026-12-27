@@ -11979,6 +11979,98 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-holds:
+    get:
+      tags:
+        - payroll
+      operationId: listSalaryHolds
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The salary holds of an employee, the newest first; at most one is open. Needs payroll.run.read. 404 unknown employee.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryHoldList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - payroll
+      operationId: createSalaryHold
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryHoldInput"
+        required: true
+      responses:
+        "201":
+          description: "The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice). From `from_month` on, every run that is calculated leaves him out with SALARY_HELD: his payslip is calculated, but not paid, not put with the next salary and not in the bank file (409 `payslips[n]` SALARY_HELD) until the hold is released. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryHold"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release:
+    post:
+      tags:
+        - payroll
+      operationId: releaseSalaryHold
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: hold_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SalaryHoldReleaseInput"
+        required: true
+      responses:
+        "200":
+          description: "Releases the hold for good. The held salary of each LOCKED month goes with the next salary, one amount per month beside its net pay (`carried`), or is due in its own month again when the next runs were all sent (`due_now`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet). Audited without the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryHoldRelease"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/court-decisions/{decision_id}/end:
     post:
       tags:
@@ -12924,6 +13016,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/exclusions:
+    get:
+      tags:
+        - payroll
+      operationId: listPayrollRunExclusions
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a hold of HR), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRunExclusions"
         default:
           description: Any error, in the standard error format.
           content:
@@ -36514,6 +36631,222 @@ components:
             - "null"
           format: int32
           description: The same as a share of the wage due, in basis points; null when it is an amount.
+    PayrollExclusionReason:
+      type: string
+      description: "Why a run does not pay a person. SALARY_HELD: HR holds his salary (`hold_id`); it is paid with a later salary once the hold is released. NO_CONTRACT: No contract covers the month. CONTRACT_ENDED: His last contract ended before the month. NET_ZERO: Deductions take the whole pay. NET_NEGATIVE: Deductions are above the pay."
+      enum:
+        - SALARY_HELD
+        - NO_CONTRACT
+        - CONTRACT_ENDED
+        - NET_ZERO
+        - NET_NEGATIVE
+    PayrollExcludedPerson:
+      type: object
+      description: One person a run does not pay.
+      required:
+        - employee
+        - net_amount
+        - hold_id
+      properties:
+        employee:
+          $ref: "#/components/schemas/PayslipEmployee"
+        hold_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise."
+        net_amount:
+          $ref: "#/components/schemas/Money"
+          description: The net pay of his payslip in this run (what a hold keeps back; zero or below for NET_ZERO / NET_NEGATIVE).
+    PayrollExclusionGroup:
+      type: object
+      description: The people left out for one reason.
+      required:
+        - reason
+        - count
+        - people
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: = the number of `people`.
+        people:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollExcludedPerson"
+          description: By employee code.
+        reason:
+          $ref: "#/components/schemas/PayrollExclusionReason"
+    PayrollRunExclusions:
+      type: object
+      description: Who a calculated run does not pay, grouped by reason.
+      required:
+        - run_id
+        - month
+        - status
+        - total
+        - groups
+      properties:
+        groups:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollExclusionGroup"
+          description: In the order of the reasons (SALARY_HELD first); a reason nobody has is not listed.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        total:
+          type: integer
+          format: int64
+          description: Everybody left out (= the summary's `counts.left_out`).
+    SalaryHoldReasonCode:
+      type: string
+      description: "The lawful ground of a hold. There is one: a wage is never held by the company's own choice. COURT_ORDER: A court ordered it; `document_reference` names the court document."
+      enum:
+        - COURT_ORDER
+    SalaryHold:
+      type: object
+      description: A salary held by HR on a court order.
+      required:
+        - id
+        - employee_id
+        - from_month
+        - reason_code
+        - document_reference
+        - reason
+        - created_at
+        - created_by
+        - released_at
+        - released_by
+        - release_reason
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        created_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+              description: Null for a user without an employee record.
+            - type: "null"
+        document_reference:
+          type: string
+          description: "The number of the court document. For payroll staff only: in no notice and no audit row."
+        employee_id:
+          type: string
+          format: uuid
+        from_month:
+          type: string
+          description: "`YYYY-MM`: the first month that is held."
+        id:
+          type: string
+          format: uuid
+        reason:
+          type: string
+          description: "Why, as HR wrote it. For payroll staff only: in no notice and no audit row."
+        reason_code:
+          $ref: "#/components/schemas/SalaryHoldReasonCode"
+        release_reason:
+          type:
+            - string
+            - "null"
+        released_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+              description: Null while the salary is held.
+            - type: "null"
+        released_by:
+          oneOf:
+            - $ref: "#/components/schemas/EmployeeRef"
+            - type: "null"
+    SalaryHoldList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHold"
+          description: The newest first; at most one is open.
+    SalaryHoldInput:
+      type: object
+      description: Hold the salary of one employee from a month on, on a court order.
+      required:
+        - from_month
+        - reason_code
+        - document_reference
+        - reason
+      properties:
+        document_reference:
+          type: string
+          description: The number of the court document, 1–120 characters (REQUIRED, TOO_LONG).
+        from_month:
+          type: string
+          description: |-
+            `YYYY-MM` (INVALID_FORMAT): the first month that is held. Its run, and every later run of his legal entity, may
+            not be sent for approval yet (409 MONTH_SENT).
+        reason:
+          type: string
+          description: 10–300 characters (LENGTH).
+        reason_code:
+          $ref: "#/components/schemas/SalaryHoldReasonCode"
+          description: "The lawful ground: COURT_ORDER only (any other value is refused as a bad request)."
+      additionalProperties: false
+    SalaryHoldReleaseInput:
+      type: object
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10–300 characters (LENGTH). Also the reason of each held salary that goes with the next one.
+      additionalProperties: false
+    SalaryHoldMonth:
+      type: object
+      description: A held month and its run.
+      required:
+        - run_id
+        - month
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+    SalaryHoldRelease:
+      type: object
+      description: What the release did with every month the hold kept back.
+      required:
+        - hold
+        - carried
+        - due_now
+        - recalculate
+      properties:
+        carried:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: |-
+            Locked months whose salary now goes with the next salary (`/v1/payroll/runs/{run_id}/carried-salaries` of the
+            next open run).
+        due_now:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: "Locked months whose salary is due in its own month again: the next runs were all sent. Pay them on their own."
+        hold:
+          $ref: "#/components/schemas/SalaryHold"
+        recalculate:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: Open runs that must be calculated again; then they pay him.
     CourtDecisionList:
       type: object
       required:
@@ -37148,8 +37481,8 @@ components:
           type: integer
           format: int64
           description: |-
-            People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
-            on the run (T-0244 slice 7); the field is there already.
+            Of `included`, the people the run does not pay, with a reason: `/v1/payroll/runs/{run_id}/exclusions`
+            (T-0244 slice 7).
     RunSummaryPaymentMethod:
       type: object
       description: The people of a run and the net paid to them by one payment method.
@@ -37651,13 +37984,14 @@ components:
         - LOCKED
     SkipReason:
       type: string
-      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."
+      description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150). SALARY_HELD: HR holds his salary (T-0244): it is paid with a later salary once the hold is released."
       enum:
         - NET_NOT_POSITIVE
         - NO_IBAN
         - NO_ID_NUMBER
         - ALREADY_PAID
         - WITH_LATER_SALARY
+        - SALARY_HELD
     WpsFileInput:
       type: object
       description: "Whom the bank file is for."

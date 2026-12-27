@@ -2082,6 +2082,7 @@ pub(crate) async fn calculate_up_to(
         .await
         .map_err(query_failed("insert payslip"))?;
     }
+    crate::exclusions::store(tx, &run).await?;
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \

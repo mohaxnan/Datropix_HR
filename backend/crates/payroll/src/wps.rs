@@ -46,6 +46,8 @@ pub enum SkipReason {
     AlreadyPaid,
     /// His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
     WithLaterSalary,
+    /// HR holds his salary (T-0244): it is paid with a later salary once the hold is released.
+    SalaryHeld,
 }
 
 /// Whom the bank file is for.

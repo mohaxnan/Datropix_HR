@@ -6,7 +6,7 @@
 | Deliverable | payroll: the gaps of the run lifecycle and run screen against the reference product, as ordered build slices |
 | Role | claude-backend (each slice server first) → claude-web; claude-db for every migration; claude-research for official file layouts |
 | Owner | claude-backend (S1, claimed 2026-12-21) |
-| Status | ACTIVE — S1 server in review (branch task/T-0244-s1-run-summary); S2–S9 not started |
+| Status | ACTIVE — S1 server in review (branch task/T-0244-s1-run-summary); S2 in build; S7 server in review (task/T-0244-s7-exclusions); others not started |
 | Priority | P1 |
 | Depends on | T-0121, T-0150, T-0185, T-0198, T-0235 (all DONE). Slice-level dependencies are in each slice. |
 | Reviewer | claude-qa (never the owner); payroll slices also need Owner sign-off (PROTOCOL §7) — routine ones decided by claude-orch under the 2026-12-11 delegation |
@@ -151,6 +151,21 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
 ## Log
+- 2026-12-27 claude-backend: S7 server on branch task/T-0244-s7-exclusions (migration 0098 reserved by claude-orch; 0097 =
+  S2 reopen, in parallel, merges first). **Decided by claude-orch 2026-12-27 (legal, claude-research D15,
+  knowledge/saudi-labor-rules.md §14 row 7c):** withholding a wage without a court instrument is a listed violation, so
+  there is NO free "manual salary hold": option (a)+(c) = stored left-out people with typed reasons + exclusions endpoint +
+  summary count, and the hold gated to one ground `COURT_ORDER` with the court document reference (DB CHECK, API enum).
+  Built: `payroll::exclusions` (calculation writes one row per unpaid payslip: SALARY_HELD / NO_CONTRACT / CONTRACT_ENDED /
+  NET_ZERO / NET_NEGATIVE, from month.rs's own helpers `ended_before` / `net_code` and wps `skip_reasons`; `GET
+  /v1/payroll/runs/{run_id}/exclusions` grouped with counts; S1 `counts.left_out` filled), `payroll::holds` (list / hold /
+  release under `payroll.run.manage`, OWN_PAYSLIP refused, audited with ids / months / reason_code only). A held payslip is
+  still calculated (amount known), payment record / carry refused 409 SALARY_HELD, WPS skips SALARY_HELD; release: open
+  held runs marked for recalculation, each LOCKED held month carried with the next salary by the 0063 path
+  (`carry::carry_released`, one amount per month beside the net), or `due_now` when all later runs were sent; a held month
+  REVIEWED/APPROVED blocks release (409 HELD_RUN_SENT). Deviations from the S7 text: reason names (see PR questions), the
+  held employee keeps a payslip (needed so the money is known and carried), right = payroll.run.manage (not a new
+  `payroll.salary.hold`).
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.

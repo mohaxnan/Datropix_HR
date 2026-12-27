@@ -43,8 +43,8 @@ pub struct RunSummaryPaymentMethod {
 pub struct RunSummaryCounts {
     /// People with a payslip in the run (= the run's `employee_count`).
     pub included: i64,
-    /// People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
-    /// on the run (T-0244 slice 7); the field is there already.
+    /// Of `included`, the people the run does not pay, with a reason: `/v1/payroll/runs/{run_id}/exclusions`
+    /// (T-0244 slice 7).
     pub left_out: i64,
 }
 
@@ -163,6 +163,7 @@ pub async fn summary(
         None => None,
     };
     let joined = crate::name_join::joined_codes(&mut tx).await?;
+    let left_out = crate::exclusions::count_of(&mut tx, run_id).await?;
     tx.commit().await?;
     let included = count(payslips.len());
     let (previous, change) = match previous {
@@ -227,10 +228,7 @@ pub async fn summary(
             columns.columns
         },
         by_payment_method,
-        counts: RunSummaryCounts {
-            included,
-            left_out: 0,
-        },
+        counts: RunSummaryCounts { included, left_out },
         previous,
         change,
         breakdown_withheld,

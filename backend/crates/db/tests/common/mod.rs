@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 139] = [
+pub const TENANT_TABLES: [TenantTable; 141] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -661,6 +661,30 @@ pub const TENANT_TABLES: [TenantTable; 139] = [
         insert: "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state, paid_on, method, reference) \
                  SELECT $1, run_id, employee_id, net_amount, 'HANDED_OVER', DATE '2026-04-01', 'BANK_TRANSFER', 'TRX-1' \
                  FROM payroll_payslips LIMIT 1",
+    },
+    // T-0244 S7: a payslip left out of its own run (run and payslip in the same statement), and a hold of an employee
+    // of its own (one open hold per employee).
+    TenantTable {
+        name: "payroll_run_exclusions",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2090-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2100-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
+                 p AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                 employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                 SELECT r.tenant_id, r.id, e.id, e.employee_code, 30, 30, 0, 0, 0, 0, '[]', '{}' FROM r, employees e LIMIT 1 \
+                 RETURNING tenant_id, run_id, employee_id) \
+                 INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code) \
+                 SELECT tenant_id, run_id, employee_id, 'NET_ZERO' FROM p",
+    },
+    TenantTable {
+        name: "payroll_salary_holds",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'sh_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
+                 reason, created_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 'Synthetic hold reason', $3 FROM e",
     },
     TenantTable {
         name: "payroll_payslips",
@@ -1416,6 +1440,14 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, \
          created_by_membership_id) SELECT $1, id, 'SYN-1', DATE '2026-01-01', 6000, $3 FROM employees \
          WHERE tenant_id = $1 LIMIT 1",
+        // T-0244 S7: his salary held from March on a court order, and that payslip left out of its run with the hold.
+        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, reason, \
+         created_by_membership_id) SELECT $1, id, DATE '2026-03-01', 'COURT_ORDER', 'SYN-COURT-1', \
+         'Synthetic hold reason', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
+        "INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, hold_id) \
+         SELECT h.tenant_id, p.run_id, p.employee_id, 'SALARY_HELD', h.id FROM payroll_salary_holds h \
+         JOIN payroll_payslips p ON p.tenant_id = h.tenant_id AND p.employee_id = h.employee_id \
+         WHERE h.tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, \
          created_by_membership_id) SELECT $1, id, DATE '2026-01-01', -100, ARRAY[gen_random_uuid()], \
          DATE '2026-02-01', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
