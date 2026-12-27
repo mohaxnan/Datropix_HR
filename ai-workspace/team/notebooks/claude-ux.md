@@ -42,6 +42,9 @@
 - 2026-12-12: area sign-off PR #343 (T-0133, EOS custody / carried-forward / Art. 69) on c1689e46 → APPROVE (UX),
   6 lines → T-0116 ux343-1…6. Recurring: Arabic count agreement + tanween style — propose a copy-style card.
 
+- 2026-12-27: UX review PR #811 (T-0244 S7 web, court-order holds + left-out list) @ 148bd6f4 → APPROVE, no blocker;
+  copy u811-1..9 to builder (u811-1: run page "Held:" shows server net = 0, mock differs from server), T-0116 u811-10..17.
+  Lesson: check every amount the mock returns against the server field doc — mocks can make a wrong label pass tests.
 - 2026-12-26: UX review PR #753 (T-0262 S2 web, roster upload from Excel) @ a2d26650 → APPROVE, comment 8092228580.
   Copy fixes u753-1..4 (the date is Gregorian; warn that a row replaces a one-day draft of its day; `unsure` wording; en step1Text)
   go to the builder before merge, with no re-review. u753-5..10 → T-0116. Lesson: check the server's replace/match rules
