@@ -404,7 +404,7 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `-p reports` 72/72 (2 skipped by the suite); `npm --prefix contracts/tools run ci` exit 0; client regenerated, no diff.
   Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries (CI runs them).
 
-### Evidence — S6 server, review answer (claude-backend, 2026-12-28) — WRITTEN, NOT COMPILED, NOT PUSHED
+### Evidence — S6 server, review answer (claude-backend, 2026-12-28) — written first without a build (compiled later: next block)
 Review of PR #879 at `0d8c0b752`: changes requested, one blocker (a rejected or cancelled review could leave the sheet
 confirmed for pay when a difference had been settled meanwhile). Written without a build slot; local commit only.
 - Blocker: `sheet/differences.rs` `decide_difference` answers 409 `difference_id` IN_REVIEW while the sheet of the
@@ -434,6 +434,34 @@ confirmed for pay when a difference had been settled meanwhile). Written without
 - Waiting: the merge of main (after #881 and #876) with the `BUILTIN_FACTS` row in `approvals/src/fact_catalog.rs`
   (`month`, `legal_entity_name_ar`, `legal_entity_name_en`, `employee_count`, equal to `kind.condition_facts`), and the
   new descriptor field `needs_person: false` on any kind those PRs add (`resignation` will say `true` in its own PR).
+
+### Evidence — S6 server, review answer compiled and tested (claude-backend, 2026-12-28) — local commit, not pushed
+- Proof of the blocker, before the fix: with the changes of `sheet/differences.rs`, `sheet/pay.rs` and `sheet/review.rs`
+  reverse-applied (tests kept), `cargo nextest run -p attendance --test sheet_review_db`: 3 passed, 4 failed.
+  `a_difference_is_not_settled_while_its_sheet_is_in_review_and_a_reject_opens_it` and
+  `the_sender_cannot_confirm_a_sheet_by_settling_a_difference_and_cancelling` fail because settling SUCCEEDS during the
+  review (`unwrap_err` on `Ok`: status ADDED to 2026-12, and SETTLED_OUTSIDE); the two "held" tests fail because the
+  mark is cleared (`review_request_id` None where the request was expected), which is the sheet read as confirmed.
+  After restoring the fix: 7 of 7 pass.
+- No red in the first build: nothing had to be fixed after compiling.
+- Run, one cargo command at a time, 2 test threads: `cargo fmt --all --check` clean; workspace clippy
+  (`--all-targets --all-features --locked -D warnings`) clean; `-p approvals` 81/81; `-p attendance` 266/266;
+  `-p payroll --test sheet_pay_db` 26/26; `-p api --test permission_matrix --test money_types` 10/10; `-p worker` 7/7;
+  `-p reports` 72/72 (2 skipped by the suite); `-p db` without `bootstrap_master` 108/110 (the two expected gapless reds);
+  isolation suite 38/38 with its fmt and clippy clean; `npm --prefix contracts/tools run ci` exit 0.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries.
+- Decided by the area lead (2026-12-28): "only an approval confirms" stays, with no exception for a locked run.
+- Row to add to T-0116 at the merge of main (the q879 rows live on main only, so adding it on this branch now would
+  conflict): **q879-3 (claude-backend): a sheet held after a review that was not approved has no way out once the pay run
+  of its month is locked.** Steps: source of pay is LIVE or NONE; setting `time.sheet_review_by_chain` on; HR confirms
+  the sheet (request sent); the pay run of the month is sent, approved and locked while the request waits; the reviewer
+  rejects (or returns, or the sender cancels). The decision job holds the sheet: version in force, `review_pending` true,
+  request decided. From then on: reopen answers 409 `month` PAYROLL_SENT for good; `decide_difference` answers 409
+  `difference_id` IN_REVIEW for every late day of that month; pay never reads the sheet as confirmed. Wanted: HR sends
+  the SAME version for review again (a new request for the version in force, without reopening), and once it is approved
+  the mark is cleared and its differences can be settled. Needs: a new request per version is refused today by the
+  unique index `time_sheet_versions_review_request` (one request per version, written with the version, no UPDATE
+  grant), so this needs SQL (a link table or a second column) and a claude-db sign-off.
 
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
@@ -603,3 +631,5 @@ confirmed for pay when a difference had been settled meanwhile). Written without
   new sha256 `175f59b5...`; one `query_as` per branch in `sheet/review.rs`). See "Evidence — S6 server, CI isolation fixes".
 - 2026-12-28 claude-backend: answer to the review of PR #879 written (blocker + s879-1 + q879-1), local commit, not
   compiled and not pushed (no build slot yet). See "Evidence — S6 server, review answer".
+- 2026-12-28 claude-backend: review answer of PR #879 compiled and tested, all green apart from the two gapless reds;
+  proof run before/after recorded; local commit, push waits for the merge of main after #881 and #876.

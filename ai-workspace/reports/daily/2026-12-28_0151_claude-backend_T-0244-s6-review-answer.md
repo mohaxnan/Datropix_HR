@@ -20,9 +20,18 @@ apply decision s879-1 (a person approves the sheet review), tests first, without
 - The new descriptor field has no default: any other literal of `RequestKindDescriptor` outside `kinds.rs` would not
   compile (none found by grep).
 
+## Later the same day: compiled and tested (build slot given)
+- Proof before the fix (three source files reverse-applied): `sheet_review_db` 3 passed, 4 failed; settling succeeded
+  during the review. After: 7 of 7.
+- Nothing had to be fixed after the first compile. Green: fmt, workspace clippy, approvals 81, attendance 266,
+  payroll `sheet_pay_db` 26, api `permission_matrix` + `money_types` 10, worker 7, reports 72, isolation 38 (+ fmt,
+  clippy), contract ci. db 108 of 110: the two expected gapless reds. Full workspace suite and `bootstrap_master`: not run.
+- The three "Not verified" risks above did not happen.
+- New T-0116 row q879-3 (held sheet whose run is locked): text and steps are in the card; add it at the merge of main.
+
 ## HANDOFF
 - Branch `task/T-0244-s6-attendance`, PR #879, local commit on top of pushed `0d8c0b752`: NOT pushed.
-- First build, one cargo command at a time: fmt; workspace clippy; `-p approvals`; `-p attendance`;
+- (Done, see above.) First build, one cargo command at a time: fmt; workspace clippy; `-p approvals`; `-p attendance`;
   `-p payroll --test sheet_pay_db`; `-p api --test permission_matrix --test money_types`; `-p worker`; `-p reports`;
   `-p db` without `bootstrap_master` (two gapless reds expected); isolation suite with its fmt and clippy;
   `npm --prefix contracts/tools run ci`.
