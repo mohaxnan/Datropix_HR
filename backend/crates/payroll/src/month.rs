@@ -82,7 +82,8 @@ pub enum PayrollCheckPlace {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollCheckReason {
     /// NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`),
-    /// NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
+    /// NO_IBAN, MISSING_ACCOUNT (a payroll card or foreign account without its number or bank), CASH_NOT_EXEMPT (paid in
+    /// cash without the company's recorded exemption), NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
     /// employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING,
     /// LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is
     /// deducted), LOAN_CHANGE_WAITING, CONSENT_MISSING (an amount typed as overpaid before has no date of written
@@ -299,6 +300,7 @@ async fn salary_reasons(
             .collect();
     let ended = people::payroll::contracts_ended_before(tx, &ids, to).await?;
     let bank = people::payroll::bank_facts(tx, &ids).await?;
+    let cash_exempt = tenancy::settings::pays_wages_in_cash(tx).await?;
     let mut found: HashMap<Uuid, Vec<PayrollCheckReason>> = HashMap::new();
     for payslip in payslips {
         let mut reasons = Vec::new();
@@ -341,7 +343,10 @@ async fn salary_reasons(
                 }
                 SkipReason::NoIdNumber => Some(stops("NO_ID_NUMBER", PayrollCheckPlace::Identity)),
                 // Paid in cash with the company's exemption: a way of paying, not a fault.
-                SkipReason::Cash => None,
+                // d788-3: cash only while the company's exemption is recorded.
+                SkipReason::Cash => {
+                    (!cash_exempt).then(|| stops("CASH_NOT_EXEMPT", PayrollCheckPlace::BankAccount))
+                }
                 // Only after the lock, or only from the payslip lines; [`skip_reasons`] never says them.
                 SkipReason::AlreadyPaid
                 | SkipReason::WithLaterSalary

@@ -14884,7 +14884,7 @@ export interface components {
          * @description What Mudad will say of a row.
          * @enum {string}
          */
-        MudadFindingCode: "NOT_SPLIT" | "DEDUCTIONS_OVER_HALF" | "BASIC_ABOVE_GOSI_WAGE" | "BASIC_BELOW_HALF_GOSI_WAGE" | "GOSI_WAGE_UNKNOWN" | "NOT_IN_FILE" | "PAID_TWICE" | "OVER_30_DAYS_SINCE_LAST_WAGE";
+        MudadFindingCode: "NOT_SPLIT" | "DEDUCTIONS_OVER_HALF" | "BASIC_ABOVE_GOSI_WAGE" | "BASIC_BELOW_HALF_GOSI_WAGE" | "GOSI_WAGE_UNKNOWN" | "NOT_IN_FILE" | "PAID_TWICE" | "OVER_30_DAYS_SINCE_LAST_WAGE" | "CASH_NOT_EXEMPT";
         /**
          * @description How Mudad treats it.
          * @enum {string}
@@ -16336,6 +16336,7 @@ export interface components {
         PayrollDetailsInput: {
             foreign_account?: string | null;
             foreign_bank_bic?: string | null;
+            /** @description FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed). */
             foreign_bank_name?: string | null;
             gosi_prior_periods?: boolean | null;
             gosi_registered_wage?: null | components["schemas"]["Money"];

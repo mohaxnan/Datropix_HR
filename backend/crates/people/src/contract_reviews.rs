@@ -1468,6 +1468,35 @@ mod tests {
         assert!(check.finish().is_err());
     }
 
+    /// d788-4: a part-time contract renews only into a fixed term (Implementing Regulation Art. 27): 400 on
+    /// `renewal.contract_type`, never the table CHECK.
+    #[test]
+    fn a_part_time_contract_renews_only_fixed_term() {
+        let c = Candidate {
+            employment_kind: EmploymentKind::PartTime,
+            eos_applies: false,
+            work_days_per_week: Some(5),
+            weekly_hours: 10,
+            ..fixed(true, day(2025, 1, 1), day(2025, 12, 31))
+        };
+        let mut check = Check::default();
+        let open_ended = RenewalInput {
+            contract_type: Some(ContractType::Indefinite),
+            ..RenewalInput::default()
+        };
+        assert!(next_contract(&c, &open_ended, &mut check).is_none());
+        let error = check.finish().unwrap_err();
+        assert_eq!(error.details[0].field, "renewal.contract_type");
+        assert_eq!(error.details[0].code, "PART_TIME_FIXED_ONLY");
+        // A fixed renewal keeps the kind, the work days and the award flag.
+        let mut check = Check::default();
+        let (next, _) = next_contract(&c, &RenewalInput::default(), &mut check).unwrap();
+        assert_eq!(next.employment_kind, Some(EmploymentKind::PartTime));
+        assert_eq!(next.work_days_per_week, Some(Some(5)));
+        assert_eq!(next.eos_applies, Some(false));
+        assert!(check.finish().is_ok());
+    }
+
     /// TC-PR-05 / TC-PR-06 / D6: EXTEND is offered only into a named next period; END only while
     /// the probation lasts; after it, the row is late with R-PR-10.
     #[test]

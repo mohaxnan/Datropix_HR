@@ -151,7 +151,8 @@ pub struct ContractInput {
     /// Other monthly allowances in halalas, ≥ 0.
     pub other_allowances: Money,
     /// FULL_TIME / PART_TIME as the written contract says (T-0244 S8). Omitted: FULL_TIME on create, unchanged on
-    /// update. PART_TIME needs a FIXED contract: 400 `employment_kind` PART_TIME_FIXED_ONLY.
+    /// update. PART_TIME needs a FIXED contract: 400 `contract_type` PART_TIME_FIXED_ONLY (also when an
+    /// update or a renewal keeps a PART_TIME kind).
     #[serde(default)]
     pub employment_kind: Option<EmploymentKind>,
     /// Working days a week, 1–7 (OUT_OF_RANGE). Omitted: none on create, unchanged on update; null clears it.
@@ -370,7 +371,7 @@ pub async fn update(
     if kind == EmploymentKind::PartTime && input.contract_type != ContractType::Fixed {
         // A part-time contract kept as it was cannot become open-ended either (the table refuses it too).
         let mut check = Check::default();
-        check.fail("employment_kind", "PART_TIME_FIXED_ONLY");
+        check.fail("contract_type", "PART_TIME_FIXED_ONLY");
         check.finish()?;
     }
     let eos_applies = match input.eos_applies {
@@ -508,7 +509,7 @@ pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
     if input.employment_kind == Some(EmploymentKind::PartTime)
         && input.contract_type != ContractType::Fixed
     {
-        check.fail("employment_kind", "PART_TIME_FIXED_ONLY");
+        check.fail("contract_type", "PART_TIME_FIXED_ONLY");
     }
     if input
         .work_days_per_week
@@ -733,7 +734,7 @@ mod tests {
         let part_time = Some(EmploymentKind::PartTime);
         assert!(validate(&input(part_time, ContractType::Fixed)).is_ok());
         let error = validate(&input(part_time, ContractType::Indefinite)).unwrap_err();
-        assert_eq!(error.details[0].field, "employment_kind");
+        assert_eq!(error.details[0].field, "contract_type");
         assert_eq!(error.details[0].code, "PART_TIME_FIXED_ONLY");
         assert!(validate(&input(None, ContractType::Indefinite)).is_ok());
         let days = ContractInput {

@@ -791,6 +791,8 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .map(|f| (f.employee_id, f.code, f.skip_reason))
         .collect();
     assert!(found.contains(&(w.expat, MudadFindingCode::NotInFile, Some(SkipReason::Cash))));
+    // d788-3: the test company has no recorded cash exemption, so his cash pay is an error.
+    assert!(found.contains(&(w.expat, MudadFindingCode::CashNotExempt, None)));
     assert!(found.contains(&(
         w.no_contract,
         MudadFindingCode::NotInFile,

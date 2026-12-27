@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use access::Caller;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use kernel::{CivilDate, PageRequest};
 use people::contracts::ContractType;
 use people::contracts::{Contract, ContractInput, ContractList};
@@ -683,11 +684,11 @@ pub async fn get_employee_payroll_details(
     State(state): State<AppState>,
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<EmployeePath>,
-) -> Result<ApiJson<PayrollDetails>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
+    Ok(no_store(ApiJson(
         people::payroll_details::get(&ctx(&state, &caller), path.employee_id).await?,
-    ))
+    )))
 }
 
 #[utoipa::path(
@@ -708,12 +709,12 @@ pub async fn update_employee_payroll_details(
     Meta(meta): Meta,
     ApiPath(path): ApiPath<EmployeePath>,
     ApiJson(input): ApiJson<PayrollDetailsInput>,
-) -> Result<ApiJson<PayrollDetails>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
+    Ok(no_store(ApiJson(
         people::payroll_details::update(&ctx(&state, &caller), &meta, path.employee_id, &input)
             .await?,
-    ))
+    )))
 }
 
 // --- my team (T-0140) -----------------------------------------------------------------------------
@@ -1027,4 +1028,13 @@ pub async fn delete_position(
     let caller = caller(&state, principal);
     people::positions::delete(&ctx(&state, &caller), &meta, path.position_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// Personal data (account numbers): never kept by a browser or proxy cache (s788-2).
+fn no_store(answer: impl IntoResponse) -> Response {
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        answer,
+    )
+        .into_response()
 }

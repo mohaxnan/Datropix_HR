@@ -401,7 +401,7 @@ async fn a_part_time_contract_is_fixed_term_without_the_award_and_its_hours_only
         .unwrap_err();
     assert_eq!(
         field_code(&error),
-        ("employment_kind".into(), "PART_TIME_FIXED_ONLY".into())
+        ("contract_type".into(), "PART_TIME_FIXED_ONLY".into())
     );
     // And the table refuses it by SQL too.
     let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
@@ -472,7 +472,7 @@ async fn a_part_time_contract_is_fixed_term_without_the_award_and_its_hours_only
     .unwrap_err();
     assert_eq!(
         field_code(&error),
-        ("employment_kind".into(), "PART_TIME_FIXED_ONLY".into())
+        ("contract_type".into(), "PART_TIME_FIXED_ONLY".into())
     );
     // Back to full time: the award follows the kind unless HR says otherwise.
     let full = contracts::update(

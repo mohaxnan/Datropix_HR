@@ -14,6 +14,7 @@
 //! | NOT_IN_FILE | a registered worker without a paid row → "not paid", to be justified | `skip_reason` says why |
 //! | PAID_TWICE | two wage payments in one month → alert | a locked run of another legal entity paid him this month |
 //! | OVER_30_DAYS_SINCE_LAST_WAGE | more than 30 days since the last monthly wage → red alert | his last paid month is older than the previous one |
+//! | CASH_NOT_EXEMPT | (wages go through a bank, Art. 90) | paid in cash while the company has no recorded exemption (any more) |
 //!
 //! Needs `payroll.run.read` (the reader sees every amount of the run anyway); no account or identity number is read.
 
@@ -46,6 +47,8 @@ pub enum MudadFindingCode {
     PaidTwice,
     #[serde(rename = "OVER_30_DAYS_SINCE_LAST_WAGE")]
     Over30DaysSinceLastWage,
+    /// Recorded as paid in cash while the company has no recorded exemption from paying through a bank (d788-3).
+    CashNotExempt,
 }
 
 /// How Mudad treats it (the guide's tables).
@@ -66,7 +69,7 @@ pub enum MudadLevel {
 impl MudadFindingCode {
     pub const fn level(self) -> MudadLevel {
         match self {
-            MudadFindingCode::NotSplit => MudadLevel::Error,
+            MudadFindingCode::NotSplit | MudadFindingCode::CashNotExempt => MudadLevel::Error,
             MudadFindingCode::BasicAboveGosiWage
             | MudadFindingCode::BasicBelowHalfGosiWage
             | MudadFindingCode::NotInFile => MudadLevel::Violation,
@@ -134,6 +137,8 @@ struct Person {
     paid_elsewhere: bool,
     /// The last month paid before this run ends more than a month before it starts.
     gap: bool,
+    /// Paid in cash although the company has no recorded cash exemption.
+    cash_not_exempt: bool,
 }
 
 /// The findings of one person, in code order.
@@ -144,6 +149,9 @@ fn findings_of(person: &Person) -> Vec<(MudadFindingCode, Option<i64>, Option<i6
         // Paid already from this run: not "not paid".
         if reason != SkipReason::AlreadyPaid {
             found.push((C::NotInFile, None, None));
+        }
+        if reason == SkipReason::Cash && person.cash_not_exempt {
+            found.push((C::CashNotExempt, None, None));
         }
         return found;
     }
@@ -220,6 +228,7 @@ pub async fn check(
     let facts = people::payroll::pay_facts(&mut tx, &ids, end).await?;
     let elsewhere = paid_elsewhere(&mut tx, &run, &ids).await?;
     let gaps = with_gap(&mut tx, &run, &ids).await?;
+    let cash_exempt = tenancy::settings::pays_wages_in_cash(&mut tx).await?;
     tx.commit().await?;
 
     let mut findings = Vec::new();
@@ -236,6 +245,7 @@ pub async fn check(
         let person = Person {
             paid_elsewhere: elsewhere.contains(&payslip.employee_id),
             gap: gaps.contains(&payslip.employee_id),
+            cash_not_exempt: !cash_exempt,
             ..person
         };
         if person.left_out.is_none() {
@@ -316,6 +326,7 @@ fn person_of(
             .is_some_and(|birth| age_on(birth, end) > 50),
         paid_elsewhere: false,
         gap: false,
+        cash_not_exempt: false,
     }
 }
 
@@ -384,6 +395,7 @@ mod tests {
             over_fifty: false,
             paid_elsewhere: false,
             gap: false,
+            cash_not_exempt: false,
         }
     }
 
@@ -445,6 +457,13 @@ mod tests {
             ..paid(1_000_000, 0, 0, 0)
         };
         assert_eq!(codes(&cash), [C::NotInFile]);
+        // d788-3: cash without the company's recorded exemption (or after it was removed) is an error.
+        let not_exempt = Person {
+            cash_not_exempt: true,
+            ..cash
+        };
+        assert_eq!(codes(&not_exempt), [C::NotInFile, C::CashNotExempt]);
+        assert_eq!(C::CashNotExempt.level(), MudadLevel::Error);
         let already = Person {
             left_out: Some(SkipReason::AlreadyPaid),
             ..paid(1_000_000, 0, 0, 0)

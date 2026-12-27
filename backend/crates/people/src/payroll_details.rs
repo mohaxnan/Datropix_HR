@@ -132,7 +132,8 @@ pub struct PayrollDetailsInput {
     /// FOREIGN_BANK_ACCOUNT only: SWIFT BIC, 8 or 11 characters (INVALID_FORMAT).
     #[serde(default)]
     pub foreign_bank_bic: Option<String>,
-    /// FOREIGN_BANK_ACCOUNT only: the bank and branch, 1–140 characters (INVALID_VALUE).
+    /// FOREIGN_BANK_ACCOUNT only: the bank and branch, 1–140 characters (INVALID_VALUE). Stored and shown in clear:
+    /// never put an account, card or identity number here (they go in `foreign_account`, which is sealed).
     #[serde(default)]
     pub foreign_bank_name: Option<String>,
     #[serde(default)]

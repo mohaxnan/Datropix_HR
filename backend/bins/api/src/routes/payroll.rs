@@ -10,8 +10,8 @@ use std::sync::Arc;
 use access::Caller;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::StatusCode;
-use axum::response::Response;
+use axum::http::{HeaderValue, StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
 use payroll::columns::RunColumns;
@@ -1089,12 +1089,12 @@ pub async fn export_wps_file(
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
     OptionalApiJson(input): OptionalApiJson<WpsFileInput>,
-) -> Result<ApiJson<WpsFile>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     let input = input.unwrap_or_default();
-    Ok(ApiJson(
+    Ok(no_store(ApiJson(
         payroll::wps::export(&module(&state), &caller, &meta, path.run_id, &input).await?,
-    ))
+    )))
 }
 
 #[utoipa::path(
@@ -1113,9 +1113,9 @@ pub async fn get_payroll_mudad_check(
     Authenticated(principal): Authenticated,
     ApiPath(path): ApiPath<PayrollRunPath>,
     ApiQuery(query): ApiQuery<MudadCheckQuery>,
-) -> Result<ApiJson<MudadCheck>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
+    Ok(no_store(ApiJson(
         payroll::mudad::check(
             &module(&state),
             &caller,
@@ -1123,5 +1123,14 @@ pub async fn get_payroll_mudad_check(
             query.wage_type.unwrap_or_default(),
         )
         .await?,
-    ))
+    )))
+}
+
+/// Personal data (account and identity numbers): never kept by a browser or proxy cache (s788-2).
+fn no_store(answer: impl IntoResponse) -> Response {
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        answer,
+    )
+        .into_response()
 }
