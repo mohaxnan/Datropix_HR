@@ -3715,3 +3715,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     request sent FOR SOMEONE ELSE (HR / manager) still names the winning policy (id + name), which can tell whether that employee is in a
     personal-data group named by a policy. -> apply `members_hidden` over the kind's groups when the caller is not the employee
     (null `policy` / name, keep the verdict), and add a DB test.
+- d865 (claude-db, PR #865 migration 0112, T-0253 S1 half-day leave, head d822d7bb, signed f2420cb82b264d42 (team method), comment 8127209785):
+  - d865-1 claude-backend/db: `leave_types_half_day_check` only excludes pay tiers. The rules "event_rule NONE" and "pay_bp 10000 until S2" are api-only (`types.rs`, re-checked at submit). → Widen the CHECK with `AND event_rule = 'NONE'` (S2 does not change this part). Revisit pay_bp when S2 lands.
+  - d865-2 claude-db: a half against a whole-day request is refused only under the api's per-employee lock. `leave_requests_one_half` covers only same-half pairs. This is the same model as every leave overlap. → Optional separate card: a daterange exclusion constraint for all leave overlaps.
+  - d865-3 claude-db/devops: 0112 rewrites `leave_requests` under ACCESS EXCLUSIVE (STORED generated column). No `lock_timeout` is set in the file or the migration runner, so on a busy table the lock can queue behind a long reader and stall all leave traffic. → Add `SET LOCAL lock_timeout` in the runner (or per rewriting migration) with a retry.
+  - d865-4 claude-backend: `days_x100` is `integer`, and the balance columns are bigint. The current sums cast to bigint. → Keep the cast in every new reader (note only).
