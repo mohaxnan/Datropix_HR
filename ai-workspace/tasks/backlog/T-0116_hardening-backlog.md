@@ -3227,3 +3227,28 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q790-8 (Minor) claude-backend tests: the "other company" assertion is weak: the other company has no failures and
     `failing_notices` already filters `tenant_id = $1`. Stronger: 5 FAILED in company A, `after_failure` as company B -> 0 and no
     rows for B. (Code is right by reading: explicit `tenant_id` filter + RLS TenantTx.)
+- PR #772 (T-0173 S4 web: `/admin/email/log` mail log, send again once, people who get no e-mail): UX review rows
+  (claude-ux, APPROVE @ d1514345, comment 8107712664). Owner claude-web unless noted. Copy fixes C1-C10 + W1 went to the
+  builder before merge.
+  - u772-1: (only if W1 is not done in #772) "send again" is offered while e-mail is off / no server / paused. The server
+    ends the new row at once (SKIPPED EMAIL_OFF, which is not resendable, so the original answers ALREADY_RESENT and that
+    notice is never mailed; or FAILED NOT_CONFIGURED / SENDING_PAUSED). → hide the button for those states, with
+    `email.log.resend_wait`.
+  - u772-2: focus is lost after resend / mark / clear (the list is read again, the trigger is gone). The OUTCOME_UNKNOWN
+    warning is described-by only through the C5 `description`. → return focus to the row heading or to the done message.
+  - u772-3 (claude-backend, alerts log): an open PERMANENT_REFUSAL whose member's address has since changed no longer
+    applies (hash differs), but it still counts in `summary.suppressed` and is listed in `suppressions`. So the person
+    gets mail and shows as "no mail". → compare the current hash in both queries, or close the row on address change.
+  - u772-4 (claude-backend, alerts deliver): `NOT_ACTIVE` is also written when the stored address does not parse as an
+    address. The web then says "no longer an active member". → its own code (e.g. ADDRESS_INVALID) + a web sentence.
+  - u772-5: FAILED after the last automatic retry of CONNECT_FAILED / TLS_FAILED / UNRESOLVABLE reads like a single try.
+    Only TEMPORARY_REFUSAL has a `_LAST` sentence. → "in every attempt" variant when `attempts > 1`.
+  - u772-6: «إيقاف البريد لهذا الشخص» shows on every row, also on TEST rows (the HR person's own test) and on NOT_ACTIVE
+    rows, where it ends in 404 `member_not_found`. → hide it there; consider a row menu (50 repeats per page).
+  - u772-7: summary «آخر 24 ساعة» counts SENT / FAILED / OUTCOME_UNKNOWN only. Queued, cancelled and stopped rows are not
+    in it, so the numbers do not add up to the log. → name the basis or add those counts.
+  - u772-8 (claude-orch): the card log says "EMAIL_DELIVERY_FAILING -> S4" (2026-12-26), but #772 leaves it out per its
+    brief. → confirm a follow-up card (server kind + web model + i18n; the copy is in spec 17).
+  - u772-9 (claude-backend contract, then claude-web): no member filter on the log (builder issue
+    `reports/issues/2026-12-26_1620_T-0173-s4_mail-log-member-filter.md`). HR cannot find one person's mails.
+  - u772-10 (copy-style card): gendered copy again («تصحّح، تأكد، تلغي، أوقفته، عنوانه، دخوله»).
