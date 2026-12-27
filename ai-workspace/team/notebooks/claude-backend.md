@@ -1791,3 +1791,15 @@
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+
+- 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
+  list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
+  needs its row there or `every_builtin_fact_has_its_type_and_nothing_else_has_one` fails (open PRs that add a kind, e.g.
+  #876 resignation, must add it after this merges). A string enum in the contract must be UPPER_SNAKE (lint), so the
+  operators go out as plain strings (`eq`, `not_in`). The condition parser already refuses `gt` on a yes/no: test an
+  operator that does not fit with `in`. Never `s.replace(s[i:j], …)` with an unchecked slice in a Python edit: an empty
+  slice rewrote a whole file (restored with git checkout). Mac: the compose Postgres does not start (init script "bad
+  interpreter: Permission denied", infra); a throwaway `initdb` in the scratchpad on its own port works with
+  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Disk rule of orch: shared `CARGO_TARGET_DIR=~/dev/_target-shared`,
+  `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, check only under 25 GB free.
+

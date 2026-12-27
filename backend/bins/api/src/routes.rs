@@ -220,6 +220,7 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::check_request_type_publish))
         .routes(routes!(approvals::publish_request_type))
         .routes(routes!(approvals::dry_run_request))
+        .routes(routes!(approvals::list_condition_facts))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
         .routes(routes!(approvals::update_chain))
         .routes(routes!(

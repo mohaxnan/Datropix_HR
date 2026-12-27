@@ -45,6 +45,8 @@ struct FakeOrg {
     managers: HashMap<Uuid, Vec<Uuid>>,
     /// When set, the audience candidates (else: every active membership, no org data).
     candidates: Option<Vec<AudienceCandidate>>,
+    /// The `employee.*` facts of a subject (none = no fact).
+    facts: HashMap<Uuid, Facts>,
 }
 
 impl OrgDirectory for FakeOrg {
@@ -82,8 +84,14 @@ impl OrgDirectory for FakeOrg {
         Box::pin(async { Ok(None) })
     }
 
-    fn facts<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Facts> {
-        Box::pin(async { Ok(Facts::new()) })
+    fn facts<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+        _today: NaiveDate,
+    ) -> OrgFuture<'a, Facts> {
+        let facts = self.facts.get(&subject_ref).cloned().unwrap_or_default();
+        Box::pin(async move { Ok(facts) })
     }
 
     fn audience_candidates<'a>(
@@ -1715,4 +1723,248 @@ async fn a_chain_change_names_the_version_it_read() {
     .unwrap();
     assert_eq!(moved.priority, read.priority + 5);
     assert_eq!(moved.version, theirs.version + 1);
+}
+
+/// T-0236 slice 6 (A2): the catalogue lists what a condition may read; every fact of it is saved and
+/// evaluated; a fact outside it, a wrong operator and a wrong value are refused on save; a path
+/// saved before the catalogue can still be reordered.
+#[tokio::test]
+async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
+    let mut w = World::new().await;
+    let unit = Uuid::now_v7().to_string();
+    let place = Uuid::now_v7().to_string();
+    let boss = Uuid::now_v7().to_string();
+    w.org.facts.insert(
+        w.employee.membership_id,
+        json!({
+            "legal_entity_id": Uuid::now_v7().to_string(), "org_unit_id": unit,
+            "work_location_id": place, "position_id": Uuid::now_v7().to_string(),
+            "manager_id": boss, "contract_type": "FIXED", "service_months": 14, "in_probation": false
+        })
+        .as_object()
+        .cloned()
+        .unwrap(),
+    );
+    let leave = approvals::config::create_type(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        &RequestTypeInput {
+            code: Some("leave".into()),
+            name_ar: "إجازة".into(),
+            name_en: "Leave".into(),
+            module: Some("leave".into()),
+            ..RequestTypeInput::default()
+        },
+    )
+    .await
+    .unwrap();
+
+    // The catalogue: the module's facts, the engine's fact, the employee facts; designers only.
+    let catalogue = approvals::designer::condition_facts(&w.engine(), &w.caller(w.hr), leave.id)
+        .await
+        .unwrap();
+    assert!(!catalogue.open_request_facts);
+    let fields: Vec<&str> = catalogue.facts.iter().map(|f| f.field.as_str()).collect();
+    assert_eq!(
+        fields,
+        [
+            "request.leave_type_code",
+            "request.days",
+            "request.on_behalf",
+            "employee.legal_entity_id",
+            "employee.org_unit_id",
+            "employee.work_location_id",
+            "employee.position_id",
+            "employee.manager_id",
+            "employee.contract_type",
+            "employee.service_months",
+            "employee.in_probation",
+        ]
+    );
+    let error = approvals::designer::condition_facts(&w.engine(), &w.caller(w.employee), leave.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // Saved and evaluated: one path per employee fact, each above the one before; the dry run of
+    // the employee takes the newest, the other employee (no facts) falls to the last path.
+    let fallback = w
+        .chain(
+            leave.id,
+            0,
+            None,
+            vec![role_step("owner", 0, OnTimeout::Escalate)],
+        )
+        .await;
+    let dry = async |w: &World, who: Principal| {
+        approvals::designer::dry_run(
+            &w.engine(),
+            &w.caller(who),
+            &DryRunInput {
+                request_type_id: leave.id,
+                subject_employee_id: None,
+                answers: None,
+                use_draft: false,
+            },
+        )
+        .await
+        .unwrap()
+        .chain_id
+    };
+    let conditions = [
+        json!({"field": "employee.org_unit_id", "op": "in", "value": [unit]}),
+        json!({"field": "employee.work_location_id", "op": "eq", "value": place}),
+        json!({"field": "employee.manager_id", "op": "eq", "value": boss}),
+        json!({"field": "employee.position_id", "op": "is_set"}),
+        json!({"field": "employee.legal_entity_id", "op": "is_set"}),
+        json!({"field": "employee.contract_type", "op": "eq", "value": "FIXED"}),
+        json!({"field": "employee.service_months", "op": "gte", "value": 12}),
+        json!({"all": [
+            {"field": "employee.in_probation", "op": "eq", "value": false},
+            {"field": "request.on_behalf", "op": "eq", "value": false}
+        ]}),
+    ];
+    for (i, condition) in conditions.into_iter().enumerate() {
+        let priority = 10 + i32::try_from(i).unwrap();
+        let chain = w
+            .chain(
+                leave.id,
+                priority,
+                Some(condition),
+                vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+            )
+            .await;
+        assert_eq!(dry(&w, w.employee).await, Some(chain), "path {priority}");
+        assert_eq!(dry(&w, w.other).await, Some(fallback), "path {priority}");
+    }
+
+    // Refused on save: outside the catalogue, a wrong operator, a wrong value.
+    let save = async |w: &World, condition: Value| {
+        approvals::config::create_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            leave.id,
+            &ChainInput {
+                name: "refused".into(),
+                priority: 99,
+                condition: Some(condition),
+                steps: vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+                active: true,
+            },
+        )
+        .await
+        .unwrap_err()
+    };
+    for (condition, field, code) in [
+        (
+            json!({"field": "employee.grade", "op": "eq", "value": "g7"}),
+            "condition.field",
+            "UNKNOWN_FACT",
+        ),
+        (
+            json!({"field": "request.principal", "op": "gt", "value": 1}),
+            "condition.field",
+            "UNKNOWN_FACT",
+        ),
+        (
+            json!({"any": [{"field": "request.days", "op": "gt", "value": 5},
+                           {"field": "employee.in_probation", "op": "in", "value": [true]}]}),
+            "condition.any[1].op",
+            "NOT_FOR_THIS_FACT",
+        ),
+        (
+            json!({"field": "request.days", "op": "gt", "value": "five"}),
+            "condition.value",
+            "INVALID_VALUE",
+        ),
+    ] {
+        let error = save(&w, condition).await;
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        assert_eq!(codes(&error), [(field.to_owned(), code.to_owned())]);
+    }
+
+    // A path saved before the catalogue keeps its condition while it is not changed (reorder,
+    // rename); changing the condition must fit the catalogue.
+    let old = json!({"field": "employee.grade", "op": "eq", "value": "g7"});
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE approval_chains SET condition = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(fallback)
+        .bind(&old)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let update = async |w: &World, condition: Value| {
+        approvals::config::update_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            fallback,
+            None,
+            &ChainInput {
+                name: "moved".into(),
+                priority: 1,
+                condition: Some(condition),
+                steps: vec![role_step("owner", 0, OnTimeout::Escalate)],
+                active: true,
+            },
+        )
+        .await
+    };
+    let moved = update(&w, old.clone()).await.unwrap();
+    assert_eq!((moved.priority, moved.condition), (1, Some(old)));
+    let error = update(
+        &w,
+        json!({"field": "employee.grade", "op": "eq", "value": "g8"}),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&error),
+        [("condition.field".to_owned(), "UNKNOWN_FACT".to_owned())]
+    );
+
+    // A company type: its form fields with their labels and choices; without a form, any name.
+    let blank = w.designer_type("Catalogue type", None).await;
+    let open = approvals::designer::condition_facts(&w.engine(), &w.caller(w.hr), blank.id)
+        .await
+        .unwrap();
+    assert!(open.open_request_facts);
+    w.put_form(
+        blank.id,
+        json!([
+            {"field_type": "AMOUNT", "label_ar": "المبلغ", "label_en": "Amount"},
+            {"field_type": "LONG_TEXT", "label_ar": "السبب", "label_en": "Reason"},
+            {"field_type": "SINGLE_CHOICE", "label_ar": "النوع", "label_en": "Kind",
+             "options": [{"label_ar": "سفر", "label_en": "Travel"}, {"label_ar": "تدريب", "label_en": "Training"}]}
+        ]),
+    )
+    .await
+    .unwrap();
+    let formed = approvals::designer::condition_facts(&w.engine(), &w.caller(w.hr), blank.id)
+        .await
+        .unwrap();
+    assert!(!formed.open_request_facts);
+    let of_form: Vec<(&str, Option<&str>, usize)> = formed
+        .facts
+        .iter()
+        .filter(|fact| fact.field_type.is_some())
+        .map(|fact| {
+            (
+                fact.field.as_str(),
+                fact.label_en.as_deref(),
+                fact.options.len(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        of_form,
+        [
+            ("request.f1", Some("Amount"), 0),
+            ("request.f3", Some("Kind"), 2)
+        ]
+    );
 }
