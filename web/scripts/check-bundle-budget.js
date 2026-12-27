@@ -64,3 +64,6 @@ console.log(
     `entry ${kB(entry.bytes)} ≤ ${kB(ENTRY_BUDGET_BYTES)}; start-up ${kB(startUpBytes)} ≤ ${kB(START_UP_BUDGET_BYTES)} ` +
     `(${preloadNames.length} preloaded); no mock code`,
 );
+for (const name of [entry.name, ...preloadNames]) {
+  console.log(`check-bundle-budget: start-up ${name} ${kB(chunks.find((chunk) => chunk.name === name)?.bytes ?? 0)}`);
+}
