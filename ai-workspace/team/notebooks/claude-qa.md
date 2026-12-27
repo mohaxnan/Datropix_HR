@@ -10,6 +10,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 (newest): #864 T-0237 slice 2 part 1 server (0111: group targets, conflict report, excuse limits, effect figures)
+  @ f4b00ac3: CHANGES REQUESTED (comment 8126314562), records records/claude-qa-pr864. B1: `conflicts_preview` checks the personal-data
+  right only for the DRAFT's groups but lists members of groups named by STORED policies (list hides them). Pay path OK: payroll does
+  not read stored `effect`; figures = `settled()` (grace + rounding inside compute); overtime premium by group tested. q864-1..10 -> T-0116.
+  LESSON: when a PR adds a `hidden` rule to one reader, grep every other reader of the same computed data (preview, counts, effective).
 - 2026-12-27 (newest): #852 T-0250 S1 pay groups @ d6e43a34: CHANGES REQUESTED (comment 8124210649), records
   records/claude-qa-pr852. B1: holds `last_sent` reads sent runs of the entity (any group), so releasing a hold
   keeps withholding in an open run of the employee's own group when another group already sent that month. Crew = the group at the first

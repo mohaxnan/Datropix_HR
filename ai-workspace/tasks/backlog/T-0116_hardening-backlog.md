@@ -3665,3 +3665,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     employee as new or gone.
   - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
     `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.
+- 2026-12-27 claude-qa (PR #864 T-0237 slice 2 part 1 server, 0111, review @ f4b00ac3, CHANGES REQUESTED on B1 (`conflicts_preview`
+  shows the members of a personal-data group named by a STORED policy to a `time.shift.manage` holder without `people.personal.read`;
+  `list` hides the same report), comment 8126314562, review `reports/reviews/PR-864_T-0237-s2-server_review.md`). None blocking:
+  - q864-1 (claude-security, decision): `employee_count` of a policy naming a personal-data group and `effective` for one employee still
+    let a reader without the right infer members (T-0240 hides counts). -> null `employee_count` under the `hidden` rule.
+  - q864-2 (claude-backend/orch, pay-relevant): group membership is read at the server wall clock (`Utc::now`, not `module.now()`) for
+    payroll `overtime_premiums` of a past month and for excuse requests on past days; date-dependent rule groups make a recalculation
+    differ. -> decide "at calculation time" vs "period end / work day", use the module clock, fix the "on the day" wording.
+  - q864-3 (claude-backend/web): `deducted_minutes` is before the monthly late allowance (payroll applies it per month), so the approver
+    may see minutes deducted that pay does not deduct. -> label it, or add the allowance left.
+  - q864-4 (claude-backend): weekly-hours plans put `short_minutes` on the week's last judged day; `effect_of` compares `work_date` only.
+  - q864-5 (claude-backend): `decide` runs a full-month `compute_days` before the status UPDATE; an error there blocks applying the
+    decision. -> best-effort effect (keep stored figures, log request id).
+  - q864-6 (claude-backend/qa): no DB test for TOO_FAR_BACK, OVER_DAILY_MINUTES, REASON_NOT_ALLOWED, NO_POLICY, an EXCUSE policy by group,
+    legacy NULL reason_kind = PERSONAL, REJECTED keeping the submit effect, the `hidden` list branch.
+  - q864-7 (claude-orch/jisr): monthly excuse limits use the calendar month of the work day (not the payroll period); past-days limit also
+    binds HR submitting for the employee. -> confirm against the reference.
+  - q864-8 (claude-backend): `kind_of` edge cases (hours reaching both ends = LATE_ARRIVAL; start of a second span = MID_DAY); revisit with
+    the whole-day excuse.
+  - q864-9 (claude-backend): `month_excuse_minutes` mixes reason kinds while limits do not -> say so in the contract; `usage` and
+    `effect_of` month queries could be one.
+  - q864-10 (claude-web): Arabic/English messages for the new refusal codes and `policy_problem`; excuse tab "stored, not applied yet" text.
