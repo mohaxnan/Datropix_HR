@@ -3226,8 +3226,8 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
 /// T-0123: `/v1/letters/*`. The company list, the fixture employee's letter and its PDF need
 /// `letters.letter.read` covering him (HR: he is nobody's own and in no team); a request on his
 /// behalf `letters.letter.request_on_behalf` (HR); revoke `letters.letter.revoke` (owner,
-/// hr_admin); templates and kinds read HR, edit and preview owner + hr_admin. Order: the PDF before the
-/// revoke.
+/// hr_admin); templates, kinds and numbering read HR, edit and preview owner + hr_admin; issue again
+/// HR. Order: the PDF before the revoke.
 fn letters_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let letter = fixture.letter;
@@ -3346,6 +3346,37 @@ fn letters_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({
                 "language": "AR", "title": "خطاب", "body": "{{employee.name}}", "date_style": "BOTH"
             })),
+            ADMINS,
+        ),
+        // T-0176 S2: the kinds one may request for the fixture employee (on behalf = HR), issuing
+        // again after a failed issue (`letters.letter.reissue`: HR; the fixture letter is not
+        // failed, so the allowed roles get 409), and the numbering (read HR, change owner + hr_admin).
+        case(
+            "GET",
+            "/v1/letters/requestable",
+            format!("/v1/letters/requestable?employee_id={employee}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/letters/{letter_id}/issue",
+            format!("/v1/letters/{letter}/issue"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/letters/numbering",
+            "/v1/letters/numbering".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/letters/numbering",
+            "/v1/letters/numbering".into(),
+            Some(json!({"mode": "OFF", "series": []})),
             ADMINS,
         ),
     ]

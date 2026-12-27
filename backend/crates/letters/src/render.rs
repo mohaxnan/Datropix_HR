@@ -38,6 +38,9 @@ pub struct LetterRequest {
     pub language: Language,
     pub addressee: Option<String>,
     pub purpose: Option<String>,
+    /// The company letter number printed as the reference; `None` = `HR-` + 8 hex digits
+    /// ([`reference`]).
+    pub number: Option<String>,
 }
 
 /// A rendered letter.
@@ -378,7 +381,7 @@ pub fn layout_inputs(
         "date_label": if ar { "التاريخ" } else { "Date" },
         "date": format_date(issued_on),
         "ref_label": if ar { "الرقم" } else { "Ref." },
-        "reference": reference(request.id),
+        "reference": request.number.clone().unwrap_or_else(|| reference(request.id)),
         "title": title,
         "paragraphs": paragraphs,
         "sign": if ar { "إدارة الموارد البشرية" } else { "Human Resources" },
@@ -462,6 +465,29 @@ pub fn verify_url(web_origin: &str, code: &str) -> String {
     format!("{}/verify/{code}", web_origin.trim_end_matches('/'))
 }
 
+/// The (Arabic, English) name of the legal entity a letter is printed for.
+pub(crate) async fn company_of(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+) -> Result<(String, String), AppError> {
+    tenancy::legal_entities::names(tx)
+        .await?
+        .into_iter()
+        .find(|(id, _, _)| *id == legal_entity_id)
+        .map(|(_, ar, en)| (ar, en))
+        .ok_or_else(AppError::internal)
+}
+
+/// The company's `display.calendar` setting as its code (what [`DateStyle::in_force`] reads).
+pub(crate) async fn company_calendar(tx: &mut TenantTx) -> Result<&'static str, AppError> {
+    let settings = tenancy::settings::current_settings(tx).await?;
+    Ok(match settings.calendar_display {
+        tenancy::settings::CalendarDisplay::HijriFirst => "HIJRI_FIRST",
+        tenancy::settings::CalendarDisplay::GregorianFirst => "GREGORIAN_FIRST",
+        tenancy::settings::CalendarDisplay::Both => "BOTH",
+    })
+}
+
 /// Renders the letter `request` with `template` as issued on `issued_on`, in the caller's
 /// transaction (reads people + tenancy). The Typst compile runs on a blocking thread.
 pub async fn render(
@@ -474,17 +500,93 @@ pub async fn render(
     let facts = people::letters::letter_facts(tx, request.employee_id, issued_on)
         .await?
         .ok_or_else(AppError::internal)?;
-    let names = tenancy::legal_entities::names(tx).await?;
-    let (company_ar, company_en) = names
-        .into_iter()
-        .find(|(id, _, _)| *id == facts.legal_entity_id)
-        .map(|(_, ar, en)| (ar, en))
-        .ok_or_else(AppError::internal)?;
+    let (company_ar, company_en) = company_of(tx, facts.legal_entity_id).await?;
     let company = (company_ar.as_str(), company_en.as_str());
     let code = new_code()?;
     let url = verify_url(web_origin, &code);
     let values = placeholder_values(request, &facts, company, issued_on);
     let inputs = layout_inputs(request, template, &values, company, issued_on, &code, &url)?;
+    compile(inputs, code).await
+}
+
+/// The fields a company kind's wording prints that have no value for this employee (rule L5), in
+/// order, each once: a value that is empty or the "—" of a missing fact. Request answers are left
+/// out (an optional question may stay unanswered) and so is the gender switch.
+pub fn missing_values(text: &TemplateText, values: &HashMap<String, String>) -> Vec<String> {
+    let mut missing: Vec<String> = Vec::new();
+    for part in [&text.header, &text.title, &text.body, &text.footer] {
+        for key in crate::templates::tokens(part) {
+            if crate::templates::gender_forms(&key).is_some()
+                || key.starts_with(crate::catalog::REQUEST_PREFIX)
+            {
+                continue;
+            }
+            let empty = values
+                .get(&key)
+                .is_none_or(|value| value.trim().is_empty() || value.trim() == "—");
+            if empty && !missing.contains(&key) {
+                missing.push(key);
+            }
+        }
+    }
+    missing
+}
+
+/// The layout inputs of an ISSUED letter of a company kind: the wording filled once with `values`
+/// (rule L7), the verification code and its QR code, no watermark.
+pub fn kind_inputs(
+    language: Language,
+    text: &TemplateText,
+    values: &HashMap<String, String>,
+    company: &str,
+    reference: &str,
+    code: &str,
+    verify_url: &str,
+) -> Result<Value, AppError> {
+    let ar = language == Language::Ar;
+    let date = values.get("letter.date").cloned().unwrap_or_default();
+    let mut inputs = preview_inputs(language, text, values, company, &date, reference);
+    let qr = documents::qr_svg(verify_url).map_err(|_| AppError::internal())?;
+    let Some(fields) = inputs.as_object_mut() else {
+        return Err(AppError::internal());
+    };
+    fields.remove("watermark");
+    fields.insert(
+        "verify_label".to_owned(),
+        json!(if ar {
+            "للتحقق من صحة هذا الخطاب امسح الرمز أو افتح الرابط وأدخل الرمز:"
+        } else {
+            "To verify this letter, scan the code or open the link and enter the code:"
+        }),
+    );
+    fields.insert("verify_url".to_owned(), json!(verify_url));
+    fields.insert("code".to_owned(), json!(code));
+    fields.insert("qr".to_owned(), json!(qr));
+    Ok(inputs)
+}
+
+/// Renders a letter of a company kind from its filled `values` (see [`kind_values`]) with a new
+/// verification code.
+pub async fn render_kind(
+    language: Language,
+    text: &TemplateText,
+    values: &HashMap<String, String>,
+    company: (&str, &str),
+    reference: &str,
+    web_origin: &str,
+) -> Result<Rendered, AppError> {
+    let code = new_code()?;
+    let url = verify_url(web_origin, &code);
+    let company = match language {
+        Language::Ar => company.0,
+        Language::En => company.1,
+    };
+    let inputs = kind_inputs(language, text, values, company, reference, &code, &url)?;
+    compile(inputs, code).await
+}
+
+/// Compiles the layout with `inputs` on a blocking thread and hashes the PDF and the code.
+async fn compile(inputs: Value, code: String) -> Result<Rendered, AppError> {
     let pdf = tokio::task::spawn_blocking(move || documents::render_pdf(LAYOUT, &inputs))
         .await
         .map_err(|_| AppError::internal())?
@@ -545,6 +647,7 @@ mod tests {
             language,
             addressee: Some("Example Bank".to_owned()),
             purpose: Some("tourism".to_owned()),
+            number: None,
         }
     }
 

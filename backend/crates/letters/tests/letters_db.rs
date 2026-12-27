@@ -215,12 +215,26 @@ async fn decide_all(
 }
 
 fn input(employee: Option<Uuid>, letter_type: LetterType, language: Language) -> LetterInput {
+    kind_input(employee, letter_type.db_value(), language, &[])
+}
+
+/// A request of the kind `code` with `answers` (key, text).
+fn kind_input(
+    employee: Option<Uuid>,
+    code: &str,
+    language: Language,
+    answers: &[(&str, &str)],
+) -> LetterInput {
     LetterInput {
         employee_id: employee,
-        letter_type,
+        letter_type: code.to_owned(),
         language,
         addressee: None,
         purpose: None,
+        answers: answers
+            .iter()
+            .map(|(key, text)| ((*key).to_owned(), (*text).to_owned()))
+            .collect(),
     }
 }
 
@@ -1226,6 +1240,715 @@ async fn company_kinds_versions_and_preview() {
     )
     .await
     .unwrap();
+
+    w.db.drop_database().await;
+}
+
+/// A company kind that prints the salary (class PAY).
+fn bank_kind() -> letters::kinds::LetterKindInput {
+    serde_json::from_value(serde_json::json!({
+        "code": "co_bank",
+        "name_ar": "خطاب بنك",
+        "name_en": "Bank letter",
+        "self_service": true,
+        "needs_addressee": false,
+        "needs_purpose": false,
+        "answer_fields": [],
+        "date_style": "GREGORIAN",
+        "templates": {
+            "ar": {"title": "خطاب بنك", "body": "يتقاضى {{employee.name}} راتبا قدره {{salary.total}}."},
+            "en": {"title": "Bank letter", "body": "{{employee.name}} earns {{salary.total}}."}
+        }
+    }))
+    .unwrap()
+}
+
+/// (status, version number, letter number, failure code, PDF hash, stored classes) of a letter row.
+async fn letter_row(
+    w: &World,
+    id: Uuid,
+) -> (
+    String,
+    Option<i32>,
+    Option<String>,
+    Option<String>,
+    Option<Vec<u8>>,
+    Option<Vec<String>>,
+) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let row = sqlx::query_as(
+        "SELECT l.status, v.version_no, l.letter_number, l.failure_code, l.pdf_sha256, l.field_classes \
+         FROM hr_letters l LEFT JOIN letter_template_versions v \
+           ON v.tenant_id = l.tenant_id AND v.id = l.template_version_id \
+         WHERE l.tenant_id = $1 AND l.id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    row
+}
+
+/// Requests the kind `code` as `who` (for `employee`), approves it and runs the issue job.
+async fn request_and_approve(
+    w: &World,
+    who: &Principal,
+    employee: Option<Uuid>,
+    code: &str,
+    answers: &[(&str, &str)],
+) -> Uuid {
+    let letter = letters::letters::request(
+        &w.letters,
+        &caller(who),
+        &meta(),
+        &kind_input(employee, code, Language::En, answers),
+    )
+    .await
+    .unwrap();
+    assert_eq!(letter.status, LetterStatus::Pending);
+    decide_all(
+        &w.letters.approvals,
+        w,
+        letter.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(w).await;
+    letter.id
+}
+
+fn details(error: &kernel::AppError) -> Vec<(String, String)> {
+    error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect()
+}
+
+fn detail(field: &str, code: &str) -> Vec<(String, String)> {
+    vec![(field.to_owned(), code.to_owned())]
+}
+
+/// T-0176 S2: a letter is requested by kind with its answers; the issue records the wording
+/// version, the classes and the company number and is audited; an old letter never changes when
+/// the wording does; a missing value refuses the request and fails the issue until HR fixes the
+/// data; numbers are consecutive without a gap or a duplicate; who may ask follows the kind
+/// (switched off, self-service, audience) and the reader's rights on the data the letter prints.
+#[tokio::test]
+async fn requests_by_kind_are_issued_with_version_number_and_rights() {
+    use letters::classes::FieldClass;
+    use letters::kinds;
+    use letters::numbering::{self, LetterNumberingInput, NumberingMode};
+
+    let w = world().await;
+    let (hr, officer, staff) = (caller(&w.hr), caller(&w.officer), caller(&w.staff));
+    let t = *w.tenant.tenant_id.as_uuid();
+    kinds::create(&w.letters, &hr, &meta(), &training_kind("co_training"))
+        .await
+        .unwrap();
+    kinds::create(&w.letters, &hr, &meta(), &bank_kind())
+        .await
+        .unwrap();
+
+    // --- what may be requested: the five built-in kinds and the company's own ------------------
+    let own = letters::letters::requestable(&w.letters, &staff, None)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(own.len(), 7);
+    let find = |code: &str| own.iter().find(|kind| kind.code == code).unwrap();
+    assert_eq!(find("SALARY_CERTIFICATE").includes, vec![FieldClass::Pay]);
+    assert_eq!(find("co_bank").includes, vec![FieldClass::Pay]);
+    assert!(find("co_training").includes.is_empty());
+    assert_eq!(find("co_training").answer_fields[0].key, "course");
+    assert!(find("EMBASSY").needs_addressee && find("NOC").needs_purpose);
+    // Another employee's list needs request-on-behalf on him.
+    assert_eq!(
+        letters::letters::requestable(&w.letters, &staff, Some(w.junior))
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+
+    // --- request: the kind must exist, its questions are checked --------------------------------
+    let refused = |error: kernel::AppError| {
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        details(&error)
+    };
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_nope", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "UNKNOWN"));
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_training", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("answers.course", "REQUIRED"));
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "EXPERIENCE", Language::En, &[("course", "x")]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("answers.course", "UNKNOWN"));
+
+    // --- issue: version 1, no number while numbering is off, the answer is on the letter -------
+    // The answer looks like a placeholder and like Typst code: it is printed as text (rule L7).
+    let course = "Rust {{salary.total}} #import";
+    let first = request_and_approve(&w, &w.staff, None, "co_training", &[("course", course)]).await;
+    let letter = letters::letters::get(&w.letters, &staff, first)
+        .await
+        .unwrap();
+    assert_eq!(letter.status, LetterStatus::Issued);
+    assert_eq!(letter.letter_type, "co_training");
+    assert_eq!(letter.kind_name_en, "Training letter");
+    assert_eq!(letter.kind_name_ar, "خطاب تدريب");
+    assert_eq!(letter.template_version_no, Some(1));
+    assert_eq!(letter.letter_number, None);
+    assert!(letter.pdf_available && letter.failure_code.is_none());
+    assert_eq!(
+        letter.answers.get("course").map(String::as_str),
+        Some(course)
+    );
+    let pdf = letters::letters::pdf(&w.letters, &staff, &meta(), first)
+        .await
+        .unwrap();
+    assert!(pdf.bytes.starts_with(b"%PDF-"));
+    let (_, _, _, _, first_hash, first_classes) = letter_row(&w, first).await;
+    assert_eq!(first_classes, Some(Vec::new()));
+
+    // --- a new wording: the next letter takes version 2, the first one never changes -----------
+    kinds::save_version(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        Language::En,
+        &wording("{{employee.name}} ({{employee.job_title}}) completed {{request.course}}."),
+    )
+    .await
+    .unwrap();
+    let second = request_and_approve(&w, &w.staff, None, "co_training", &[("course", "Go")]).await;
+    assert_eq!(letter_row(&w, second).await.1, Some(2));
+    let (status, version, _, _, hash, _) = letter_row(&w, first).await;
+    assert_eq!((status.as_str(), version), ("ISSUED", Some(1)));
+    assert_eq!(hash, first_hash);
+    // The database refuses to move an issued letter to another version.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let moved = sqlx::query(
+        "UPDATE hr_letters SET template_version_id = (SELECT template_version_id FROM hr_letters \
+         WHERE tenant_id = $1 AND id = $3) WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(first)
+    .bind(second)
+    .execute(&mut *tx)
+    .await;
+    assert!(moved.is_err());
+    tx.rollback().await.unwrap();
+
+    // --- numbering: off by default; HR turns it on; consecutive numbers -------------------------
+    let off = numbering::get(&w.letters, &officer).await.unwrap();
+    assert_eq!((off.mode, off.series.len()), (NumberingMode::Off, 0));
+    let per_company: LetterNumberingInput = serde_json::from_value(serde_json::json!({
+        "mode": "PER_COMPANY",
+        "series": [{"prefix": "HR", "year_basis": "NONE", "padding": 3}]
+    }))
+    .unwrap();
+    for denied in [&officer, &staff] {
+        assert_eq!(
+            numbering::update(&w.letters, denied, &meta(), &per_company)
+                .await
+                .unwrap_err()
+                .code,
+            ErrorCode::Forbidden
+        );
+    }
+    assert_eq!(
+        numbering::get(&w.letters, &staff).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    let on = numbering::update(&w.letters, &hr, &meta(), &per_company)
+        .await
+        .unwrap();
+    assert_eq!(on.mode, NumberingMode::PerCompany);
+    assert_eq!(on.series[0].next_number, "HR-001");
+    let unknown_entity: LetterNumberingInput = serde_json::from_value(serde_json::json!({
+        "mode": "PER_LEGAL_ENTITY",
+        "series": [{"legal_entity_id": Uuid::now_v7(), "prefix": "RUH", "year_basis": "HIJRI", "padding": 4}]
+    }))
+    .unwrap();
+    let error = numbering::update(&w.letters, &hr, &meta(), &unknown_entity)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused(error),
+        detail("series[0].legal_entity_id", "UNKNOWN")
+    );
+    // A built-in letter and a company letter share the series.
+    let third = request_and_approve(&w, &w.staff, None, "EXPERIENCE", &[]).await;
+    let fourth = request_and_approve(&w, &w.staff, None, "co_training", &[("course", "SQL")]).await;
+    assert_eq!(letter_row(&w, third).await.2.as_deref(), Some("HR-001"));
+    assert_eq!(letter_row(&w, fourth).await.2.as_deref(), Some("HR-002"));
+    // The letters issued before numbering keep no number.
+    assert_eq!(letter_row(&w, first).await.2, None);
+    // Two approved letters issued by two workers at once: two different, consecutive numbers.
+    let mut waiting = Vec::new();
+    for course in ["A", "B"] {
+        let letter = letters::letters::request(
+            &w.letters,
+            &staff,
+            &meta(),
+            &kind_input(None, "co_training", Language::En, &[("course", course)]),
+        )
+        .await
+        .unwrap();
+        decide_all(
+            &w.letters.approvals,
+            &w,
+            letter.approval_request_id.unwrap(),
+            Decision::Approve,
+            &[&w.hr, &w.owner],
+        )
+        .await;
+        waiting.push(letter.id);
+    }
+    tokio::join!(drain(&w), drain(&w));
+    let mut taken = vec![
+        letter_row(&w, waiting[0]).await.2.unwrap(),
+        letter_row(&w, waiting[1]).await.2.unwrap(),
+    ];
+    taken.sort();
+    assert_eq!(taken, vec!["HR-003".to_owned(), "HR-004".to_owned()]);
+    assert_eq!(
+        numbering::get(&w.letters, &hr).await.unwrap().series[0].next_number,
+        "HR-005"
+    );
+
+    // --- a missing value: the request is refused; after approval the issue fails ----------------
+    // `junior` has no contract, so the bank letter's salary has no value.
+    let error = letters::letters::request(
+        &w.letters,
+        &hr,
+        &meta(),
+        &kind_input(Some(w.junior), "co_bank", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused(error),
+        detail("values.salary.total", "MISSING_VALUE")
+    );
+    // The job title disappears between the request and the approval.
+    let pending = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_training", Language::En, &[("course", "Late")]),
+    )
+    .await
+    .unwrap();
+    let position: Uuid = {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let position = sqlx::query_scalar(
+            "SELECT position_id FROM employees WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(t)
+        .bind(w.senior)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE employees SET position_id = NULL WHERE tenant_id = $1 AND id = $2")
+            .bind(t)
+            .bind(w.senior)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        position
+    };
+    decide_all(
+        &w.letters.approvals,
+        &w,
+        pending.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    let failed = letters::letters::get(&w.letters, &hr, pending.id)
+        .await
+        .unwrap();
+    assert_eq!(failed.status, LetterStatus::IssueFailed);
+    assert_eq!(
+        failed.failure_code.as_deref(),
+        Some("MISSING_VALUE:employee.job_title")
+    );
+    assert!(!failed.pdf_available && failed.letter_number.is_none());
+    // A failed issue took no number.
+    assert_eq!(
+        numbering::get(&w.letters, &hr).await.unwrap().series[0].next_number,
+        "HR-005"
+    );
+    assert_eq!(
+        letters::letters::pdf(&w.letters, &hr, &meta(), pending.id)
+            .await
+            .unwrap_err()
+            .details[0]
+            .code,
+        "NOT_ISSUED"
+    );
+    // Issue again: not the employee; while the value is still missing it fails again.
+    assert_eq!(
+        letters::letters::reissue(&w.letters, &staff, &meta(), pending.id)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+    letters::letters::reissue(&w.letters, &officer, &meta(), pending.id)
+        .await
+        .unwrap();
+    drain(&w).await;
+    assert_eq!(letter_row(&w, pending.id).await.0, "ISSUE_FAILED");
+    // HR fixes the data and issues again: ISSUED with the next number.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET position_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(t)
+        .bind(w.senior)
+        .bind(position)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    letters::letters::reissue(&w.letters, &officer, &meta(), pending.id)
+        .await
+        .unwrap();
+    drain(&w).await;
+    let (status, version, number, failure, _, _) = letter_row(&w, pending.id).await;
+    assert_eq!(
+        (status.as_str(), version, number.as_deref(), failure),
+        ("ISSUED", Some(2), Some("HR-005"), None)
+    );
+    // Only a failed letter is issued again; an unknown letter is not found.
+    let error = letters::letters::reissue(&w.letters, &hr, &meta(), pending.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].code, "NOT_FAILED");
+    assert_eq!(
+        letters::letters::reissue(&w.letters, &hr, &meta(), Uuid::now_v7())
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+
+    // --- rights follow the data the letter prints (rule L4) -------------------------------------
+    // A manager of `senior` who may also request on behalf, but holds no pay right.
+    let boss = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Manager,
+    )
+    .await;
+    let mut owner_tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO role_permissions (tenant_id, role_id, permission_code) \
+         SELECT tenant_id, id, 'letters.letter.request_on_behalf' FROM roles WHERE tenant_id = $1 AND code = $2",
+    )
+    .bind(t)
+    .bind(DefaultRole::Manager.code())
+    .execute(&mut *owner_tx)
+    .await
+    .unwrap();
+    owner_tx.commit().await.unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let boss_employee: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id, position_id) \
+         SELECT tenant_id, 'LTR03', 'مدير', 'تجريبي', 'Synthetic', 'Manager', 'SAU', 'MALE', hire_date, \
+         legal_entity_id, position_id FROM employees WHERE tenant_id = $1 AND id = $2 RETURNING id",
+    )
+    .bind(t)
+    .bind(w.senior)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    people::directory::seed_user_link(&mut tx, boss_employee, boss.membership_id)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE employees SET manager_id = $3 WHERE tenant_id = $1 AND id = $2")
+        .bind(t)
+        .bind(w.senior)
+        .bind(boss_employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let manager = caller(&boss);
+    // On behalf: the kinds that print pay are not offered to him and are refused with 403.
+    let offered: Vec<String> = letters::letters::requestable(&w.letters, &manager, Some(w.senior))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|kind| kind.code)
+        .collect();
+    assert_eq!(offered, vec!["EXPERIENCE", "NOC", "co_training"]);
+    let error = letters::letters::request(
+        &w.letters,
+        &manager,
+        &meta(),
+        &kind_input(Some(w.senior), "co_bank", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    assert_eq!(details(&error), detail("letter_type", "FIELD_RIGHTS"));
+    // The employee asks for his own bank letter; it stores the class PAY.
+    let bank = request_and_approve(&w, &w.staff, None, "co_bank", &[]).await;
+    assert_eq!(letter_row(&w, bank).await.5, Some(vec!["PAY".to_owned()]));
+    letters::letters::pdf(&w.letters, &staff, &meta(), bank)
+        .await
+        .unwrap();
+    letters::letters::pdf(&w.letters, &hr, &meta(), bank)
+        .await
+        .unwrap();
+    assert_eq!(
+        letters::letters::get(&w.letters, &manager, bank)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    // The wording loses the salary: the ISSUED letter still printed it and stays closed. The
+    // training wording gains it: the letters issued before stay open to the manager.
+    let no_pay: letters::kinds::TemplateText = serde_json::from_value(
+        serde_json::json!({"title": "Bank letter", "body": "{{employee.name}} works here."}),
+    )
+    .unwrap();
+    kinds::save_version(&w.letters, &hr, &meta(), "co_bank", Language::En, &no_pay)
+        .await
+        .unwrap();
+    assert_eq!(
+        letters::letters::pdf(&w.letters, &manager, &meta(), bank)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::NotFound
+    );
+    kinds::save_version(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        Language::En,
+        &wording("{{employee.name}} completed {{request.course}} and earns {{salary.total}}."),
+    )
+    .await
+    .unwrap();
+    letters::letters::pdf(&w.letters, &manager, &meta(), first)
+        .await
+        .unwrap();
+    let listed = letters::letters::list(
+        &w.letters,
+        &manager,
+        LetterFilter {
+            employee_id: Some(w.senior),
+            status: None,
+        },
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap()
+    .items;
+    assert!(listed.iter().any(|letter| letter.id == first));
+    assert!(listed.iter().all(|letter| letter.id != bank));
+
+    // --- who may ask: switched off, self-service, audience --------------------------------------
+    // A request that waits when its kind is switched off is still decided and issued.
+    let waiting = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_bank", Language::En, &[]),
+    )
+    .await
+    .unwrap();
+    kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_bank",
+        &patch(serde_json::json!({"enabled": false})),
+    )
+    .await
+    .unwrap();
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_bank", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "KIND_OFF"));
+    decide_all(
+        &w.letters.approvals,
+        &w,
+        waiting.approval_request_id.unwrap(),
+        Decision::Approve,
+        &[&w.hr, &w.owner],
+    )
+    .await;
+    drain(&w).await;
+    assert_eq!(letter_row(&w, waiting.id).await.0, "ISSUED");
+    // Not self-service: HR asks on behalf, the employee cannot.
+    kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({"self_service": false})),
+    )
+    .await
+    .unwrap();
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_training", Language::En, &[("course", "x")]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "NOT_ELIGIBLE"));
+    letters::letters::request(
+        &w.letters,
+        &hr,
+        &meta(),
+        &kind_input(
+            Some(w.senior),
+            "co_training",
+            Language::En,
+            &[("course", "x")],
+        ),
+    )
+    .await
+    .unwrap();
+    // The audience: a role that does not exist is refused; a role the employee does not hold
+    // closes the kind for him.
+    let error = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({"audience": {"role_codes": ["no_such_role"]}})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("audience.role_codes[0]", "UNKNOWN"));
+    kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({
+            "self_service": true, "audience": {"role_codes": [DefaultRole::HrAdmin.code()]}
+        })),
+    )
+    .await
+    .unwrap();
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "co_training", Language::En, &[("course", "x")]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "NOT_ELIGIBLE"));
+    let own: Vec<String> = letters::letters::requestable(&w.letters, &staff, None)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .map(|kind| kind.code)
+        .collect();
+    assert!(
+        !own.iter()
+            .any(|code| code == "co_training" || code == "co_bank")
+    );
+    assert_eq!(own.len(), 5);
+
+    // --- audit: one row per issue with version, number and hash; never a value ------------------
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT action, actor_kind, COALESCE(after_data::text, '') FROM audit_events \
+         WHERE tenant_id = $1 AND action LIKE 'letters.%' ORDER BY occurred_at, id",
+    )
+    .bind(t)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    let issued: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM hr_letters WHERE tenant_id = $1 AND status = 'ISSUED'",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let of = |action: &str| -> Vec<&(String, String, String)> {
+        rows.iter().filter(|(a, _, _)| a == action).collect()
+    };
+    assert_eq!(
+        of("letters.letter.issue").len(),
+        usize::try_from(issued).unwrap()
+    );
+    assert_eq!(issued, 9);
+    for (_, actor, after) in of("letters.letter.issue") {
+        assert_eq!(actor, "SYSTEM");
+        for key in [
+            "template_version_no",
+            "pdf_sha256",
+            "field_classes",
+            "approval_request_id",
+        ] {
+            assert!(after.contains(key), "{key}");
+        }
+    }
+    assert!(
+        of("letters.letter.issue")
+            .iter()
+            .any(|(_, _, after)| after.contains("HR-005"))
+    );
+    assert_eq!(of("letters.letter.issue_failed").len(), 2);
+    assert_eq!(of("letters.letter.reissue").len(), 2);
+    assert_eq!(of("letters.numbering.update").len(), 1);
+    for (action, _, after) in &rows {
+        for text in ["Rust", "#import", "Late", "Synthetic", "1,250"] {
+            assert!(!after.contains(text), "{action} holds {text}");
+        }
+    }
 
     w.db.drop_database().await;
 }

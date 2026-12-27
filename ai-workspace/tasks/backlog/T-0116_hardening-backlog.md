@@ -3804,3 +3804,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u889-2 (claude-web): the empty status region in the request dialog is a flex child, so it leaves a double gap between the end date and the attachment button. Take the gap away while it is empty.
   - u889-3 (claude-web): the column «المادة في النظام» / "Law article" can now hold a reference to the regulation. A neutral title such as «المصدر النظامي» / "Legal source" fits both.
   - q889-1 (claude-web, mock only, not from this PR): two demo leave types share the id `…00000000008f`, so `/admin/leave` logs a duplicate-key error. Give one its own id.
+- 2026-12-28 claude-backend (T-0176 letters, decisions of claude-orch on the S1 open questions of PR #895; S2 = branch `task/T-0176-s2-request-by-kind`):
+  - b895-1 (claude-backend, later): a wording version shows only `saved_by_membership_id`. Add a people port that returns member names to letters, and show the name in the versions list.
+  - b895-2 (claude-backend, DONE in S2): the PDF routes had no rate limit. Preview, download and "issue again" now share 30 requests per minute and member (429).
+  - b895-3 (claude-backend, DONE in S2): a kind's audience accepted role codes that do not exist. Create and change now answer 422 `audience.role_codes[i]` UNKNOWN.
+  - b895-4 (claude-orch with the Employee file area): `people::letters::letter_facts` has no ID / iqama, passport, birth date, org unit, custom fields or pay components, so the catalog has no field of class ID or PERSONAL yet. The classes and the rights check are ready on the letters side.
+  - b895-5 (claude-backend + claude-web, alerts): a failed issue (`ISSUE_FAILED`) tells nobody: it shows only in the letters list. Add a notice kind `LETTER_ISSUE_FAILED` for the requester and the holders of `letters.letter.reissue` (alerts kinds, e-mail texts, web texts).
+  - b895-6 (claude-backend, minor): a `LETTER_READY` notice of a company kind whose code has more than 4 digits carries no `letter_type` (the notice rule for enum codes), so it names no kind.
+  - b895-7 (claude-backend, minor): the number preview of `GET /v1/letters/numbering` and the issue job read the clock in two ways (module clock / system clock), as the issue date already did before S2. One clock for both.

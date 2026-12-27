@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 150] = [
+pub const TENANT_TABLES: [TenantTable; 152] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -905,6 +905,26 @@ pub const TENANT_TABLES: [TenantTable; 150] = [
                  INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
                  SELECT tenant_id, code, 'EN', 1, 'Fixture', 'Fixture {{employee.name}}' FROM k",
     },
+    // T-0176 S2 letter numbering: one series per legal entity and one prefix per company, so each
+    // insert makes its own legal entity and derives the prefix from the user id (unique per
+    // runtime role); a counter's series is created in the same statement.
+    TenantTable {
+        name: "letter_number_series",
+        insert: "WITH l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'منشأة', 'Fixture series entity') RETURNING tenant_id, id) \
+                 INSERT INTO letter_number_series (tenant_id, legal_entity_id, prefix, year_basis, padding) \
+                 SELECT tenant_id, id, upper(left(md5($2::text), 12)), 'GREGORIAN', 3 FROM l",
+    },
+    TenantTable {
+        name: "letter_number_counters",
+        insert: "WITH l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                 VALUES ($1, 'منشأة', 'Fixture counter entity') RETURNING tenant_id, id), \
+                 s AS (INSERT INTO letter_number_series (tenant_id, legal_entity_id, prefix, year_basis, padding) \
+                 SELECT tenant_id, id, upper(left(md5('c' || $2::text), 12)), 'NONE', 3 FROM l \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value) \
+                 SELECT tenant_id, id, 0, 1 FROM s",
+    },
     // T-0124 custody + discipline: codes derive from the user id (unique per runtime role); an
     // assignment's asset is created in the same statement (one OPEN assignment per asset).
     TenantTable {
@@ -1615,6 +1635,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          VALUES ($1, 'co_seed', 'COMPANY', 'نوع', 'Seed kind')",
         "INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
          VALUES ($1, 'co_seed', 'EN', 1, 'Seed', 'Seed {{employee.name}}')",
+        // T-0176 S2: the company's letter number series and its counter.
+        "INSERT INTO letter_number_series (tenant_id, prefix, year_basis, padding) \
+         VALUES ($1, 'SEED', 'GREGORIAN', 4)",
+        "INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value) \
+         SELECT tenant_id, id, 2026, 1 FROM letter_number_series WHERE tenant_id = $1 AND prefix = 'SEED'",
         // T-0124 custody + discipline: an asset with its OPEN assignment, a violation type and an
         // approved deduction held by the run.
         "INSERT INTO custody_assets (tenant_id, asset_code, category, name, value, status) \

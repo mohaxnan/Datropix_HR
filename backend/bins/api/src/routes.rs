@@ -756,10 +756,16 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(letters::list_letter_kind_template_versions))
         .routes(routes!(letters::list_letter_placeholders))
         .routes(routes!(letters::preview_letter_template))
+        .routes(routes!(letters::list_requestable_letter_kinds))
+        .routes(routes!(
+            letters::get_letter_numbering,
+            letters::update_letter_numbering
+        ))
         .routes(routes!(letters::verify_letter))
         .routes(routes!(letters::get_letter))
         .routes(routes!(letters::download_letter_pdf))
         .routes(routes!(letters::revoke_letter))
+        .routes(routes!(letters::reissue_letter))
         .routes(routes!(files::list_files, files::register_file))
         .routes(routes!(files::get_file, files::remove_file))
         .routes(routes!(files::upload_file_content))

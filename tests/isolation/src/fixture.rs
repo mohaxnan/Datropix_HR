@@ -56,6 +56,9 @@ pub struct Tenant {
     pub letter_template: Uuid,
     /// T-0176: the code of a company letter kind of this tenant (kind FK probe).
     pub letter_kind_code: String,
+    /// T-0176 S2: a wording version of that kind and a letter number series of this tenant.
+    pub letter_template_version: Uuid,
+    pub letter_number_series: Uuid,
     /// T-0119: a Today-board alert of this tenant (receipt FK probe).
     pub today_alert: Uuid,
     /// T-0124: an AVAILABLE custody asset of this tenant (assignment FK probe).
@@ -522,6 +525,24 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .execute(&mut *tx)
     .await
     .expect("letter kind");
+    let letter_template_version: Uuid = sqlx::query_scalar(
+        "INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
+         VALUES ($1, $2, 'EN', 1, $3, 'Fixture {{employee.name}}') RETURNING id",
+    )
+    .bind(id)
+    .bind(&letter_kind_code)
+    .bind(&marker)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("letter template version");
+    let letter_number_series: Uuid = sqlx::query_scalar(
+        "INSERT INTO letter_number_series (tenant_id, prefix, year_basis, padding) \
+         VALUES ($1, 'SEED', 'GREGORIAN', 4) RETURNING id",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("letter number series");
     let custody_asset: Uuid = sqlx::query_scalar(
         "INSERT INTO custody_assets (tenant_id, asset_code, category, name) \
          VALUES ($1, $2, 'LAPTOP', $3) RETURNING id",
@@ -568,6 +589,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         loan,
         letter_template,
         letter_kind_code,
+        letter_template_version,
+        letter_number_series,
         today_alert,
         custody_asset,
         custody_type: Uuid::nil(),
