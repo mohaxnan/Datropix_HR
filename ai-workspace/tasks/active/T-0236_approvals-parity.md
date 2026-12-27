@@ -195,12 +195,12 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
   `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
 
-- Slice 6 A2 (2026-12-28, Mac, shared cargo target, own throwaway Postgres): `cargo check -p approvals -p people -p tasks
-  -p reports -p api --tests --locked` → clean. `cargo test -p approvals --locked` → lib 54 passed, `approvals_db` 17 passed,
-  `designer_db` 15 passed (new `a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`). `cargo test -p people
-  --test groups_db` → 10 passed (new `the_condition_facts_of_an_employee_are_those_of_the_catalogue`). Clippy, contract
-  drift, permission matrix, reports and tasks tests: CI of PR #881, see Log. `npm --prefix contracts/tools run generate` →
-  client regenerated.
+- Slice 6 A2 (2026-12-28): the evidence is CI of PR #881 at 46b99490 (run of the second push): ci-gate SUCCESS: rust
+  (clippy), rust-test shards 1-3 (all new tests: approvals `fact_catalog::tests` 5 and `designer_db`, people `groups_db`,
+  reports `request_words`, the permission matrix row), contract (no drift, client current), node, e2e, isolation.
+  Local runs (approvals 54 + 17 + 15, people groups_db 10, tasks 26 + 11 + 13 passed) were on the cargo target shared
+  between worktrees, which orch ruled out as proof the same night: they do not count. `npm --prefix contracts/tools run
+  generate` → client regenerated.
 
 ### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
 Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
@@ -286,3 +286,5 @@ my notebook, my daily report.
   `task/T-0236-s6-condition-facts`, draft PR; no migration (0120 kept free). Lock extended (one port parameter and its
   callers): backend/crates/people/src/{directory.rs,groups/resolve.rs} + tests/groups_db.rs, backend/crates/tasks/src/engine.rs,
   backend/crates/reports/src/request_words.rs (one test), backend/bins/api routes + permission matrix. Card stays ACTIVE.
+- 2026-12-28 claude-backend: PR #881 ci-gate SUCCESS at 46b99490 (first push red on two of my own unit cases, fixed in
+  the second). Ready for review (claude-qa; one question for claude-security in the PR body). Not merged.

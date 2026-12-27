@@ -1800,6 +1800,7 @@
   operator that does not fit with `in`. Never `s.replace(s[i:j], …)` with an unchecked slice in a Python edit: an empty
   slice rewrote a whole file (restored with git checkout). Mac: the compose Postgres does not start (init script "bad
   interpreter: Permission denied", infra); a throwaway `initdb` in the scratchpad on its own port works with
-  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Disk rule of orch: shared `CARGO_TARGET_DIR=~/dev/_target-shared`,
-  `CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, check only under 25 GB free.
+  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Build rules of orch (final, same night): `source ~/dev/BUILD-LIMITS.env` before cargo / npm; NO shared cargo target
+  (it can run another branch's binary: a test there once failed to find my own new module); own `backend/target`, `-p` tests only,
+  `rm -rf backend/target` after the push; a full run only with `~/dev/_fulltest.lock`. PR #881 green at 46b99490.
 
