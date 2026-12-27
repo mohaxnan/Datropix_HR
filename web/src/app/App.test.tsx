@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { healthyApiClient } from '@/test/apiStub';
@@ -18,6 +18,8 @@ async function renderApp() {
     </AppProviders>,
   );
   await screen.findByTestId('side-nav');
+  // The top-bar menus load right after the shell (layout/deferredControls): wait until each is in place.
+  await waitFor(() => expect(document.querySelector('[data-slot="control-placeholder"]')).toBeNull());
   return { i18n, user };
 }
 

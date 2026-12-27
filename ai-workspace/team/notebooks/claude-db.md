@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0094)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-27 (0097 re-check, 0101, 0102)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -437,3 +437,16 @@
   Lesson: the stripped hash ignores comments, so a renumber that only touches the header keeps a sign-off valid. Also check that every collector scan has an index that starts with `(tenant_id, created_at)` on the source table, not only indexes on the new tables.
 - 2026-12-26: signed off 0097 (pre-hire review / publish: review columns, forward-only status trigger, draft-delete closes space, files hand-over move; PR #750, head 3c6eb1e1), hash a8ffbb8d8165e96c, comment 8092230245. Hardening d750-1..4.
   Lesson: when a migration allows a later purge to NULL some columns, check every paired CHECK (here `return_pair`) against the purgeable list. One unlisted partner column makes the purge impossible.
+- 2026-12-27: signed off 0097 (T-0244 S2 locked-run reopen: one LOCKED -> CALCULATED path in `payroll_runs_check_status`, to_jsonb freeze of all other columns, DB-side refusals for payments / corrections / later sent run / settled deductions; PR #776, head c758cac0), hash f01beaff554ed3001c759e7926746c68028277c144d97378e2ce9f9de4436f48, comment 8107858062. Hardening d776-1..5 (main one: d776-2, the locked payslips are lost on recalculation).
+  Lesson: when a trigger relaxes a frozen state, check the trigger order (alphabetical BEFORE triggers), the CHECKs that tie a flag to the state (0056 payments_tracked), and who holds a column grant that the new path needs (here only app_user can name reopen_count).
+- 2026-12-27: signed off 0098 (T-0244 S7 run exclusions + COURT_ORDER-only salary holds; PR #779, head 88b38616), hash 174ff7caa3cc91f425da6e26576a7e37bbb06085d6315b385cb00aaeaea03a15, comment 8107858921. Hardening d779-1..5.
+  Lesson: an FK to a parent that also belongs to an employee should carry the employee column too, or a row can point at another person's parent in the same tenant.
+- 2026-12-27: re-checked 0097 (PR #776, head 0aa5ada1; diff since my c758cac0 sign-off = 3c666747: wps_exported_at as the only LOCKED -> LOCKED change, reopened_at set by trigger, new insert-only `payroll_reopened_payslips` with registry + FkProbe), still APPROVE, hash c923c321ac3b03b9 (was f01beaff), comment 8109346216. Hardening d776-6..7.
+- 2026-12-27: signed off 0101 (payroll SKIPPED status + skip trigger, check_status narrowed by WHEN; PR #799, head bc896f72), APPROVE, hash f2cea713362b9398, comment 8109309219. Hardening d799-1..4.
+- 2026-12-27: 0102 (async_operations, PR #801, head 1d2e7f03), CHANGES REQUESTED: b801-1 = `tests/isolation/src/registry.rs` fixture + FkProbes (job_fk, requested_by_fk) missing. The SQL is otherwise fine, hash c835dee377a12b83, comment 8109319631. Hardening d801-1..5. On re-request, check only the registry diff and the hash.
+  Lesson: a db-crate TENANT_TABLES entry is not enough. The tests/isolation closed-world registry is separate (claude-qa's crate) and must list each new table and composite FK. Check `gh pr view --json files` for `tests/isolation/src/registry.rs` on every new tenant table.
+  Lesson: the authors' AREA hashes sometimes keep blank lines (`grep -v '^\s*--'`). Always recompute with the team method and say which method each hash uses.
+- 2026-12-27: re-signed 0098 after it was edited in place (PR #779, head 428582bc). Hash chain: 174ff7ca, then b7fb441f, then 3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18. Comment 8109138944. Closed d779-1 and d779-3; new hardening d779-6..9.
+  Lesson: when a sign-off is re-requested, hash every commit of the file (`git show <c>:<f> | sed ... | sha256sum`) to find the exact signed version, then diff only from that one.
+- 2026-12-27: re-signed 0098 again for `to_month` (head 11c65a7a), hash e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723, comment 8109585196. Hardening d779-10..11.
+  Lesson: a column that is optional by CHECK but required by the reading query (`month <= to_month`) should be required by the CHECK too.

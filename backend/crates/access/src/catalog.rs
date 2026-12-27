@@ -125,6 +125,8 @@ pub const METADATA: &[PermissionMeta] = &[
     m("payroll.run.read", false, true, &[]),
     m("payroll.run.manage", false, true, &["payroll.run.read"]),
     m("payroll.run.lock", false, true, &["payroll.run.read"]),
+    // T-0244 S2: reopening a locked run; no default role holds it.
+    m("payroll.run.reopen", false, true, &["payroll.run.read"]),
     m("payroll.run.export", false, true, &["payroll.run.read"]),
     m(
         "payroll.component.manage",
@@ -484,6 +486,7 @@ mod tests {
             && code != "payroll.run.export"));
         let maker = RoleTemplate::PayrollMaker.codes(all.iter().copied());
         assert!(!maker.contains(&"payroll.run.lock".to_owned()));
+        assert!(!maker.contains(&"payroll.run.reopen".to_owned()));
         assert!(!maker.contains(&"payroll.run.export".to_owned()));
         let attendance = RoleTemplate::AttendanceOfficer.codes(all.iter().copied());
         assert!(attendance.contains(&"time.punch.manage".to_owned()));

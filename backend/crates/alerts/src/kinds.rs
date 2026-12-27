@@ -138,10 +138,14 @@ pub enum NotificationKind {
     /// An unpaid salary of `period` could not go with the next one, because the employee is not in that run: it is
     /// due in its own month again. To everybody who can record payments (T-0150).
     SalaryCarryFailed,
+    /// The company's notice e-mails are not getting out (T-0173 E10), to the holders of
+    /// `alerts.email.manage`, at most once per state and Saudi day: `state` = AUTH_FAILED (the server refused the
+    /// sign-in, sending is paused) or FAILING (recent mails failed). In-app only, never mailed.
+    EmailDeliveryFailing,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 57] = [
+    pub const ALL: [NotificationKind; 58] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -199,6 +203,7 @@ impl NotificationKind {
         NotificationKind::SalarySheetRecorded,
         NotificationKind::SalaryRecordUndone,
         NotificationKind::SalaryCarryFailed,
+        NotificationKind::EmailDeliveryFailing,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -260,6 +265,7 @@ impl NotificationKind {
             NotificationKind::SalarySheetRecorded => "SALARY_SHEET_RECORDED",
             NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
             NotificationKind::SalaryCarryFailed => "SALARY_CARRY_FAILED",
+            NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
         }
     }
 
@@ -296,10 +302,12 @@ pub enum EntityType {
     CustodyRequest,
     /// A damaged, lost or incomplete custody item and its charge (T-0154).
     CustodyDamageCase,
+    /// The company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log, T-0173).
+    EmailSending,
 }
 
 impl EntityType {
-    pub const ALL: [EntityType; 15] = [
+    pub const ALL: [EntityType; 16] = [
         EntityType::ApprovalRequest,
         EntityType::HrLetter,
         EntityType::Payslip,
@@ -315,6 +323,7 @@ impl EntityType {
         EntityType::LeaveRequest,
         EntityType::CustodyRequest,
         EntityType::CustodyDamageCase,
+        EntityType::EmailSending,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -334,6 +343,7 @@ impl EntityType {
             EntityType::LeaveRequest => "LEAVE_REQUEST",
             EntityType::CustodyRequest => "CUSTODY_REQUEST",
             EntityType::CustodyDamageCase => "CUSTODY_DAMAGE_CASE",
+            EntityType::EmailSending => "EMAIL_SENDING",
         }
     }
 
@@ -395,6 +405,10 @@ pub struct NotificationParams {
     /// APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub given_to_employee_id: Option<Uuid>,
+    /// EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or
+    /// FAILING (recent mails failed; T-0173 E10).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<String>,
 }
 
 impl NotificationParams {
@@ -429,6 +443,7 @@ impl NotificationParams {
             ("decision", &self.decision),
             ("document_type", &self.document_type),
             ("letter_type", &self.letter_type),
+            ("state", &self.state),
         ];
         for (field, code) in enum_codes {
             if code.as_deref().is_some_and(|code| !is_enum_code(code)) {

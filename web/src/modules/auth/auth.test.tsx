@@ -148,7 +148,7 @@ describe('callback', () => {
     expect(window.location.search).toBe('');
     expect(window.sessionStorage.getItem(PENDING_LOGIN_KEY)).toBeNull();
     // The account menu shows the company this session acts for.
-    expect(screen.getByRole('button', { name: 'حسابي: شركة تجريبية' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'حسابي: شركة تجريبية' })).toBeInTheDocument();
   });
 
   it('POSTs exactly once under StrictMode (double effects)', async () => {
@@ -224,7 +224,7 @@ describe('tenant select', () => {
     const call = requests.find((r) => r.path === '/v1/auth/switch');
     expect(call?.body).toEqual({ tenant_id: OTHER_TENANT_ID });
     expect(call?.headers.get('X-CSRF-Token')).toBe('test-session-csrf');
-    expect(screen.getByRole('button', { name: 'حسابي: شركة ثانية' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'حسابي: شركة ثانية' })).toBeInTheDocument();
   });
 
   it('choosing the current company just continues (no switch call)', async () => {

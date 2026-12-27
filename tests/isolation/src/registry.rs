@@ -970,6 +970,32 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              'Synthetic ' || p.marker, p.membership_id FROM s, p"
         ),
     },
+    // T-0244 S7 (0098): a payslip of its own run left out (NET_ZERO), and a salary held on a court order of an
+    // employee of its own (one open hold per employee; marker in the reason).
+    TenantTable {
+        name: "public.payroll_run_exclusions",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id), \
+             s AS (INSERT INTO payroll_payslips (tenant_id, run_id, employee_id, employee_code, days_in_period, \
+                    employed_days, gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts) \
+                    SELECT r.tenant_id, r.id, e.id, 'QA1', 31, 31, 0, 0, 0, 0, '[]', '{}' FROM r, e \
+                    RETURNING tenant_id, run_id, employee_id) \
+             INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code) \
+             SELECT s.tenant_id, s.run_id, s.employee_id, 'NET_ZERO' FROM s"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_salary_holds",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
+             share_bp, debt_kind, reason, created_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, 'OTHER', \
+             left('Synthetic hold ' || p.marker, 300), p.membership_id FROM e, p"
+        ),
+    },
     TenantTable {
         name: "public.payroll_payslips",
         insert: with_params!(
@@ -1016,6 +1042,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              net_difference, employer_difference, reason, created_by_membership_id) \
              SELECT s.tenant_id, s.run_id, s.employee_id, 1, '[]', '[]', 100, 0, 'Synthetic ' || p.marker, \
              p.membership_id FROM s, p"
+        ),
+    },
+    // T-0244 S2: the copy of a payslip of a reopened run; its run is created in the same statement.
+    TenantTable {
+        name: "public.payroll_reopened_payslips",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, \
+             gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts, locked_at) \
+             SELECT r.tenant_id, r.id, 1, e.id, 'QA1', 100, 0, 100, 0, '[]', '{}', now() FROM r, e"
         ),
     },
     TenantTable {
@@ -1645,6 +1683,8 @@ pub enum FkTarget {
     /// T-0211 S1: a contract of B's employee and a line of his employment history.
     Contract,
     EmploymentEvent,
+    /// T-0244 S7: B's open salary hold.
+    SalaryHold,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2595,6 +2635,52 @@ pub const FK_PROBES: &[FkProbe] = &[
                     by_membership_id) SELECT $2, s.id, s.run_id, s.employee_id, 99, 'NOT_RECEIVED', $1::uuid \
                     FROM payroll_salary_places s WHERE s.tenant_id = $2 ORDER BY s.id LIMIT 1",
     },
+    // T-0244 S7 (0098): an exclusion points at a payslip and a hold of the same company; a hold at an employee and
+    // members of the same company. One open hold per employee, so the probes take somebody without one; A's own
+    // payslip without an exclusion takes the hold probe.
+    FkProbe {
+        constraint: "public.payroll_run_exclusions.payroll_run_exclusions_payslip_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code) \
+                    SELECT $2, $1::uuid, e.id, 'NO_CONTRACT' FROM employees e WHERE e.tenant_id = $2 \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_run_exclusions.payroll_run_exclusions_hold_fk",
+        target: FkTarget::SalaryHold,
+        statement: "INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, hold_id) \
+                    SELECT $2, s.run_id, s.employee_id, 'SALARY_HELD', $1::uuid FROM payroll_payslips s \
+                    WHERE s.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_run_exclusions x \
+                    WHERE x.tenant_id = s.tenant_id AND x.run_id = s.run_id AND x.employee_id = s.employee_id) \
+                    ORDER BY s.run_id, s.employee_id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_salary_holds.payroll_salary_holds_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
+                    share_bp, debt_kind, reason, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, DATE '2026-01-01', 'COURT_ORDER', 'probe', 2500, 'OTHER', 'Synthetic probe reason', \
+                    $3)",
+    },
+    FkProbe {
+        constraint: "public.payroll_salary_holds.payroll_salary_holds_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
+                    share_bp, debt_kind, reason, created_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-01-01', 'COURT_ORDER', 'probe', 2500, 'OTHER', 'Synthetic probe reason', \
+                    $1::uuid \
+                    FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_salary_holds h \
+                    WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id AND h.released_at IS NULL) \
+                    ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_salary_holds.payroll_salary_holds_released_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_salary_holds SET released_at = now(), released_by_membership_id = $1::uuid, \
+                    release_reason = 'Synthetic probe reason' WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM payroll_salary_holds WHERE tenant_id = $2 \
+                    AND released_at IS NULL ORDER BY id LIMIT 1)",
+    },
     // T-0229: one decision in force per employee, so the probes take somebody without one.
     FkProbe {
         constraint: "public.payroll_court_decisions.payroll_court_decisions_employee_fk",
@@ -2653,6 +2739,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
                     right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
                     SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
+    },
+    // T-0244 S2: the copy of a payslip points at its run.
+    FkProbe {
+        constraint: "public.payroll_reopened_payslips.payroll_reopened_payslips_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, \
+                    gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts, locked_at) \
+                    SELECT $2, $1::uuid, 1, e.id, 'P1', 0, 0, 0, 0, '[]', '{}', now() FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     // T-0200: the employee file.
     FkProbe {

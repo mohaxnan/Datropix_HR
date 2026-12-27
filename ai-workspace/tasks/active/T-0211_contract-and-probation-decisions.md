@@ -69,6 +69,9 @@ Read them before building; S1 can start.
 - UNVERIFIED (lawyer questions 28, 32, 33, 34 in §13): later amendment lengthening probation; length of a non-Saudi
   renewal without a clause; whether renewals by a new contract count toward Art. 55(2); the exact day of conversion; an
   extra one-year holiday inside probation. Build the safe side: refuse, or mark and let HR decide.
+- Lawyer page `reports/issues/2026-12-17_questions-for-the-lawyer.md` (added 2026-12-27): item 40 = R-PR-08 later amendment
+  (§13 Q32), item 41 = renewals by a new contract and Art. 55(2) (§13 Q33), item 42 = day of conversion to open-ended (§13 Q34),
+  item 43 = does a confirmation before the probation end waive the probation exit (ux771-6, §13 Q35). All open.
 - Slice 3 (part time, supplied, seasonal) is not covered by this check.
 
 ## Acceptance criteria
@@ -114,3 +117,7 @@ Read them before building; S1 can start.
 - 2026-12-26 claude-web: S1 screen built (PR #771). The list of decisions due, the decide flow with the exact legal
   meaning of each decision and every server refusal in ar + en, the opinion, the paper on the history line, end terms on
   each contract. Actions by `people.employee.write` (+ `eos.exit.manage` for END / NOT_RENEW). Nothing run locally.
+- 2026-12-27 claude-backend: hardening ux771-1 (branch hardening/t0211-not-renew-cap, no migration). The server now caps a
+  NOT_RENEW last working day at the contract end while that date has not passed (400 `last_working_day` `LAST_DAY_AFTER_END`,
+  R-CT-04/06); after the end, no cap. `ContractDecision.early_end` (Always sent): NOT_RENEW day before the end (Art. 77).
+  OpenAPI + client regenerated; web refusal mapping + mock aligned (one line each). Test in `contract_reviews_db.rs`.

@@ -259,6 +259,8 @@ export function createContractReviewHandlers(db: PeopleDb, reviews: ReviewMockDb
       if (lastDay && lastDay < db.today) details.push({ field: 'last_working_day', code: 'BEFORE_TODAY' });
       else if (lastDay && input.decision === 'END' && lastDay > due.due && db.today <= due.due) {
         details.push({ field: 'last_working_day', code: 'PROBATION_OVER' });
+      } else if (lastDay && input.decision === 'NOT_RENEW' && lastDay > due.due && db.today <= due.due) {
+        details.push({ field: 'last_working_day', code: 'LAST_DAY_AFTER_END' });
       }
       let next: Contract | null = null;
       if (input.decision === 'RENEW') {

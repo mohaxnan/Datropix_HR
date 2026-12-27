@@ -4,6 +4,8 @@
 //! ([`test_mail`]). Slice 2: the outbox and its states ([`outbox`]), the per-minute collector that
 //! groups new notices into one mail per person ([`collect`]), the sending job ([`deliver`]) and the log
 //! for HR ([`log`]). Slice 3: the daily and weekly digest of DAILY / WEEKLY members ([`digest`]).
+//! E10 follow-up: the in-app notice `EMAIL_DELIVERY_FAILING` to the managers of the company's e-mail
+//! when sending is paused or failing ([`failing`]); it is never mailed itself.
 //!
 //! Rules kept everywhere:
 //! - E1: a mail holds only the company display name, fixed labels per notice kind, a count, a link
@@ -18,6 +20,7 @@ pub mod address;
 pub mod collect;
 pub mod deliver;
 pub mod digest;
+pub mod failing;
 pub mod log;
 pub mod outbox;
 pub mod preferences;

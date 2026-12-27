@@ -1,7 +1,17 @@
 # NOTEBOOK — claude-devops
 
-> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-26 (rust job split, branch task/ci-rust-split, PR #739)
+> Role: Repo tooling, CI/CD, staging + production infra, monitoring, backups, secrets handling. · Last updated: 2026-12-27 (CI throughput, branch devops/ci-throughput, PR #795)
 
+- 2026-12-27: CI throughput (orch ask, no card; branch `devops/ci-throughput`, PR #795, head 6ddb766c). Cause of the
+  30–60 min queue: the free plan's 20-job cap, so runner-minutes per PR = wait. New `.github/scripts/ci-scope.mjs`
+  (+11 tests in repo-guards): changes outputs `rust` (rust, rust-test x3, isolation), `node`, `contract`, fail closed.
+  Web-only PR skips ~65 runner-min; backend-only skips node unless a changed backend file is read by web tests (web
+  tests DO read backend sources: rolesModel → access catalog.rs, payrollModel → payslip_pdf.rs; list scanned from the
+  tree). Main push now diffed vs the last green main CI push tree (actions: read; fail closed), supply-chain always on
+  main. deploy-staging dry-run on main skipped when only docs changed since the last successful main run (live never).
+  `deploy-staging` on task/* PRs is NOT a bug: pull_request paths include backend/migrations/** (T-0075 acceptance).
+  Lessons: "backend's" (possessive) must not count as an unresolved path literal; python writes CRLF on Windows → sed.
+  Follow-ups (no card): nextest archive (compile tests once for 3 shards); BuildKit gha cache for the staging build.
 - 2026-12-26: rust job split (orch ask, no card; branch `task/ci-rust-split`, PR #739). `rust` = fmt, clippy, force-warn,
   smoke (timeout 20, ~5–6 min); new matrix `rust-test (1..3)` = cargo-nextest 0.9.154 (musl release, sha256 pinned, MIT OR
   Apache-2.0) `--partition hash:k/3`, shard 1 also doc tests + bootstrap_master alone + catalog (timeout 35, measured 9m39s–14m59s
