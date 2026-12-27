@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-web
 
 > Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0264 S3 web: new-hire stepper, PR #800)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S2 web: reopen a locked run, PR #810)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1720,4 +1721,23 @@
 - Orch decision (#813): AUTH_FAILED → `NOTIFICATIONS_PATHS.email` (`/admin/email`), other states → log `?status=FAILED`.
 - Machine rule (orch reminder): NO local npm / tsc / vitest / build (7.8 GB RAM); prove with CI only. I broke it in the first
   #813 push (npm ci + full suite in the worktree); do not repeat.
+## 2026-12-27 — T-0244 S2 screen: reopen a locked payroll run (IN REVIEW, PR #810, branch `task/T-0244-s2-web` from 1112848f)
+- Folder `payroll/reopen/`, both components lazy from `PayrollRunPage` (`lazy(() => import(...).then(...))` + own `Suspense`):
+  `ReopenRunDialog` (button only on LOCKED + `PERMISSION.payrollRunReopen`), `ReopenHistory` (shown when `reopen_count > 0`),
+  `LockedVersionDialog` (read only, reads every page of `reopened-payslips?reopen_count=n`), pure `reopenModel.ts`.
+- Server facts: the reason lives ONLY in the audit entry (`after.written_reason`, action `payroll.run.reopen` with
+  `after.reason === 'REOPENED_BY_HAND'`; the same action is used by refused locks / returned approvals). Who + why therefore
+  need `platform.audit.read`; `actor_employee` also needs `platform.role.read`, else «مستخدم لا يظهر اسمه لك».
+- Body = `{reason, expected_reopen_count: run.reopen_count, acknowledge_bank_file?}` (not `expected_version`, q776-5).
+  Bank file: `wps_exported_at` after `reopened_at` → checkbox shown at once; a 409 `acknowledge_bank_file` BANK_FILE_EXPORTED
+  (exported in another tab) shows it too and the same reason is sent again.
+- A reopened run keeps the OLD `approval_request_id` and `reviewed_at` until sent again → `reopenedSinceSent` hides
+  `ApprovalProgress` (it would show the old request fully approved).
+- `PayrollRun` type now REQUIRES `reopen_count`, `reopened_at`, `wps_exported_at` (contract: always sent); `newRun` in the mock sets them.
+- Mock `mocks/payrollReopenHandlers.ts` on `db.reopen` (`allowed`, `copies`, `audit`, `sent`); `keptLocked` mirrors `in_the_way`
+  (payments: place.open or a RECORDED event, or a carried salary paid with this run; corrections `db.fixes`; later run of the
+  entity with `reviewed_at`; settled line codes); `reopenRun(db, run, reason)` for seeds/tests; its `/v1/audit/events` answers
+  only `entity_type=payroll_run`, everything else falls through.
+- RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
+  #779 (q779-B1), not on main yet.
 
