@@ -442,7 +442,7 @@ pub struct SalaryReceipt {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SalaryCarry {
-    /// The later run; null while the legal entity has no open one.
+    /// The later run; null while the employee's pay group has no open one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub run_id: Option<Uuid>,
     /// Its month, `YYYY-MM`; null with `run_id`.
@@ -923,13 +923,18 @@ fn carry_of(waits: bool, home: Option<&Home>) -> Option<SalaryCarry> {
     })
 }
 
-/// The later run `h` of a payslip's open place `s`; `r` is the payslip's own run.
+/// The later run `h` of a payslip's open place `s`; `r` is the payslip's own run. An untied carried salary goes with
+/// the next open run that pays the employee: the run of his own pay group in its month (q852-1).
 macro_rules! home_join {
     () => {
-        " LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = COALESCE(s.home_run_id, \
+        concat!(
+            " LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = COALESCE(s.home_run_id, \
             CASE WHEN s.state = 'CARRIED' THEN (SELECT n.id FROM payroll_runs n WHERE n.tenant_id = r.tenant_id \
               AND n.legal_entity_id = r.legal_entity_id AND n.period_start > r.period_start \
-              AND n.status IN ('DRAFT', 'CALCULATED') ORDER BY n.period_start LIMIT 1) END) "
+              AND n.status IN ('DRAFT', 'CALCULATED') AND",
+            crate::pay_groups::run_pays!("n", "s.employee_id"),
+            "ORDER BY n.period_start LIMIT 1) END) "
+        )
     };
 }
 

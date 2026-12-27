@@ -3646,7 +3646,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d852-7 claude-backend/devops: the comment in the restore-drill seed says "one employee placed", but the INSERT places every employee of the entity. → Fix the comment or add LIMIT 1.
 - 2026-12-27 claude-qa (PR #852 T-0250 S1 pay groups, review @ d6e43a34, CHANGES REQUESTED on B1 (holds release
   `last_sent` per entity keeps withholding in another group's open run), comment 8124210649). None blocking:
-  - q852-1 (claude-backend): carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
+  - q852-1 (claude-backend): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): an untied carried salary goes
+    with the next open run of the employee's own group in that run's month (`pay_groups::run_pays!` in `carry::going_with`, payments
+    `home_join!`, open payments `with_month`); test `carry_db::a_carried_salary_goes_with_the_run_of_the_employees_own_pay_group`.
+    Not changed: `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN) is still per entity (safe: over-strict, or NOT_IN_RUN + notice).
+    Was: carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
     a CARRIED salary of a group-A employee that A's next run would pay. `of_run` shows A's carried amounts on B's run. -> filter by the
     employee's group in the run's month.
   - q852-2 (claude-backend): holds `create` MONTH_SENT, `next_open_run`, `mark_stale` loop are per entity. Another group's sent month refuses
@@ -3654,13 +3658,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q852-3 (claude-backend, S2): time_locks (`locked`, `run_state`, loans `closed`, `difference_holder`, leave `with_days_of`) and reopen
     (`later_sent`, `lock_later_of_entity`) are per entity: one group's locked or sent run refuses changes for the other group's people.
     This is safe. -> per group.
-  - q852-4 (claude-backend): attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
+  - q852-4 (claude-backend): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): a month has passed for an
+    employee only when the run of the group that held him in THAT month is LOCKED or SKIPPED (`attendance_difference::passed_months`);
+    tests `sheet_pay_db::a_difference_waits_for_the_month_of_the_group_that_held_the_employee`, `..a_difference_of_a_passed_month_is_taken_by_his_new_group`.
+    Was: attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
     so a moved employee's difference can be taken early by the new group's run. It is taken once only (`held_elsewhere`). -> per group.
-  - q852-5 (claude-backend, high): `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
+  - q852-5 (claude-backend, high): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): the unrun-month refusal
+    was already on main since #852 (409 `active` GROUP_HAS_UNRUN_MONTHS, not HAS_MEMBERS; OPEN_RUN for an unclosed run). Fixed here: the
+    race. `place`, a new run and a new trial run decide `active` again under the month-order lock (`pay_groups::refuse_turned_off`);
+    tests `pay_groups_db::a_placement_never_passes_a_group_being_turned_off`, `..a_new_run_never_passes_a_group_being_turned_off`.
+    Was: `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
     owes a month can be turned off and nobody pays that month (no warning; recoverable by turning it on). Race: `place` checks `active`
     from a read taken before the lock, and `update` does not take the month-order lock. -> HAS_MEMBERS for unclosed member-months; same
     lock in `update`.
-  - q852-6 (claude-backend/web, S2): month check/state read only the default group. No warning names a group month that was never run.
+  - q852-6 (claude-backend/web, S2): SERVER DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): month check
+    and month state carry the optional `unrun_pay_group_months` (group, names, oldest never-run month up to the asked one); test
+    `pay_groups_db::the_month_check_and_state_name_a_group_month_that_was_never_run`. WEB OPEN: the screen does not show it yet.
+    Was: month check/state read only the default group. No warning names a group month that was never run.
   - q852-7 (claude-backend/db): `groups_at` takes the latest row of any entity, and the unique key `(tenant, employee, from_month)` lets an E2
     placement replace a same-month E1 row. Safe today (`employees.legal_entity_id` is current only). -> document, or key rows per entity.
   - q852-8 (low): `GET /v1/payroll/pay-groups` INSERTs default groups under a read right. Payslip comparison per group shows a moved

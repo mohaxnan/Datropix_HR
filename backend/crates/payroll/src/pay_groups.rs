@@ -21,7 +21,7 @@ use std::collections::{HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{Datelike, NaiveDate};
+use chrono::{Datelike, Months, NaiveDate};
 use db::TenantTx;
 use kernel::{AppError, Timestamp};
 use people::payroll::PayrollEmployee;
@@ -147,6 +147,51 @@ pub struct RunPayGroup {
     pub name_en: Option<String>,
     pub is_default: bool,
 }
+
+/// A pay group that has somebody placed in it for a month it never ran (q852-6).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupUnrunMonth {
+    pub pay_group_id: Uuid,
+    pub name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    pub is_default: bool,
+    /// `YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as
+    /// runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+}
+
+/// SQL condition: the run aliased `$run` (a `payroll_runs` row) is the run of the pay group that pays the employee
+/// `$employee` (an SQL expression) in THAT run's month, never judged at today's date: his latest membership row up to
+/// the run's month when it is of the run's legal entity, else the default group of that legal entity. The same rule
+/// as [`employee_groups_at`]; both stand here so that they change together. Only literals are joined: no value ever
+/// enters the query text.
+macro_rules! run_pays {
+    ($run:literal, $employee:literal) => {
+        concat!(
+            " ",
+            $run,
+            ".pay_group_id = COALESCE((SELECT CASE WHEN pgm.legal_entity_id = ",
+            $run,
+            ".legal_entity_id THEN pgm.pay_group_id END FROM payroll_pay_group_members pgm WHERE pgm.tenant_id = ",
+            $run,
+            ".tenant_id AND pgm.employee_id = ",
+            $employee,
+            " AND pgm.from_month <= ",
+            $run,
+            ".period_start ORDER BY pgm.from_month DESC LIMIT 1), (SELECT pgd.id FROM payroll_pay_groups pgd \
+              WHERE pgd.tenant_id = ",
+            $run,
+            ".tenant_id AND pgd.legal_entity_id = ",
+            $run,
+            ".legal_entity_id AND pgd.is_default)) "
+        )
+    };
+}
+
+pub(crate) use run_pays;
 
 fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
@@ -551,6 +596,48 @@ pub(crate) async fn refuse_after_unrun_month(
     Err(error)
 }
 
+/// q852-6: the pay groups of `legal_entity_id` that have somebody placed for a month up to the one starting
+/// `month_start` and no live run of it, each with its oldest such month ([`oldest_unrun_month`]); the default group
+/// first, then by Arabic name. Empty for a legal entity in which nobody was ever placed.
+pub(crate) async fn unrun_months(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month_start: NaiveDate,
+) -> Result<Vec<PayGroupUnrunMonth>, AppError> {
+    let groups: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT g.id, g.name_ar, g.name_en, g.is_default FROM payroll_pay_groups g \
+         WHERE g.tenant_id = $1 AND g.legal_entity_id = $2 \
+           AND EXISTS (SELECT 1 FROM payroll_pay_group_members m WHERE m.tenant_id = g.tenant_id \
+                       AND m.pay_group_id = g.id AND m.from_month <= $3) \
+         ORDER BY g.is_default DESC, g.name_ar, g.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the pay groups with members"))?;
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let after = month_start
+        .checked_add_months(Months::new(1))
+        .ok_or_else(AppError::internal)?;
+    let mut unrun = Vec::new();
+    for (pay_group_id, name_ar, name_en, is_default) in groups {
+        if let Some(month) = oldest_unrun_month(tx, pay_group_id, after).await? {
+            unrun.push(PayGroupUnrunMonth {
+                pay_group_id,
+                name_ar,
+                name_en,
+                is_default,
+                month: month_of(month),
+            });
+        }
+    }
+    Ok(unrun)
+}
+
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
 /// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `from_month` [`MONTH_OPENED`] when a run
@@ -574,9 +661,8 @@ pub async fn place(
         .await?
         .ok_or_else(AppError::not_found)?;
     crate::month_order::hold_month_order(&mut tx, group.legal_entity_id).await?;
-    if !group.active {
-        return Err(group_off());
-    }
+    // Decided under the lock (q852-5): a turn-off ([`update`]) that committed while this waited is seen.
+    refuse_turned_off(&mut tx, group_id).await?;
     let far = NaiveDate::from_ymd_opt(9999, 12, 31).ok_or_else(AppError::internal)?;
     let employed = people::payroll::employees_for_period(
         &mut tx,
@@ -683,6 +769,25 @@ fn group_off() -> AppError {
     conflict("This pay group is turned off.", "pay_group_id", GROUP_OFF)
 }
 
+/// 409 `pay_group_id` [`GROUP_OFF`] when the group is off now. Called after [`crate::month_order::hold_month_order`]
+/// by everything that puts a person or a run into a group (q852-5): [`update`] turns a group off under the same lock,
+/// so a read from before the lock is never what decides.
+pub(crate) async fn refuse_turned_off(tx: &mut TenantTx, group_id: Uuid) -> Result<(), AppError> {
+    let active: Option<bool> = sqlx::query_scalar(
+        "SELECT active FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read whether a pay group is on"))?;
+    match active {
+        Some(true) => Ok(()),
+        Some(false) => Err(group_off()),
+        None => Err(AppError::not_found()),
+    }
+}
+
 /// The group that pays `employee_id` in the month starting `month` for `legal_entity_id`: his latest row up to that
 /// month when it is of that legal entity, else `default`.
 async fn group_at(
@@ -710,6 +815,19 @@ pub(crate) async fn employee_group_at(
 ) -> Result<Uuid, AppError> {
     let default = default_group(tx, legal_entity_id).await?;
     group_at(tx, employee_id, legal_entity_id, month, default).await
+}
+
+/// The group that pays each of `employees` in the month starting `month` for `legal_entity_id` (its default group made
+/// when missing): THE rule for "the employee's group in a run's month", for every reader that judges a month per pay
+/// group. In SQL the same rule is [`run_pays`].
+pub(crate) async fn employee_groups_at(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month: NaiveDate,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let default = default_group(tx, legal_entity_id).await?;
+    groups_at(tx, legal_entity_id, month, employees, default).await
 }
 
 /// [`group_at`] for several employees.

@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
@@ -33,6 +34,19 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW (draft PR, all local checks green) T-0250 group correctness (branch task/T-0250-group-correctness, stacked on #868 = base
+  origin/task/T-0251-s1-server, own agent worktree, no migration). T-0116 q852-1, -4, -5 (race), -6 (server). One rule for
+  "the employee's group in the run's month": Rust `pay_groups::employee_groups_at`, SQL macro `pay_groups::run_pays!(run alias,
+  employee expr)`; used by `carry::going_with`, payments `home_join!`, open payments `with_month`,
+  `attendance_difference::passed_months`. `pay_groups::refuse_turned_off` after the month-order lock in `place`,
+  `runs::create_for`, `trial::create_for`. `pay_groups::unrun_months` -> optional `unrun_pay_group_months` on month check and
+  state (contract + client regenerated). Still per entity: q852-2, -3, `carry::next_start`.
+  LESSONS: prove "failed before" by `git diff -- <fix files> > patch; git apply -R patch`, run only the new tests, `git apply`
+  again (never stash: shared). A race on an advisory lock is tested with a gate transaction that takes the same
+  `pg_advisory_xact_lock` + the competing write, `tokio::join!` with the call under test, and commits once `pg_stat_activity`
+  shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
+  months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
+  literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
 - 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
   beyond the merge: db `TENANT_TABLES` 148 -> 149.
   LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
