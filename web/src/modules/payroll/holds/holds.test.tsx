@@ -123,7 +123,7 @@ describe('holding a salary on a court order', () => {
     await fillHold(dialog, user);
     await api.order();
     await user.click(within(dialog).getByRole('button', { name: 'Hold the salary' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/salary is held already\. Release that hold first/);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/salary is held already\. End that hold first/);
     unmount();
 
     const me = api.db.people.employees[0]!;

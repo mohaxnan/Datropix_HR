@@ -140,7 +140,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     leaveOut(flaky.payroll, flaky.run.id, flaky.a.id, 'NO_CONTRACT');
     const { user } = flaky.show();
     const box = within(await region('Employees this run does not pay'));
-    expect(box.getByText('The list of employees this run does not pay could not be loaded.')).toBeVisible();
+    // The region is there while it loads too: wait for the failure.
+    expect(await box.findByText('The list of employees this run does not pay could not be loaded.')).toBeVisible();
     fail = false;
     await user.click(box.getByRole('button', { name: 'Try again' }));
     expect(await region('One employee this run does not pay')).toBeVisible();
