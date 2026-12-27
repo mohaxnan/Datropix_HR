@@ -6,7 +6,7 @@
 | Deliverable | The company sets how annual leave is earned, carried and made available, per company and per employee |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | IN PROGRESS (S1 server merged #651, S1 screen merged #659; S1 follow-ups #658 + S2 server #662 in review; S2 screen and S3–S6 open) |
+| Status | IN PROGRESS (S1–S4 server and screen all merged: #651 #659 #658, S2 #662 merged locally in fcb4c938 + #666, S3 #669 + #675, S4 #674 + #683. Open: S5 waits for the lawyer (Q9); S6 waits for the time-off balance of T-0237 slice 2) |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0248 S2 (company leave types; shares `backend/crates/leave/**`, take turns); S1 scope by group needs T-0240; S5 waits for the lawyer (Q9); S6 after T-0237 slice 2 |
@@ -188,3 +188,15 @@ The legal minimum (21 / 30 days) can never be undercut. This card takes over T-0
   taken, booked, pending, available, the part booked in the next year, expected at year end, and the lapse line only above
   zero — and the sick pay tiers left. u675-1 (lapse hint covers CARRY_UP_TO, no internal review wording), u675-2 (a company
   year change moves every next year end), u675-3 (the leave year names the year-end rule, link to settings). u675-4..11 → T-0116.
+- 2026-12-27 claude-backend: dispatched for "the next open server slice". Checked first: #658 MERGED (2026-12-25); #662
+  shows CLOSED on GitHub because it was merged locally (fcb4c938, comment on the PR), its code is on main; S3 (#669, 0082)
+  and S4 (#674) are merged too, with their screens. The status line above was stale and is corrected. Nothing built:
+  - S5 is not allowed to start (this card, slice text and AC): `reports/issues/2026-12-17_questions-for-the-lawyer.md`
+    holds no answer yet.
+  - S6 has nothing to draw on: main has no time-off balance from overtime (`attendance::policies` stores
+    `time_off_enabled` only; `backend/crates/attendance/README.md`), earning it is T-0237 slice 2 (out of scope here), whose
+    builder had started the same day with no commit yet (worktree `be-t0237-s2`, migration 0111 reserved), and the legal
+    question `reports/issues/2026-12-19_2300_overtime-time-off-instead-of-pay.md` is open. Building the earned balance
+    here would duplicate that work. Migration 0112 (offered for this slice) is NOT used.
+  S6 can start when T-0237 slice 2 is on main with: the earned-balance table (minutes, earned on, expires on, employee),
+  a read of what is left unexpired on a date, and a way to reserve / consume minutes from another crate.
