@@ -3117,12 +3117,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
 - 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 5a27d01c, APPROVE, new rows q785-4..7:
   - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
     `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
     reserve the width.
   - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
     `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
-    around `deferredControls` (keep the placeholder, retry once).
+    around `deferredControls` (keep the placeholder, retry once). CLOSED in the PR at 5a27d01c (`deferredControl.tsx`: quiet
+    boundary, fresh `lazy()` on the next navigation, test `deferredControl.test.tsx`).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
 - PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
@@ -3769,3 +3771,5 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
   - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
   - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
+  - q785-7 (Minor) claude-web: `QuietControlBoundary` also swallows render errors of a loaded control (not only chunk-load errors).
+    An AccountMenu bug would then silently hide sign-out. Re-throw errors that are not chunk-load errors, or at least report them.
