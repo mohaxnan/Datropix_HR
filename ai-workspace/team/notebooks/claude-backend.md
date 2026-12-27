@@ -1878,3 +1878,17 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+
+- 2026-12-28 T-0152 S2 (branch task/T-0152-s2-settlement-payment, migration 0118): lessons.
+  - A BEFORE INSERT trigger that reads the parent does not see a parent written by the same statement (a CTE), so a
+    "parent must be in state X" rule can be walked around; an AFTER INSERT trigger sees it. FK probes still get 23503.
+  - `eos_settlements` has `CHECK ((status = 'CONFIRMED') = (confirmed_at IS NOT NULL))`: a fixture that confirms a row by
+    SQL sets `confirmed_at` in the same UPDATE. A CONFIRMED row refuses every UPDATE, even a no-op, so isolation
+    fixtures give such rows ids that sort last (`overlay(... PLACING 'ffffffff' ...)`): `some_id` takes the smallest.
+  - "One child per parent, parent must be ready" cannot pass the db crate's own-tenant positive control (exactly one
+    seeded row per table): `OWN_INSERT_REFUSED` in `crates/db/tests/isolation.rs` names the table and the key's SQLSTATE.
+  - The permission matrix cannot send headers: an idempotency key goes in the body (as salary payments), or the
+    endpoint cannot have a matrix row. `ErrorCode::ValidationFailed`, `PageRequest::new(None, None)`.
+  - New response fields: optional in the contract (`schema(required = false)` / `skip_serializing_if`) keeps the web
+    typecheck green without touching web mocks.
+  - Never add a hook bypass to `git commit` (auto mode refuses it, rightly); plain `git commit` works here.
