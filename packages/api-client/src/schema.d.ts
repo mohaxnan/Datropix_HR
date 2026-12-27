@@ -16632,7 +16632,7 @@ export interface components {
         };
         /** @description A change of a pay group; a field left out stays. */
         PayGroupPatch: {
-            /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN). */
+            /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN). */
             active?: boolean | null;
             name_ar?: string | null;
             name_en?: string | null;
@@ -20332,7 +20332,7 @@ export interface components {
             recalculate: components["schemas"]["SalaryHoldMonth"][];
             /** @description `YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK: `from_month`). */
             stops_from: string;
-            /** @description STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK. */
+            /** @description STOP: `YYYY-MM`, the last month that keeps the hold: the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK. */
             to_month: string | null;
         };
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
@@ -32050,7 +32050,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
+            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32427,7 +32427,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited. */
+            /** @description The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
