@@ -270,6 +270,54 @@ describe('the overlap tab', () => {
   });
 });
 
+describe('half days in the month grid', () => {
+  /** The visible mark of the day cell that says `words` to a screen reader. */
+  function markOf(words: RegExp | ((text: string) => boolean)) {
+    const cell = screen.getByText(words).parentElement!;
+    return { cell, mark: cell.querySelector('[aria-hidden="true"]')!.textContent };
+  }
+
+  it.each([
+    ['APPROVED', 'PENDING'],
+    ['PENDING', 'APPROVED'],
+  ] as const)('a day with a waiting half looks waiting, whichever half it is (first %s, second %s) (q880-1)', async (first, second) => {
+    const { client, db } = mockApi();
+    const person = db.employees[1]!;
+    seed(db, person.id, 'ANNUAL', day(15), day(15), first, undefined, 'FIRST_HALF');
+    seed(db, person.id, 'ANNUAL', day(15), day(15), second, undefined, 'SECOND_HALF');
+    seed(db, db.employees[2]!.id, 'ANNUAL', day(16), day(16), 'APPROVED', undefined, 'FIRST_HALF');
+    seed(db, db.employees[2]!.id, 'ANNUAL', day(16), day(16), 'APPROVED', undefined, 'SECOND_HALF');
+    renderScreen(<TeamCalendarPage />, { client, locale: 'en' });
+    await screen.findByRole('table', { name: 'Leave in March 2027' });
+    // The two requests of a day come in the order of the lists, so the words are matched in either order.
+    const bothHalves = (waiting: boolean) => (text: string) =>
+      text.includes('First half: 08:00 to 12:00') && text.includes('Second half: 12:00 to 16:00') && text.includes('Waiting for approval') === waiting;
+    const mixed = markOf(bothHalves(true));
+    expect(mixed.mark).toBe('○');
+    expect(mixed.cell).toHaveClass('border-dashed', 'bg-info-bg');
+    expect(mixed.cell).not.toHaveClass('bg-success-bg');
+    // Both halves approved: the day is approved.
+    const whole = markOf(bothHalves(false));
+    expect(whole.mark).toBe('●');
+    expect(whole.cell).toHaveClass('bg-success-bg');
+  });
+
+  it.each([
+    ['en', '◐', '◑', /: Annual leave, First half: 08:00 to 12:00, Approved$/, /: Annual leave, Second half: 12:00 to 16:00, Approved$/, 'Legend', 'Half-day leave◐First half◑Second half'],
+    ['ar', '◑', '◐', /النصف الأول: .+، معتمدة$/, /النصف الثاني: .+، معتمدة$/, 'دليل الألوان', 'إجازة نصف يوم◑النصف الأول◐النصف الثاني'],
+  ] as const)('the first and the second half have their own marks, named in the legend (%s) (u880-3)', async (locale, firstMark, secondMark, firstWords, secondWords, legendName, legendText) => {
+    const { client, db } = mockApi();
+    seed(db, db.employees[1]!.id, 'ANNUAL', day(15), day(15), 'APPROVED', undefined, 'FIRST_HALF');
+    seed(db, db.employees[2]!.id, 'ANNUAL', day(16), day(16), 'APPROVED', undefined, 'SECOND_HALF');
+    renderScreen(<TeamCalendarPage />, { client, locale });
+    await screen.findByRole('table', { name: /^(Leave in March 2027|إجازات مارس 2027)$/ });
+    expect(markOf(firstWords).mark).toBe(firstMark);
+    expect(markOf(secondWords).mark).toBe(secondMark);
+    const legend = within(screen.getByRole('list', { name: legendName }));
+    expect(legend.getAllByRole('listitem').map((item) => item.textContent)).toContain(legendText);
+  });
+});
+
 describe('the tabs', () => {
   it.each([
     ['en', 'Month', 'Overlap', '{ArrowRight}', '{ArrowLeft}'],

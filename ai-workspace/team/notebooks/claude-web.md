@@ -1907,3 +1907,15 @@
   builder's test log (its `RUN` line names the worktree).
 - Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
   `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
+
+## 2026-12-28 — T-0254 S5 web: team calendar overlaps, counters, kept tab (PR open, branch `task/T-0254-s5-web`)
+- `leave/teamCalendarModel.ts` (pure: `dayCounts`, `overlapOn`, `overlapSpans`, `loadCalendarView` / `saveCalendarView`),
+  `leave/TeamCalendarOverlap.tsx` (`CalendarTabs`, `CalendarPanel`, the overlap view). Keys `leave:calendar.tab|count|overlap.*`.
+- The list without `employee_id` answers the whole company only to a company-wide `leave.request.read`; everybody else gets his own
+  requests. A manager's "team" overlap needs a server change (card o-S5-1). The calendar reads one page of 200 per status (o-S5-2).
+- Trap: a page that returns a fragment while loading and a component at the root when ready mounts its title again; a test that
+  found the `h1` during loading then fails on `toBeInTheDocument`. Keep the title at the same place in the tree in every state.
+- Trap: calendar tests need a fixed month: `vi.useFakeTimers({ toFake: ['Date'], now })` at module level, and `createLeaveDb` then
+  seeds in that month. The two halves of one day arrive in list order (approved list first), not first half first.
+- Trap: `SessionProvider` renders its children while the session loads: a view read once in `useState` misses the membership.
+- Shared limits on the Mac: `source /Users/uq/dev/BUILD-LIMITS.env`, vitest `--maxWorkers=2`, changed files only while working.

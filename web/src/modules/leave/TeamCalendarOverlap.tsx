@@ -54,15 +54,12 @@ export function CalendarTabs({ value, onChange }: { value: CalendarTab; onChange
   );
 }
 
-/** What stands above both views, then the chosen view as the panel of its tab. */
-export function CalendarFrame({ top, tab, children }: { top: ReactNode; tab: CalendarTab; children: ReactNode }) {
+/** The chosen view as the panel of its tab. */
+export function CalendarPanel({ tab, children }: { tab: CalendarTab; children: ReactNode }) {
   return (
-    <>
-      {top}
-      <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)}>
-        {children}
-      </div>
-    </>
+    <div role="tabpanel" id={PANEL_ID} aria-labelledby={tabId(tab)}>
+      {children}
+    </div>
   );
 }
 
