@@ -2188,7 +2188,7 @@
       },
       "changedByHr": "Changed by HR.",
       "heSent": "He sent:",
-      "draftReplaced": "Replaces the draft's value:",
+      "draftReplaced": "The draft's value now:",
       "draftKept": "Not sent: the draft's value stays:",
       "draftSame": "Same as the draft.",
       "editTitle": "HR's values: {{section}}",
@@ -2221,7 +2221,7 @@
         },
         "PERSONAL_READ": {
           "title": "This file holds personal data",
-          "text": "His form has personal data (personal e-mail, addresses, emergency contacts or family members). Reviewing it needs the right to read personal data. Ask someone who has it."
+          "text": "His form has personal data (personal e-mail, addresses, emergency contacts or family members). Reviewing it needs the right to read personal data. Ask whoever manages access rights in your company."
         },
         "EMPLOYEE_WRITE": {
           "title": "You cannot review this file",
@@ -2236,7 +2236,7 @@
       "NOT_ASKED": "This part was not asked of him.",
       "NOT_EDITABLE": "The papers cannot be changed by HR: accept them or send the file back.",
       "TOO_LONG": "Your values are too long to be kept. Shorten them and save again.",
-      "PERSONAL_WRITE": "Publishing or correcting personal data (addresses, personal e-mail, emergency contacts, family members) needs the right to change personal data. Ask someone who has it, or take back the acceptance of those parts.",
+      "PERSONAL_WRITE": "Publishing or correcting personal data (addresses, personal e-mail, emergency contacts, family members) needs the right to change personal data. Ask whoever manages access rights in your company, or take back the acceptance of those parts.",
       "EMPLOYEE_WRITE": "Only an HR user who may edit employee data for the whole company can do this.",
       "GONE": "This draft or its file no longer exists. Open the draft again."
     },
@@ -2269,12 +2269,12 @@
       "signedInWith": "He signed in with",
       "choice": {
         "LINK": {
-          "title": "Keep it as his user",
-          "text": "The sign-in he used becomes the employee's user, with no role until someone gives him one."
+          "title": "Keep his sign-in, linked to his file",
+          "text": "He keeps signing in with the same account, now linked to his employee file. He sees nothing in the system until someone gives him a role."
         },
         "DROP": {
-          "title": "End it",
-          "text": "His access ends now. He can get a user later with an ordinary invitation."
+          "title": "End his sign-in",
+          "text": "His account is stopped now and he is signed out. If he needs to sign in later, send him an ordinary user invitation."
         }
       },
       "chooseSignIn": "Choose what happens to his sign-in."

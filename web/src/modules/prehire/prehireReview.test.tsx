@@ -95,7 +95,7 @@ describe('reviewing a sent file (Arabic)', () => {
     expect(await dialog.findByText('new.hire@example.com')).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'نشر' }));
     expect(await dialog.findByText('اختر ما يحدث لدخوله.')).toBeInTheDocument();
-    await user.click(dialog.getByRole('radio', { name: /إبقاؤه مستخدمًا له/ }));
+    await user.click(dialog.getByRole('radio', { name: /يبقى دخوله ويُربط بملفه/ }));
     await user.click(dialog.getByRole('button', { name: 'نشر' }));
 
     await waitFor(() => expect(db.prehire!.published).toHaveLength(1));
@@ -115,7 +115,7 @@ describe('reviewing a sent file (Arabic)', () => {
     await user.click(screen.getByRole('button', { name: 'النشر في ملف الموظف' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'النشر في ملف الموظف' }));
     expect(dialog.getByText('لا يُكتب (لم يُقبل)')).toBeInTheDocument();
-    await user.click(dialog.getByRole('radio', { name: /إنهاؤه/ }));
+    await user.click(dialog.getByRole('radio', { name: /إنهاء دخوله/ }));
     await user.click(dialog.getByRole('button', { name: 'نشر' }));
     await waitFor(() => expect(db.prehire!.published).toHaveLength(1));
     expect(db.prehire!.published[0]).toMatchObject({ sections: ['PERSONAL'], left_out: ['BANK'], sign_in: 'DROP' });
@@ -128,7 +128,7 @@ describe('reviewing a sent file (Arabic)', () => {
     await screen.findByText('قُبل قسم البيانات الشخصية.');
     await user.click(screen.getByRole('button', { name: 'النشر في ملف الموظف' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'النشر في ملف الموظف' }));
-    await user.click(dialog.getByRole('radio', { name: /إنهاؤه/ }));
+    await user.click(dialog.getByRole('radio', { name: /إنهاء دخوله/ }));
     await user.click(dialog.getByRole('button', { name: 'نشر' }));
     expect(await dialog.findByText('تنقص المسودة هذه الحقول قبل أن يصبح موظفًا:')).toBeInTheDocument();
     expect(dialog.getByRole('link', { name: 'افتح المسودة لإكمالها' })).toBeInTheDocument();
@@ -140,7 +140,7 @@ describe('reviewing a sent file (Arabic)', () => {
     db.drafts.drafts[0]!.version += 1;
     await user.click(screen.getByRole('button', { name: 'النشر في ملف الموظف' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'النشر في ملف الموظف' }));
-    await user.click(dialog.getByRole('radio', { name: /إنهاؤه/ }));
+    await user.click(dialog.getByRole('radio', { name: /إنهاء دخوله/ }));
     await user.click(dialog.getByRole('button', { name: 'نشر' }));
     expect(await screen.findByText('حُفظت المسودة في الأثناء. حمّل المراجعة من جديد لتنشر بآخر ما في المسودة.')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -260,7 +260,7 @@ describe('papers from the pre-hire file on the employee file', () => {
     });
     const first = renderScreen(<HirePapers employeeId="with" />, { client, permissions: HR, locale: 'en' });
     expect(await screen.findByRole('heading', { name: 'Papers from his pre-hire file' })).toBeInTheDocument();
-    expect(screen.getByText('Copy of the ID')).toBeInTheDocument();
+    expect(await screen.findByText('Copy of the ID')).toBeInTheDocument();
     first.unmount();
     renderScreen(<HirePapers employeeId="without" />, { client, permissions: HR, locale: 'en' });
     await waitFor(() => expect(screen.queryByRole('heading', { name: 'Papers from his pre-hire file' })).not.toBeInTheDocument());
