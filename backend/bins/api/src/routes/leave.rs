@@ -22,6 +22,7 @@ use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
     RequestFilter,
 };
+use leave::team_calendar::LeaveCalendarPage;
 use leave::types::{LeaveType, LeaveTypeCreateInput, LeaveTypeList, LeaveTypeVersionInput};
 use leave::years::{EmployeeBalanceYear, EmployeeBalanceYearInput, LeaveYearEndCorrectionInput};
 use serde::Deserialize;
@@ -102,6 +103,23 @@ pub struct LeaveRequestQuery {
     pub employee_id: Option<Uuid>,
     #[param(inline)]
     pub status: Option<LeaveStatus>,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct LeaveCalendarQuery {
+    /// First day of the range (`YYYY-MM-DD`).
+    #[param(value_type = String, format = Date)]
+    pub from: CivilDate,
+    /// Last day of the range, inclusive; at most 62 days from `from` to `to`.
+    #[param(value_type = String, format = Date)]
+    pub to: CivilDate,
     /// Page size, 1–200 (default 50).
     #[param(minimum = 1, maximum = 200)]
     pub limit: Option<u32>,
@@ -633,6 +651,29 @@ pub async fn count_leave_days(
             query.day_part,
         )
         .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/leave/calendar",
+    tag = "leave",
+    operation_id = "listLeaveCalendar",
+    params(LeaveCalendarQuery),
+    responses(
+        (status = 200, description = "A page of the pending and approved leave that touches the range, earliest start first.", body = LeaveCalendarPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_leave_calendar(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<LeaveCalendarQuery>,
+) -> Result<ApiJson<LeaveCalendarPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        leave::team_calendar::list(&module(&state), &caller, query.from, query.to, &page).await?,
     ))
 }
 

@@ -801,6 +801,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/request-types/{request_type_id}/condition-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listConditionFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/request-types/{request_type_id}/form": {
         parameters: {
             query?: never;
@@ -2298,6 +2314,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+         *     that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+         *     `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+         *     assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+         *     read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+         *     "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+         *     event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+         *     `to` RANGE_TOO_LONG for more than 62 days.
+         */
+        get: operations["listLeaveCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -3558,6 +3600,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/calculation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollCalculationSettings"];
+        put: operations["setPayrollCalculationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -3891,6 +3949,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updatePayGroup"];
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayGroupCalculationSettings"];
+        put: operations["setPayGroupCalculationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/payroll/pay-groups/{pay_group_id}/members": {
@@ -5893,6 +5967,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The invitation tracker (T-0264 S4): the people of the company by where their invitation to sign in stands. Needs `people.employee.read` at any scope: a reader of some employees gets only those (`limited`). Rows: the live employee drafts first (last saved first; only for a reader with `people.employee.write` for the whole company), then the ACTIVE employees by employee code; inactive employees are never listed. States: ACCEPTED = a user is linked to the file, or the newest invitation to the work e-mail was accepted (`linked` tells which), for a draft its person joined his pre-hire space; WAITING = the newest invitation is open; EXPIRED = it ran out unused (read against the clock at every request); NEVER_INVITED = none, or the newest one was cancelled. An employee is matched to company invitations by his work e-mail. There is no not-delivered state yet: the delivery result of an invitation e-mail is not read by this system. */
+        get: operations["listInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancels the invitation of the chosen WAITING or EXPIRED rows (the link stops working), as the revoke / cancel route of its invitation does; for a draft this closes its pre-hire space. Accepted rows are skipped (ALREADY_ACCEPTED: a person who signed in is not cut off from here); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["cancelInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How many people of the tracker stand in each state among those `org_unit_id` and `work_location_id` find; `state`, `limit` and `cursor` are ignored. Each number is the length of `listInvitations` filtered by that state. Needs `people.employee.read` at any scope; counts only the people the reader may read (`limited`). */
+        get: operations["countInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends the invitation of the chosen rows again: a WAITING or EXPIRED row gets a new link (48 hours) to the same address and the old link stops working, as the resend route of its invitation does (a draft with a live pre-hire space also after its link was cancelled). Accepted rows are skipped and named (ALREADY_ACCEPTED); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["resendInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites the chosen employees: a NEVER_INVITED or EXPIRED employee gets a company invitation to his work e-mail with `role_codes` (48 hours), exactly as `POST /v1/access/invites`. Skipped: ALREADY_ACCEPTED, ALREADY_WAITING (send it again instead), NO_WORK_EMAIL, PREHIRE_FROM_DRAFT (the first invitation of a draft is sent from the draft). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["sendInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/org-units": {
         parameters: {
             query?: never;
@@ -7269,6 +7428,11 @@ export interface paths {
          *     lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
          *     `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
          *     before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
+         *     `time.punch_reminder.before_start_minutes`, `time.punch_reminder.before_late_minutes`,
+         *     `time.punch_reminder.before_end_minutes` and `time.punch_reminder.after_end_minutes` 0–120 (default 0 = that
+         *     reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
+         *     ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
+         *     T-0265) ·
          *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -7624,8 +7788,11 @@ export interface paths {
         get: operations["listTimePolicies"];
         put?: never;
         /**
-         * Add an attendance policy at the bottom of its list.
-         * @description Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+         * Add an attendance policy.
+         * @description Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+         *     goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+         *     rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+         *     list. Saved policies are not reordered, except that the last one moves one down.
          *     400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
@@ -9677,6 +9844,34 @@ export interface components {
             /** @description True when the reader may read only some employees: managers and counts cover only those. */
             limited: boolean;
         };
+        /** @description The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1). */
+        CalculationSettings: {
+            day_basis: components["schemas"]["DayBasis"];
+            /** @description `day_basis` is not stated here: a pay group follows the company default, the company the built-in value. */
+            day_basis_inherited: boolean;
+            /** @description The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED). */
+            offered_day_bases: components["schemas"]["DayBasis"][];
+            /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
+            offered_prorations: components["schemas"]["Proration"][];
+            /**
+             * Format: uuid
+             * @description The pay group these are the settings of; null = the company default.
+             */
+            pay_group_id: string | null;
+            proration: components["schemas"]["Proration"];
+            /** @description `proration` is not stated here: a pay group follows the company default, the company the built-in value. */
+            proration_inherited: boolean;
+        };
+        /**
+         * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
+         *     out is not stated (inherited).
+         */
+        CalculationSettingsInput: {
+            /** @description One of `offered_day_bases`, or null. */
+            day_basis?: null | components["schemas"]["DayBasis"];
+            /** @description One of `offered_prorations`, or null. */
+            proration?: null | components["schemas"]["Proration"];
+        };
         /**
          * @description Which calendar the source document used.
          * @enum {string}
@@ -9781,7 +9976,7 @@ export interface components {
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
-            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. */
+            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
             name: string;
@@ -9970,6 +10165,29 @@ export interface components {
         };
         /** @enum {string} */
         Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
+        /** @description One fact a condition of this request type may read. */
+        ConditionFact: {
+            /** @description As written in a condition leaf: `request.days`, `employee.work_location_id`. */
+            field: string;
+            field_type: null | components["schemas"]["FieldType"];
+            key: string;
+            /** @description A form field: its label. Null for the fixed facts, which the screen words. */
+            label_ar: string | null;
+            label_en: string | null;
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`. */
+            operators: string[];
+            /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
+            options: components["schemas"]["FactOption"][];
+            reference: null | components["schemas"]["FactReference"];
+            source: components["schemas"]["FactSource"];
+            value_type: components["schemas"]["FactValueType"];
+        };
+        /** @description The facts a condition of one request type may read. */
+        ConditionFactCatalogue: {
+            facts: components["schemas"]["ConditionFact"][];
+            /** @description A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it). */
+            open_request_facts: boolean;
+        };
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -10854,6 +11072,14 @@ export interface components {
          */
         DateStyle: "COMPANY" | "GREGORIAN" | "HIJRI" | "BOTH";
         /**
+         * @description What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
+         *     share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
+         *     minutes. DAYS_30 = 30 days, whatever the month (the built-in value); CALENDAR_DAYS = the days of the month,
+         *     28 to 31. Overtime always divides by 30.
+         * @enum {string}
+         */
+        DayBasis: "DAYS_30" | "CALENDAR_DAYS";
+        /**
          * @description Which days of a leave count.
          * @enum {string}
          */
@@ -10896,6 +11122,14 @@ export interface components {
          * @enum {string}
          */
         DayPart: "FIRST_HALF" | "SECOND_HALF";
+        /**
+         * @description The day rules a run is calculated with (T-0251 S1): taken from the payroll calculation settings when the run
+         *     was opened, and kept.
+         */
+        DayRules: {
+            day_basis: components["schemas"]["DayBasis"];
+            proration: components["schemas"]["Proration"];
+        };
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
         /** @description Body of deactivate. */
@@ -13113,6 +13347,27 @@ export interface components {
          * @enum {string}
          */
         ExpiryDocument: "CONTRACT" | "ID" | "PASSPORT";
+        /** @description One choice of a CODE fact. A form field's choice carries its labels; a built-in code is worded by the screen. */
+        FactOption: {
+            code: string;
+            label_ar: string | null;
+            label_en: string | null;
+        };
+        /**
+         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about.
+         * @enum {string}
+         */
+        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN";
+        /**
+         * @description Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about.
+         * @enum {string}
+         */
+        FactSource: "REQUEST" | "EMPLOYEE";
+        /**
+         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`).
+         * @enum {string}
+         */
+        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -13933,6 +14188,124 @@ export interface components {
         InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        /** @description The rows a bulk action names. */
+        InvitationBulkInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+        };
+        /** @description The answer of a bulk action: one result per chosen row, in the order asked, and the totals. */
+        InvitationBulkResult: {
+            /** Format: int32 */
+            done: number;
+            /** Format: int32 */
+            failed: number;
+            results: components["schemas"]["InvitationResult"][];
+            /** Format: int32 */
+            skipped: number;
+        };
+        /** @description How many people stand in each state, within the reader's reach only. Each number is the length of the list filtered by that state. */
+        InvitationCounts: {
+            /** Format: int64 */
+            accepted: number;
+            /** Format: int64 */
+            expired: number;
+            /** @description True when the reader may read only some employees: the others are not counted. */
+            limited: boolean;
+            /** Format: int64 */
+            never_invited: number;
+            /** Format: int64 */
+            waiting: number;
+        };
+        /** @description The newest invitation of a row. */
+        InvitationInvite: {
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InvitationKind"];
+            sent_at: components["schemas"]["Timestamp"];
+            standing: components["schemas"]["InvitationStanding"];
+        };
+        /**
+         * @description MEMBER = the person becomes a user of the company · PREHIRE = the person fills his own file before he starts.
+         * @enum {string}
+         */
+        InvitationKind: "MEMBER" | "PREHIRE";
+        /**
+         * @description DONE = sent, sent again or cancelled · SKIPPED = left as it was · FAILED = tried and refused, nothing changed for this row.
+         * @enum {string}
+         */
+        InvitationOutcome: "DONE" | "SKIPPED" | "FAILED";
+        /** @description A page of the tracker: drafts first (last saved first), then employees by employee code. */
+        InvitationPage: {
+            items: components["schemas"]["InvitationRow"][];
+            /** @description True when the reader may read only some employees: the others are not listed. */
+            limited: boolean;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One row of a bulk action's answer. */
+        InvitationResult: {
+            /** @description Null when DONE. SKIPPED: NOT_FOUND, ALREADY_ACCEPTED, ALREADY_WAITING, NOT_INVITED, NO_WORK_EMAIL, PREHIRE_FROM_DRAFT. FAILED: FORBIDDEN (the caller may not send, or may not hand out these roles), DELIVERY_FAILED (the e-mail could not be ordered; retry), or the code the invitation routes answer (INVITE_OPEN, UNKNOWN_ROLE, ...). */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            outcome: components["schemas"]["InvitationOutcome"];
+        };
+        /** @description One person of the tracker. */
+        InvitationRow: {
+            /** @description Null for a draft without one yet. */
+            employee_code: string | null;
+            /** @description A personal e-mail is on the file (the address itself is read on the file, with `people.personal.read`). */
+            has_personal_email: boolean;
+            /**
+             * Format: uuid
+             * @description The employee id or the draft id (see `subject`); what the bulk actions take.
+             */
+            id: string;
+            /** @description The newest invitation to the work e-mail (employee) or of the live pre-hire space (draft); null without one. */
+            invite: null | components["schemas"]["InvitationInvite"];
+            /** @description Employee: a user is linked to the file. Draft: the person joined his pre-hire space. */
+            linked: boolean;
+            /** @description The full name; for a draft the first and family name as far as entered. */
+            name_ar: string | null;
+            name_en: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            state: components["schemas"]["InvitationState"];
+            subject: components["schemas"]["InvitationSubject"];
+            /** @description The work e-mail on the file: where a new invitation goes. Always null for a draft. */
+            work_email: string | null;
+            /**
+             * Format: uuid
+             * @description Always null for a draft.
+             */
+            work_location_id: string | null;
+            work_location_name_ar: string | null;
+            work_location_name_en: string | null;
+        };
+        /** @description The rows to invite, and the roles they get when they accept. */
+        InvitationSendInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+            /** @description 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`. */
+            role_codes: string[];
+        };
+        /**
+         * @description Where one invitation stands: PENDING, EXPIRED, ACCEPTED, REVOKED (cancelled, or replaced by a newer one).
+         * @enum {string}
+         */
+        InvitationStanding: "PENDING" | "EXPIRED" | "ACCEPTED" | "REVOKED";
+        /**
+         * @description NEVER_INVITED = no invitation, or the newest one was cancelled · WAITING = invited, link valid and unused · ACCEPTED = signed in (user linked, invitation accepted, or the draft's person joined) · EXPIRED = the newest invitation ran out unused.
+         * @enum {string}
+         */
+        InvitationState: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+        /**
+         * @description EMPLOYEE = an active employee (`id` is the employee id) · DRAFT = a person still being entered (`id` is the employee draft id).
+         * @enum {string}
+         */
+        InvitationSubject: "EMPLOYEE" | "DRAFT";
         InviteAcceptRequest: {
             /** @description The `token` query parameter of the invite link (the web page `/invite/accept`). */
             token: string;
@@ -14149,6 +14522,38 @@ export interface components {
              * @description Hundredths of a day.
              */
             available_before_x100: number;
+        };
+        /** @description One leave on the team calendar (T-0254 S5). */
+        LeaveCalendarEntry: {
+            /** @description The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept. */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes: 50 for a half day.
+             */
+            days_x100: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Inclusive; may lie after `to`. */
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The half of the day and its clock times. Left out for a request of whole days. */
+            half_day?: null | components["schemas"]["HalfDay"];
+            /** @description `private` for a private type the reader may not see (then the names are "إجازة" / "Leave"). */
+            leave_type_code: string;
+            leave_type_name_ar: string;
+            leave_type_name_en: string;
+            /**
+             * Format: uuid
+             * @description The leave request.
+             */
+            request_id: string;
+            /** @description May lie before `from`. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description PENDING or APPROVED; refused and cancelled requests are never listed. */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveCalendarPage: {
+            items: components["schemas"]["LeaveCalendarEntry"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description How an approved leave was taken back. */
         LeaveCancellation: {
@@ -16259,10 +16664,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -16318,7 +16723,7 @@ export interface components {
              * @description PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.
              */
             run_id: string | null;
-            /** @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). */
+            /** @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). PUNCH_REMINDER: BEFORE_START, BEFORE_LATE, BEFORE_END or AFTER_END. */
             state?: string | null;
             /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
             task_number?: string | null;
@@ -17627,6 +18032,12 @@ export interface components {
             approved_at: components["schemas"]["Timestamp"] | null;
             calculated_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
+            /**
+             * @description What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
+             *     from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and
+             *     kept: a later change of the settings reaches the runs opened after it. Always sent.
+             */
+            day_rules?: components["schemas"]["DayRules"];
             deduction_total: components["schemas"]["Money"];
             /** Format: int32 */
             employee_count: number;
@@ -18891,6 +19302,14 @@ export interface components {
          * @enum {string}
          */
         ProbationPause: "EID_AL_FITR" | "EID_AL_ADHA" | "NATIONAL_DAY" | "FOUNDING_DAY" | "SICK_LEAVE";
+        /**
+         * @description How the fixed components of a month worked in part (joined or left inside it) are paid (T-0251 S1); a full
+         *     month is always paid in full. CALENDAR_DAYS = employed days over the days of the month (the built-in value);
+         *     DAY_BASIS = employed days at the wage of a day of the day basis, never more than the full amount (with 30
+         *     days, 16 employed days pay 16 / 30 in every month).
+         * @enum {string}
+         */
+        Proration: "CALENDAR_DAYS" | "DAY_BASIS";
         PublishCheck: {
             changes: components["schemas"]["FormChange"][];
             /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
@@ -26088,6 +26507,37 @@ export interface operations {
             };
         };
     };
+    listConditionFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionFactCatalogue"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getRequestForm: {
         parameters: {
             query?: {
@@ -29759,6 +30209,44 @@ export interface operations {
             };
         };
     };
+    listLeaveCalendar: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description First day of the range. */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Last day of the range, inclusive; at most 62 days from `from` to `to`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the pending and approved leave that touches the range, earliest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveCalendarPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     countLeaveDays: {
         parameters: {
             query: {
@@ -32785,6 +33273,68 @@ export interface operations {
             };
         };
     };
+    getPayrollCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis and the proration the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayrollCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations`. Needs payroll.component.manage. Audited with the old and the new value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -33632,6 +34182,72 @@ export interface operations {
             };
         };
     };
+    getPayGroupCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payroll calculation settings of one pay group (T-0251 S1): the values its next run will take, each marked as inherited when the group states nothing (it then follows the company default), and the values that can be chosen. 404 unknown group. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayGroupCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     placePayGroupMember: {
         parameters: {
             query?: never;
@@ -33682,7 +34298,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
+            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -39132,6 +39748,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupMembers"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the tracker. Without `state`: everybody who has not accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationSendInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
                 };
             };
             /** @description Any error, in the standard error format. */

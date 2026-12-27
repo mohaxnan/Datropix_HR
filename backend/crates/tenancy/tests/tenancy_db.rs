@@ -956,6 +956,11 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             // The self-punch switches (T-0242 S2): the shift manager's own keys.
             (settings::SELF_PUNCH_ENABLED, true),
             (settings::SELF_PUNCH_MAX_ACCURACY_M, true),
+            // Punch reminders to the employee (T-0265): not a pay rule.
+            (settings::PUNCH_REMINDER_BEFORE_START_MINUTES, true),
+            (settings::PUNCH_REMINDER_BEFORE_LATE_MINUTES, true),
+            (settings::PUNCH_REMINDER_BEFORE_END_MINUTES, true),
+            (settings::PUNCH_REMINDER_AFTER_END_MINUTES, true),
             // Device binding (T-0242 S3): only with time.device.manage as well.
             (settings::DEVICE_BINDING_MODE, false),
         ]
@@ -1011,6 +1016,10 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
             settings::PUNCH_POSITION_RETENTION_DAYS,
             settings::SELF_PUNCH_ENABLED,
             settings::SELF_PUNCH_MAX_ACCURACY_M,
+            settings::PUNCH_REMINDER_BEFORE_START_MINUTES,
+            settings::PUNCH_REMINDER_BEFORE_LATE_MINUTES,
+            settings::PUNCH_REMINDER_BEFORE_END_MINUTES,
+            settings::PUNCH_REMINDER_AFTER_END_MINUTES,
             settings::DEVICE_BINDING_MODE,
         ]
     );

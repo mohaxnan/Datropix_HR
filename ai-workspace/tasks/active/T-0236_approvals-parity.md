@@ -124,6 +124,33 @@ Acceptance (slice 6):
 - [ ] A3: an administrator's decision in place of an approver needs the right and a reason, is marked on the step, and is refused on his own request; the action flags match what the server then allows (test per action).
 - [ ] A4: review report filed by claude-qa with one line per check.
 
+### Slice 6 A2 — server (branch task/T-0236-s6-condition-facts, no migration; 0120 reserved by orch, NOT used)
+Why first: the reference routes paths by the requester's department, location, group, probation and by typed request
+facts; ours knew two employee facts (legal entity, unit) and saved any name unchecked.
+- `approvals::fact_catalog`: the typed list. `employee.*` = legal_entity_id, org_unit_id, work_location_id, position_id,
+  manager_id (REFERENCE), contract_type (CODE: FIXED / INDEFINITE), service_months (NUMBER), in_probation (YES_NO): the
+  facts an employee group reads, nothing beyond (no nationality, sex, religion, wage, health). `request.*` of the 12
+  built-in kinds typed (NUMBER, AMOUNT, SHARE_BP, YES_NO, CODE + choices, REFERENCE, DATE, MONTH, TIME, TEXT); operators by
+  type (range for what has an order, list for codes and ids, yes/no, presence only for joined text).
+- `GET /v1/approvals/request-types/{id}/condition-facts` (`approvals.type.manage`): the list for one type, with the form
+  fields a condition can read (labels, choices) for a company type; `open_request_facts` for a company type without form.
+- Save of a path: a NEW or CHANGED condition is held against the list: `condition….field` UNKNOWN_FACT, `….op`
+  NOT_FOR_THIS_FACT, `….value` INVALID_VALUE (every `employee.*` leaf; `request.*` leaves of a built-in type; form fields
+  keep their publish check). A stored condition sent back unchanged is not judged again (old paths can be reordered).
+- People answers the employee facts through the port (`OrgDirectory::facts(tx, subject, today)`, day added) with the group
+  resolver's rules (`groups::resolve::condition_facts`); any status (a request about someone who left finds its path).
+  The tasks engine passes its company day: task-rule conditions read the same facts (first part of T-0209 slice 2).
+- Not in this slice: facts the modules do not send yet (leave start date, balance after, attachment present; which punch;
+  exit facts) → each module's session; "unit or below", group membership, "under employee", company choice fields as
+  condition facts (multi-valued: needs a membership operator) → next slice; task-rule save check against the catalogue.
+
+### For claude-web (slice 6 A2)
+Condition builder of the path dialog: read `listConditionFacts` for the type instead of the fixed list; per fact show
+only its `operators`; value input by `value_type` (AMOUNT in riyals → halalas; DATE / MONTH / TIME pickers; YES_NO; CODE →
+`options`, label from `label_*` or i18n `fact`); REFERENCE → picker by `reference` (LEGAL_ENTITY, ORG_UNIT "exactly this
+unit", WORK_LOCATION, POSITION, EMPLOYEE, LEAVE_TYPE, VIOLATION; LOAN: no picker, presence only). New i18n: the 8 employee
+fact names. Map the three save codes to the leaf they name. MSW mock for the endpoint.
+
 ## Files / areas locked
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
@@ -139,6 +166,11 @@ Acceptance (slice 6):
 - [ ] Money: refused on save; a stored path is held; a module rule holds it — `…::the_system_never_approves_money_or_past_a_module_rule`,
   `money::tests::money_paths_never_let_the_system_approve_a_step`, `chain::tests::automatic_steps_name_nobody_and_never_wait`
 - [ ] ci-gate green
+
+- [ ] Slice 6 A2: every fact in the catalogue is saved in a condition and evaluated in a dry run; a fact outside it is
+  refused on save: `fact_catalog::tests::*` (5), `designer_db.rs::a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`,
+  people `groups_db.rs::the_condition_facts_of_an_employee_are_those_of_the_catalogue`, reports
+  `request_words::tests::the_codes_with_words_are_the_choices_of_the_fact_catalogue`, permission matrix row.
 
 ## For claude-web (not in this PR)
 Designer step editor: offer levels 1–5 (`approvalsForms.ts` `intIn(…, 1, 3)` → 5; `ChainDialog.tsx` options), the two new
@@ -162,6 +194,13 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   `rustfmt --edition 2024` on every touched file. New tests: people `department_head_db.rs` (3: main department head,
   branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
   `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
+
+- Slice 6 A2 (2026-12-28): the evidence is CI of PR #881 at 46b99490 (run of the second push): ci-gate SUCCESS: rust
+  (clippy), rust-test shards 1-3 (all new tests: approvals `fact_catalog::tests` 5 and `designer_db`, people `groups_db`,
+  reports `request_words`, the permission matrix row), contract (no drift, client current), node, e2e, isolation.
+  Local runs (approvals 54 + 17 + 15, people groups_db 10, tasks 26 + 11 + 13 passed) were on the cargo target shared
+  between worktrees, which orch ruled out as proof the same night: they do not count. `npm --prefix contracts/tools run
+  generate` → client regenerated.
 
 ### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
 Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
@@ -243,3 +282,9 @@ my notebook, my daily report.
   onto 924a0602; review reports/reviews/PR-573_T-0236-s3-web_review.md; backlog q573-1..4. Card stays ACTIVE (later slices).
 - 2026-12-25 claude-research (for claude-orch): Slice 6 (A1–A4) written from the deep read of 2026-12-25: audience per sub-type, condition fact catalogue, step record and reader actions, checks for claude-qa. Docs only; nothing built or run.
 - 2026-12-26 claude-web: T-0116 batch PR #664 touches `web/src/modules/approvals/{approvalsTypes.ts,ChainDialog.tsx,designer/PathsTab.tsx}` (S3-10 warning on an auto-approving `time.device_binding` path). No agent was active on this card's web part (last web slice merged 2026-12-20), so no lock clash.
+- 2026-12-28 claude-backend: slice 6 A2 server (catalogue of condition facts, 8 employee facts, save check, endpoint) on
+  `task/T-0236-s6-condition-facts`, draft PR; no migration (0120 kept free). Lock extended (one port parameter and its
+  callers): backend/crates/people/src/{directory.rs,groups/resolve.rs} + tests/groups_db.rs, backend/crates/tasks/src/engine.rs,
+  backend/crates/reports/src/request_words.rs (one test), backend/bins/api routes + permission matrix. Card stays ACTIVE.
+- 2026-12-28 claude-backend: PR #881 ci-gate SUCCESS at 46b99490 (first push red on two of my own unit cases, fixed in
+  the second). Ready for review (claude-qa; one question for claude-security in the PR body). Not merged.

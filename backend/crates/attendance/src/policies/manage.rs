@@ -656,9 +656,32 @@ async fn set_default(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Resul
     Ok(())
 }
 
-/// The position of a new policy: the bottom of its list. A location policy goes above a last policy that covers
-/// everybody: that one is the rule for everybody else, new hires included (T-0242), and stays last.
-async fn new_position(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<i32, AppError> {
+/// Whether a new policy goes directly above the last policy of its kind instead of below it. Only above a last
+/// policy that covers everybody, which then stays the rule for everybody else, new hires included:
+/// - a new policy that names people (org units, groups or employees), of every kind: it applies to them as soon
+///   as it is saved, instead of standing without effect below the policy for everybody;
+/// - a new location policy also when it covers everybody itself (T-0242, unchanged): the default location policy
+///   lets nobody punch, and the policy that opens punching for everybody must not wait below it.
+///
+/// A new policy for everybody of the other kinds goes to the bottom (unchanged): above the last one it would
+/// replace the rule of everybody at once, overtime pay included, and no report would say so.
+/// The one rule of a save ([`new_position`]) and of the conflict preview ([`place`]).
+fn goes_above_last(
+    kind: TimePolicyKind,
+    last_for_everybody: Option<bool>,
+    new_for_everybody: bool,
+) -> bool {
+    last_for_everybody == Some(true)
+        && (!new_for_everybody || kind == TimePolicyKind::PunchLocation)
+}
+
+/// The position of a new policy: the bottom of its list, or the place of a last policy that covers everybody,
+/// which moves one down ([`goes_above_last`]). Called with the kind locked.
+async fn new_position(
+    tx: &mut TenantTx,
+    kind: TimePolicyKind,
+    for_everybody: bool,
+) -> Result<i32, AppError> {
     let last: Option<(i32, bool, Uuid)> = sqlx::query_as(
         "SELECT position, applies_to_all, id FROM time_policies WHERE tenant_id = $1 AND kind = $2 \
          ORDER BY position DESC LIMIT 1",
@@ -668,23 +691,23 @@ async fn new_position(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<i32, Ap
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("read last time policy"))?;
-    match last {
-        Some((position, true, id)) if kind == TimePolicyKind::PunchLocation => {
-            // The unique position is checked at commit.
-            sqlx::query(
-                "UPDATE time_policies SET position = position + 1, version = version + 1 \
-                 WHERE tenant_id = $1 AND id = $2",
-            )
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(id)
-            .execute(&mut **tx)
-            .await
-            .map_err(query_failed("move the catch-all time policy down"))?;
-            Ok(position)
-        }
-        Some((position, _, _)) => Ok(position + 1),
-        None => Ok(1),
+    let Some((position, last_for_everybody, id)) = last else {
+        return Ok(1);
+    };
+    if !goes_above_last(kind, Some(last_for_everybody), for_everybody) {
+        return Ok(position + 1);
     }
+    // The unique position is checked at commit.
+    sqlx::query(
+        "UPDATE time_policies SET position = position + 1, version = version + 1 \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("move the catch-all time policy down"))?;
+    Ok(position)
 }
 
 /// Another policy of the kind has the name (names compare without case and outer spaces).
@@ -838,8 +861,8 @@ pub async fn conflicts_preview(
     Ok(reported(found))
 }
 
-/// Puts `draft` where a save would: in place of the policy with its id, else at the bottom, and for a location
-/// policy above a last policy that covers everybody ([`new_position`]).
+/// Puts `draft` where a save would: in place of the policy with its id (a change never moves a policy), else at
+/// the bottom or directly above a last policy that covers everybody, as [`goes_above_last`] says.
 fn place(policies: &mut Vec<PolicyRow>, draft: PolicyRow) {
     if let Some(stored) = policies.iter_mut().find(|policy| policy.id == draft.id) {
         let (position, is_default) = (stored.position, stored.is_default);
@@ -850,9 +873,9 @@ fn place(policies: &mut Vec<PolicyRow>, draft: PolicyRow) {
         };
         return;
     }
-    let above_last = draft.kind == TimePolicyKind::PunchLocation
-        && policies.last().is_some_and(|last| last.applies_to_all);
-    let at = policies.len() - usize::from(above_last);
+    let last = policies.last().map(|last| last.applies_to_all);
+    let above = goes_above_last(draft.kind, last, draft.applies_to_all);
+    let at = policies.len() - usize::from(above);
     policies.insert(at, draft);
 }
 
@@ -910,8 +933,9 @@ pub async fn get(
     Ok(policy)
 }
 
-/// Needs `time.shift.manage` (company-wide). The new policy goes to the bottom of its list; the first one of a
-/// kind comes below the default. A location policy goes above a last policy that covers everybody. Audited.
+/// Needs `time.shift.manage` (company-wide). A new policy that names people goes directly above a last policy that
+/// covers everybody (so also above the default one written first) and applies to them at once; so does every new
+/// location policy. Any other new policy goes to the bottom of its list ([`goes_above_last`]). Audited.
 pub async fn create(
     module: &Attendance,
     caller: &Caller<'_>,
@@ -950,7 +974,7 @@ pub async fn create(
             "This kind has as many policies as allowed.",
         ));
     }
-    let position = new_position(&mut tx, input.kind).await?;
+    let position = new_position(&mut tx, input.kind, n.applies_to_all).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO time_policies (tenant_id, kind, name, position, applies_to_all, rules) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
@@ -1363,15 +1387,47 @@ mod tests {
             updated_at: at,
         };
         let ids = |list: &[PolicyRow]| list.iter().map(|p| p.id.as_u128()).collect::<Vec<_>>();
-        // A new policy goes to the bottom; a location policy above a last policy for everybody.
-        let correction = TimePolicyKind::PunchCorrection;
-        let mut list = vec![row(1, correction, false), row(2, correction, true)];
-        place(&mut list, row(0, correction, false));
-        assert_eq!(ids(&list), [1, 2, 0]);
+        // The one rule of a save and of the preview, per kind.
         let location = TimePolicyKind::PunchLocation;
+        for kind in [
+            TimePolicyKind::Overtime,
+            TimePolicyKind::Excuse,
+            TimePolicyKind::PunchCorrection,
+            location,
+        ] {
+            // A new policy that names people goes above a last policy for everybody.
+            assert!(goes_above_last(kind, Some(true), false), "{kind:?}");
+            let mut list = vec![row(1, kind, false), row(2, kind, true)];
+            place(&mut list, row(0, kind, false));
+            assert_eq!(ids(&list), [1, 0, 2], "{kind:?}");
+            // A new policy for everybody goes to the bottom; a location policy above the last one, as before.
+            let mut list = vec![row(1, kind, false), row(2, kind, true)];
+            place(&mut list, row(0, kind, true));
+            let expected = if kind == location {
+                [1, 0, 2]
+            } else {
+                [1, 2, 0]
+            };
+            assert_eq!(ids(&list), expected, "{kind:?}");
+            assert_eq!(goes_above_last(kind, Some(true), true), kind == location);
+            // No policy for everybody, or one that is not the last: the bottom.
+            for new_for_everybody in [false, true] {
+                assert!(!goes_above_last(kind, Some(false), new_for_everybody));
+                assert!(!goes_above_last(kind, None, new_for_everybody));
+                let mut list = vec![row(1, kind, false), row(2, kind, false)];
+                place(&mut list, row(0, kind, new_for_everybody));
+                assert_eq!(ids(&list), [1, 2, 0], "{kind:?}");
+                let mut list = vec![row(1, kind, true), row(2, kind, false)];
+                place(&mut list, row(0, kind, new_for_everybody));
+                assert_eq!(ids(&list), [1, 2, 0], "{kind:?}");
+                // The first policy of a kind.
+                let mut list = Vec::new();
+                place(&mut list, row(0, kind, new_for_everybody));
+                assert_eq!(ids(&list), [0], "{kind:?}");
+            }
+        }
         let mut list = vec![row(1, location, false), row(2, location, true)];
         place(&mut list, row(0, location, false));
-        assert_eq!(ids(&list), [1, 0, 2]);
         // A changed policy keeps its place.
         let mut changed = row(1, location, true);
         changed.position = 0;

@@ -65,7 +65,11 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
   // T-0248 S4: only what the server says I may ask for myself (audience, HR-only and gender applied there).
   const offered = myOfferedTypes(requestable, leaveTypes.list);
-  const canRequest = permissions.can(PERMISSION.leaveSubmit) && offered.length > 0;
+  const maySubmit = permissions.can(PERMISSION.leaveSubmit);
+  const canRequest = maySubmit && offered.length > 0;
+  // u645-11: the server sent no type to ask for: say so where the button would be. An answer without the list
+  // (`undefined`) is not "none".
+  const noTypes = maySubmit && requestable !== undefined && requestable.length === 0;
 
   function submitted(request: LeaveRequest) {
     setRequesting(false);
@@ -84,6 +88,8 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
             <PlusIcon aria-hidden="true" />
             {t('my.request')}
           </Button>
+        ) : noTypes ? (
+          <p className="text-sm text-muted-foreground">{t('my.noTypes')}</p>
         ) : null}
       </div>
       <Notice text={notice} />

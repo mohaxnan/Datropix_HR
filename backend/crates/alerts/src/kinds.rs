@@ -142,10 +142,14 @@ pub enum NotificationKind {
     /// `alerts.email.manage`, at most once per state and Saudi day: `state` = AUTH_FAILED (the server refused the
     /// sign-in, sending is paused) or FAILING (recent mails failed). In-app only, never mailed.
     EmailDeliveryFailing,
+    /// A reminder to check in or out around your shift of `due_date` (T-0265): `state` = BEFORE_START (the shift
+    /// starts soon), BEFORE_LATE (the late grace ends soon and you have not checked in), BEFORE_END (the shift ends
+    /// soon) or AFTER_END (the shift ended and you have not checked out). In-app only.
+    PunchReminder,
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 58] = [
+    pub const ALL: [NotificationKind; 59] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -204,6 +208,7 @@ impl NotificationKind {
         NotificationKind::SalaryRecordUndone,
         NotificationKind::SalaryCarryFailed,
         NotificationKind::EmailDeliveryFailing,
+        NotificationKind::PunchReminder,
     ];
 
     pub const fn db_value(self) -> &'static str {
@@ -266,6 +271,7 @@ impl NotificationKind {
             NotificationKind::SalaryRecordUndone => "SALARY_RECORD_UNDONE",
             NotificationKind::SalaryCarryFailed => "SALARY_CARRY_FAILED",
             NotificationKind::EmailDeliveryFailing => "EMAIL_DELIVERY_FAILING",
+            NotificationKind::PunchReminder => "PUNCH_REMINDER",
         }
     }
 

@@ -1,5 +1,6 @@
+import { useEffect, useRef } from 'react';
 import { Button } from '@/components/ui/button';
-import { InlineMessage } from '@/components/ui/field';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
 import { useDateFormatters } from '@/lib/date';
 import { TableRegion, usePersonLabel } from '@/modules/approvals/approvalsUi';
 import { useVisibleEmployees } from '@/modules/people/employeeDirectory';
@@ -24,10 +25,17 @@ const GROUPS: ReadonlyArray<{ key: Group; tone: 'success' | 'warning' | 'info' }
  */
 export function HolidayEditResult({ edit, onDismiss }: { edit: HolidayEdit; onDismiss: () => void }) {
   const { t } = useLeaveTranslation();
+  const heading = useRef<HTMLHeadingElement>(null);
+  // u764-1: the section appears after a dialog closes; the reader is taken to it (every new account of an edit).
+  // The frame lets the closing dialog give the focus back to its row button first.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => heading.current?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [edit]);
   return (
     <section aria-labelledby="holiday-edit-result" className="mb-4 flex flex-col gap-3 rounded-card border border-border p-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 id="holiday-edit-result" className="text-base font-semibold">
+        <h2 ref={heading} id="holiday-edit-result" tabIndex={-1} className={`text-base font-semibold ${focusRingClasses}`}>
           {t('holidays.effects.title')}
         </h2>
         <Button type="button" size="sm" variant="ghost" onClick={onDismiss}>
