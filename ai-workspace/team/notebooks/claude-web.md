@@ -1776,3 +1776,18 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
+- Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --
+  packages/api-client contracts` (main had no contract change since their merge-base). Rebase when #821 merges.
+- Folder `payroll/trial/`: `trialModel.ts` (`trialRefusalOf` reads each code only from its field: TRIAL_RUN=status,
+  LIVE_RUN_LOCKED=legal_entity_id, TRIAL_RUN_EXISTS=run; `trialMonthOf` = detail field `trial_month:<YYYY-MM>`; `wasLocked` =
+  LOCKED or reopen_count > 0; `lockedEntities`), `TrialUi.tsx` (TrialBadge, TrialRunNote, TrialRefusalMessage), lazy
+  `SummaryPdfButton.tsx` (Radix dropdown AR / EN, `summaryFileName`).
+- `PayrollRun.is_trial?` (contract: always sent, not required). `payrollApi.createTrialRun` uses `draft(...).POST<PayrollRun>` like
+  createRun (same result type in the dialog's union call).
+- Runs list: the trial dialog's entity list is fixed when it opens (`trialChoice`), so a 409-refused entity stays beside its error;
+  `refusedTrial` hides the button for that entity afterwards.
+- No skip button exists on main (S5 web not built): "hide skip" = nothing to hide; the one-line reason names skip anyway.
+- Mock `mocks/payrollTrialHandlers.ts` registered FIRST in `createPayrollHandlers`; resolvers return undefined to fall through.
+  `trialOf(db)` WeakMap store: `exportAllowed`, `summaryPdfs`. `newRun` sets `is_trial: false`.
+- Nothing run locally (machine rule); CI only.
