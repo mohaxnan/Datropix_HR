@@ -10,6 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #890 T-0151 S1 server (many employee files from one Excel file) @ c2fd33363 (code read at d99ddfaaa):
+  CHANGES REQUESTED (comment 8133204817), records records/claude-qa-pr890. B1, shown by a probe: stored values are loaded once without a
+  lock, so a screen save during the file commit is overwritten, also in fields the file has no column for. Rights, masking, reach,
+  company isolation, rejected file: good. s890-1, q890-1..3 -> T-0116.
+  LESSON: a "not changed since the export" stamp only protects when it is compared under the row lock. And check the headSha of a red
+  CI run before quoting it: this one was on an older commit.
 - 2026-12-27 (newest): #864 T-0237 slice 2 part 1 server (0111: group targets, conflict report, excuse limits, effect figures)
   @ f4b00ac3: CHANGES REQUESTED (comment 8126314562), records records/claude-qa-pr864. B1: `conflicts_preview` checks the personal-data
   right only for the DRAFT's groups but lists members of groups named by STORED policies (list hides them). Pay path OK: payroll does
