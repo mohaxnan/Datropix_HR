@@ -1144,6 +1144,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban:
+    put:
+      tags: [tenancy]
+      operationId: setLegalEntityPayrollIban
+      summary: Record or clear the payroll IBAN of a legal entity (T-0116 q788-2).
+      description: |
+        Permission: `platform.company.update`. The account the Saudi WPS bank file debits (header `[BANK-ACC]`).
+        A Saudi IBAN: `SA` then 22 digits, spaces allowed on input, with valid check digits (400 `payroll_iban`
+        INVALID_FORMAT); null clears it. Sealed with the tenant keyring (ADR-0013): every read shows only
+        `payroll_iban_last4`, and the number is opened on the server side only, for the bank file. A replace of the
+        legal entity (PUT) keeps it. 404 when it is not one of the company's entities. Audited
+        (`tenancy.legal_entity.payroll_iban.update`: recorded before / after, never the number).
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollIbanInput"
+      responses:
+        "200":
+          description: The legal entity with its payroll IBAN recorded or cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/tenancy/settings:
     get:
       tags: [tenancy]
@@ -3919,7 +3957,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee."
+          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number and foreign account are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -3949,11 +3987,42 @@ paths:
         required: true
       responses:
         "200":
-          description: "The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT."
+          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. Cache-Control: no-store."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/payroll-details/reveal:
+    post:
+      tags:
+        - people
+      operationId: revealEmployeePayrollNumber
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollNumberRevealInput"
+        required: true
+      responses:
+        "200":
+          description: "One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number or the foreign account; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollNumberRevealed"
         default:
           description: Any error, in the standard error format.
           content:
@@ -11501,6 +11570,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trial-runs:
+    post:
+      tags:
+        - payroll
+      operationId: createTrialPayrollRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunInput"
+        required: true
+      responses:
+        "201":
+          description: "A new DRAFT trial run (T-0244 S9, `is_trial` true): calculated and exported like any run (run table, payslip PDFs, summary PDF), never sent for approval (409 `status` TRIAL_RUN), so never locked or paid; deletable; employees never see its payslips. Only while no run of the legal entity was ever locked: 409 `legal_entity_id` LIVE_RUN_LOCKED (also for calculating it afterwards). It takes the month: 409 `month` DUPLICATE when the legal entity has a run of that month. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/underpaid-sick-leave:
     get:
       tags:
@@ -12790,7 +12883,7 @@ paths:
             type: [string, "null"]
       responses:
         "200":
-          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` TRIAL_RUN_EXISTS while a trial run of the legal entity exists (delete it first, T-0244 S9); 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -13487,6 +13580,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RunSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/summary/pdf:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollRunSummaryPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`)."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -36081,6 +36209,11 @@ components:
         id:
           type: string
           format: uuid
+        is_trial:
+          type: boolean
+          description: |-
+            A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
+            never the employees'. Always sent.
         legal_entity_id:
           type: string
           format: uuid
@@ -38852,17 +38985,21 @@ components:
         - CASH
     PayrollDetails:
       type: object
-      description: "Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader)."
+      description: "Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters)."
       required:
         - employee_id
         - salary_destination
         - has_iban
         - account_complete
-        - payroll_card_number
-        - foreign_account
+        - iban_masked
+        - payroll_card_number_masked
+        - foreign_account_masked
         - foreign_bank_bic
         - foreign_bank_name
         - gosi_prior_periods
+        - gosi_registered_basic
+        - gosi_registered_housing
+        - gosi_registered_commission
         - gosi_registered_wage
         - gosi_registered_wage_on
       properties:
@@ -38871,7 +39008,8 @@ components:
         employee_id:
           type: string
           format: uuid
-        foreign_account:
+        foreign_account_masked:
+          description: "The foreign account (only with FOREIGN_BANK_ACCOUNT), masked."
           type:
             - string
             - "null"
@@ -38887,7 +39025,21 @@ components:
           type:
             - boolean
             - "null"
+        gosi_registered_basic:
+          description: "The basic wage registered at GOSI (null on a row from before the split: only the total is known)."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_commission:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_housing:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
         gosi_registered_wage:
+          description: "The whole wage registered at GOSI: basic + housing + commission when the parts are known."
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
@@ -38897,7 +39049,13 @@ components:
             - $ref: "#/components/schemas/CivilDate"
         has_iban:
           type: boolean
-        payroll_card_number:
+        iban_masked:
+          description: "The IBAN of the employee record, masked: `*` for every character but the last 4."
+          type:
+            - string
+            - "null"
+        payroll_card_number_masked:
+          description: "The payroll card number (only with PAYROLL_CARD), masked."
           type:
             - string
             - "null"
@@ -38905,11 +39063,12 @@ components:
           $ref: "#/components/schemas/SalaryDestination"
     PayrollDetailsInput:
       type: object
-      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null."
+      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null; the two sealed numbers are kept when omitted (the read shows them masked only)."
       required:
         - salary_destination
       properties:
         foreign_account:
+          description: "FOREIGN_BANK_ACCOUNT only. Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it."
           type:
             - string
             - "null"
@@ -38926,7 +39085,22 @@ components:
           type:
             - boolean
             - "null"
+        gosi_registered_basic:
+          description: "Halalas >= 0, with `gosi_registered_housing`."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_commission:
+          description: "Halalas >= 0; only with the basic and housing (WITHOUT_BASIC)."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_housing:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
         gosi_registered_wage:
+          description: "With the parts it is their sum: omit it or send the same sum (TOTAL_MISMATCH). Without the parts: a total alone, as kept from before the split (the +20 % band of the Mudad pre-check stays unchecked)."
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
@@ -38935,11 +39109,58 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
         payroll_card_number:
+          description: "PAYROLL_CARD only: 20 digits. Omitted: kept while the destination is PAYROLL_CARD; null clears it."
           type:
             - string
             - "null"
         salary_destination:
           $ref: "#/components/schemas/SalaryDestination"
+      additionalProperties: false
+    PayrollNumberField:
+      type: string
+      description: "An account number that the reveal shows whole."
+      enum:
+        - IBAN
+        - PAYROLL_CARD_NUMBER
+        - FOREIGN_ACCOUNT
+    PayrollNumberRevealInput:
+      type: object
+      description: "Which number to show."
+      required:
+        - field
+      properties:
+        field:
+          $ref: "#/components/schemas/PayrollNumberField"
+      additionalProperties: false
+    PayrollNumberRevealed:
+      type: object
+      description: "One whole account number of an employee (personal data: never cached, never logged)."
+      required:
+        - employee_id
+        - field
+        - value
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        field:
+          $ref: "#/components/schemas/PayrollNumberField"
+        value:
+          description: "The whole number; null when none is recorded."
+          type:
+            - string
+            - "null"
+    PayrollIbanInput:
+      type: object
+      description: "The payroll IBAN of a legal entity (the WPS `[BANK-ACC]`)."
+      required:
+        - payroll_iban
+      properties:
+        payroll_iban:
+          description: "A Saudi IBAN (SA + 22 digits, valid check digits); spaces allowed on input. null clears it."
+          type:
+            - string
+            - "null"
       additionalProperties: false
     PaymentDestination:
       type: string

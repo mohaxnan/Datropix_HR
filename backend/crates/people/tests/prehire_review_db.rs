@@ -399,8 +399,33 @@ async fn a_file_sent_back_is_sent_again_and_hr_edits_never_reach_the_new_hire() 
     let bank = section_of(&edited, PrehireSection::Bank);
     assert!(bank.accepted && bank.edited);
     assert_eq!(bank.changed_fields, ["iban"]);
-    assert_eq!(edited.reviewed.iban.as_deref(), Some(hr_iban));
-    assert_eq!(edited.submitted.iban.as_deref(), Some(IBAN));
+    // HR sees both masked to the last 4 (T-0116 s818-1); his own view keeps his whole value.
+    assert_eq!(
+        edited.reviewed.iban.as_deref(),
+        Some("********************1234")
+    );
+    assert_eq!(
+        edited.submitted.iban.as_deref(),
+        Some("********************7519")
+    );
+    // The mask sent back unchanged keeps HR's value; the section stays edited.
+    let echoed = decide(
+        &hr,
+        draft.id,
+        PrehireSection::Bank,
+        edited.space.version,
+        Some(PrehireData {
+            iban: edited.reviewed.iban.clone(),
+            ..PrehireData::default()
+        }),
+    )
+    .await;
+    assert_eq!(echoed.reviewed.iban, edited.reviewed.iban);
+    assert_eq!(
+        section_of(&echoed, PrehireSection::Bank).changed_fields,
+        ["iban"]
+    );
+    let edited = echoed;
     let mine = own::get(&me).await.unwrap();
     assert_eq!(mine.data.iban.as_deref(), Some(IBAN));
     assert!(mine.returned.is_none());
@@ -520,7 +545,10 @@ async fn a_file_sent_back_is_sent_again_and_hr_edits_never_reach_the_new_hire() 
     };
     fill_and_send(&db, &me, person, again).await;
     let second = review::get(&hr, &meta(), draft.id).await.unwrap();
-    assert_eq!(second.submitted.iban.as_deref(), Some(hr_iban));
+    assert_eq!(
+        second.submitted.iban.as_deref(),
+        Some("********************1234")
+    );
     assert!(
         second
             .sections

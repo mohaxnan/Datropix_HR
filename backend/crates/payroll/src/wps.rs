@@ -170,7 +170,7 @@ pub enum WpsHeaderGap {
     PayrollBank,
     /// `[ESTB-ID]`: the establishment's id at that bank (legal entity `bank_establishment_id`).
     BankEstablishmentId,
-    /// `[BANK-ACC]`: the account to debit. Not recorded in the system yet: the bank fills it from the agreement.
+    /// `[BANK-ACC]`: the account to debit (legal entity payroll IBAN, T-0116 q788-2).
     EstablishmentAccount,
     /// `[MOL-ESTBID]`: the MHRSD establishment number (legal entity `mhrsd_office_code` + `mhrsd_sequence`).
     MhrsdEstablishmentNumber,
@@ -216,8 +216,8 @@ impl std::fmt::Debug for WpsFile {
     }
 }
 
-/// The header values before formatting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The header values before formatting (the establishment account is a bank account number: never in `Debug`).
+#[derive(Clone, PartialEq, Eq)]
 pub struct WpsHeader {
     pub payroll_bank: String,
     pub bank_establishment_id: String,
@@ -225,6 +225,17 @@ pub struct WpsHeader {
     pub value_date: NaiveDate,
     pub reference: String,
     pub mhrsd_establishment_no: String,
+}
+
+impl std::fmt::Debug for WpsHeader {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("WpsHeader")
+            .field("payroll_bank", &self.payroll_bank)
+            .field("bank_establishment_id", &self.bank_establishment_id)
+            .field("value_date", &self.value_date)
+            .field("reference", &self.reference)
+            .finish_non_exhaustive()
+    }
 }
 
 /// One employee row before formatting (personal data).
@@ -481,6 +492,13 @@ pub async fn export(
     let entity = tenancy::legal_entities::payroll_header(&mut tx, run.legal_entity_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let establishment_account = tenancy::legal_entities::payroll_iban(
+        &mut tx,
+        module.keyring.as_deref(),
+        run.legal_entity_id,
+    )
+    .await?
+    .unwrap_or_default();
     let payslips = payslips_of(&mut tx, run_id, None).await?;
     let payslips = choose(payslips, input.employee_ids.as_deref())?;
     let (rows, skipped) = rows_of(module, &mut tx, &run, &payslips, wage_type, language).await?;
@@ -489,7 +507,7 @@ pub async fn export(
     let header = WpsHeader {
         payroll_bank: entity.payroll_bank_sarie_id.clone().unwrap_or_default(),
         bank_establishment_id: entity.bank_establishment_id.clone().unwrap_or_default(),
-        establishment_account: String::new(),
+        establishment_account,
         value_date,
         reference: reference.clone(),
         mhrsd_establishment_no: entity.mhrsd_establishment_no.clone().unwrap_or_default(),

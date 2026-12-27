@@ -1799,3 +1799,14 @@
   submit; `noneToGiveBack` hidden when `blocked_by` is set. One wording for the held amount: «محجوز بأمر قضائي» / "Kept back by a court order".
 - Flaky `employeePay.test.tsx` (main red on ca27fdee): fixed Date only (`vi.useFakeTimers({ toFake: ['Date'], now })`) before
   THIS / NEXT are computed, plus 5 s waits on the send button / confirm dialog, re-queried before each click.
+## 2026-12-27 — T-0244 S5 web: skip a payroll month (IN REVIEW, PR #831, branch `task/T-0244-s5-web` from 9b2d2730)
+- Folder `payroll/skip/`: `skipModel.ts` (pure), `SkipRunDialog` + `SkippedRun` (with unskip), both lazy from `PayrollRunPage`.
+  Skip button: manage AND `maySkip` (open, never sent). SKIPPED page: `SkippedRun` replaces `RunSteps`.
+- Server facts: skip body `{reason}` 10-300 (trimmed, chars). 409 `status` RUN_NOT_OPEN / WAS_SENT, `run` HAS_ENTRIES,
+  `month` LATER_RUN_EXISTS. Unskip: 409 `status` NOT_SKIPPED, `month` LATER_RUN_EXISTS, back to DRAFT, moved installments
+  stay. Create: 409 `month` EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED, plus a second detail `{field: 'latest_month:YYYY-MM' |
+  'previous_month:YYYY-MM', code: <status>}`. Skip zeroes the totals and sets `calculated_at` NULL.
+- Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
+- u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
+- Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+

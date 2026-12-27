@@ -49,6 +49,10 @@ export interface PayrollRun {
   reopened_at?: string | null;
   /** The last export of its bank (WPS) file; null = none. */
   wps_exported_at?: string | null;
+  /** Why the month was skipped; null unless SKIPPED (T-0244 S5). Optional in the generated client. */
+  skip_reason?: string | null;
+  /** When the month was skipped; null unless SKIPPED. */
+  skipped_at?: string | null;
 }
 
 export interface PayrollRunPage {

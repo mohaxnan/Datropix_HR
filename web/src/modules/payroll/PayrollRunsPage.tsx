@@ -17,8 +17,9 @@ import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { RunPaymentState } from './payments/paymentsUi';
+import { monthOrderRefusal } from './skip/skipModel';
 import { payrollApi } from './payrollApi';
-import type { PayrollRun } from './payrollTypes';
+import type { PayrollRun, RunStatus } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -145,6 +146,12 @@ export function PayrollRunsPage() {
                     <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
                     <td className={tdClasses}>
                       <RunStatusBadge status={run.status} />
+                      {run.status === 'SKIPPED' && run.skip_reason ? (
+                        <span className="mt-1 block text-xs text-muted-foreground" dir="auto">
+                          <span className="sr-only">{t('skip.page.reason')}: </span>
+                          {run.skip_reason}
+                        </span>
+                      ) : null}
                     </td>
                     <td className={moneyClasses}>{run.employee_count}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.gross_total} /> : '—'}</td>
@@ -180,6 +187,16 @@ export function PayrollRunsPage() {
   );
 }
 
+/** The statuses a 409 detail may name (its code is the status of the run in the way). */
+const KNOWN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED', 'SKIPPED'];
+const isRunStatus = (code: string): code is RunStatus => (KNOWN_STATUSES as readonly string[]).includes(code);
+
+/** A sent run in the way cannot be skipped (WAS_SENT): only its approval and lock lead on (u831-4). */
+function monthOrderKey(order: NonNullable<ReturnType<typeof monthOrderRefusal>>): string {
+  if (order.kind === 'earlier') return 'runs.error.earlier';
+  return order.status === 'REVIEWED' || order.status === 'APPROVED' ? 'runs.error.previousSent' : 'runs.error.previous';
+}
+
 /** Who is still due in a locked month, with the way there: an old month that is not finished stands out (T-0150). */
 function Payment({ run }: { run: PayrollRun }) {
   const { t } = usePayrollTranslation();
@@ -209,9 +226,12 @@ function NewRunDialog({
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
+  const monthLabel = useMonthLabel();
   const [entityId, setEntityId] = useState(defaultEntity);
   const [month, setMonth] = useState(() => defaultMonth ?? monthOf(today));
   const [errors, setErrors] = useState<{ entity?: string; month?: string }>({});
+  /** The month is out of order (T-0244 S5): which month is in the way, and its status. */
+  const [order, setOrder] = useState<ReturnType<typeof monthOrderRefusal>>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -221,6 +241,7 @@ function NewRunDialog({
     if (!isMonth(month)) next.month = 'form.required';
     else if (month > monthOf(today)) next.month = 'runs.error.future';
     setErrors(next);
+    setOrder(null);
     if (Object.keys(next).length > 0) return true;
     setSaving(true);
     setFailure(null);
@@ -229,6 +250,12 @@ function NewRunDialog({
     if (outcome.ok) {
       onCreated(outcome.data);
       return false;
+    }
+    const outOfOrder = monthOrderRefusal(outcome.failure);
+    if (outOfOrder) {
+      setOrder(outOfOrder);
+      setErrors({ month: monthOrderKey(outOfOrder) });
+      return true;
     }
     if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
       setErrors({ month: 'runs.error.exists' });
@@ -266,7 +293,18 @@ function NewRunDialog({
           </Select>
         )}
       </Field>
-      <Field label={t('runs.month')} required error={errors.month ? t(errors.month) : undefined}>
+      <Field
+        label={t('runs.month')}
+        required
+        error={
+          errors.month
+            ? t(errors.month, {
+                month: order?.month ? monthLabel(order.month) : t(order?.kind === 'earlier' ? 'runs.error.laterMonth' : 'runs.error.earlierMonth'),
+                status: order?.status && isRunStatus(order.status) ? t(`status.${order.status}`) : t('runs.error.notClosed'),
+              })
+            : undefined
+        }
+      >
         {(control) => (
           <Input
             {...control}

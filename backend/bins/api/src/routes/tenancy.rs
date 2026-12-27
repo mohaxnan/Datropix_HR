@@ -9,7 +9,7 @@ use axum::http::StatusCode;
 use kernel::PageRequest;
 use serde::{Deserialize, Serialize};
 use tenancy::flags::FeatureFlagView;
-use tenancy::legal_entities::{LegalEntity, LegalEntityInput, LegalEntityPage};
+use tenancy::legal_entities::{LegalEntity, LegalEntityInput, LegalEntityPage, PayrollIbanInput};
 use tenancy::profile::{CompanyProfile, CompanyProfileUpdate};
 use tenancy::settings::{SettingChange, SettingView};
 use utoipa::{IntoParams, ToSchema};
@@ -202,6 +202,37 @@ pub async fn update_legal_entity(
     let entity = tenancy::legal_entities::update(
         &state.database,
         &caller(&state, principal),
+        &meta,
+        path.legal_entity_id,
+        &input,
+    )
+    .await?;
+    Ok(ApiJson(entity))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban",
+    tag = "tenancy",
+    operation_id = "setLegalEntityPayrollIban",
+    params(LegalEntityPath),
+    request_body = PayrollIbanInput,
+    responses(
+        (status = 200, description = "The legal entity with its payroll IBAN recorded (or cleared with null): the account the Saudi WPS bank file debits (`[BANK-ACC]`). Sealed with the tenant keyring; every read shows only `payroll_iban_last4`. Needs platform.company.update; 404 unknown entity; 400 `payroll_iban` INVALID_FORMAT (a Saudi IBAN: SA + 22 digits with valid check digits). Audited (tenancy.legal_entity.payroll_iban.update: recorded before / after, never the number).", body = LegalEntity),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn set_legal_entity_payroll_iban(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<LegalEntityPath>,
+    ApiJson(input): ApiJson<PayrollIbanInput>,
+) -> Result<ApiJson<LegalEntity>, ApiError> {
+    let entity = tenancy::legal_entities::set_payroll_iban(
+        &state.database,
+        &caller(&state, principal),
+        state.keyring.as_deref(),
         &meta,
         path.legal_entity_id,
         &input,

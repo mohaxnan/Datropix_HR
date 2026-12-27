@@ -8,9 +8,13 @@
 //! |------|--------------------------------|------|
 //! | NOT_SPLIT | total ≠ basic + housing + other − deductions → the row is refused | the payslip's lines do not add up |
 //! | DEDUCTIONS_OVER_HALF | deductions above 50 % of total earnings → alert, to be justified | `value` = deductions, `limit` = half |
-//! | BASIC_ABOVE_GOSI_WAGE | basic more than 20 % above the GOSI basic (not for workers over 50) → violation | `limit` = GOSI wage × 1.2 |
-//! | BASIC_BELOW_HALF_GOSI_WAGE | basic below 50 % of the GOSI wage → violation | `limit` = half the GOSI wage |
-//! | GOSI_WAGE_UNKNOWN | (the two above cannot be checked) | no registered GOSI wage on the employee |
+//! | BASIC_ABOVE_GOSI_WAGE | basic more than 20 % above the basic registered at GOSI (not for workers over 50) → violation | `limit` = GOSI basic × 1.2 |
+//! | BASIC_BELOW_HALF_GOSI_WAGE | basic below 50 % of the wage registered at GOSI → violation | `limit` = half the whole GOSI wage (basic + housing + commission) |
+//! | GOSI_WAGE_UNKNOWN | (a band above cannot be checked) | no registered GOSI wage on the employee (both bands), or only its total without the basic (the +20 % band; the 50 % band is checked) |
+//!
+//! The two bands compare different GOSI figures (knowledge/payroll-exports-and-part-time.md §11, T-0116 q788-1): the
+//! +20 % band names the GOSI **basic** (R-MB-01), the 50 % band "the wage registered at GOSI" (R-MB-02), read as the
+//! whole registered wage, the literal and stricter reading.
 //! | NOT_IN_FILE | a registered worker without a paid row → "not paid", to be justified | `skip_reason` says why |
 //! | PAID_TWICE | two wage payments in one month → alert | a locked run of another legal entity paid him this month |
 //! | OVER_30_DAYS_SINCE_LAST_WAGE | more than 30 days since the last monthly wage → red alert | his last paid month is older than the previous one |
@@ -132,7 +136,10 @@ struct Person {
     net: i64,
     /// `None` = in the file.
     left_out: Option<SkipReason>,
-    gosi_wage: Option<i64>,
+    /// The basic registered at GOSI; `None` when unknown (also on a row that holds only the total).
+    gosi_basic: Option<i64>,
+    /// The whole wage registered at GOSI.
+    gosi_total: Option<i64>,
     over_fifty: bool,
     paid_elsewhere: bool,
     /// The last month paid before this run ends more than a month before it starts.
@@ -167,17 +174,30 @@ fn findings_of(person: &Person) -> Vec<(MudadFindingCode, Option<i64>, Option<i6
             Some(parts.earnings() / 2),
         ));
     }
-    match person.gosi_wage {
-        None => found.push((C::GosiWageUnknown, None, None)),
-        Some(gosi) => {
-            // basic > GOSI × 1.2  ⇔  5 × basic > 6 × GOSI; basic < GOSI / 2  ⇔  2 × basic < GOSI.
-            if !person.over_fifty && 5 * parts.basic > 6 * gosi && parts.basic > 0 {
-                found.push((C::BasicAboveGosiWage, Some(parts.basic), Some(gosi * 6 / 5)));
-            }
-            if 2 * parts.basic < gosi && parts.basic > 0 {
-                found.push((C::BasicBelowHalfGosiWage, Some(parts.basic), Some(gosi / 2)));
+    // basic > GOSI basic × 1.2  ⇔  5 × basic > 6 × GOSI basic (i128: no overflow on any i64).
+    let basic = i128::from(parts.basic);
+    match person.gosi_basic {
+        Some(gosi_basic) => {
+            if !person.over_fifty && parts.basic > 0 && 5 * basic > 6 * i128::from(gosi_basic) {
+                found.push((
+                    C::BasicAboveGosiWage,
+                    Some(parts.basic),
+                    Some(gosi_basic.saturating_mul(6) / 5),
+                ));
             }
         }
+        None => found.push((C::GosiWageUnknown, None, None)),
+    }
+    // basic < GOSI total / 2  ⇔  2 × basic < GOSI total.
+    if let Some(gosi_total) = person.gosi_total
+        && parts.basic > 0
+        && 2 * basic < i128::from(gosi_total)
+    {
+        found.push((
+            C::BasicBelowHalfGosiWage,
+            Some(parts.basic),
+            Some(gosi_total / 2),
+        ));
     }
     if person.paid_elsewhere {
         found.push((C::PaidTwice, None, None));
@@ -320,7 +340,11 @@ fn person_of(
         split: parts,
         net: payslip.net_amount.halalas(),
         left_out,
-        gosi_wage: facts.and_then(|f| f.gosi_registered_wage),
+        gosi_total: facts.and_then(|f| f.gosi_registered_wage),
+        // The basic only with its total (the table CHECK keeps them together; a lone basic is never read).
+        gosi_basic: facts
+            .filter(|f| f.gosi_registered_wage.is_some())
+            .and_then(|f| f.gosi_registered_basic),
         over_fifty: facts
             .and_then(|f| f.birth_date)
             .is_some_and(|birth| age_on(birth, end) > 50),
@@ -391,7 +415,8 @@ mod tests {
             split,
             net: split.net(),
             left_out: None,
-            gosi_wage: Some(basic + housing),
+            gosi_basic: Some(basic),
+            gosi_total: Some(basic + housing),
             over_fifty: false,
             paid_elsewhere: false,
             gap: false,
@@ -426,7 +451,8 @@ mod tests {
     #[test]
     fn the_basic_wage_against_the_gosi_wage() {
         let at = |basic: i64, gosi: i64, over_fifty: bool| Person {
-            gosi_wage: Some(gosi),
+            gosi_basic: Some(gosi),
+            gosi_total: Some(gosi),
             over_fifty,
             ..paid(basic, 0, 0, 0)
         };
@@ -444,10 +470,73 @@ mod tests {
             [C::BasicBelowHalfGosiWage]
         );
         let unknown = Person {
-            gosi_wage: None,
+            gosi_basic: None,
+            gosi_total: None,
             ..paid(1_000_000, 0, 0, 0)
         };
         assert_eq!(codes(&unknown), [C::GosiWageUnknown]);
+    }
+
+    /// GOSI registered basic 10 000 + housing 2 500 (q788-1, knowledge §11.2 / §11.3).
+    fn registered(basic: i64) -> Person {
+        Person {
+            gosi_basic: Some(1_000_000),
+            gosi_total: Some(1_250_000),
+            ..paid(basic, 0, 0, 0)
+        }
+    }
+
+    #[test]
+    fn a_basic_above_the_gosi_basic_by_more_than_a_fifth_is_flagged_even_inside_the_total() {
+        // WPS basic 14 000: above 12 000 (GOSI basic × 1.2), below 15 000 (the total × 1.2) → Mudad flags it.
+        let over = registered(1_400_000);
+        assert_eq!(codes(&over), [C::BasicAboveGosiWage]);
+        assert_eq!(
+            findings_of(&over)[0],
+            (C::BasicAboveGosiWage, Some(1_400_000), Some(1_200_000))
+        );
+    }
+
+    #[test]
+    fn a_basic_inside_the_band_of_the_gosi_basic_is_not_flagged() {
+        // 12 000 = exactly GOSI basic × 1.2; basic + housing (12 500 + 0) would not change it either.
+        assert!(codes(&registered(1_200_000)).is_empty());
+        // A worker whose basic + housing (paid) is above the band, the basic alone inside it.
+        let person = Person {
+            gosi_basic: Some(1_000_000),
+            gosi_total: Some(1_250_000),
+            ..paid(1_150_000, 300_000, 0, 0)
+        };
+        assert!(codes(&person).is_empty());
+    }
+
+    #[test]
+    fn the_half_band_compares_with_the_whole_registered_wage_at_its_edge() {
+        // Half of 12 500 = 6 250: exactly half is no violation, one halala less is.
+        assert!(codes(&registered(625_000)).is_empty());
+        let below = registered(624_999);
+        assert_eq!(codes(&below), [C::BasicBelowHalfGosiWage]);
+        assert_eq!(
+            findings_of(&below)[0],
+            (C::BasicBelowHalfGosiWage, Some(624_999), Some(625_000))
+        );
+    }
+
+    #[test]
+    fn a_row_with_only_the_old_total_leaves_the_fifth_band_unchecked() {
+        let old = |basic: i64| Person {
+            gosi_basic: None,
+            gosi_total: Some(1_250_000),
+            ..paid(basic, 0, 0, 0)
+        };
+        // Above any band: not guessed, reported as not checked.
+        assert_eq!(codes(&old(2_000_000)), [C::GosiWageUnknown]);
+        assert_eq!(C::GosiWageUnknown.level(), MudadLevel::Unchecked);
+        // The half band still runs on the total.
+        assert_eq!(
+            codes(&old(600_000)),
+            [C::GosiWageUnknown, C::BasicBelowHalfGosiWage]
+        );
     }
 
     #[test]
