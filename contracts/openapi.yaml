@@ -11749,7 +11749,11 @@ paths:
         required: true
       responses:
         "201":
-          description: The new DRAFT run.
+          description: >-
+            The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month`
+            PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the
+            oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first
+            run is never refused for that (T-0244 S5).
           content:
             application/json:
               schema:
@@ -11837,6 +11841,79 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRunDeletion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip:
+    post:
+      tags:
+        - payroll
+      operationId: skipPayrollRun
+      description: |-
+        T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
+        has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
+        installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
+        installment of the legal entity's people due in this month or later moves one month on, so the next month
+        deducts only its own installment; each moved loan gets a new schedule version and its employee is told.
+        The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunSkipInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404
+            unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was
+            sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month`
+            LATER_RUN_EXISTS (the legal entity has a run of a later month).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/unskip:
+    post:
+      tags:
+        - payroll
+      operationId: unskipPayrollRun
+      description: |-
+        T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
+        later month. Loan installments moved by the skip stay where they are (an installment never moves to an
+        earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: >-
+            The run, DRAFT again. 404 unknown run; 409 `status` NOT_SKIPPED; 409 `month` LATER_RUN_EXISTS (the
+            legal entity has a run of a later month).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
         default:
           description: Any error, in the standard error format.
           content:
@@ -35387,6 +35464,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        skip_reason:
+          type:
+            - string
+            - "null"
+          description: Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+        skipped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
         status:
           $ref: "#/components/schemas/RunStatus"
         warning_count:
@@ -35508,6 +35595,16 @@ components:
           type: string
           description: "`YYYY-MM`."
           pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayrollRunSkipInput:
+      type: object
+      description: Why a month is skipped.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10-300 characters; shown on the run, stays under RLS, never logged.
       additionalProperties: false
     PayrollRunPage:
       type: object
@@ -37649,6 +37746,7 @@ components:
         - REVIEWED
         - APPROVED
         - LOCKED
+        - SKIPPED
     SkipReason:
       type: string
       description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."

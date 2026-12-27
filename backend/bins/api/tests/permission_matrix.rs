@@ -292,6 +292,15 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
+/// T-0244 S5: skipping a month and taking it back. A skip needs the latest month of the legal entity without entries,
+/// and once skipped every case after it would meet another month order, so the shared fixture has no such run. Every
+/// default role (owner, hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another
+/// company (404) are in crates/payroll tests/month_order_db.rs.
+const MONTH_ORDER_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/runs/{run_id}/skip"),
+    ("POST", "/v1/payroll/runs/{run_id}/unskip"),
+];
+
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
 /// company and a member without a role are in tests/roster_import_api.rs.
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
@@ -5848,6 +5857,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EMAIL_NEEDS_ROW.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())

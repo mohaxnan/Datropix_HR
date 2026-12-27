@@ -4206,6 +4206,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
+         *     has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
+         *     installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
+         *     installment of the legal entity's people due in this month or later moves one month on, so the next month
+         *     deducts only its own installment; each moved loan gets a new schedule version and its employee is told.
+         *     The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+         */
+        post: operations["skipPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/summary": {
         parameters: {
             query?: never;
@@ -4232,6 +4256,27 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createPayrollRunTable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/unskip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
+         *     later month. Loan installments moved by the skip stay where they are (an installment never moves to an
+         *     earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+         */
+        post: operations["unskipPayrollRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -16365,6 +16410,10 @@ export interface components {
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
             reviewed_at: components["schemas"]["Timestamp"] | null;
+            /** @description Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent. */
+            skip_reason?: string | null;
+            /** @description When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent. */
+            skipped_at?: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["RunStatus"];
             /**
              * Format: int32
@@ -16444,6 +16493,11 @@ export interface components {
         PayrollRunPage: {
             items: components["schemas"]["PayrollRun"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Why a month is skipped. */
+        PayrollRunSkipInput: {
+            /** @description 10-300 characters; shown on the run, stays under RLS, never logged. */
+            reason: string;
         };
         /** @description One reason why the run cannot be sent. */
         PayrollSendingStop: {
@@ -18996,7 +19050,7 @@ export interface components {
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
-        RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";
         /** @description The summary of one calculated run (T-0244 slice 1). Integer halalas throughout. */
         RunSummary: {
             /**
@@ -31168,7 +31222,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new DRAFT run. */
+            /** @description The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first run is never refused for that (T-0244 S5). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -32360,6 +32414,41 @@ export interface operations {
             };
         };
     };
+    skipPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunSkipInput"];
+            };
+        };
+        responses: {
+            /** @description The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getPayrollRunSummary: {
         parameters: {
             query?: never;
@@ -32413,6 +32502,37 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unskipPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, DRAFT again. 404 unknown run; 409 `status` NOT_SKIPPED; 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
                 };
             };
             /** @description Any error, in the standard error format. */

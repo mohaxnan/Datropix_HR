@@ -235,6 +235,108 @@ pub async fn waiting_changes(
         .collect())
 }
 
+/// What [`postpone_month`] moved.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct MonthPostponed {
+    /// Loans with at least one installment moved.
+    pub loans: u64,
+    /// Installments moved one month on.
+    pub installments: u64,
+}
+
+/// A payroll month of `employees` is skipped (T-0244 S5, decided by claude-orch 2026-12-21): every free
+/// SCHEDULED installment of their PENDING or ACTIVE loans due in the month starting `month_start` or later
+/// moves one month on, so the next run deducts that month's installment and never two. Installments due
+/// before it (left over by the Art. 93 budget) stay where they are. Payroll calls this in its transaction,
+/// after freeing what the skipped run held and while no run of a later month exists, so no target month is
+/// closed. Not a postpone of the employee's: the yearly postpone limit and the consent check do not apply;
+/// an installment that now falls after the end of service is settled by the final settlement as before.
+/// Per loan: the schedule version goes up (a screen that read the old one gets 409 STALE), a SHIFTED
+/// event of one month for the timeline, and the employee is told (LOAN_SHIFTED, no amount).
+pub async fn postpone_month(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+    actor: Option<Uuid>,
+) -> Result<MonthPostponed, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    if employees.is_empty() {
+        return Ok(MonthPostponed::default());
+    }
+    // The loan rows first, by id, as every schedule change locks them (lifecycle).
+    let loans: Vec<(Uuid, Uuid)> = sqlx::query_as(
+        "SELECT l.id, l.employee_id FROM loans l \
+         WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
+           AND EXISTS (SELECT 1 FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
+                       AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month >= $3) \
+         ORDER BY l.id FOR UPDATE OF l",
+    )
+    .bind(tenant)
+    .bind(employees)
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("lock loans of a skipped month"))?;
+    if loans.is_empty() {
+        return Ok(MonthPostponed::default());
+    }
+    let ids: Vec<Uuid> = loans.iter().map(|(id, _)| *id).collect();
+    let moved: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
+        "UPDATE loan_installments SET due_month = (due_month + interval '1 month')::date \
+         WHERE tenant_id = $1 AND loan_id = ANY($2) AND status = 'SCHEDULED' AND payroll_run_id IS NULL \
+           AND due_month >= $3 RETURNING loan_id, due_month",
+    )
+    .bind(tenant)
+    .bind(&ids)
+    .bind(month_start)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("move installments of a skipped month"))?;
+    let mut first_moved: HashMap<Uuid, NaiveDate> = HashMap::new();
+    for (loan, now_due) in &moved {
+        let entry = first_moved.entry(*loan).or_insert(*now_due);
+        *entry = (*entry).min(*now_due);
+    }
+    let mut count = MonthPostponed {
+        loans: 0,
+        installments: u64::try_from(moved.len()).unwrap_or(u64::MAX),
+    };
+    for (loan, employee) in loans {
+        let Some(to) = first_moved.get(&loan).copied() else {
+            continue;
+        };
+        let from = to.checked_sub_months(chrono::Months::new(1)).unwrap_or(to);
+        crate::lifecycle::bump_version(tx, loan).await?;
+        crate::lifecycle::record_event(
+            tx,
+            loan,
+            crate::lifecycle::Event {
+                kind: "SHIFTED",
+                month: Some(from),
+                to_month: Some(to),
+                count: Some(1),
+                actor,
+                ..crate::lifecycle::Event::default()
+            },
+        )
+        .await?;
+        crate::notices::to_employee(
+            tx,
+            alerts::NotificationKind::LoanShifted,
+            loan,
+            employee,
+            alerts::NotificationParams {
+                period: Some(crate::notices::period(to)),
+                ..alerts::NotificationParams::default()
+            },
+            None,
+        )
+        .await?;
+        count.loans += 1;
+    }
+    Ok(count)
+}
+
 /// The payslip line codes of loan deductions (held or carried).
 pub fn is_line_code(code: &str) -> bool {
     code == LoanKind::Loan.line_code() || code == LoanKind::Advance.line_code()

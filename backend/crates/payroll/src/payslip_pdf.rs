@@ -887,6 +887,8 @@ mod tests {
             period_start: CivilDate::from_ymd(2026, 11, 1).unwrap(),
             period_end: CivilDate::from_ymd(2026, 11, 30).unwrap(),
             status,
+            skipped_at: None,
+            skip_reason: None,
             approval_request_id: None,
             employee_count: 1,
             gross_total: Money::from_halalas(0),

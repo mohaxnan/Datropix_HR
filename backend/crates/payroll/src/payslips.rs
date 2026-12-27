@@ -1106,6 +1106,8 @@ mod tests {
             period_start: CivilDate::from_naive(start),
             period_end: CivilDate::from_naive(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()),
             status: RunStatus::Calculated,
+            skipped_at: None,
+            skip_reason: None,
             approval_request_id: None,
             employee_count: 0,
             gross_total: Money::from_halalas(0),

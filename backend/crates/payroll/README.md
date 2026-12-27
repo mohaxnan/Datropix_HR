@@ -217,6 +217,18 @@ work, rolled back). The trigger of 0058 refuses a run that was ever sent as well
 Corrections of earlier payslips that the run pays or takes are owed again as soon as its payslips are gone; `corrections::held_by_run` reads
 whose they are first, so these people count as freed too.
 
+## Months close in order (src/month_order.rs, T-0244 S5, migration 0101)
+`POST /v1/payroll/runs` answers 409 `month` PREVIOUS_UNCLOSED (detail `previous_month:<YYYY-MM>` = its status) while an earlier
+run of the legal entity is neither LOCKED nor SKIPPED; the first run is never refused. `POST …/runs/{id}/skip {reason}`
+(`payroll.run.manage`, reason 10-300): only DRAFT / CALCULATED, never sent (WAS_SENT), no entry (HAS_ENTRIES), no later run of
+the entity (LATER_RUN_EXISTS); what the calculation held is released and its payslips go, as in a deletion, and
+`loans::postpone_month` moves every free installment of the entity's people due in that month or later one month on (SHIFTED
+event, new schedule version, LOAN_SHIFTED notice). A SKIPPED month takes no loan change (`time_locks::closed`). `POST …/unskip`:
+back to DRAFT while no later run exists; installments stay moved (they never move earlier, 0036). Create, skip and unskip
+take one advisory lock per legal entity. The trigger `payroll_runs_check_skip` (0101) checks the same moves; the 0020 state
+machine trigger fires only for rows that are not SKIPPED (WHEN clause), so a later body of `payroll_runs_check_status()`
+keeps this intact.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
