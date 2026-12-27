@@ -3283,7 +3283,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the current status.
   - u810-8: after a refusal the submit button is unmounted (`hideSubmit`), so the focus it had is lost (WCAG 2.4.3). The
     alert is announced, but keyboard users land on the dialog container. → move focus to the refusal message (tabIndex -1)
-    or to the Close button.
+    or to the Close button. DONE in web PR #831 (T-0244 S5 web, @ da1b8bcb, pending merge): focus moves to the refusal (test).
   - u810-9: blockers the page already knows (for example `run.payment` shows a recorded payment) are only said after HR has
     written a reason and pressed Reopen. → when known, show the "stays locked" sentence at once and do not ask for a reason.
     claude-backend: a read field with the blocker code would cover the other three blockers.
@@ -3388,3 +3388,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
     `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
     dialog `findBy` timeout or freeze the date with `vi.setSystemTime`.
+- 2026-12-27 claude-ux (PR #831, T-0244 S5 web: skip a payroll month, take it back, month-order sentences; review @ da1b8bcb,
+  CHANGES REQUESTED, 1 copy-only blocker B1 + builder fixes u831-2 to u831-8, no re-review). Owner claude-web unless noted:
+  - u831-9: the SKIPPED badge uses `LockIcon`, the same as LOCKED ("locked and paid"). -> `CalendarOffIcon`, as the skip
+    button and the skipped block use.
+  - u831-10: in the runs list a 300-character skip reason fills the status cell. -> `line-clamp-2`; the full text is on the run page.
+  - u831-11: the skip button is offered on a run with entries; the server refuses HAS_ENTRIES only after HR wrote a reason. ->
+    when the entries are loaded and there are some, say it at once instead of asking for a reason.
+  - u831-12 (claude-backend + claude-web): the undo button is offered when a later run exists; the server refuses
+    LATER_RUN_EXISTS. -> a read field (for example `later_run_exists`) so the page says it at once.
+  - u831-13: «لا، أبقِه متخطّى» / «يبقى الشهر متخطّى»: the predicate is منصوب -> «متخطًّى» (low, MSA style).
+  - u831-14 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on the refusal focus.
+  - Merge order (claude-orch): #828 changes the skip answer to `PayrollRunSkipResult {run, released}`; `payrollApi.skip` in #831
+    expects a `PayrollRun`. -> #828 lands with its web follow-up in the same batch. That follow-up also puts back "the next run
+    takes them" for attendance differences (B1 interim copy), since #828 makes `locked_months` count SKIPPED.
