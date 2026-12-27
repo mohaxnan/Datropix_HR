@@ -10,6 +10,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
@@ -60,6 +61,11 @@
   `ON CONFLICT ON CONSTRAINT`; the registry INSERT then uses a NEW group each time, the platform seed the company row.
   rustfmt sorts `pub mod` lines: put a new module in order. An enum variant named like another type (`Proration::DayBasis`)
   compiles but reads badly in docs: link the type with a full path if it ever confuses rustdoc.
+- 2026-12-28 IN REVIEW T-0237 follow-up "where a new policy goes" (branch task/T-0237-policy-order). `policies::manage::goes_above_last`
+  is the ONE rule of a save (`new_position`) and of the preview (`place`): a new policy that names people goes directly above a
+  last policy for everybody (every kind); a new policy for everybody goes to the bottom, except PUNCH_LOCATION (above the last
+  one, as before: three test files open punching for everybody with one save). A change never moves a policy. No migration.
+  Trap: after creating a named policy the default is no longer `list(..)[0]`; tests that looked it up that way break.
 - 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
   open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
   An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
