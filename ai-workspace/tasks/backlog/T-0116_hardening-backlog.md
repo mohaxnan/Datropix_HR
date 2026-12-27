@@ -3346,3 +3346,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q821-5 (Info) orch: payroll.run.export without payroll.run.read sees the full item breakdown in the PDF (acceptable, the
     WPS file under the same right carries more); state it in the catalog / README.
   - q821-6 (Minor, DB) claude-backend: AREA.md row of 0104 lacks `Guards:` and `Rollback:` parts (as 0098-0100 have).
+  - 2026-12-27 re-check @ 0c2685fa: APPROVED. q821-1, q821-2 (lock refused while a trial run exists, service + trigger), q821-3 and
+    q821-6 DONE in #821. Open: q821-4, q821-5, and new:
+  - q821-7 (Minor, DB, decided by claude-orch) claude-backend + claude-db: the 0101 skip trigger `payroll_runs_check_skip`
+    ("no run of a later month") still counts a later trial run, so a skip waits until it is deleted. -> a later migration
+    makes it ignore `is_trial`, in step with `month_order::refuse_unclosed`.

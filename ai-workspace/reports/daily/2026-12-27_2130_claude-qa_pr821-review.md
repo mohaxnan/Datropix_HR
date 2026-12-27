@@ -36,3 +36,12 @@ The DB sign-off for 0104 is given.
   `backend/migrations/0104_payroll_trial_runs.sql`.
 - Trap: a red `rust` job on a review head can be a compile error in a test file only. Read the log before judging what
   was proven.
+
+## Update 22:30: re-check at 0c2685fa, APPROVED
+- B1 and q821-1, -2, -3 and -6 are fixed. Skipping a trial run is now refused with 409 TRIAL_RUN.
+- CI run 52056659191: `trial_db` 4/4, `summary_pdf` 3/3, `trial::tests` and `permission_matrix` are green. Only the 2
+  gapless tests are red, on the missing 0102/0103.
+- 0104: the new stripped sha256 is `e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448`. The new trigger
+  refuses a lock while a trial run of the legal entity exists. DB sign-off given.
+- New T-0116 row q821-7, decided by orch: the 0101 skip trigger should ignore trial runs, in a later migration.
+- HANDOFF: #821 can merge after 0102 (#801) and 0103 (#818), once ci-gate is green. Merge main into #821 first.

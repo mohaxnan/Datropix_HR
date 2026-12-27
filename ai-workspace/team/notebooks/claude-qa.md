@@ -14,7 +14,9 @@
   once CI shows trial_db 3/3 + summary_pdf + permission_matrix (only gapless red until 0101-0103). DB sign-off 0104 given
   (stripped sha256 2475329ab7f2ac8d...c552c = AREA row). No trial payslip reaches employees (list_own / own_payslip filter +
   never LOCKED); never paid (payments need LOCKED + tracked, WPS needs LOCKED). q821-1..6 -> T-0116 (main: S5 #799 queries
-  must ignore is_trial, whichever merges second). Records PR from `records/qa-pr821`. LESSON: a red `rust` job on a review
+  must ignore is_trial, whichever merges second). Records PR from `records/qa-pr821`. Re-check @ 0c2685fa: APPROVED (CI 52056659191: trial_db 4/4, only the 2
+  gapless tests red on 0102/0103); new 0104 sha256 e4bca8ee...ba448; lock-while-trial trigger signed off; q821-7 (0101 skip
+  trigger ignores trial, later migration) -> T-0116. Records PR #823. LESSON: a red `rust` job on a review
   head can be a test-only compile error: read the log before judging what was proven.
 - 2026-12-27 (newest): #790 T-0173 E10 server (in-app EMAIL_DELIVERY_FAILING, no migration) @ e04f9ce5: APPROVE, records
   PR from `records/qa-pr790`. Trigger = non-TEST mail ends FAILED; AUTH_FAILED when paused, else >= 5 FAILED created in 24 h;
@@ -1703,3 +1705,5 @@
   red; final APPROVE on green ci-gate after 0101 is on main (head dca4524e CONFLICTING, no checks). Records PR from records/qa-pr799-pr801-recheck.
 - 2026-12-27 review #821 (T-0244 S9: summary PDF + trial run) + DB review of 0104; one round; PR comment + records PR from
   records/qa-pr821; blocking only isolation / auth / data loss / trial payslip to employees or paid; no local cargo.
+- 2026-12-27 re-check #821 delta @ 0c2685fa (B1, q821-1/2/3/6, skip TRIAL_RUN; 0104 new lock trigger); if fine -> APPROVED in
+  #823 with the new sha + T-0116 row for the 0101 skip trigger; short PR comment.
