@@ -356,7 +356,6 @@ pub async fn create(
     {
         return Err(invalid("legal_entity_id", "NOT_FOUND"));
     }
-    crate::month_order::refuse_unclosed(&mut tx, input.legal_entity_id, from).await?;
     ensure_setup(&mut tx).await?;
     let by = caller.principal.membership_id;
     let id = insert_run(&mut tx, input.legal_entity_id, (from, to), by).await?;
@@ -367,6 +366,8 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
+    // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
+    crate::month_order::refuse_unclosed(&mut tx, input.legal_entity_id, from).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),

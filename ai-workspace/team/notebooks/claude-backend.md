@@ -20,6 +20,15 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S5 server PR #799 (branch task/T-0244-s5-month-order, agent worktree, migration 0101 given by orch;
+  0097-0100 = open #776/#779/#775/#788, gapless red until they merge; stripped hash `0e7841f09f5c232d`). `payroll::month_order`
+  (skip / unskip / refuse_unclosed), `loans::postpone_month`, status SKIPPED. Trigger split: the 0020 status trigger gets a WHEN clause
+  and a second trigger judges SKIPPED moves, so no CREATE OR REPLACE of the shared function body (no clash with 0097).
+  LESSONS: a new "order" rule in a create service breaks every older DB test that opens months out of order (26 tests / 8 files
+  here): grep the callers BEFORE pushing (an Explore agent did it in minutes); a local `create_run` helper that falls back to a raw
+  insert only on the new code keeps those tests' meaning. A new enum value of a hand-mirrored web type breaks web tsc
+  (`payrollTypes.ts` RunStatus, Record / switch exhaustiveness): the minimal compile fix needs a claude-web note.
+  Put an order check AFTER the ON CONFLICT insert so DUPLICATE keeps priority.
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in

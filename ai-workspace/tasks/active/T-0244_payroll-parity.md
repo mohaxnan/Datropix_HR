@@ -150,8 +150,23 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
+- S5 server (claude-backend, branch task/T-0244-s5-month-order, PR #799, migration 0101): status SKIPPED (+ `skipped_at`,
+  `skip_reason` 10-300); `POST /v1/payroll/runs/{run_id}/skip {reason}` / `.../unskip` (`payroll.run.manage`, audited
+  `payroll.run.skip` / `payroll.run.unskip`); `POST /v1/payroll/runs` 409 `month` PREVIOUS_UNCLOSED (detail
+  `previous_month:<YYYY-MM>` = its status), checked after the insert so a duplicate month still answers DUPLICATE; one advisory
+  lock per legal entity for create / skip / unskip. Skip frees what a calculation held, deletes its payslips and calls the new
+  public `loans::postpone_month` (every free SCHEDULED installment of PENDING / ACTIVE loans of the month's people due in that month
+  or later + 1 month; SHIFTED event of one month, schedule version + 1, LOAN_SHIFTED notice; no postpone limit / consent check).
+  Unskip leaves installments moved (0036 forbids earlier moves). Trigger `payroll_runs_check_skip` (0101) + the 0020 trigger narrowed
+  by a WHEN clause (function body untouched, so #776's 0097 body survives either merge order). SKIPPED months take no loan change
+  (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
+  older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
+  PREVIOUS_UNCLOSED only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
+
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
+- 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
+  PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).

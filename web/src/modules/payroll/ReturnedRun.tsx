@@ -55,6 +55,8 @@ export function requestPhase(run: Pick<PayrollRun, 'status' | 'approval_request_
     case 'APPROVED':
     case 'LOCKED':
       return 'decided';
+    case 'SKIPPED':
+      return 'none';
   }
 }
 
