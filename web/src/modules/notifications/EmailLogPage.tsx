@@ -9,16 +9,18 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { appendUnique } from '@/lib/appendUnique';
 import { usePermissions } from '@/lib/permissions';
-import { EMAIL_MANAGE, type EmailLogEntry, type EmailSettings, type EmailSummary, type EmailSuppression, emailApi } from './emailApi';
+import { EMAIL_MANAGE, type EmailLogEntry, type EmailSummary, type EmailSuppression, emailApi } from './emailApi';
 import { ClearDialog, LogRow, MarkDialog, ResendDialog, SuppressedList } from './EmailLogParts';
 import {
   EMAIL_PURPOSES,
   EMAIL_STATUSES,
   type EmailLogFilters,
   NO_LOG_FILTERS,
+  type SendingKey,
   type SuppressedMember,
   isLogFiltered,
   logFilterRefusal,
+  sendingKeyOf,
   toLogQuery,
   validateLogFilters,
   withMemberSuppressions,
@@ -60,6 +62,7 @@ function LoadedEmailLog() {
   const { t } = useNotificationsTranslation();
   const client = useApiClient();
   const settings = useApiLoad(() => emailApi.getSettings(client), [client]);
+  const sendingKey = settings.state.status === 'ready' ? sendingKeyOf(settings.state.data) : null;
   const summary = useApiLoad(() => emailApi.summary(client), [client]);
   const suppressions = useApiLoad(() => emailApi.suppressions(client), [client]);
   const [draft, setDraft] = useState<EmailLogFilters>(NO_LOG_FILTERS);
@@ -151,7 +154,7 @@ function LoadedEmailLog() {
   const filtered = isLogFiltered(applied);
   return (
     <div className="flex flex-col gap-6">
-      {settings.state.status === 'ready' ? <SendingState settings={settings.state.data} /> : null}
+      {sendingKey ? <SendingState sendingKey={sendingKey} /> : null}
       {summary.state.status === 'ready' ? <SummaryLine summary={summary.state.data} /> : null}
       {summary.state.status === 'failed' ? <SaveFailureMessage failure={summary.state.failure} /> : null}
 
@@ -237,6 +240,7 @@ function LoadedEmailLog() {
                   key={entry.id}
                   entry={entry}
                   suppressions={suppressionItems}
+                  sendingKey={sendingKey}
                   onResend={() => setOpen({ kind: 'resend', entry })}
                   onMark={() => setOpen({ kind: 'mark', entry })}
                 />
@@ -308,11 +312,8 @@ function LoadedEmailLog() {
  * The company's sending state: paused after the mail server refused the sign-in (`transport_state` AUTH_FAILED, no
  * mail leaves until HR saves the settings again), sending switched off, or no server saved. Each links to the settings.
  */
-function SendingState({ settings }: { settings: EmailSettings }) {
+function SendingState({ sendingKey: key }: { sendingKey: SendingKey }) {
   const { t } = useNotificationsTranslation();
-  const state = settings.smtp?.transport_state;
-  const key = state === 'AUTH_FAILED' ? 'paused' : !settings.smtp ? 'no_server' : !settings.enabled ? 'off' : state === 'UNREACHABLE' ? 'unreachable' : null;
-  if (!key) return null;
   const tone = key === 'paused' ? 'danger' : key === 'unreachable' ? 'warning' : 'info';
   return (
     <InlineMessage tone={tone} role={key === 'paused' ? 'alert' : undefined}>

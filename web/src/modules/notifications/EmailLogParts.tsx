@@ -21,10 +21,12 @@ import type { EmailLogEntry, EmailRecipientEmployee, EmailStatus, EmailSuppressi
 import { emailApi } from './emailApi';
 import {
   type LogRefusal,
+  type SendingKey,
   type SuppressedMember,
   explainDelivery,
   isMarked,
   mayResend,
+  resendMustWait,
   resendRefusal,
   suppressedMembers,
   suppressionRefusal,
@@ -64,11 +66,13 @@ function usePersonName() {
 export function LogRow({
   entry,
   suppressions,
+  sendingKey,
   onResend,
   onMark,
 }: {
   entry: EmailLogEntry;
   suppressions: readonly EmailSuppression[];
+  sendingKey: SendingKey | null;
   onResend: () => void;
   onMark: () => void;
 }) {
@@ -115,7 +119,9 @@ export function LogRow({
         {entry.resent_from ? <span>{t('email.log.resent_from')}</span> : null}
       </p>
       <div className="flex flex-wrap gap-2">
-        {mayResend(entry) ? (
+        {mayResend(entry) && resendMustWait(sendingKey) ? (
+          <p className="text-sm text-muted-foreground">{t('email.log.resend_wait')}</p>
+        ) : mayResend(entry) ? (
           <Button type="button" size="sm" variant="outline" onClick={onResend}>
             <SendIcon aria-hidden="true" />
             {t('email.log.resend')}
@@ -228,7 +234,11 @@ export function ResendDialog({ entry, onClose, onDone, onStale }: { entry: Email
   return (
     <FormDialog
       title={t('email.log.resend_title')}
-      description={t('email.log.resend_body', { name: nameOf(entry.recipient.employee) })}
+      description={
+        unknown
+          ? `${t('email.log.resend_body', { name: nameOf(entry.recipient.employee) })} ${t('email.log.resend_body_unknown')}`
+          : t('email.log.resend_body', { name: nameOf(entry.recipient.employee) })
+      }
       saving={saving}
       failure={failure}
       hasErrors={false}

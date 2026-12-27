@@ -23,6 +23,8 @@ import {
   explainDelivery,
   mayResend,
   reasonKey,
+  resendMustWait,
+  sendingKeyOf,
   resendRefusal,
   suppressedMembers,
   suppressionRefusal,
@@ -102,6 +104,19 @@ describe('mail log model', () => {
     expect(mayResend(entry({ status: 'SENT', resendable: true }))).toBe(false);
   });
 
+  it('holds "send again" while sending is paused, off or has no server (the new mail would end at once)', () => {
+    const on = configuredEmailDb();
+    const settingsOf = (db: EmailDb) => ({ enabled: db.enabled, smtp: db.smtp }) as unknown as Parameters<typeof sendingKeyOf>[0];
+    expect(sendingKeyOf(settingsOf(on))).toBeNull();
+    expect(sendingKeyOf(settingsOf({ ...on, smtp: { ...MOCK_SMTP, transport_state: 'AUTH_FAILED' } }))).toBe('paused');
+    expect(sendingKeyOf(settingsOf({ ...on, smtp: null }))).toBe('no_server');
+    expect(sendingKeyOf(settingsOf({ ...on, enabled: false }))).toBe('off');
+    expect(sendingKeyOf(settingsOf({ ...on, smtp: { ...MOCK_SMTP, transport_state: 'UNREACHABLE' } }))).toBe('unreachable');
+    expect(['paused', 'no_server', 'off'].every((key) => resendMustWait(key as 'paused'))).toBe(true);
+    expect(resendMustWait('unreachable')).toBe(false);
+    expect(resendMustWait(null)).toBe(false);
+  });
+
   it('names each refusal', () => {
     expect(resendRefusal(failure('CONFLICT', [{ field: 'status', code: 'ALREADY_RESENT' }]))).toBe('already_resent');
     expect(resendRefusal(failure('CONFLICT', [{ field: 'status', code: 'NOT_RESENDABLE' }]))).toBe('not_resendable');
@@ -150,16 +165,16 @@ describe('mail log page (S4)', () => {
     const { client } = mockApi(configuredEmailDb(demoEmailLog()));
     const { container } = renderScreen(<EmailLogPage />, { client, permissions: HR });
     expect(await screen.findByText('آخر 24 ساعة: 2 أُرسلت · 1 لم تُرسل · 1 ربما أُرسلت')).toBeInTheDocument();
-    expect(screen.getByText('شخص واحد أوقف استلام البريد، وتصله الإشعارات الإلزامية فقط.')).toBeInTheDocument();
-    expect(screen.getByText('شخص واحد موقوف عنه البريد، وتصله الإشعارات داخل النظام فقط.')).toBeInTheDocument();
+    expect(screen.getByText('شخص واحد أوقف استلام البريد، فلا تصله بالبريد إلا الإشعارات الإلزامية.')).toBeInTheDocument();
+    expect(screen.getByText('البريد موقوف عن شخص واحد، وتصله الإشعارات داخل النظام فقط.')).toBeInTheDocument();
 
     const refused = await mailOf('منى سالم', 'لم تُرسل');
-    expect(within(refused).getByText(/رفض خادم المستلم العنوان نهائياً/)).toBeInTheDocument();
+    expect(within(refused).getByText(/رفض خادم المستلم هذا العنوان نهائياً/)).toBeInTheDocument();
     expect(within(refused).getByText('رمز رد الخادم: 550')).toBeInTheDocument();
 
     const unknown = await mailOf('خالد علي', 'ربما أُرسلت');
     expect(within(unknown).getByText(/انقطع الاتصال بعد إرسال الرسالة وقبل رد الخادم، فربما وصلت/)).toBeInTheDocument();
-    expect(within(unknown).getByText(/لا يعيد النظام إرسالها تلقائياً حتى لا تصل مرتين/)).toBeInTheDocument();
+    expect(within(unknown).getByText(/لا يعيدها النظام تلقائياً حتى لا تصل مرتين/)).toBeInTheDocument();
 
     const retry = await mailOf('خالد علي', 'في الانتظار');
     expect(within(retry).getByText('رفض الخادم الرسالة مؤقتاً.')).toBeInTheDocument();
@@ -170,10 +185,10 @@ describe('mail log page (S4)', () => {
     expect(within(sent).getByText(/طلب موافقة جديد \(3\) · خطاب جاهز \(1\)/)).toBeInTheDocument();
     expect(within(sent).queryByRole('button', { name: /^إعادة الإرسال/ })).toBeNull();
     // A test mail is never sent again.
-    const test = await mailOf('سارة أحمد', 'تجربة');
+    const test = await mailOf('سارة أحمد', 'رسالة تجربة');
     expect(within(test).queryByRole('button', { name: /^إعادة الإرسال/ })).toBeNull();
 
-    const skipped = await mailOf('عضو بلا ملف موظف', 'تخطّاها النظام');
+    const skipped = await mailOf('عضو بلا ملف موظف', 'أُلغي إرسالها');
     expect(within(skipped).getByText('المستلم لم يعد عضواً نشطاً في الشركة.')).toBeInTheDocument();
     expect(container.textContent).not.toMatch(/@/);
   });
@@ -185,7 +200,7 @@ describe('mail log page (S4)', () => {
     await user.click(within(refused).getByRole('button', { name: /^إعادة الإرسال/ }));
     const dialog = await screen.findByRole('dialog', { name: 'إعادة إرسال الرسالة؟' });
     expect(within(dialog).getByText('تُرسل رسالة جديدة بالمحتوى نفسه إلى منى سالم.')).toBeInTheDocument();
-    expect(within(dialog).queryByText(/فقد يستلمها الشخص مرتين/)).toBeNull();
+    expect(within(dialog).queryByText(/فقد تصل مرتين/)).toBeNull();
     await user.click(within(dialog).getByRole('button', { name: 'إعادة الإرسال' }));
     expect(await screen.findByText('أُضيفت الرسالة إلى قائمة الإرسال، وتظهر في أعلى السجل.')).toBeInTheDocument();
     const original = db.log.find((row) => row.status === 'FAILED')!;
@@ -202,7 +217,9 @@ describe('mail log page (S4)', () => {
     const row = (await screen.findAllByRole('listitem')).find((one) => within(one).queryByText('May have been sent'))!;
     await user.click(within(row).getByRole('button', { name: /^Send again/ }));
     const dialog = await screen.findByRole('dialog', { name: 'Send this message again?' });
-    expect(within(dialog).getByText('The first message may have arrived, so the person may get it twice.')).toBeInTheDocument();
+    expect(within(dialog).getByText('The first message may have arrived. If you send it again, the person may get it twice. Check first that it did not arrive.')).toBeInTheDocument();
+    // Read first: the warning is part of the dialog's description.
+    expect(dialog).toHaveAccessibleDescription(/Check first that it did not arrive\./);
   });
 
   it('says so when the mail was sent again already (409 ALREADY_RESENT) and reads the log again', async () => {
@@ -269,6 +286,19 @@ describe('mail log page (S4)', () => {
     expect(alert).toHaveTextContent('إرسال البريد متوقف');
     expect(alert).toHaveTextContent(/لن تخرج أي رسالة حتى تصحّح بيانات الدخول وتحفظ إعدادات البريد/);
     expect(within(alert).getByRole('link', { name: 'فتح إعدادات البريد' })).toHaveAttribute('href', '/admin/email');
+    // A mail sent again now would fail at once: the button waits for the fix.
+    const refused = await mailOf('منى سالم', 'لم تُرسل');
+    expect(within(refused).getByText('أصلح حالة الإرسال الظاهرة أعلى الصفحة أولاً، ثم أعد الإرسال.')).toBeInTheDocument();
+    expect(within(refused).queryByRole('button', { name: /^إعادة الإرسال/ })).toBeNull();
+  });
+
+  it('holds "send again" while company e-mail is off', async () => {
+    const { client } = mockApi(configuredEmailDb({ ...demoEmailLog(), enabled: false }));
+    renderScreen(<EmailLogPage />, { client, permissions: HR });
+    expect(await screen.findByText('إرسال الإشعارات بالبريد غير مفعّل')).toBeInTheDocument();
+    const refused = await mailOf('منى سالم', 'لم تُرسل');
+    expect(within(refused).getByText('أصلح حالة الإرسال الظاهرة أعلى الصفحة أولاً، ثم أعد الإرسال.')).toBeInTheDocument();
+    expect(within(refused).queryByRole('button', { name: /^إعادة الإرسال/ })).toBeNull();
   });
 
   it('filters by status and day, and checks the days before asking', async () => {

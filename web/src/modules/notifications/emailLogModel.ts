@@ -1,5 +1,5 @@
 import type { ApiFailure } from '@/lib/apiResult';
-import type { EmailLogEntry, EmailLogQuery, EmailPurpose, EmailStatus, EmailSuppression, SuppressionReason } from './emailApi';
+import type { EmailLogEntry, EmailLogQuery, EmailPurpose, EmailSettings, EmailStatus, EmailSuppression, SuppressionReason } from './emailApi';
 
 /** Every delivery state of the contract, in the order of the filter list. */
 export const EMAIL_STATUSES: readonly EmailStatus[] = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'OUTCOME_UNKNOWN', 'SKIPPED', 'SUPPRESSED'];
@@ -119,6 +119,29 @@ export function explainDelivery(entry: EmailLogEntry): ExplainLine[] {
  */
 export function mayResend(entry: EmailLogEntry): boolean {
   return entry.resendable && (entry.status === 'FAILED' || entry.status === 'OUTCOME_UNKNOWN') && entry.purpose !== 'TEST';
+}
+
+/**
+ * The company's sending state: `paused` (the server refused the sign-in, AUTH_FAILED), `no_server`, `off`,
+ * `unreachable`, or null when mail can leave.
+ */
+export type SendingKey = 'paused' | 'no_server' | 'off' | 'unreachable';
+
+export function sendingKeyOf(settings: EmailSettings): SendingKey | null {
+  const state = settings.smtp?.transport_state;
+  if (state === 'AUTH_FAILED') return 'paused';
+  if (!settings.smtp) return 'no_server';
+  if (!settings.enabled) return 'off';
+  if (state === 'UNREACHABLE') return 'unreachable';
+  return null;
+}
+
+/**
+ * While sending is paused, off or has no server, the server ends a new mail at once (FAILED SENDING_PAUSED /
+ * NOT_CONFIGURED, or SKIPPED EMAIL_OFF, which can never be sent again). So "send again" waits for a fix there.
+ */
+export function resendMustWait(key: SendingKey | null): boolean {
+  return key === 'paused' || key === 'no_server' || key === 'off';
 }
 
 export type LogRefusal = 'already_resent' | 'not_resendable' | 'not_found' | 'suppression_not_found' | 'member_not_found';

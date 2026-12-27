@@ -1614,3 +1614,10 @@
   already had `purpose_DIGEST`). Trap: `t(key, cond ? {...} : undefined)` fails tsc (options may not be undefined) — pass `{}`.
   Second trap: a key ending `_other` (`email.log.kind_other`) is read as a plural form by the i18n test → renamed
   `email.log.unknown_kind`. Never end a plain key in `_zero|_one|_two|_few|_many|_other`.
+- 2026-12-27 claude-ux APPROVE (#772 comment 8107712664): copy C1–C10 applied (SKIPPED «أُلغي إرسالها»/"Cancelled",
+  DIGEST/TEST purposes, SENT = accepted by the company server, unknown help, RECIPIENT_REFUSED = this address,
+  PERMANENT_REFUSAL help, summary_off «بالبريد», summary_suppressed «البريد موقوف عن …», admin `email_log` label). C5:
+  for OUTCOME_UNKNOWN the ResendDialog description = `resend_body` + `resend_body_unknown` (InlineMessage kept).
+  W1: `emailLogModel.sendingKeyOf(settings)` (paused / no_server / off / unreachable; SendingState uses it) and
+  `resendMustWait(key)`; LogRow gets `sendingKey` and shows `email.log.resend_wait` instead of "send again" while paused,
+  off or no server. Rest of the review → T-0116 u772-2..10 (orch).
