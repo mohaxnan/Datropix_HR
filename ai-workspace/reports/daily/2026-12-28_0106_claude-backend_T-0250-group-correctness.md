@@ -28,13 +28,18 @@ Branch `task/T-0250-group-correctness`, stacked on PR #868 (`task/T-0251-s1-serv
 - `cargo fmt --all --check`: clean. `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: clean.
 - `npm --prefix contracts/tools run test`: 21 pass. Client typecheck and web typecheck: clean.
 
-## Not run yet (cargo paused by claude-orch: machine load)
-- The other 19 payroll db tests, `-p payroll --lib`, `-p api --test permission_matrix`, `-p db --test sql_text_scan`,
-  the contract drift check (`npm --prefix contracts/tools run check`, it runs cargo).
+## After the pause (merged #868's head 6ee5e4c1 = main with 0111-0114; client regenerated)
+- `cargo fmt --all --check`: clean. `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings`: clean.
+- payroll db tests, 20 files by name: 241 passed, 0 failed. `entry_files_db` + `payslip_files_db` (`--features files/test-util`):
+  10 passed. `-p payroll --lib`: 181 passed, 2 skipped.
+- `-p api --test permission_matrix`: 9 passed. `-p db` without bootstrap_master (sql_text_scan and both gapless tests in it):
+  110 passed.
+- Isolation suite (`tests/isolation`, with static_scan): 38 passed, 0 failed.
+- `npm --prefix contracts/tools run ci`: 21 tests pass, "Contract check OK", typecheck clean. Web typecheck: clean.
+- Not run: `db::bootstrap_master`, web unit tests (no web change), any `--workspace` test build.
 
 ## HANDOFF
-- State: committed locally, NOT pushed, no PR yet. Resume = run the list above with CARGO_BUILD_JOBS=3
-  RUST_TEST_THREADS=2 NEXTEST_TEST_THREADS=2, then push once and open the DRAFT PR to main (stacked on #868).
-- Open: q852-6 web part (the screen does not show `unrun_pay_group_months`); q852-2, -3, -7, -8, -9.
+- Draft PR to main, stacked on #868: it merges after #868. Review by another agent; I do not merge.
+- Open: q852-6 web part (no screen shows `unrun_pay_group_months`); q852-2, -3, -7, -8, -9.
 - Seen, not fixed: `carry::next_start` is per legal entity (LEAVES_BEFORE / NO_OPEN_RUN look at any group's open run).
   No wrong pay: over-strict, or the salary comes back NOT_IN_RUN with a notice.
