@@ -78,6 +78,7 @@ pub mod payments;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod receipts;
+pub mod reopen;
 pub mod reporting;
 pub mod run_attendance;
 pub mod run_delete;
@@ -108,6 +109,8 @@ pub const RUN_READ: Permission = Permission::new("payroll.run.read");
 pub const RUN_MANAGE: Permission = Permission::new("payroll.run.manage");
 /// Lock an approved run.
 pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
+/// Reopen a locked run with a written reason (T-0244 S2). Held by no default role: the company gives it by hand.
+pub const RUN_REOPEN: Permission = Permission::new("payroll.run.reopen");
 /// Export the bank transfer (WPS) file.
 pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
 /// Manage recurring pay components and GOSI rates.
@@ -133,6 +136,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: RUN_LOCK,
         description: "Lock an approved payroll run",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: RUN_REOPEN,
+        description: "Reopen a locked payroll run with a written reason while nothing of it was paid, corrected or settled",
+        roles: &[],
     },
     PermissionDef {
         permission: RUN_EXPORT,

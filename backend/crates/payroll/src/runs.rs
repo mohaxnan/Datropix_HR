@@ -64,7 +64,7 @@ macro_rules! run_columns {
         "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
-         reviewed_at, approved_at, locked_at, created_at"
+         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at"
     };
 }
 
@@ -150,6 +150,13 @@ pub struct PayrollRun {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub locked_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reopen_count: i32,
+    /// The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reopened_at: Option<Timestamp>,
     /// Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<crate::payments::RunPaymentSummary>,
@@ -641,6 +648,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         approved_at: at("approved_at")?,
         locked_at: at("locked_at")?,
         created_at: Timestamp::from_datetime(created),
+        reopen_count: row.try_get("reopen_count")?,
+        reopened_at: at("reopened_at")?,
         payment: None,
     })
 }

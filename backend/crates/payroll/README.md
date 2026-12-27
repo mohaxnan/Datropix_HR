@@ -217,6 +217,14 @@ work, rolled back). The trigger of 0058 refuses a run that was ever sent as well
 Corrections of earlier payslips that the run pays or takes are owed again as soon as its payslips are gone; `corrections::held_by_run` reads
 whose they are first, so these people count as freed too.
 
+## Reopening a locked run (src/reopen.rs, T-0244 S2, migration 0097)
+`POST /v1/payroll/runs/{id}/reopen` (`payroll.run.reopen`, held by no default role; the owner holds every right) with `reason`
+(10–500, kept only in the audit entry) and `expected_reopen_count` (the run's `reopen_count`, else 409 STALE_VERSION). LOCKED ->
+CALCULATED with `needs_recalculation`: calculate, send (a new approval request; the approved one stays), lock again. Own payslips read
+LOCKED runs only, so the employee does not see it meanwhile. 409 `run` RUN_HAS_PAYMENTS / RUN_HAS_CORRECTIONS / LATER_RUN_SENT /
+RUN_SETTLED_DEDUCTIONS (a loan, penalty, refund or custody line: the lock settled it for good and keeps no per-run record to give it
+back). Later open runs get `needs_recalculation`. The status trigger of 0097 refuses the same move in SQL.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).

@@ -23,6 +23,7 @@ use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
+use payroll::reopen::PayrollRunReopenInput;
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
     EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
@@ -628,6 +629,31 @@ pub async fn lock_payroll_run(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::runs::lock(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/reopen",
+    tag = "payroll",
+    operation_id = "reopenPayrollRun",
+    params(PayrollRunPath),
+    request_body = PayrollRunReopenInput,
+    responses(
+        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. Audited with the reason.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reopen_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<PayrollRunReopenInput>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::reopen::reopen(&module(&state), &caller, &meta, path.run_id, &input).await?,
     ))
 }
 
