@@ -2106,6 +2106,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exit-plan-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. The plan an exit of this employee would get today: the most specific PUBLISHED plan that fits him (one that names him, then one whose audience rules admit him, then one for everyone), else the default; among equals the default, then the oldest plan. `plan` null = his exit opens no tasks. 404 unknown employee; 403 when a published plan names a group the caller may not read the members of. */
+        get: operations["getExitPlanMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every exit plan of the company, archived ones included: the default first, then PUBLISHED, DRAFT, ARCHIVED, by name inside each. */
+        get: operations["listExitPlans"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. The new plan is a DRAFT: it is used only once it is PUBLISHED. 400 every problem of the lines (as for a task rule; a plan line carries no `after`, `condition`, `termination_reasons`, `contract_types` or `result_to` yet, and no LAST_APPROVER / REQUESTER assignee: NOT_ALLOWED) and of the audience (`audience.<field>`: TOO_MANY, OUT_OF_RANGE, INVALID_VALUE, NOT_FOUND). 403 when the audience names a group the caller may not read the members of. Audited. */
+        post: operations["createExitPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. 404 unknown. */
+        get: operations["getExitPlan"];
+        /** @description Needs `tasks.rule.manage`. New name, audience, lines and escalation of a DRAFT or PUBLISHED plan; state and default mark are changed by their own calls. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale, `status` ARCHIVED for an archived plan (restore it first). The checks of the create call apply. A published plan changes for the exits confirmed from now on: a case that is already confirmed keeps the tasks it has. Audited. */
+        put: operations["updateExitPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Makes a PUBLISHED plan the company's default (used when no published plan fits the leaver) or takes the mark off. The plan that was the default loses the mark in the same step. 409 `version` STATE_CHANGED; `status` NOT_PUBLISHED; `is_default` NO_CHANGE. Audited. */
+        post: operations["setExitPlanDefault"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. A DRAFT copy of a plan in any state, with the same audience and lines; never the default. Its names start with «نسخة من» / "Copy of". Audited as a new plan. */
+        post: operations["duplicateExitPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Publishes a plan (DRAFT → PUBLISHED), takes it back (PUBLISHED → DRAFT), archives it (→ ARCHIVED) or restores it (ARCHIVED → DRAFT). 409 `version` STATE_CHANGED; `status` NO_CHANGE (it is in that state) or ARCHIVED (an archived plan is restored to DRAFT before it is published). Publishing checks the stored lines again (400, as on create: a template, role or person a line names may be gone). A plan that leaves PUBLISHED stops being the default. Cases already confirmed keep their tasks. Audited. */
+        post: operations["setExitPlanStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files": {
         parameters: {
             query?: never;
@@ -5703,6 +5807,91 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["previewEmployeeGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description The invitation tracker (T-0264 S4): the people of the company by where their invitation to sign in stands. Needs `people.employee.read` at any scope: a reader of some employees gets only those (`limited`). Rows: the live employee drafts first (last saved first; only for a reader with `people.employee.write` for the whole company), then the ACTIVE employees by employee code; inactive employees are never listed. States: ACCEPTED = a user is linked to the file, or the newest invitation to the work e-mail was accepted (`linked` tells which), for a draft its person joined his pre-hire space; WAITING = the newest invitation is open; EXPIRED = it ran out unused (read against the clock at every request); NEVER_INVITED = none, or the newest one was cancelled. An employee is matched to company invitations by his work e-mail. There is no not-delivered state yet: the delivery result of an invitation e-mail is not read by this system. */
+        get: operations["listInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Cancels the invitation of the chosen WAITING or EXPIRED rows (the link stops working), as the revoke / cancel route of its invitation does; for a draft this closes its pre-hire space. Accepted rows are skipped (ALREADY_ACCEPTED: a person who signed in is not cut off from here); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["cancelInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description How many people of the tracker stand in each state among those `org_unit_id` and `work_location_id` find; `state`, `limit` and `cursor` are ignored. Each number is the length of `listInvitations` filtered by that state. Needs `people.employee.read` at any scope; counts only the people the reader may read (`limited`). */
+        get: operations["countInvitations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/resend": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Sends the invitation of the chosen rows again: a WAITING or EXPIRED row gets a new link (48 hours) to the same address and the old link stops working, as the resend route of its invitation does (a draft with a live pre-hire space also after its link was cancelled). Accepted rows are skipped and named (ALREADY_ACCEPTED); rows without an invitation are skipped (NOT_INVITED). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["resendInvitations"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/invitations/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Invites the chosen employees: a NEVER_INVITED or EXPIRED employee gets a company invitation to his work e-mail with `role_codes` (48 hours), exactly as `POST /v1/access/invites`. Skipped: ALREADY_ACCEPTED, ALREADY_WAITING (send it again instead), NO_WORK_EMAIL, PREHIRE_FROM_DRAFT (the first invitation of a draft is sent from the draft). Needs `people.employee.read` at any scope AND one of: `platform.role.assign` (company invitations of employees, with grant ≤ own as on `/v1/access/invites`) or `people.employee.write` for the whole company (pre-hire invitations of drafts); 403 with neither. Always 200 with one result per row: a row whose own right the caller lacks is FAILED FORBIDDEN, an id that is not a row within the caller's reach (unknown, inactive, another company's, outside his grants) is SKIPPED NOT_FOUND. Each row runs in its own transaction through the function of the single-invitation route, with that route's audit rows (ids, codes and dates, never an address). 503 when a row is to be sent and sign-in is not configured. 400 `ids` COUNT_OUT_OF_RANGE for none or more than 100. */
+        post: operations["sendInvitations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12821,6 +13010,73 @@ export interface components {
          * @enum {string}
          */
         ExitNoticeSide: "EMPLOYEE" | "EMPLOYER" | "AGREED";
+        /** @description One exit plan: who it applies to (`audience`, all empty = everyone), its tasks in the company's order (`lines`, the lines of a task rule), its state and whether it is the default. */
+        ExitPlan: {
+            audience: components["schemas"]["Audience"];
+            /** Format: int32 */
+            escalation_days: number | null;
+            /** Format: uuid */
+            escalation_role_id: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Used when no published plan fits the leaver. At most one plan, always a PUBLISHED one. */
+            is_default: boolean;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            published_at: null | components["schemas"]["Timestamp"];
+            reassign_allowed: boolean;
+            status: components["schemas"]["ExitPlanStatus"];
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        ExitPlanDefaultInput: {
+            is_default: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new plan (always a DRAFT) or the new content of one. Names 1–200 characters; 1–20 lines; escalation days 1–60; `audience` left out = everyone; `version` is required on update. */
+        ExitPlanInput: {
+            audience?: components["schemas"]["Audience"];
+            /** Format: int32 */
+            escalation_days?: number | null;
+            /** Format: uuid */
+            escalation_role_id?: string | null;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            reassign_allowed?: boolean | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        ExitPlanList: {
+            items: components["schemas"]["ExitPlan"][];
+        };
+        ExitPlanMatch: {
+            matched_by: null | components["schemas"]["ExitPlanMatchedBy"];
+            /**
+             * Format: int32
+             * @description The other published plans that fit him too and were not chosen.
+             */
+            other_matches: number;
+            plan: null | components["schemas"]["ExitPlan"];
+        };
+        /**
+         * @description Why a plan is the one a leaver gets, most specific first: NAMED = the plan names him; AUDIENCE = its rules (entity, unit, role, group, months of service) admit him; EVERYONE = the plan is for everyone; DEFAULT = no published plan fits him, so the company's default is used. A plan that only names people (no rule) is for them alone.
+         * @enum {string}
+         */
+        ExitPlanMatchedBy: "NAMED" | "AUDIENCE" | "EVERYONE" | "DEFAULT";
+        /**
+         * @description DRAFT = being written, not used. PUBLISHED = used for the exits confirmed from now on. ARCHIVED = kept for the cases that ran on it (a plan is never deleted).
+         * @enum {string}
+         */
+        ExitPlanStatus: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+        ExitPlanStatusInput: {
+            status: components["schemas"]["ExitPlanStatus"];
+            /** Format: int32 */
+            version: number;
+        };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
             /**
@@ -13703,6 +13959,124 @@ export interface components {
         InstallmentState: "SCHEDULED" | "IN_RUN" | "DEDUCTED" | "CARRIED" | "POSTPONED" | "SETTLED_EARLY" | "SETTLED_EOS" | "CANCELLED" | "RESCHEDULED";
         /** @enum {string} */
         InstallmentStatus: "SCHEDULED" | "DEDUCTED" | "SETTLED" | "CANCELLED";
+        /** @description The rows a bulk action names. */
+        InvitationBulkInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+        };
+        /** @description The answer of a bulk action: one result per chosen row, in the order asked, and the totals. */
+        InvitationBulkResult: {
+            /** Format: int32 */
+            done: number;
+            /** Format: int32 */
+            failed: number;
+            results: components["schemas"]["InvitationResult"][];
+            /** Format: int32 */
+            skipped: number;
+        };
+        /** @description How many people stand in each state, within the reader's reach only. Each number is the length of the list filtered by that state. */
+        InvitationCounts: {
+            /** Format: int64 */
+            accepted: number;
+            /** Format: int64 */
+            expired: number;
+            /** @description True when the reader may read only some employees: the others are not counted. */
+            limited: boolean;
+            /** Format: int64 */
+            never_invited: number;
+            /** Format: int64 */
+            waiting: number;
+        };
+        /** @description The newest invitation of a row. */
+        InvitationInvite: {
+            expires_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["InvitationKind"];
+            sent_at: components["schemas"]["Timestamp"];
+            standing: components["schemas"]["InvitationStanding"];
+        };
+        /**
+         * @description MEMBER = the person becomes a user of the company · PREHIRE = the person fills his own file before he starts.
+         * @enum {string}
+         */
+        InvitationKind: "MEMBER" | "PREHIRE";
+        /**
+         * @description DONE = sent, sent again or cancelled · SKIPPED = left as it was · FAILED = tried and refused, nothing changed for this row.
+         * @enum {string}
+         */
+        InvitationOutcome: "DONE" | "SKIPPED" | "FAILED";
+        /** @description A page of the tracker: drafts first (last saved first), then employees by employee code. */
+        InvitationPage: {
+            items: components["schemas"]["InvitationRow"][];
+            /** @description True when the reader may read only some employees: the others are not listed. */
+            limited: boolean;
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description One row of a bulk action's answer. */
+        InvitationResult: {
+            /** @description Null when DONE. SKIPPED: NOT_FOUND, ALREADY_ACCEPTED, ALREADY_WAITING, NOT_INVITED, NO_WORK_EMAIL, PREHIRE_FROM_DRAFT. FAILED: FORBIDDEN (the caller may not send, or may not hand out these roles), DELIVERY_FAILED (the e-mail could not be ordered; retry), or the code the invitation routes answer (INVITE_OPEN, UNKNOWN_ROLE, ...). */
+            code: string | null;
+            /** Format: uuid */
+            id: string;
+            outcome: components["schemas"]["InvitationOutcome"];
+        };
+        /** @description One person of the tracker. */
+        InvitationRow: {
+            /** @description Null for a draft without one yet. */
+            employee_code: string | null;
+            /** @description A personal e-mail is on the file (the address itself is read on the file, with `people.personal.read`). */
+            has_personal_email: boolean;
+            /**
+             * Format: uuid
+             * @description The employee id or the draft id (see `subject`); what the bulk actions take.
+             */
+            id: string;
+            /** @description The newest invitation to the work e-mail (employee) or of the live pre-hire space (draft); null without one. */
+            invite: null | components["schemas"]["InvitationInvite"];
+            /** @description Employee: a user is linked to the file. Draft: the person joined his pre-hire space. */
+            linked: boolean;
+            /** @description The full name; for a draft the first and family name as far as entered. */
+            name_ar: string | null;
+            name_en: string | null;
+            /** Format: uuid */
+            org_unit_id: string | null;
+            org_unit_name_ar: string | null;
+            org_unit_name_en: string | null;
+            state: components["schemas"]["InvitationState"];
+            subject: components["schemas"]["InvitationSubject"];
+            /** @description The work e-mail on the file: where a new invitation goes. Always null for a draft. */
+            work_email: string | null;
+            /**
+             * Format: uuid
+             * @description Always null for a draft.
+             */
+            work_location_id: string | null;
+            work_location_name_ar: string | null;
+            work_location_name_en: string | null;
+        };
+        /** @description The rows to invite, and the roles they get when they accept. */
+        InvitationSendInput: {
+            /** @description 1–100 row ids of the tracker (employee or draft ids); a repeated id counts once. */
+            ids: string[];
+            /** @description 1 to 20 role codes of the company; each must be one the caller may hand out, never `owner`. */
+            role_codes: string[];
+        };
+        /**
+         * @description Where one invitation stands: PENDING, EXPIRED, ACCEPTED, REVOKED (cancelled, or replaced by a newer one).
+         * @enum {string}
+         */
+        InvitationStanding: "PENDING" | "EXPIRED" | "ACCEPTED" | "REVOKED";
+        /**
+         * @description NEVER_INVITED = no invitation, or the newest one was cancelled · WAITING = invited, link valid and unused · ACCEPTED = signed in (user linked, invitation accepted, or the draft's person joined) · EXPIRED = the newest invitation ran out unused.
+         * @enum {string}
+         */
+        InvitationState: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+        /**
+         * @description EMPLOYEE = an active employee (`id` is the employee id) · DRAFT = a person still being entered (`id` is the employee draft id).
+         * @enum {string}
+         */
+        InvitationSubject: "EMPLOYEE" | "DRAFT";
         InviteAcceptRequest: {
             /** @description The `token` query parameter of the invite link (the web page `/invite/accept`). */
             token: string;
@@ -28895,6 +29269,267 @@ export interface operations {
             };
         };
     };
+    getExitPlanMatch: {
+        parameters: {
+            query: {
+                /** @description The employee whose exit is asked about. */
+                employee_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan his exit would get today, and why. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlanMatch"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listExitPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every exit plan of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlanList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanInput"];
+            };
+        };
+        responses: {
+            /** @description The new plan, a draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanInput"];
+            };
+        };
+        responses: {
+            /** @description The edited plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setExitPlanDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanDefaultInput"];
+            };
+        };
+        responses: {
+            /** @description The plan with its new default mark. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    duplicateExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy, a draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setExitPlanStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanStatusInput"];
+            };
+        };
+        responses: {
+            /** @description The plan in its new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listFiles: {
         parameters: {
             query: {
@@ -38291,6 +38926,185 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupMembers"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the tracker. Without `state`: everybody who has not accepted. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    cancelInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    countInvitations: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Only people of this org unit or any unit below it. */
+                org_unit_id?: string;
+                /** @description Only people in this state. Omitted: everybody who has not accepted (NEVER_INVITED, WAITING, EXPIRED). */
+                state?: "NEVER_INVITED" | "WAITING" | "ACCEPTED" | "EXPIRED";
+                /** @description Only employees of this work location (a draft has none). */
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The counters. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    resendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationBulkInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    sendInvitations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InvitationSendInput"];
+            };
+        };
+        responses: {
+            /** @description One result per chosen row, in the order asked, and the totals. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InvitationBulkResult"];
                 };
             };
             /** @description Any error, in the standard error format. */

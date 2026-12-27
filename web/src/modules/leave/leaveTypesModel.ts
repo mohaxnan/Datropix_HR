@@ -145,7 +145,9 @@ export function floorMessage(field: FloorField, floor: LeaveTypeFloor): { key: s
     case 'max_days':
       return floor.max_days === null ? { key: 'types.floor.max_days_none' } : { key: 'types.floor.max_days', values: { n: floor.max_days } };
     case 'min_service_days':
-      return { key: 'types.floor.min_service_days', values: { n: floor.min_service_days } };
+      return floor.min_service_days === 0
+        ? { key: 'types.floor.min_service_days_none' }
+        : { key: 'types.floor.min_service_days', values: { n: floor.min_service_days } };
     case 'gender':
       return { key: floor.gender === 'MALE' || floor.gender === 'FEMALE' ? `types.floor.gender_${floor.gender}` : 'types.floor.gender_none' };
     case 'paper':
@@ -243,6 +245,8 @@ export interface CompanyTypeValues {
   /** T-0254 S1: the type's own request window (the company's by default). */
   request_max_past_days: WindowRule;
   request_max_future_days: WindowRule;
+  /** T-0253: a request of the type may be for half a day (when the company switch is on too). */
+  half_day_allowed: boolean;
 }
 
 export type CompanyTypeField =
@@ -277,6 +281,7 @@ export function emptyCompanyType(today: string): CompanyTypeValues {
     self_service: true,
     request_max_past_days: COMPANY_RULE,
     request_max_future_days: COMPANY_RULE,
+    half_day_allowed: false,
   };
 }
 
@@ -344,6 +349,7 @@ export function toCreateInput(values: CompanyTypeValues, audience: LeaveAudience
     self_service: values.self_service,
     request_max_past_days: windowRuleValue(values.request_max_past_days),
     request_max_future_days: windowRuleValue(values.request_max_future_days),
+    half_day_allowed: values.half_day_allowed,
     audience,
   };
 }

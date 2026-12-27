@@ -15,8 +15,10 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod exit_plans;
 pub mod files;
 pub mod health;
+pub mod invitations;
 pub mod leave;
 pub mod letters;
 pub mod loans;
@@ -477,6 +479,12 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(prehire::accept_own_prehire_privacy))
         .routes(routes!(prehire::save_own_prehire))
         .routes(routes!(prehire::submit_own_prehire))
+        // T-0264 S4: the invitation tracker (people by invitation state, bulk send / re-send / cancel).
+        .routes(routes!(invitations::list_invitations))
+        .routes(routes!(invitations::count_invitations))
+        .routes(routes!(invitations::send_invitations))
+        .routes(routes!(invitations::resend_invitations))
+        .routes(routes!(invitations::cancel_invitations))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -977,6 +985,18 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::update_task_rule))
         .routes(routes!(tasks::list_task_rule_runs))
         .routes(routes!(tasks::get_task_progress))
+        .routes(routes!(
+            exit_plans::list_exit_plans,
+            exit_plans::create_exit_plan
+        ))
+        .routes(routes!(
+            exit_plans::get_exit_plan,
+            exit_plans::update_exit_plan
+        ))
+        .routes(routes!(exit_plans::set_exit_plan_status))
+        .routes(routes!(exit_plans::set_exit_plan_default))
+        .routes(routes!(exit_plans::duplicate_exit_plan))
+        .routes(routes!(exit_plans::get_exit_plan_match))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

@@ -178,7 +178,9 @@ async fn authorize_hired(
     .map_err(query_failed("find published paper"))?
     .ok_or_else(AppError::not_found)?;
     match action {
-        FileAction::Open | FileAction::CheckAgain => Ok(()),
+        FileAction::Open => Ok(()),
+        // s750-3: a second check is HR's work on the paper, as before the hire ([`PrehirePapers`]).
+        FileAction::CheckAgain => caller.require(tx, EMPLOYEE_WRITE).await,
         FileAction::Remove => {
             caller.require(tx, EMPLOYEE_WRITE).await?;
             refuse_own_record(tx, caller, employee_id).await

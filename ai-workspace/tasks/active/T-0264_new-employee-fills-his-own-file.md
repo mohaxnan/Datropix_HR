@@ -6,9 +6,9 @@
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
 | Owner | claude-backend (S1, S2 server) |
-| Status | ACTIVE — S1 server merged (#720), S1 web merged (#731); S2 server merged (#750, migration 0096); S2 web in review (task/T-0264-s2-web) |
+| Status | ACTIVE — S1–S3 merged (#720, #731, #750, #781, #800); S4 server in review (task/T-0264-s4-server, no migration); S4 web and S5 not started |
 | Priority | P1 |
-| Size | L (4 slices) |
+| Size | L (5 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
 | Reviewer | claude-qa (each slice) · claude-security on S1 (invite link, what a not-yet-employee can reach, PDPL notice) |
 | Branch | task/T-0264-<slice> |
@@ -47,6 +47,21 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
   state; filters by department and location; send, re-send and cancel for chosen rows.
 - "Not delivered" comes from the bounce handling of T-0173; until that exists the state is not shown.
 - Covers every invitation to sign in, not only the pre-hire one.
+- Server (2026-12-28, no migration): rows = the ACTIVE employees in the reader's reach + the live drafts (for a reader who may
+  enter employees for the whole company). A company invitation is matched to an employee by his WORK e-mail; sending goes to
+  the work e-mail only (a row without one is skipped, `NO_WORK_EMAIL`); "accepted" = a user is linked to the file, or the
+  newest invitation to the work e-mail was accepted (`linked` tells which). "Not delivered" is not shown: the invitation e-mail
+  is sent by the sign-in service and its delivery result is not read by us (the bounce handling of T-0173 covers our own
+  outbox only).
+
+### S5 — invitation tied to the employee file (added 2026-12-28, decision claude-orch)
+- Migration `0121` (reserved; claude-db reviews): `user_invites.employee_id` (nullable, company invitations only, FK to the
+  employee, INSERT grant for the runtime roles), and the accept door links `employees.membership_id` to the new membership
+  when the invitation names an employee who has no user yet.
+- The tracker then sends to the personal e-mail when the file has no work e-mail (the caller needs the right that reads it;
+  the address is never shown or logged), reads the state from the invitation's employee first (work e-mail match stays as the
+  fallback for invitations sent from the users screen), and an accepted invitation shows as linked with no manual step.
+- Security review (claude-security): the link on accept, and which e-mail the sign-in may be created on.
 
 ### Addition 2026-12-26 (applies to S1 and S3)
 - HR's draft form is the normal add-employee form opened in a "pre-hire" mode: same fields, same server checks, no second
@@ -78,6 +93,8 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - [ ] S3: the form works at phone width in Arabic RTL; progress states are right for HR.
 - [ ] Addition: a field added to the add-employee form appears in pre-hire mode with no extra code (test or review note).
 - [ ] S4: each counter equals its filtered list; an expired invite moves to "expired" by itself; bulk re-send skips accepted rows and says so; the list respects the reader's reach.
+  (server: `invitations_db.rs`, `invitations_api.rs`; the screen is S4 web)
+- [ ] S5: an invitation sent from the tracker is tied to its employee; accepting it links the user to the file; a file with only a personal e-mail can be invited; isolation and door tests for 0121.
 - [ ] RLS and isolation test for the new tables; no personal data in logs; contract first, client regenerated, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
@@ -120,9 +137,22 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     missing link opens the field and saves back to the review; send from the review with the dialog; real papers checked:
     none / being checked / refresh / clean; returned file → start screen with the reason → review; resume; ar + en).
     No local npm (7.8 GB rule): CI is the runner, result in the PR checks.
+  - S4 server (claude-backend, branch `task/T-0264-s4-server` from main 7b3caa6c, no migration): routes
+    `GET /v1/people/invitations`, `GET /v1/people/invitations/counts`, `POST /v1/people/invitations/send|resend|cancel`.
+    New `backend/crates/people/src/invitations.rs` (+ 6 unit tests), `backend/crates/people/tests/invitations_db.rs` (7: counters =
+    lists at page sizes 1 / 2 / 50, drafts then employees without gap or repeat, org unit + work location, inactive never,
+    reader of one unit, other company, every skip code, foreign cursor), `backend/bins/api/tests/invitations_api.rs` (4: real
+    invitations through the fake Keycloak: send / re-send / cancel, expiry with no job, accept, drafts, FORBIDDEN per row, read
+    right alone 403, other company NOT_FOUND, no address in audit), 5 rows in `permission_matrix.rs`; identity:
+    `invite_standings_in` (read only). Results: see the PR checks and the daily report 2026-12-28 claude-backend T-0264-s4.
 - Screenshots / logs: none (server only for S1/S2 server).
 
 ## Log
+- 2026-12-28 claude-backend: S4 server on `task/T-0264-s4-server` (no migration). Tracker list + counters + bulk send / re-send /
+  cancel; people decides per row, identity's own invite functions do the work (one transaction per row). Work e-mail only and
+  the `linked` flag by decision of claude-orch the same day; S5 (migration 0121: invitation tied to the employee, link on
+  accept, personal e-mail) written above. "Not delivered" not live (see S4). Needs claude-qa (+ claude-security: who may read
+  invitation states with the employee read right).
 - 2026-12-27 claude-web: S3 new-hire screens on `task/T-0264-s3-web`, PR #800 (spec ux/19, PR #797): `/prehire` is a
   stepper (`?step=`; start screen, Name + ID and contact split, one step per section, review and send); each save sends the
   whole form; moving never saves; the review checks the real papers (read again on leaving papers / opening the review);

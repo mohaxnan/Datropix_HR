@@ -3,6 +3,8 @@ import { http, HttpResponse, type RequestHandler } from 'msw';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type {
   BalanceAdjustmentInput,
+  DayPart,
+  HalfDay,
   Holiday,
   HolidayEdit,
   HolidayInput,
@@ -67,6 +69,13 @@ export interface LeaveDb {
   outsideWindow?: boolean;
   /** The reasons given to pass the window, by request id (the server writes them in the audit entry). */
   windowReasons?: Map<string, string>;
+  /** T-0253: the company switch `leave.half_day_enabled`; absent = off (whole days only). */
+  halfDay?: boolean;
+  /**
+   * T-0253: the work periods (`HH:MM` start and end) of an employee's shift on a date, or `OPEN` for a pattern without
+   * fixed times. Absent = one period 08:00-16:00 on every work day. An empty list = no shift that day.
+   */
+  shiftOf?: (employee: string, date: string) => ReadonlyArray<readonly [string, string]> | 'OPEN';
   today: string;
   seq: number;
 }
@@ -127,6 +136,7 @@ function type(code: string, name_ar: string, name_en: string, extra: Partial<Lea
     audience: null,
     request_max_past_days: null,
     request_max_future_days: null,
+    half_day_allowed: false,
     ...extra,
   };
   return made.origin === 'COMPANY' ? { ...made, floor: null } : { ...made, floor: extra.floor ?? floorOf(made) };
@@ -243,6 +253,7 @@ export function createLeaveDb({
   today = todayCivilDate(),
   withRequests = true,
   withCompanyType = false,
+  halfDays = false,
 }: {
   employees?: Employee[];
   me?: string | null;
@@ -253,11 +264,15 @@ export function createLeaveDb({
   withRequests?: boolean;
   /** Seeds the company's own type `co_training` (T-0248). */
   withCompanyType?: boolean;
+  /** T-0253: the company switch on, and the annual leave may be taken as a half day. */
+  halfDays?: boolean;
 } = {}): LeaveDb {
+  const seeded = withCompanyType ? [...defaultLeaveTypes(), companyLeaveType()] : defaultLeaveTypes();
   const db: LeaveDb = {
     employees,
     me,
-    types: withCompanyType ? [...defaultLeaveTypes(), companyLeaveType()] : defaultLeaveTypes(),
+    types: halfDays ? seeded.map((one) => (one.code === 'ANNUAL' ? { ...one, half_day_allowed: true } : one)) : seeded,
+    halfDay: halfDays,
     holidays: [
       holiday(1, '2026-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
       holiday(2, '2026-03-20', 'EID_AL_FITR', 'عيد الفطر', 'Eid al-Fitr'),
@@ -321,9 +336,18 @@ export function createLeaveDb({
   return db;
 }
 
-/** A request already decided (or waiting), as the demo and tests seed them. */
-export function seed(db: LeaveDb, employee: string, code: string, start: string, end: string, status: LeaveRequest['status'], requester?: string) {
-  const request = create(db, employee, { leave_type_code: code, start_date: start, end_date: end }, requester ?? MOCK_ME, false);
+/** A request already decided (or waiting), as the demo and tests seed them; `part` = a half day of the one date (T-0253). */
+export function seed(
+  db: LeaveDb,
+  employee: string,
+  code: string,
+  start: string,
+  end: string,
+  status: LeaveRequest['status'],
+  requester?: string,
+  part?: DayPart,
+) {
+  const request = create(db, employee, { leave_type_code: code, start_date: start, end_date: end, ...(part ? { day_part: part } : {}) }, requester ?? MOCK_ME, false);
   request.status = status;
   if (status !== 'PENDING') request.decided_at = T0;
   if (db.approvals && request.approval_request_id) {
@@ -385,6 +409,71 @@ export function countDays(db: LeaveDb, leaveType: LeaveType, start: string, end:
   return { calendar_days: calendar, working_days: working, days: leaveType.day_count === 'WORKING' ? working : calendar };
 }
 
+/** Hundredths of a day a request takes from a balance: 50 for a half day (T-0253), else its days. */
+const x100 = (request: LeaveRequest) => request.days_x100 ?? request.days * 100;
+
+const DEFAULT_SHIFT: ReadonlyArray<readonly [string, string]> = [['08:00', '16:00']];
+const MINUTES_PER_DAY = 1440;
+
+/** A work period as minutes from the midnight of its day; one that ends at or before its start ends on the next day. */
+function span([start, end]: readonly [string, string]): [number, number] {
+  const minutes = (clock: string) => Number(clock.slice(0, 2)) * 60 + Number(clock.slice(3, 5));
+  const from = minutes(start);
+  const to = minutes(end);
+  return [from, to <= from ? to + MINUTES_PER_DAY : to];
+}
+
+/**
+ * T-0253, like the backend's `half_day::window_of`: one work period is cut at its midpoint, two periods are the two
+ * halves; no shift, an open pattern and three periods have no half (the refusal code is returned).
+ */
+export function halfWindow(db: LeaveDb, employee: string, date: string, part: DayPart): HalfDay | string {
+  const periods = db.shiftOf?.(employee, date) ?? DEFAULT_SHIFT;
+  if (periods === 'OPEN') return 'SHIFT_WITHOUT_FIXED_TIMES';
+  if (periods.length === 0) return 'NO_SHIFT_THAT_DAY';
+  if (periods.length > 2) return 'MORE_THAN_TWO_PERIODS';
+  let window: [number, number];
+  if (periods.length === 1) {
+    const [start, end] = span(periods[0]!);
+    const middle = start + Math.floor((end - start) / 2);
+    window = part === 'FIRST_HALF' ? [start, middle] : [middle, end];
+  } else {
+    window = span(periods[part === 'FIRST_HALF' ? 0 : 1]!);
+  }
+  const [start, end] = window;
+  if (start >= end) return 'SHIFT_WITHOUT_FIXED_TIMES';
+  const clock = (minute: number) => {
+    const inDay = minute % MINUTES_PER_DAY;
+    return `${String(Math.floor(inDay / 60)).padStart(2, '0')}:${String(inDay % 60).padStart(2, '0')}`;
+  };
+  return { day_part: part, start_time: clock(start), end_time: clock(end), starts_next_day: start >= MINUTES_PER_DAY, ends_next_day: end >= MINUTES_PER_DAY };
+}
+
+/**
+ * The half of a half-day request, or the 400 on `day_part` (backend `requests::half_of`, in its order): the company
+ * switch, the type's own switch and the rules behind it, a work day of his, a shift that can be cut.
+ */
+function halfDayOf(db: LeaveDb, leaveType: LeaveType, employee: string | undefined, date: string, part: DayPart, workingDays: number): HalfDay {
+  const refuse = (code: string) => invalid('day_part', code);
+  if (!db.halfDay) throw refuse('HALF_DAY_DISABLED');
+  if (!leaveType.half_day_allowed || leaveType.balance_rule === 'SICK_TIERS' || leaveType.pay_tiers || (leaveType.event_rule ?? 'NONE') !== 'NONE') {
+    throw refuse('NOT_ALLOWED_FOR_TYPE');
+  }
+  if (leaveType.pay_bp !== 10000) throw refuse('NEEDS_FULL_PAY');
+  if (workingDays === 0 || !employee) throw refuse('NO_SHIFT_THAT_DAY');
+  const window = halfWindow(db, employee, date, part);
+  if (typeof window === 'string') throw refuse(window);
+  return window;
+}
+
+/** What the server refuses on a type's `half_day_allowed` (backend `types::validate`); null = it may be saved. */
+function halfDayTypeProblem(version: LeaveType): string | null {
+  if (!version.half_day_allowed) return null;
+  const halfDayType = version.origin === 'COMPANY' || version.code === 'ANNUAL';
+  if (!halfDayType || version.balance_rule === 'SICK_TIERS' || version.pay_tiers || (version.event_rule ?? 'NONE') !== 'NONE') return 'NOT_ALLOWED';
+  return version.pay_bp === 10000 ? null : 'NEEDS_FULL_PAY';
+}
+
 function findType(db: LeaveDb, code: string): LeaveType {
   const found = db.types.filter((t) => t.code === code).sort((a, b) => (a.effective_from < b.effective_from ? 1 : -1));
   const current = found.find((t) => t.effective_from <= db.today) ?? found[0];
@@ -428,7 +517,7 @@ export function nextServiceYearStart(hire: string, day: string): string {
 export function balancesOf(db: LeaveDb, employee: Employee, asOf = db.today): LeaveBalance[] {
   db.requests.forEach((r) => syncStatus(db, r));
   const sum = (code: string, status: LeaveRequest['status']) =>
-    db.requests.filter((r) => r.employee_id === employee.id && r.leave_type_code === code && r.status === status).reduce((n, r) => n + r.days * 100, 0);
+    db.requests.filter((r) => r.employee_id === employee.id && r.leave_type_code === code && r.status === status).reduce((n, r) => n + x100(r), 0);
   const items: LeaveBalance[] = [];
   for (const code of ['ANNUAL', 'SICK']) {
     const leaveType = findType(db, code);
@@ -477,7 +566,7 @@ export function withBalanceDetail(db: LeaveDb, employee: Employee, items: LeaveB
     const leaveType = findType(db, balance.leave_type_code);
     const requests = db.requests.filter((r) => r.employee_id === employee.id && r.leave_type_code === balance.leave_type_code);
     if (balance.balance_rule === 'SICK_TIERS') {
-      let spent = requests.filter((r) => r.status === 'APPROVED' || r.status === 'PENDING').reduce((n, r) => n + r.days * 100, 0);
+      let spent = requests.filter((r) => r.status === 'APPROVED' || r.status === 'PENDING').reduce((n, r) => n + x100(r), 0);
       const tiers_left = (leaveType.pay_tiers ?? []).map((tier) => {
         const fromThis = Math.min(spent, tier.days * 100);
         spent -= fromThis;
@@ -491,7 +580,7 @@ export function withBalanceDetail(db: LeaveDb, employee: Employee, items: LeaveB
     const yearStart = lastYearStart < employee.hire_date ? employee.hire_date : lastYearStart;
     const yearLastDay = addDays(next, -1);
     const approved = requests.filter((r) => r.status === 'APPROVED');
-    const days = (list: LeaveRequest[]) => list.reduce((n, r) => n + r.days * 100, 0);
+    const days = (list: LeaveRequest[]) => list.reduce((n, r) => n + x100(r), 0);
     const taken = days(approved.filter((r) => r.start_date >= yearStart && r.start_date <= asOf));
     const booked = days(approved.filter((r) => r.start_date > asOf));
     const bookedNextYear = days(approved.filter((r) => r.start_date >= next));
@@ -631,6 +720,8 @@ function requestableOf(db: LeaveDb) {
         law_ref: t.law_ref ?? null,
         earliest_start_date: earliest,
         latest_start_date: latest,
+        // T-0253: the company switch and the type's own, together.
+        half_day: !!db.halfDay && t.half_day_allowed === true,
       };
     });
 }
@@ -677,7 +768,12 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
   if (!person) throw new MockError(404, 'NOT_FOUND');
   const leaveType = findType(db, input.leave_type_code);
   if (input.end_date < input.start_date) throw invalid('end_date', 'BEFORE_START_DATE');
+  const part = input.day_part ?? null;
+  if (part && input.start_date !== input.end_date) throw invalid('day_part', 'NOT_ONE_DAY');
   const count = countDays(db, leaveType, input.start_date, input.end_date, employee);
+  // T-0253: a half day takes 50 hundredths; `days` stays the counted date (1).
+  const amount = part ? 50 : count.days * 100;
+  let half: HalfDay | null = null;
   const reason = input.outside_window_reason?.trim();
   if (reason && [...reason].length > 500) throw invalid('outside_window_reason', 'TOO_LONG');
   let windowReason: string | null = null;
@@ -699,8 +795,11 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     if (leaveType.min_days && count.days < leaveType.min_days) throw invalid('end_date', 'BELOW_MIN_DAYS');
     if (leaveType.max_days && count.days > leaveType.max_days) throw invalid('end_date', 'ABOVE_MAX_DAYS');
     checkYearlyLimit(db, employee, leaveType, input.start_date, input.end_date);
+    if (part) half = halfDayOf(db, leaveType, employee, input.start_date, part, count.working_days);
     const mine = db.requests.filter((r) => r.employee_id === employee && (r.status === 'PENDING' || r.status === 'APPROVED'));
-    if (mine.some((r) => r.start_date <= input.end_date && r.end_date >= input.start_date)) throw invalid('start_date', 'OVERLAPS');
+    // The other half of the same day is a second request (two halves = one day); the same half, or a whole-day leave, overlaps.
+    const otherHalf = (r: LeaveRequest) => !!part && !!r.half_day && r.half_day.day_part !== part;
+    if (mine.some((r) => r.start_date <= input.end_date && r.end_date >= input.start_date && !otherHalf(r))) throw invalid('start_date', 'OVERLAPS');
     if (leaveType.once_per_employment && mine.some((r) => r.leave_type_code === leaveType.code)) {
       throw invalid('leave_type_code', 'ALREADY_TAKEN');
     }
@@ -708,8 +807,12 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
       // T-0252 S2: earned up to the last day, or the whole service year of the last day with FULL_YEAR.
       const accrueTo = db.annualAvailability === 'FULL_YEAR' ? nextServiceYearStart(person.hire_date, input.end_date) : input.end_date;
       const balance = balancesOf(db, person, accrueTo).find((b) => b.leave_type_code === leaveType.code);
-      if (balance && count.days * 100 > balance.available_x100) throw invalid('leave_type_code', 'INSUFFICIENT_BALANCE');
+      if (balance && amount > balance.available_x100) throw invalid('leave_type_code', 'INSUFFICIENT_BALANCE');
     }
+  } else if (part) {
+    // Seeded: the half as the shift cuts it, without the switches.
+    const window = halfWindow(db, employee, input.start_date, part);
+    half = typeof window === 'string' ? null : window;
   }
   const papers = input.paper_file_ids ?? [];
   const after = leaveType.paper_after_days;
@@ -729,7 +832,7 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
         request_type_code: LEAVE_APPROVAL_TYPE_CODE,
         subject_ref: employee,
         entity_ref: id,
-        facts: asApiObject({ leave_type_code: leaveType.code, days: count.days }),
+        facts: asApiObject({ leave_type_code: leaveType.code, days: count.days, ...(part ? { day_part: part } : {}) }),
       },
       `${db.today}T08:00:00Z`,
     );
@@ -743,6 +846,9 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
     start_date: input.start_date,
     end_date: input.end_date,
     days: count.days,
+    days_x100: amount,
+    // Left out for a request of whole days, like the server.
+    ...(half ? { half_day: half } : {}),
     pay_breakdown:
       leaveType.balance_rule === 'SICK_TIERS'
         ? [{ days: count.days, pay_bp: 10000 }]
@@ -849,6 +955,7 @@ function recount(db: LeaveDb, before: Map<string, number>): Omit<HolidayEdit, 'h
     else if (now === 0) effects.pending_without_days.push(touched);
     else {
       r.days = now;
+      if (!r.half_day) r.days_x100 = now * 100;
       effects.recounted.push(touched);
     }
   }
@@ -888,6 +995,11 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           ...(body.pay_bp === 0 || body.pay_bp === 10000 ? [] : [{ field: 'pay_bp', code: 'INVALID_VALUE' }]),
         ];
         problems.push(...windowProblems(body));
+        // T-0253: a company type may allow half days without an event date and paid in full.
+        if (body.half_day_allowed) {
+          if (body.event_rule !== 'NONE') problems.push({ field: 'half_day_allowed', code: 'NOT_ALLOWED' });
+          else if (body.pay_bp !== 10000) problems.push({ field: 'half_day_allowed', code: 'NEEDS_FULL_PAY' });
+        }
         if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
         if (db.types.some((t) => t.code === body.code)) throw conflict('code', 'DUPLICATE');
         db.seq += 1;
@@ -908,6 +1020,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           audience: narrowAudience(body.audience),
           request_max_past_days: body.request_max_past_days ?? null,
           request_max_future_days: body.request_max_future_days ?? null,
+          half_day_allowed: body.half_day_allowed ?? false,
         });
         db.types.push(created);
         return HttpResponse.json(created, { status: 201 });
@@ -936,7 +1049,11 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           gender: body.gender ?? null,
           paper_after_days: body.paper_after_days ?? null,
           audience: body.audience === undefined ? (current.audience ?? null) : narrowAudience(body.audience),
+          // Omitted = as the version before.
+          half_day_allowed: body.half_day_allowed ?? current.half_day_allowed ?? false,
         };
+        const halfProblem = halfDayTypeProblem(created);
+        if (halfProblem) throw invalid('half_day_allowed', halfProblem);
         const below = current.floor ? belowFloor(current.floor, created) : [];
         if (below.length > 0) throw new MockError(400, 'VALIDATION_FAILED', below.map((field) => ({ field, code: 'BELOW_STATUTORY_MINIMUM' })));
         db.types.push(created);
@@ -967,7 +1084,12 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         const start = url.searchParams.get('start_date') ?? '';
         const end = url.searchParams.get('end_date') ?? '';
         if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
+        const asked = url.searchParams.get('day_part');
+        const part: DayPart | null = asked === 'FIRST_HALF' || asked === 'SECOND_HALF' ? asked : null;
+        if (part && start !== end) throw invalid('day_part', 'NOT_ONE_DAY');
         const counted = countDays(db, leaveType, start, end, url.searchParams.get('employee_id') ?? db.me ?? undefined);
+        // T-0253: asked as a half day, the half's clock times or the 400 a submit would give.
+        const half = part ? halfDayOf(db, leaveType, url.searchParams.get('employee_id') ?? db.me ?? undefined, start, part, counted.working_days) : null;
         const after = leaveType.paper_after_days;
         // T-0252 (u666-6): an ACCRUAL type also gives the balance a request for these dates is checked against, by the
         // same rule as the submit check (pending requests already taken off); the employee is the caller's own if omitted.
@@ -983,6 +1105,8 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           leave_type_code: leaveType.code,
           day_count: leaveType.day_count,
           ...counted,
+          days_x100: half ? 50 : counted.days * 100,
+          ...(half ? { half_day: half } : {}),
           paper_required: typeof after === 'number' && counted.days > after,
           ...(balance ? { available_x100: balance.available_x100, availability } : {}),
         });
@@ -1025,6 +1149,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
           start_date: found.start_date,
           end_date: found.end_date,
           days: found.days,
+          days_x100: x100(found),
           balance: before === undefined || after === undefined ? null : { as_of: db.today, available_before_x100: before, available_after_x100: after },
           pay_runs: runs,
           refusal: runs.some((run) => run.status === 'LOCKED') ? 'PAYROLL_LOCKED' : null,

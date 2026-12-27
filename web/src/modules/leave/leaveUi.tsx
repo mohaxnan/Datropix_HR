@@ -5,7 +5,7 @@ import { useDateFormatters } from '@/lib/date';
 import { Badge, useMemberLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { BalanceBreakdownRows, SickTiersLeft } from './BalanceBreakdown';
 import { breakdownOf, tiersLeftOf } from './balanceBreakdownModel';
-import { dayWords, formatDaysX100, leaveTypeLabel } from './leaveModel';
+import { dayWords, formatDaysX100, lawSource, leaveTypeLabel } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveBalance, LeaveCancellation, LeaveStatus, LeaveType } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -63,6 +63,19 @@ export function useLeaveTypes() {
   return { types, list, name };
 }
 
+/**
+ * The source of a type's rule in the reader's language (u635-2, u645-4): «نظام العمل، المادة 109», the implementing
+ * regulation with its annex, or the server's text as sent when it has another shape.
+ */
+export function useLawSourceText() {
+  const { t } = useLeaveTranslation();
+  return (ref: string): string => {
+    const source = lawSource(ref);
+    if (source.key === 'request.law.regulation') return t(source.key, { annex: source.annex, n: source.n });
+    return t('request.law.statutory', { ref: source.key === 'request.law.article' ? t(source.key, { n: source.n }) : ref });
+  };
+}
+
 /** "21 days" with the number left-to-right inside Arabic text. */
 export function Days({ x100, value }: { x100?: number; value?: number }) {
   const { t } = useLeaveTranslation();
@@ -95,9 +108,12 @@ export function BalanceCards({ items, typeName }: { items: readonly LeaveBalance
             <p className="mt-2 text-2xl font-semibold tabular-nums">
               <Days x100={balance.available_x100} />
             </p>
-            <p className="text-xs text-muted-foreground">
-              {balance.balance_rule === 'SICK_TIERS' ? t('balance.sickAvailableHint') : breakdown ? t('breakdown.availableHint') : t('balance.availableHint')}
-            </p>
+            {/* u683-5: a breakdown ends with its own «المتاح الآن» row, so the figure is named once. */}
+            {breakdown ? null : (
+              <p className="text-xs text-muted-foreground">
+                {balance.balance_rule === 'SICK_TIERS' ? t('balance.sickAvailableHint') : t('balance.availableHint')}
+              </p>
+            )}
             {breakdown ? (
               <BalanceBreakdownRows breakdown={breakdown} pendingX100={balance.pending_x100} availableX100={balance.available_x100} />
             ) : (
