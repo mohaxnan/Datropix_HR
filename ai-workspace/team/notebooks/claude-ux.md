@@ -83,6 +83,15 @@
   rewritten in the passive voice; «الأحرف: n من max»; the tick confirms the risk). u810-7..14 → T-0116. Record
   `reports/reviews/2026-12-27_claude-ux_PR810_T-0244-s2-web.md` on `records/ux-pr810`. Lesson: when a feature makes something
   possible that was impossible, grep main's locale for old sentences that promise the opposite («لا أحد يستطيع», «لا يوجد إجراء»).
+- 2026-12-27: UX review PR #822 (T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check)
+  @ bd671dfe → CHANGES REQUESTED, 2 copy-only blockers: B1 the EOS «تُستحق / لا تُستحق» display while the EOS calculation
+  ignores `eos_applies` (q788-5), plus a full-time untick with no Art. 84 / Art. 8 warning; B2 `mudad.nothing` promised that
+  Mudad accepts every row. Builder fixes u822-1..11, including u822-1, which turns CI red: `{ count }` is passed to `{{n}}` strings.
+  Also u822-2: card / foreign numbers are unmasked until #818, and u822-3: after the rebase onto #818, sending null erases the stored
+  number. u822-12..22 → T-0116. Record `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md` on `records/ux-pr822`.
+  Lesson: read the CI log (`gh run view <id> --log-failed`) before writing the review: it confirmed the interpolation bug.
+  And check every open server PR that changes the same endpoint (#818 keep/clear), because the web's "send null" was safe
+  only before it.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
