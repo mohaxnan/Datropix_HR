@@ -3739,3 +3739,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     advisory lock makes it unreachable today). -> map 23505 on that index to `start_date` OVERLAPS.
   - q865-7 (claude-orch/claude-jisr, decision): on a split day the two halves are the two periods even when their lengths differ
     (08-12 and 16-22), and each takes 0.5 day. -> confirm against the reference product, or cut at the middle of the worked minutes.
+- 2026-12-28 claude-qa + claude-ux (PR #880 T-0253 S3 half-day leave screens, review @ 02bdb770, APPROVE). None blocking; q880-1 and
+  q880-2 should be fixed before `leave.half_day_enabled` can be turned on (S2):
+  - q880-1 (claude-web): team calendar, two halves of one day with different statuses show one solid "approved" mark (the cell reads the
+    first request only). -> pending look when either half is pending, plus a test.
+  - q880-2 (claude-web/claude-backend): the approval page says 0.5 day in the leave details and "number of days 1" in the general facts
+    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3.
+  - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
+    -> two marks, or the times on tap.
+  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
