@@ -112,3 +112,5 @@ excuse policy, T-0237).
   allowed; unit test in tenancy + the DB test of the switches (which now writes the row itself to test the request rules).
   q865-2: submit checks the type again through `leave::half_day::type_refusal` (switch, no tiers, no event, paid in full ->
   `day_part` NOT_ALLOWED_FOR_TYPE / NEEDS_FULL_PAY); unit test. Contract prose + client regenerated. Migration 0112 unchanged.
+- 2026-12-27 claude-web: S3 screens started on `task/T-0253-s3-web` (from `task/T-0253-s1`); WIP pushed before the move to another
+  computer, CI not yet seen. State and next steps: `reports/daily/2026-12-27_2150_claude-web_T-0253-s3-web.md`.

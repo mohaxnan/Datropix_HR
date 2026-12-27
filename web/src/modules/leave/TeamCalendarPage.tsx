@@ -11,7 +11,9 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
-import { DEFAULT_WEEKEND, monthDays, monthOf, monthRange, overlaps, shiftMonth, weekday } from './leaveModel';
+import { HalfDayLine, useHalfDayText } from './HalfDayUi';
+import { requestX100 } from './halfDayModel';
+import { DEFAULT_WEEKEND, formatDaysX100, monthDays, monthOf, monthRange, overlaps, shiftMonth, weekday } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { Holiday, LeaveRequest } from './leaveTypes';
 import { useEmployeeNames } from './LeaveBalancesPage';
@@ -19,6 +21,9 @@ import { LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from 
 import { holidayScope, holidayStatus, holidaysByDay, touches } from './holidaysModel';
 import { useHolidayDates } from './useHolidayDates';
 import { useLeaveTranslation } from './useLeaveTranslation';
+
+/** The mark of a half-day leave in a day cell (T-0253); its border still says approved or pending, its words the half. */
+const HALF_MARK = '◐';
 
 /** The calendar reads the newest leave requests (by start date) of each status, one page each. */
 export const CALENDAR_PAGE = 200;
@@ -54,6 +59,7 @@ export function TeamCalendarPage() {
   const today = useTodayCivilDate();
   const leaveTypes = useLeaveTypes();
   const names = useEmployeeNames();
+  const halfText = useHalfDayText();
   const [month, setMonth] = useState(() => monthOf(today));
   const year = Number(month.slice(0, 4));
   const approved = useApiLoad(() => leaveApi.listRequests(client, { status: 'APPROVED', limit: CALENDAR_PAGE }), [client]);
@@ -166,7 +172,16 @@ export function TeamCalendarPage() {
                     {row.name}
                   </th>
                   {days.map((day) => {
-                    const request = row.requests.find((r) => r.start_date <= day && r.end_date >= day);
+                    // The two halves of one day are two requests (T-0253): the cell then reads as a whole day.
+                    const onDay = row.requests.filter((r) => r.start_date <= day && r.end_date >= day);
+                    const request = onDay[0];
+                    const half = onDay.length === 1 ? (request?.half_day ?? null) : null;
+                    const cellWords = (r: LeaveRequest) => {
+                      const said = { day: dates.civil(day), type: leaveTypes.name(r.leave_type_code), status: t(`status.${r.status}`) };
+                      return r.half_day ? t('calendar.cellHalf', { ...said, part: halfText(r.half_day) }) : t('calendar.cell', said);
+                    };
+                    const tip = (r: LeaveRequest) =>
+                      [leaveTypes.name(r.leave_type_code), r.half_day ? halfText(r.half_day) : null, t(`status.${r.status}`)].filter(Boolean).join(' · ');
                     const off = DEFAULT_WEEKEND.includes(weekday(day)) || holidayOn.has(day);
                     return (
                       <td key={day} className={cn('h-8 p-0.5 text-center', off && 'bg-muted')}>
@@ -178,16 +193,10 @@ export function TeamCalendarPage() {
                                 ? 'border-success-border bg-success-bg text-success-fg'
                                 : 'border-dashed border-info-border bg-info-bg text-info-fg',
                             )}
-                            title={`${leaveTypes.name(request.leave_type_code)} · ${t(`status.${request.status}`)}`}
+                            title={onDay.map(tip).join(' / ')}
                           >
-                            <span aria-hidden="true">{request.status === 'APPROVED' ? '●' : '○'}</span>
-                            <span className="sr-only">
-                              {t('calendar.cell', {
-                                day: dates.civil(day),
-                                type: leaveTypes.name(request.leave_type_code),
-                                status: t(`status.${request.status}`),
-                              })}
-                            </span>
+                            <span aria-hidden="true">{half ? HALF_MARK : request.status === 'APPROVED' ? '●' : '○'}</span>
+                            <span className="sr-only">{onDay.map(cellWords).join(' / ')}</span>
                           </span>
                         ) : null}
                       </td>
@@ -223,10 +232,13 @@ export function TeamCalendarPage() {
                   row.requests.map((request) => (
                     <tr key={request.id} className="border-t border-border">
                       <th scope="row" className={leaveThClasses}>{row.name}</th>
-                      <td className={leaveTdClasses}>{leaveTypes.name(request.leave_type_code)}</td>
+                      <td className={leaveTdClasses}>
+                        {leaveTypes.name(request.leave_type_code)}
+                        <HalfDayLine request={request} />
+                      </td>
                       <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
                       <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-                      <td className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+                      <td className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(requestX100(request))}</td>
                       <td className={leaveTdClasses}>
                         <LeaveStatusBadge status={request.status} />
                       </td>
@@ -277,6 +289,12 @@ function Legend() {
           ○
         </span>
         {t('status.PENDING')}
+      </li>
+      <li className="inline-flex items-center gap-1.5">
+        <span className="inline-flex size-4 items-center justify-center rounded-badge border border-border text-muted-foreground" aria-hidden="true">
+          {HALF_MARK}
+        </span>
+        {t('calendar.halfDay')}
       </li>
       <li className="inline-flex items-center gap-1.5">
         <span className="inline-block size-4 rounded-badge bg-muted" aria-hidden="true" />

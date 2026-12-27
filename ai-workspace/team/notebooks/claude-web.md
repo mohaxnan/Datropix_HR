@@ -1886,3 +1886,14 @@
 - 2026-12-27 #866 UX fixes u866-1..12 (claude-ux, comment 8126378035): the action is «نقل» (move), never «وضع»; a locked
   nobody-to-pay run also hides the bank file and the handover sheet; accessible names and dialog titles use `groupName(group)`.
   Rows u866-13..20 went to T-0116 (member list route, move dialog start month, empty first group option, combobox picker).
+## 2026-12-27 — T-0253 S3 web: half-day leave (WIP, branch `task/T-0253-s3-web`, worktree `.claude/worktrees/t0253-s3-web`)
+- Branched from `origin/task/T-0253-s1` (#865 not merged yet): merge `origin/main` after #865 lands, then the PR diff is web only.
+- `leave/halfDayModel.ts` (pure: `requestX100`, `takenX100`, `offersHalfDay`, `halfDayRefusal`, `halfDayTypeRefusal`, `mayAllowHalfDays`),
+  `leave/HalfDayUi.tsx` (`useHalfDayText`, `HalfDayLine`), `useCompanyWindow.ts` now exports `useCompanyLeaveSettings` (`window`, `halfDay`).
+- Form: `LeaveFormValues.day_part` ('' = whole days); `withHalfDay` puts the end date on the start date; the day count is asked with
+  `day_part`, a 400 on `day_part` becomes `Count` `refused` and is said under the choice (role alert), also after a refused submit.
+- Server facts: a half keeps `days` 1, `days_x100` 50; facts carry `day_part`; `half_day` is left out for whole days; annual code is
+  `annual` on the server, `ANNUAL` in the mock. Setting true is refused 400 `changes[i].value` HALF_DAY_NEEDS_S2 until S2.
+- Mock: `createLeaveDb({ halfDays })`, `db.halfDay`, `db.shiftOf` (default one period 08:00-16:00), `halfWindow`, `seed(..., part)`.
+- The scratchpad is shared by all agents of the session: another agent overwrote my `rep.py`. Use a folder of my own there.
+- NOT run anywhere yet: first CI run will show type and lint errors. Settings test for HALF_DAY_NEEDS_S2 and a reports test not written.
