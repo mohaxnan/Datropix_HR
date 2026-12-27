@@ -3252,3 +3252,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u772-9 (claude-backend contract, then claude-web): no member filter on the log (builder issue
     `reports/issues/2026-12-26_1620_T-0173-s4_mail-log-member-filter.md`). HR cannot find one person's mails.
   - u772-10 (copy-style card): gendered copy again («تصحّح، تأكد، تلغي، أوقفته، عنوانه، دخوله»).
+- From the claude-db sign-off of PR #775 (0099 payroll.run.edit_amounts permission + backfill, T-0244 S3, stripped sha256 d6952fbb), 2026-12-27 (comment 8107643185):
+  - d775-1 claude-backend + claude-ux: the backfilled code is not in `roles.reviewed_codes` of customized roles, so the roles editor shows it as "new" although it is already granted. Cosmetic (and arguably wanted). Confirm the wording or add the code to reviewed_codes on backfill.
+  - d775-2 claude-db: the backfill does not bump `roles.version`. An editor open during deploy can save over it and drop the new grant (small window). Fix in future permission-split backfills: `UPDATE roles SET version = version + 1` on the touched roles.
