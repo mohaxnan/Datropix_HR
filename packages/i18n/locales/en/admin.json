@@ -398,6 +398,13 @@
           "INVALID_VALUE": "Type a whole number from 0 to 3650, or choose \"No limit\".",
           "OUT_OF_RANGE": "Type a whole number from 0 to 3650, or choose \"No limit\"."
         }
+      },
+      "leave_half_day_enabled": {
+        "label": "Half-day leave",
+        "desc": "When on, a leave type marked \"may be taken as half a day\" takes a request for the first or the second half of one work day, and half a day is taken from the balance. Off: whole days only.",
+        "error": {
+          "HALF_DAY_NEEDS_S2": "Half-day leave cannot be switched on yet. Attendance and payroll do not read half days yet, so the other half of the day would count as leave too. It can be switched on after the attendance update."
+        }
       }
     },
     "ramadan": {
@@ -904,6 +911,7 @@
       "leave_annual_availability": "annual leave, accrued, full year, balance, رصيد الإجازة، المكتسب، السنة كاملة",
       "leave_request_max_past_days": "back-dated, request window, past, تاريخ سابق، بأثر رجعي، بداية الإجازة",
       "leave_request_max_future_days": "in advance, request window, future, تاريخ لاحق، مقدمًا، بداية الإجازة",
+      "leave_half_day_enabled": "half day, half-day leave, first half, second half, نصف يوم",
       "leave_balance_year": "balance year, calendar year, joining date, year start, سنة الرصيد، السنة الميلادية، تاريخ التعيين",
       "leave_balance_year_start": "balance year start, custom date, أول يوم في سنة الرصيد",
       "leave_annual_year_end": "year end, carry over, reset, lapse, نهاية السنة، الترحيل، تصفير الرصيد",
@@ -968,6 +976,7 @@
       "late": "late deductions in payroll",
       "annual_availability": "new annual leave requests",
       "request_window": "new leave requests",
+      "half_day": "new leave requests",
       "balance_year": "the annual leave balance and its year end",
       "carry_over": "the annual leave balance at the start of the year",
       "session": "new sessions of all users",

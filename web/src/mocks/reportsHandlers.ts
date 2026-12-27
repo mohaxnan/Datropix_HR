@@ -171,7 +171,9 @@ function leave(db: ReportsDb, url: URL): Schemas['LeaveReport'] {
     adjustment_x100: 0,
     forfeited_x100: 0,
     available_x100: 2_100 - (i % 4) * 100 - (i % 5 === 0 ? 200 : 0) + 50,
+    // T-0253: every third employee also took a half day; the whole-days figure drops it, as the server's does.
     taken_in_period_days: i % 4,
+    taken_in_period_x100: (i % 4) * 100 + (i % 3 === 1 ? 50 : 0),
   }));
   return {
     as_of: asOf,
@@ -181,8 +183,8 @@ function leave(db: ReportsDb, url: URL): Schemas['LeaveReport'] {
     // (no per-employee row of a private type for him).
     by_type: items.length
       ? [
-          { leave_type_code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave', employee_count: items.length, available_x100: items.reduce((s, r) => s + r.available_x100, 0), taken_in_period_days: items.reduce((s, r) => s + r.taken_in_period_days, 0) },
-          { leave_type_code: 'private', name_ar: 'إجازة', name_en: 'Leave', employee_count: 1, available_x100: 0, taken_in_period_days: 10 },
+          { leave_type_code: 'ANNUAL', name_ar: 'إجازة سنوية', name_en: 'Annual leave', employee_count: items.length, available_x100: items.reduce((s, r) => s + r.available_x100, 0), taken_in_period_days: Math.floor(items.reduce((s, r) => s + r.taken_in_period_x100, 0) / 100), taken_in_period_x100: items.reduce((s, r) => s + r.taken_in_period_x100, 0) },
+          { leave_type_code: 'private', name_ar: 'إجازة', name_en: 'Leave', employee_count: 1, available_x100: 0, taken_in_period_days: 10, taken_in_period_x100: 1_000 },
         ]
       : [],
     items,
