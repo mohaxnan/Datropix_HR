@@ -302,7 +302,8 @@ async fn set(
     .await
 }
 
-/// (old day basis, new day basis, old proration, new proration, pay group) of every audited change, oldest first.
+/// (old day basis, new day basis, old proration, new proration, pay group of the settings row the audit row is
+/// about) of every audited change, oldest first. The audit keeps the changed values only.
 type Audited = (
     Option<String>,
     Option<String>,
@@ -315,7 +316,8 @@ async fn audited(w: &World) -> Vec<Audited> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows: Vec<Audited> = sqlx::query_as(
         "SELECT before_data->>'day_basis', after_data->>'day_basis', before_data->>'proration', \
-                after_data->>'proration', after_data->>'pay_group_id' \
+                after_data->>'proration', \
+                (SELECT s.pay_group_id::text FROM payroll_calculation_settings s WHERE s.id = audit_events.entity_id) \
          FROM audit_events WHERE action = 'payroll.calculation_setting.update' ORDER BY occurred_at",
     )
     .fetch_all(&mut *tx)

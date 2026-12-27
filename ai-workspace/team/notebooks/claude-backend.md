@@ -39,6 +39,9 @@
   no column grant). ONLY the built-in values are offered (`OFFERED_*` consts, 400 NOT_OFFERED): the card's law check of the day
   basis is not written. Not built: the readers outside `calculate` (corrections `days_line`, sick_review, attendance_difference,
   work_days.day_divisor), WORKING_DAYS, the screen, q852 per-entity readers.
+  Same PR, extra item from orch (u866-14): `pay_groups::refuse_after_unrun_month` in `runs::create_for` = 409 `month`
+  MEMBER_MONTH_UNRUN (detail `unrun_month:YYYY-MM`) for a live run later than a member month the group has not run;
+  `oldest_unrun_month` is shared with the turn-off check.
   LESSONS: "versioned by month" for a calculation choice = snapshot columns on the run filled by a BEFORE INSERT trigger from
   the settings table: every writer of runs (service, DB functions, raw test fixtures) is covered and no reader needs a date
   lookup. A new field on `EmployeeMonth` = 5 literals in the payroll crate (calc tests use `..month()`); on `PayrollRun` = 6

@@ -89,9 +89,9 @@ impl Stated {
         }
     }
 
-    fn as_json(self, pay_group_id: Option<Uuid>) -> serde_json::Value {
+    /// For the audit row, which is about the settings row of the scope (`entity_id`) and keeps the changed values.
+    fn as_json(self) -> serde_json::Value {
         json!({
-            "pay_group_id": pay_group_id,
             "day_basis": self.day_basis,
             "proration": self.proration,
         })
@@ -291,8 +291,8 @@ pub async fn set(
                 action: CALCULATION_SETTINGS_UPDATED,
                 entity_type: "payroll_calculation_settings",
                 entity_id: Some(id),
-                before: Some(before.as_json(pay_group_id)),
-                after: Some(after.as_json(pay_group_id)),
+                before: Some(before.as_json()),
+                after: Some(after.as_json()),
             },
         )
         .await?;
@@ -391,15 +391,14 @@ mod tests {
     }
 
     #[test]
-    fn the_audit_row_names_the_scope_and_both_values() {
-        let group = Uuid::from_u128(9);
+    fn the_audit_row_names_both_values() {
         assert_eq!(
-            CALENDAR.as_json(Some(group)),
-            json!({"pay_group_id": group, "day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS"})
+            CALENDAR.as_json(),
+            json!({"day_basis": "CALENDAR_DAYS", "proration": "DAY_BASIS"})
         );
         assert_eq!(
-            Stated::default().as_json(None),
-            json!({"pay_group_id": null, "day_basis": null, "proration": null})
+            Stated::default().as_json(),
+            json!({"day_basis": null, "proration": null})
         );
     }
 }

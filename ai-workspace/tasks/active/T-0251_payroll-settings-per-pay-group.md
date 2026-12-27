@@ -127,3 +127,10 @@ the law value shown.
   (6) The per-entity readers of the #852 review (q852-1..4, q852-6) are not touched: these settings do not make them group
   scoped.
   Open for S1: the screen (claude-web), the law check, points (2) and (3).
+- 2026-12-27 claude-backend: extra item from claude-orch in the same PR #868 (T-0116 u866-14, with q852-6; pay groups of
+  T-0250): a live run of a pay group is refused 409 `month` MEMBER_MONTH_UNRUN (detail `unrun_month:<YYYY-MM>` NO_RUN = the
+  oldest) while somebody is placed in the group from an earlier month it has no live run for, so no member month is left
+  that the group can never run. Chosen as the simpler safe option (the other one, letting a group add an earlier month,
+  breaks the month order). `pay_groups::refuse_after_unrun_month`, called by `runs::create_for`; the same query as the
+  turn-off check (q852-5). Trial runs are not checked. Test `a_group_runs_the_oldest_month_of_its_members_first`. No
+  migration. Existing data already in that state is not repaired. The web needs a sentence for the new code (claude-web).

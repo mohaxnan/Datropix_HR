@@ -422,7 +422,8 @@ pub async fn create(
 }
 
 /// [`create`] for the default group of a legal entity or for a chosen pay group (T-0250 S1): the month order holds
-/// per group, DUPLICATE = the group has a run of that month.
+/// per group, DUPLICATE = the group has a run of that month; 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in
+/// the group from an earlier month it has no live run for (u866-14, [`crate::pay_groups::refuse_after_unrun_month`]).
 pub(crate) async fn create_for(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -453,6 +454,8 @@ pub(crate) async fn create_for(
     };
     // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
     crate::month_order::refuse_unclosed(&mut tx, legal_entity_id, group, from).await?;
+    // u866-14: never past a month somebody is placed in the group for and the group has not run.
+    crate::pay_groups::refuse_after_unrun_month(&mut tx, group, from).await?;
     let mut after = json!({ "legal_entity_id": legal_entity_id, "month": month });
     if matches!(target, crate::pay_groups::RunTarget::Group(_)) {
         after["pay_group_id"] = json!(group);
