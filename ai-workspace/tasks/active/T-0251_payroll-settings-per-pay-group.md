@@ -134,3 +134,13 @@ the law value shown.
   breaks the month order). `pay_groups::refuse_after_unrun_month`, called by `runs::create_for`; the same query as the
   turn-off check (q852-5). Trial runs are not checked. Test `a_group_runs_the_oldest_month_of_its_members_first`. No
   migration. Existing data already in that state is not repaired. The web needs a sentence for the new code (claude-web).
+- 2026-12-28 claude-backend: PR #868 brought up to main with 0112 and 0113 merged (three merges: main with 0112, the head
+  of T-0258 S1 `8171f34a`, then main `14141b40` with 0113). Conflicts were text only: AREA.md (rows kept in number order
+  0111-0114), the notebook (both sides kept), the generated client (regenerated from the merged contract, never hand
+  merged). One fix beyond the merge: `backend/crates/db/tests/common/mod.rs` `TENANT_TABLES` length 148 -> 149 (both
+  sides said 148, the merged list has 149 entries; git reported no conflict). No slice code, no migration text changed:
+  0114 is byte-identical to the reviewed head `62b60a74` (stripped sha256 `e2ce5ba5b139fcd6...`). First local run of the
+  slice (the old machine could not compile): fmt, workspace clippy, db 110/110 (both gapless tests pass), payroll db
+  tests 235/235 + file tests 10/10 + lib 181/181, leave 128, tasks 59, eos 79, reports 72, permission matrix 9,
+  isolation suite 38, contract ci and web typecheck: all green. Scope unchanged: only the built-in values are offered
+  until the law check; proration covers the part month only.

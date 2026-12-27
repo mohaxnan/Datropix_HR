@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
@@ -30,6 +31,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
+  beyond the merge: db `TENANT_TABLES` 148 -> 149.
+  LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
+  with NO conflict and a wrong length: after every merge count the entries of every `[T; N]` registry (a 40-line script
+  does it). `-p payroll` alone does not compile two test files (`entry_files_db`, `payslip_files_db` need
+  `files/test-util`): run them with `-p payroll -p files --features files/test-util --test entry_files_db --test
+  payslip_files_db`, the others by `--test` name. A script that runs cargo steps in sequence keeps its flags once
+  started: to change limits, stop it and restart (the build cache keeps the work).
 - 2026-12-27 IN REVIEW (draft) T-0251 S1 server PR #868 (branch task/T-0251-s1-server from main acc0f16f, worktree
   .claude/worktrees/t0251-s1-server, migration 0114 given by orch incl. the claude-db part; 0111-0113 open, gapless red until
   they merge; stripped sha256 `e2ce5ba5b139fcd6...`). `payroll::calculation_settings` (company default = `pay_group_id` NULL
