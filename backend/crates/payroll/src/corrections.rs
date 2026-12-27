@@ -1331,14 +1331,13 @@ pub(crate) async fn give_back_held(
     if held <= 0 {
         return Ok(0);
     }
-    let seq = before.last().map_or(1, |c| c.seq + 1);
-    if seq > MAX_CORRECTIONS {
+    let Some(seq) = next_seq(&before) else {
         return Err(conflict(
             &format!("The payslip of {} has been corrected too often.", run.month),
             "status",
             "TOO_MANY_CORRECTIONS",
         ));
-    }
+    };
     let right: Vec<PayLine> = base.iter().filter(|l| !is_held(l)).cloned().collect();
     let by_hand: Vec<String> = standing.map(|c| c.by_hand.clone()).unwrap_or_default();
     let monthly_wage = match standing {
@@ -1379,21 +1378,42 @@ fn held_in(lines: &[PayLine]) -> i64 {
     lines.iter().filter(|l| is_held(l)).map(|l| l.amount).sum()
 }
 
-/// What [`give_back_held`] would give back of the payslip of `run_id` now, read only: what the hold kept back of its
-/// standing lines (the last correction that stands, else the payslip). 0 without a payslip.
+/// The number of the next correction of a payslip that has `before`; None once it has [`MAX_CORRECTIONS`].
+fn next_seq(before: &[Stored]) -> Option<i32> {
+    let seq = before.last().map_or(1, |c| c.seq + 1);
+    (seq <= MAX_CORRECTIONS).then_some(seq)
+}
+
+/// What [`give_back_held`] would do with the payslip of `run_id` now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct HeldToGiveBack {
+    /// What the hold kept back of its standing lines (the last correction that stands, else the payslip); 0 without a
+    /// payslip, and once a give-back returned it.
+    pub amount: i64,
+    /// The payslip has [`MAX_CORRECTIONS`] corrections already: [`give_back_held`] would refuse it
+    /// (TOO_MANY_CORRECTIONS) when `amount` > 0.
+    pub too_many: bool,
+}
+
+/// [`give_back_held`] read only: what it would give back of the payslip of `run_id`, and whether it would refuse.
 pub(crate) async fn held_to_give_back(
     tx: &mut TenantTx,
     run_id: Uuid,
     employee_id: Uuid,
-) -> Result<i64, AppError> {
+) -> Result<HeldToGiveBack, AppError> {
     let Some(payslip) = payslip_of(tx, run_id, employee_id).await? else {
-        return Ok(0);
+        return Ok(HeldToGiveBack {
+            amount: 0,
+            too_many: false,
+        });
     };
     let before = of_payslip(tx, run_id, employee_id).await?;
     let standing = before.iter().rfind(|c| c.stands());
-    Ok(held_in(standing.map_or(payslip.lines.as_slice(), |c| {
-        c.right_lines.as_slice()
-    })))
+    let amount = held_in(standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice()));
+    Ok(HeldToGiveBack {
+        amount,
+        too_many: next_seq(&before).is_none(),
+    })
 }
 
 /// The run `run_id` has a payslip of the employee.

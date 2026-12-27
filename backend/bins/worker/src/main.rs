@@ -116,6 +116,8 @@ fn registry(
     mail: alerts::email::deliver::DeliverHandler,
 ) -> Result<Registry, JobsError> {
     let mut registry = Registry::new();
+    // The payslip files of a run (T-0244 S4) are kept with the same storage and key as uploaded files.
+    let files_backend = files.as_ref().map(|scan| scan.backend.clone());
     // Notice e-mails (T-0173): every mail is sent by one job per outbox row, once (an external write; a retry
     // allowed by D1 / ADR-0010 is a new job with its own time), and the per-minute collector of each company
     // groups new notices into one mail per person (idempotent).
@@ -211,6 +213,25 @@ fn registry(
     for action in payroll::run_operations::RunAction::ALL {
         registry.register_job(action.kind(), run_actions.clone(), run_action_options)?;
     }
+    // The payslip PDFs of a whole run (T-0244 S4): one file per employee, as the member who asked; without the file
+    // settings every such operation fails 503. Their removal after payroll::payslip_files::KEPT_DAYS days.
+    registry.register_job(
+        payroll::payslip_files::PAYSLIP_FILES_JOB,
+        payroll::payslip_files::PayslipFilesHandler {
+            module: run_actions.module.clone(),
+            access: Arc::new(access::RoleAccess),
+            files: files_backend,
+        },
+        JobOptions {
+            timeout: std::time::Duration::from_secs(30 * 60),
+            ..run_action_options
+        },
+    )?;
+    registry.register_job(
+        payroll::payslip_files::EXPIRE_JOB,
+        payroll::payslip_files::ExpireHandler,
+        JobOptions::default(),
+    )?;
     // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
     // An approved loan change (T-0154) is applied with payroll's locked months (T-0163).
     registry.register_job(
@@ -411,16 +432,21 @@ mod tests {
         }
     }
 
-    /// T-0244 S4: the payroll run actions queued by the api are claimed by this worker.
+    /// T-0244 S4: the payroll run actions and payslip files queued by the api are claimed by this worker, also
+    /// without the file settings (the operation then fails 503 instead of waiting forever).
     #[tokio::test]
     async fn the_payroll_run_actions_are_wired() {
         let claimed = wired().claimable_kinds();
-        for action in payroll::run_operations::RunAction::ALL {
-            assert!(
-                claimed.iter().any(|kind| kind == action.kind().as_str()),
-                "{}",
-                action.kind()
-            );
+        let files = [
+            payroll::payslip_files::PAYSLIP_FILES_JOB,
+            payroll::payslip_files::EXPIRE_JOB,
+        ];
+        for kind in payroll::run_operations::RunAction::ALL
+            .map(payroll::run_operations::RunAction::kind)
+            .iter()
+            .chain(&files)
+        {
+            assert!(claimed.iter().any(|one| one == kind.as_str()), "{kind}");
         }
     }
 

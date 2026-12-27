@@ -300,10 +300,18 @@ pub async fn update(
 ) -> Result<EmployeeDraft, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = lock(&mut tx, ctx.keyring, id, input.version).await?;
-    // Reads show the IBAN masked (s818-1): the mask sent back unchanged keeps the stored value.
+    // Reads show the identity numbers and the IBAN masked (s818-1, q818-1): a mask sent back unchanged keeps the
+    // stored value.
+    let given = &input.data;
     let data = EmployeeDraftData {
-        iban: unmask(&input.data.iban, before.data.iban.as_deref()),
-        ..input.data.clone()
+        national_id: unmask(&given.national_id, before.data.national_id.as_deref()),
+        iqama_number: unmask(&given.iqama_number, before.data.iqama_number.as_deref()),
+        passport_number: unmask(
+            &given.passport_number,
+            before.data.passport_number.as_deref(),
+        ),
+        iban: unmask(&given.iban, before.data.iban.as_deref()),
+        ..given.clone()
     };
     let payload = encode(&data)?;
     let sealed = PAYLOAD
@@ -834,8 +842,11 @@ async fn present(tx: &mut TenantTx, draft: Draft) -> Result<EmployeeDraft, AppEr
         created_at: draft.created_at,
         updated_at: draft.updated_at,
         expires_at: draft.expires_at,
-        // Masked to its last 4 on every read (T-0116 s818-1).
+        // Masked to their last 4 on every read (T-0116 s818-1, q818-1).
         data: EmployeeDraftData {
+            national_id: draft.data.national_id.as_deref().map(mask),
+            iqama_number: draft.data.iqama_number.as_deref().map(mask),
+            passport_number: draft.data.passport_number.as_deref().map(mask),
             iban: draft.data.iban.as_deref().map(mask),
             ..draft.data
         },

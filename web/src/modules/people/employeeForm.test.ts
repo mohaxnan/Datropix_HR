@@ -36,6 +36,12 @@ describe('Saudi ID numbers', () => {
   it('converts Arabic-Indic digits before checking', () => {
     expect(idNumberError('NATIONAL_ID', '١٠٠٠٠٠٠٠٠٩')).toBeNull();
   });
+  it('takes the masked number of a read, sent back unchanged, as no typing error (T-0116 q818-1)', () => {
+    expect(idNumberError('NATIONAL_ID', '******0009')).toBeNull();
+    expect(idNumberError('IQAMA', '******0001')).toBeNull();
+    expect(idNumberError('NATIONAL_ID', '**0009x')).toBe('id_length');
+    expect(validate({ ...emptyValues(), passport_number: '****4567' }, { today: '2026-12-27' }).passport_number).toBeUndefined();
+  });
 });
 
 describe('Saudi IBAN', () => {

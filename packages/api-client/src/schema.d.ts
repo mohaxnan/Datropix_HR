@@ -3342,6 +3342,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAsyncOperationFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -5165,6 +5181,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/documents/{document_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealIdentityDocumentNumber"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/emergency-contacts": {
         parameters: {
             query?: never;
@@ -5288,6 +5320,22 @@ export interface paths {
         get: operations["getEmployeeHome"];
         put: operations["updateEmployeeHome"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/identity-numbers/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealEmployeeIdentityNumber"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8905,7 +8953,7 @@ export interface components {
             /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
             error_details: components["schemas"]["FieldError"][];
             finished_at: null | components["schemas"]["Timestamp"];
-            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review`, `payroll.run.lock`, `payroll.run.reopen` or `payroll.run.payslip_files` (its files: listAsyncOperationFiles). */
             kind: string;
             /** Format: uuid */
             operation_id: string;
@@ -10754,6 +10802,15 @@ export interface components {
          * @enum {string}
          */
         DocumentExpiry: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+        /** @description The whole number of one identity document (personal data: never cached, never logged). */
+        DocumentNumberRevealed: {
+            /** Format: uuid */
+            document_id: string;
+            document_type: components["schemas"]["DocumentType"];
+            /** Format: uuid */
+            employee_id: string;
+            number: string;
+        };
         DocumentRow: {
             /**
              * Format: int32
@@ -11141,7 +11198,7 @@ export interface components {
         };
         /** @enum {string} */
         EmergencyRelationship: "SPOUSE" | "PARENT" | "SIBLING" | "CHILD" | "RELATIVE" | "FRIEND" | "OTHER";
-        /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
+        /** @description An employee with every field (identity numbers and IBAN masked to their last 4, T-0116 s818-1 / q818-1). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
             /**
@@ -11169,16 +11226,19 @@ export interface components {
             iban: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Masked like `national_id`. */
             iqama_number: string | null;
             /** Format: uuid */
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
             mobile: string | null;
+            /** @description Masked: `*` for every character but the last 4 (T-0116 q818-1). The whole number: POST /v1/people/employees/{id}/identity-numbers/reveal (own right, audited). */
             national_id: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
+            /** @description Masked like `national_id`. */
             passport_number: string | null;
             /** Format: uuid */
             position_id: string | null;
@@ -11514,7 +11574,7 @@ export interface components {
             hire_date: components["schemas"]["CivilDate"];
             /** @description Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. */
             iban?: string | null;
-            /** @description Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. */
+            /** @description Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it. */
             iqama_number?: string | null;
             /**
              * Format: uuid
@@ -11528,13 +11588,13 @@ export interface components {
             manager_id?: string | null;
             /** @description 8–15 digits, optional leading `+`. */
             mobile?: string | null;
-            /** @description Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. */
+            /** @description Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it. */
             national_id?: string | null;
             /** @description ISO 3166-1 alpha-3 code, e.g. `SAU`. */
             nationality: string;
             /** Format: uuid */
             org_unit_id?: string | null;
-            /** @description Passport number, 5–20 letters/digits (stored upper case, encrypted). */
+            /** @description Passport number, 5–20 letters/digits (stored upper case, encrypted). On update, the masked value of a read sent back unchanged keeps the stored number; null clears it. */
             passport_number?: string | null;
             /** Format: uuid */
             position_id?: string | null;
@@ -11747,7 +11807,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             id_expiry_date?: components["schemas"]["CivilDate"] | null;
-            /** @description On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama. */
+            /** @description On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama, masked to its last 4 (T-0116 q818-1). */
             id_number?: string | null;
             /**
              * @description On request (`LEAVING_REASON`, company-wide `people.employee.read`): of the latest end of
@@ -11768,7 +11828,7 @@ export interface components {
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
             passport_expiry_date?: components["schemas"]["CivilDate"] | null;
-            /** @description On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`). */
+            /** @description On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`), masked to its last 4 (T-0116 q818-1). */
             passport_number?: string | null;
             /** @description On request (`PERSONAL_EMAIL`, `people.personal.read`). */
             personal_email?: string | null;
@@ -13381,7 +13441,7 @@ export interface components {
             list_count: number | null;
             section: components["schemas"]["SettingsSection"];
         };
-        /** @description An identity document (number decrypted for the reader). */
+        /** @description An identity document (number masked to its last 4 for the reader, T-0116 q818-1). */
         IdentityDocument: {
             created_at: components["schemas"]["Timestamp"];
             document_type: components["schemas"]["DocumentType"];
@@ -13392,6 +13452,7 @@ export interface components {
             id: string;
             issue_date: components["schemas"]["RecordedDate"] | null;
             issue_place: string | null;
+            /** @description Masked: `*` for every character but the last 4. The whole number: POST …/documents/{document_id}/reveal (own right, audited). */
             number: string;
             updated_at: components["schemas"]["Timestamp"];
         };
@@ -13402,12 +13463,29 @@ export interface components {
             issue_date?: components["schemas"]["RecordedDate"] | null;
             /** @description 1–100 characters. */
             issue_place?: string | null;
-            /** @description 1–30 letters, digits or `-` (stored upper case, encrypted). */
+            /** @description 1–30 letters, digits or `-` (stored upper case, encrypted). On update, the masked number of a read sent back unchanged keeps the stored one (T-0116 q818-1). */
             number: string;
         };
         /** @description An employee's documents, by expiry (soonest first, no expiry last). */
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
+        };
+        /**
+         * @description An identity number of the employee record that the reveal shows whole.
+         * @enum {string}
+         */
+        IdentityNumberField: "NATIONAL_ID" | "IQAMA_NUMBER" | "PASSPORT_NUMBER";
+        /** @description One whole identity number of an employee (personal data: never cached, never logged). */
+        IdentityNumberRevealed: {
+            /** Format: uuid */
+            employee_id: string;
+            field: components["schemas"]["IdentityNumberField"];
+            /** @description The whole number; null when none is recorded. */
+            value: string | null;
+        };
+        /** @description Which number to show. */
+        IdentityNumberRevealInput: {
+            field: components["schemas"]["IdentityNumberField"];
         };
         /**
          * @description What happens when a step has no approver (T-0147).
@@ -16695,7 +16773,9 @@ export interface components {
         /** @description One person a run does not pay. */
         PayrollExcludedPerson: {
             employee: components["schemas"]["PayslipEmployee"];
-            held_amount?: null | components["schemas"]["Money"];
+            /** @description True when the release of a cancelled court order gave `held_amount` back (a payslip correction of this month that the next run pays); false otherwise. */
+            given_back: boolean;
+            held_amount: null | components["schemas"]["Money"];
             /**
              * Format: uuid
              * @description SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
@@ -17190,7 +17270,7 @@ export interface components {
             facts: components["schemas"]["PayslipFacts"];
             gosi_regime: components["schemas"]["GosiRegime"] | null;
             gross_amount: components["schemas"]["Money"];
-            /** @description Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything. */
+            /** @description Halalas a court hold kept back of this payslip: what this run kept (its SALARY_HELD deduction lines, T-0244), also after the release of a cancelled order gave it back as a correction. Left out when no hold kept anything. */
             held_amount?: null | components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -17565,6 +17645,29 @@ export interface components {
              * @description Approved unpaid leave days in the month (leave).
              */
             unpaid_leave_days: number;
+        };
+        /** @description One file of an operation that made the payslip PDFs of a run (T-0244 S4). */
+        PayslipFile: {
+            created_at: components["schemas"]["Timestamp"];
+            /** @description True while the run is as it was calculated when the file was made; false = calculated again (or deleted) since: the file no longer opens, ask for new files. */
+            current: boolean;
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description Open it with createFileLink (a link for the caller only, for a few minutes).
+             */
+            file_id: string;
+            /** @description The run was locked when the file was made (else every page says DRAFT). */
+            made_while_locked: boolean;
+        };
+        PayslipFilePage: {
+            /** @description When the files of this operation are removed. */
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description By employee code. */
+            items: components["schemas"]["PayslipFile"][];
+            page: components["schemas"]["PageInfo"];
         };
         /**
          * @description The language of a payslip PDF (same codes as the letters).
@@ -20030,6 +20133,21 @@ export interface components {
             /** @description Open runs that must be calculated again; then they keep nothing back. */
             recalculate: components["schemas"]["SalaryHoldMonth"][];
         };
+        /** @description A held month that would make the release refuse now, and why. */
+        SalaryHoldReleaseBlock: {
+            /** @description Halalas the hold kept back of that payslip. */
+            amount: components["schemas"]["Money"];
+            code: components["schemas"]["SalaryHoldReleaseBlockCode"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description Why a release would be refused now: the 409 `status` code the release answers. HELD_RUN_SENT: The run of that month was sent for approval and is not locked yet: lock it first. TOO_MANY_CORRECTIONS: The payslip of that month has the most corrections a payslip may have: nothing more can be given back of it.
+         * @enum {string}
+         */
+        SalaryHoldReleaseBlockCode: "HELD_RUN_SENT" | "TOO_MANY_CORRECTIONS";
         SalaryHoldReleaseInput: {
             /**
              * @description With `give_back` only (`cancel_reference` REQUIRED / NOT_ALLOWED): the reference of the court document that
@@ -20051,7 +20169,7 @@ export interface components {
         SalaryHoldReleaseMode: "STOP" | "GIVE_BACK";
         /** @description What ending the hold now would do, by the same rule as the release; nothing is changed. */
         SalaryHoldReleasePreview: {
-            blocked_by: null | components["schemas"]["SalaryHoldMonth"];
+            blocked_by: null | components["schemas"]["SalaryHoldReleaseBlock"];
             /** @description GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP. */
             given_back: components["schemas"]["SalaryHoldMonth"][];
             /** @description The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month). */
@@ -31305,6 +31423,42 @@ export interface operations {
             };
         };
     };
+    listAsyncOperationFiles: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files an operation made, by employee code (T-0244 S4: the payslip PDFs of a run, `payroll.run.payslip_files`), also while it is still RUNNING (the files made so far). Open one with createFileLink: a link for the caller only, valid a few minutes, checked again when it is opened. A file whose run was calculated again since (`current` false) no longer opens (409 `status` RECALCULATED); every file is removed at `expires_at` (7 days after the operation was asked for). Needs `payroll.run.read` company-wide, as one payslip's PDF; 404 otherwise, also for an unknown id, another kind of operation or another company's. 400 `cursor` INVALID_VALUE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipFilePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -31755,7 +31909,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
+            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33441,7 +33595,12 @@ export interface operations {
     createPayslipsPdf: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never makes the files twice; with another run, another language or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): one PDF per payslip of the whole run is made in the background as the caller (`employee_ids` must be omitted: 400 `employee_ids` NOT_ALLOWED), whose right is checked again when it runs; the answer is 202 at once. Without it one PDF of at most 200 payslips is made inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33462,6 +33621,24 @@ export interface operations {
                     "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. SUCCEEDED (`outcome` FILES_READY): one PDF per employee, listed by listAsyncOperationFiles and opened with createFileLink, kept 7 days; FAILED: the same error code and details as here, or `run` RECALCULATED when the run was calculated again meanwhile. Needs payroll.run.read (403 before it is queued, checked again when it runs); 409 `status` NOT_CALCULATED at once. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, another language or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Any error, in the standard error format. */
             default: {
                 headers: {
@@ -33476,7 +33653,12 @@ export interface operations {
     reopenPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never reopens twice; with another run, another `expected_reopen_count` / `acknowledge_bank_file` or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. The reason is not compared: the same key with another reason answers the first operation, whose reason is the one audited. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the reopening is queued and runs in the background as the caller, whose right is checked again when it runs; the answer is 202 at once. `payroll.run.reopen` (403) and the reason (400 `reason` LENGTH) are checked before it is queued; the reason is kept in the audit entry of the request, never in the operation. Without it the reopening runs inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33495,6 +33677,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -36036,6 +36236,38 @@ export interface operations {
             };
         };
     };
+    revealIdentityDocumentNumber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole number of one identity document of the employee (T-0116 q818-1); every other read shows it masked (last 4). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 when the document is not one of his. Every call is audited (`people.employee.identity_number.reveal`, field DOCUMENT_NUMBER: who, whom, which document, never the number). Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentNumberRevealed"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmergencyContacts: {
         parameters: {
             query?: never;
@@ -36412,6 +36644,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeHome"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revealEmployeeIdentityNumber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityNumberRevealInput"];
+            };
+        };
+        responses: {
+            /** @description One whole identity number of the employee record (T-0116 q818-1): the national ID, the iqama or the passport number; `value` null when none is recorded. Every other read shows them masked (last 4). Needs people.payroll_details.reveal (HR admin by default, the right of the account numbers) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.identity_number.reveal`: who, whom, which number and whether one was recorded, never the number). Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityNumberRevealed"];
                 };
             };
             /** @description Any error, in the standard error format. */

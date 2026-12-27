@@ -1087,3 +1087,226 @@ async fn the_give_back_preview_names_the_total_and_its_months_and_the_release_do
         preview.given_back_total.halalas()
     );
 }
+
+async fn audit_rows(w: &World) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM audit_events")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+/// q827-6: STOP keeps a month that was sent and is not locked yet (it is up to `to_month`); neither preview writes an
+/// audit row.
+#[tokio::test]
+async fn a_stop_keeps_a_sent_month_that_is_not_locked_and_the_preview_writes_no_audit_row() {
+    let w = world(false).await;
+    let hold = hold_of(&w, &court_order("2026-10")).await;
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    send(&w, october).await;
+    let audited = audit_rows(&w).await;
+    let hr = caller(&w.hr);
+    let stop = holds::release_preview(&w.module, &hr, w.paid, hold.id, SalaryHoldReleaseMode::Stop)
+        .await
+        .unwrap();
+    assert_eq!(stop.to_month.as_deref(), Some("2026-10"));
+    assert_eq!(stop.stops_from, "2026-11");
+    assert_eq!(months(&stop.kept), [("2026-10".to_owned(), 150_000)]);
+    assert!(stop.recalculate.is_empty());
+    assert!(stop.given_back.is_empty());
+    assert!(stop.blocked_by.is_none());
+    let give_back = holds::release_preview(
+        &w.module,
+        &hr,
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::GiveBack,
+    )
+    .await
+    .unwrap();
+    let blocked = give_back.blocked_by.unwrap();
+    assert_eq!(
+        (blocked.run_id, blocked.month.as_str(), blocked.code),
+        (
+            october,
+            "2026-10",
+            holds::SalaryHoldReleaseBlockCode::HeldRunSent
+        )
+    );
+    assert_eq!(audit_rows(&w).await, audited);
+
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &release_input(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(released.hold.to_month, stop.to_month);
+    assert!(released.recalculate.is_empty());
+    assert!(!needs_recalculation(&w, october).await);
+    // The release is audited once.
+    assert_eq!(audit_rows(&w).await, audited + 1);
+}
+
+/// q827-2: a locked month whose payslip has the most corrections a payslip may have blocks the give-back; the preview
+/// says so with the release's own code instead of a clean give-back.
+#[tokio::test]
+async fn the_give_back_preview_reports_a_payslip_with_too_many_corrections() {
+    let w = world(false).await;
+    let (hold, october, _) = locked_october_open_november(&w).await;
+    // Correction number 100 of his October payslip, closed as a mistake: the standing lines are the payslip's.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id) \
+         SELECT tenant_id, run_id, employee_id, 100, lines, lines, '{}', NULL, 0, 0, 'Synthetic mistake correction', $3 \
+         FROM payroll_payslips WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(october)
+    .bind(w.paid)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE payroll_payslip_corrections SET cancelled_at = now(), cancel_reason = 'MISTAKE' \
+         WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(october)
+    .bind(w.paid)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    let preview = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::GiveBack,
+    )
+    .await
+    .unwrap();
+    let blocked = preview.blocked_by.unwrap();
+    assert_eq!(
+        (
+            blocked.run_id,
+            blocked.month.as_str(),
+            blocked.amount.halalas(),
+            blocked.code
+        ),
+        (
+            october,
+            "2026-10",
+            150_000,
+            holds::SalaryHoldReleaseBlockCode::TooManyCorrections
+        )
+    );
+    assert!(preview.given_back.is_empty());
+    assert_eq!(preview.given_back_total, Money::from_halalas(0));
+    assert!(preview.paid_in.is_none());
+    let refused = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &cancelled(),
+    )
+    .await;
+    assert_eq!(
+        code_of(refused),
+        (ErrorCode::Conflict, "status TOO_MANY_CORRECTIONS".into())
+    );
+    // STOP is not blocked by it.
+    let stop = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::Stop,
+    )
+    .await
+    .unwrap();
+    assert!(stop.blocked_by.is_none());
+}
+
+/// q827-5: `held_amount` stays what the run kept; `given_back` says when a give-back returned it.
+#[tokio::test]
+async fn the_exclusions_row_keeps_what_the_run_kept_and_says_when_it_was_given_back() {
+    let w = world(false).await;
+    let (hold, october, _) = locked_october_open_november(&w).await;
+    // A SALARY_HELD row for the locked month (the calculation writes one only when the hold kept the whole net).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, hold_id) \
+         VALUES ($1, $2, $3, 'SALARY_HELD', $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(october)
+    .bind(w.paid)
+    .bind(hold.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let person = |read: exclusions::PayrollRunExclusions| read.groups[0].people[0].clone();
+    let before = person(
+        exclusions::of_run(&w.module, &caller(&w.hr), october)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(before.held_amount, Some(Money::from_halalas(150_000)));
+    assert!(!before.given_back);
+
+    holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &cancelled(),
+    )
+    .await
+    .unwrap();
+    let after = person(
+        exclusions::of_run(&w.module, &caller(&w.hr), october)
+            .await
+            .unwrap(),
+    );
+    assert_eq!(after.held_amount, Some(Money::from_halalas(150_000)));
+    assert!(after.given_back);
+}
+
+/// d779-10 (migration 0108): a plain release without `to_month` is refused by the database.
+#[tokio::test]
+async fn the_database_refuses_a_plain_release_without_its_last_month() {
+    let w = world(false).await;
+    let hold = hold_of(&w, &court_order("2026-10")).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let refused = sqlx::query(
+        "UPDATE payroll_salary_holds SET released_at = now(), released_by_membership_id = $2, \
+         release_reason = 'Synthetic release reason' WHERE id = $1",
+    )
+    .bind(hold.id)
+    .bind(w.hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
+}

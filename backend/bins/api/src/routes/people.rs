@@ -25,6 +25,9 @@ use people::employees::{
 };
 use people::events::EmploymentEventList;
 use people::heads::{OrgUnitHeadInput, OrgUnitWithoutHeadList};
+use people::identity_numbers::{
+    DocumentNumberRevealed, IdentityNumberRevealInput, IdentityNumberRevealed,
+};
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
 use people::payroll_details::{
     PayrollDetails, PayrollDetailsInput, PayrollNumberRevealInput, PayrollNumberRevealed,
@@ -742,6 +745,61 @@ pub async fn reveal_employee_payroll_number(
     Ok(no_store(ApiJson(
         people::payroll_details::reveal(&ctx(&state, &caller), &meta, path.employee_id, &input)
             .await?,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/identity-numbers/reveal",
+    tag = "people",
+    operation_id = "revealEmployeeIdentityNumber",
+    params(EmployeePath),
+    request_body = IdentityNumberRevealInput,
+    responses(
+        (status = 200, description = "One whole identity number of the employee record (national ID, iqama or passport; value null when none is recorded). Every other read shows them masked (last 4). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (people.employee.identity_number.reveal: who, whom, which number, never the number). Never cached (Cache-Control: no-store).", body = IdentityNumberRevealed),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reveal_employee_identity_number(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<IdentityNumberRevealInput>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(no_store(ApiJson(
+        people::identity_numbers::reveal(&ctx(&state, &caller), &meta, path.employee_id, &input)
+            .await?,
+    )))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/people/employees/{employee_id}/documents/{document_id}/reveal",
+    tag = "people",
+    operation_id = "revealIdentityDocumentNumber",
+    params(DocumentPath),
+    responses(
+        (status = 200, description = "The whole number of one identity document of the employee (every other read shows it masked, last 4). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 when the document is not one of his. Every call is audited (people.employee.identity_number.reveal, field DOCUMENT_NUMBER: who, whom, which document, never the number). Never cached (Cache-Control: no-store).", body = DocumentNumberRevealed),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reveal_identity_document_number(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<DocumentPath>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(no_store(ApiJson(
+        people::identity_numbers::reveal_document(
+            &ctx(&state, &caller),
+            &meta,
+            path.employee_id,
+            path.document_id,
+        )
+        .await?,
     )))
 }
 

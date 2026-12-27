@@ -322,7 +322,38 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   to main (out of the diff, no regeneration needed). CI @9a6ba270 (run 52069054885): ci-gate green, node green
   (trial.test 19/19, web 3140 tests), e2e green; `contract` not triggered (no contract change left).
 
+- S4 follow-ups server (claude-backend, branch task/T-0244-s4-followups, migration 0107 given by claude-orch; 0103-0106 open PRs,
+  gapless check red until they merge): (1) queued reopen: `POST …/reopen` with `Prefer: respond-async` + uuid `Idempotency-Key`
+  → 202 `AsyncOperation` (`payroll.run.reopen`); 403 / 400 `reason` LENGTH / 404 before anything is queued; the written reason
+  goes to the audit entry `payroll.run.reopen_requested` (once, `jobs::operations::start_new` says `created`), the operation keeps
+  `expected_reopen_count` + `acknowledge_bank_file` only; the worker runs the same `reopen` (`reopen_queued`) as the member who
+  asked, every guard unchanged (STALE_VERSION, RUN_NOT_LOCKED, payments, corrections, later sent, settled deductions incl.
+  SALARY_HELD, bank file); its audit entry names the operation (`reason_asked_with_operation`); `already_done` reads
+  `reopened_at`. 0107 (1): `UPDATE (reopen_count, reopened_at) ON payroll_runs TO app_worker`. Without `Prefer`: unchanged.
+  (2) queued payslip files: `POST …/payslips/pdf` with `Prefer` (no `employee_ids`, 400 NOT_ALLOWED) → 202
+  (`payroll.run.payslip_files`, `payroll.run.read`, 409 NOT_CALCULATED at once); worker `PayslipFilesHandler`: one PDF per
+  payslip (same layout as the single download) kept by the new `files::store_generated` (existing files store: tenant-key
+  encryption, object storage, CLEAN with scanner `generated`, owner type `payroll_payslip_file`), recorded in the new tenant
+  table `payroll_payslip_files` (0107 (2), RLS + FORCE, operation / employee / file FKs, `run_calculated_at`,
+  `made_while_locked`, `owner_ref`); resumes on retry; RECALCULATED when the run is calculated again meanwhile; audited once
+  `payroll.payslip.files_made`. `GET /v1/operations/{id}/files` (`listAsyncOperationFiles`, `payroll.run.read`, else 404);
+  files open through the existing 10-minute per-membership link with the owner `PayslipFiles`: payroll reader → current file;
+  employee → only his own current file of a LOCKED run made while locked, never a trial run; anyone else 404; any change
+  403; recalculated → 409 RECALCULATED. `ExpireHandler` removes the files 7 days (`KEPT_DAYS`) after the operation was asked.
+  Tests: `crates/payroll/tests/payslip_files_db.rs` (3), `crates/payroll/tests/reopen_db.rs` (+2 queued), unit tests in
+  `run_operations.rs`, `payslip_files.rs`; db `TENANT_TABLES` (144) + platform seed; `tests/isolation` registry + 3 FK probes
+  (new target AsyncOperation); restore-drill seed; worker wiring test. Local compile / test: not run (no local cargo, machine
+  limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
+
 ## Log
+- 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
+  by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
+  T-0116 d779-10 (CHECK `payroll_salary_holds_release_to_month`, existing rows checked first, none changed), q827-2 (`blocked_by`
+  = `SalaryHoldReleaseBlock` with `code` HELD_RUN_SENT / TOO_MANY_CORRECTIONS, HELD_RUN_SENT first as the release), q827-4
+  (`PayrollExcludedPerson.held_amount` required nullable), q827-5 (`held_amount` = what this run kept; new `given_back` bool),
+  q827-6 (holds_db: preview writes no audit row, STOP keeps a sent-not-locked month; + TOO_MANY_CORRECTIONS, given_back, 0108
+  refusal), q827-7 (`holds::open_hold(.., lock)`). Client regenerated, web mock follows. Open for claude-web: dialog text for
+  TOO_MANY_CORRECTIONS (today the HELD_RUN_SENT text shows for any `blocked_by`) and showing `given_back` on the exclusions row.
 - 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
   `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /
   `stops_from` / `kept` / `recalculate`; GIVE_BACK `given_back` + total, `paid_in` (null = next run once it exists), `recalculate`,
@@ -418,6 +449,10 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   s818-1 (security on #818): the employee record, drafts and pre-hire review show the IBAN masked; echoing the mask keeps it.
   s818-3: shared `kernel::iban` mod-97 helper. Orch decisions: reveal goes to HR admin by default (registry only, no migration;
   existing companies get it at the next `sync_system_roles`); identity numbers masking -> T-0116 q818-1.
+- 2026-12-27 claude-backend: T-0116 q818-1 built (branch task/T-0244-identity-mask, no migration): national ID, iqama, passport and
+  identity document numbers masked (last 4) on every read (record, answers, drafts, pre-hire review, list + file, PDF, documents),
+  echo keep on every write (before the format check), audited reveal `POST …/identity-numbers/reveal` and
+  `POST …/documents/{document_id}/reveal` with the reveal right of #818; search / duplicates on the blind index unchanged.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
 - 2026-12-27 claude-web: built S8 + S9a web (branch task/T-0244-s8-web): payroll details form in the Pay tab (destination fields, GOSI wage, CASH_NOT_EXEMPT), contract employment kind / work days / EOS flag + hours warning + PART_TIME_FIXED_ONLY, legal entity `usual_daily_hours` + `bank_establishment_id`, bank file (WPS) dialog with options, header gaps and skipped people, Mudad pre-check by level, run summary by destination and kind; `WpsSkipReason` now the generated type; MSW mocks mirror the server rules. Nothing run locally (CI only).
 - 2026-12-27 claude-backend: S9 server (without the GOSI file: knowledge/payroll-exports-and-part-time.md §12, no upload file exists) on branch task/T-0244-s9-summary-trial, migration 0104 (reserved by claude-orch; 0101-0103 open PRs, gapless red until they merge; stripped sha256 `2475329ab7f2ac8da4dc4c3307fef2df08b3d7de9199936b5e953b84f4fc552c`). **Summary PDF** `GET /v1/payroll/runs/{run_id}/summary/pdf` (right `payroll.run.export` reused, catalog description widened in 0104), Typst `summary.typ` via `documents`, AR / EN; content = `summary::build` (S1 + S8 groups) + left out per reason; audited `payroll.run.export_summary` {format PDF, language, status, is_trial}. **Trial run** `POST /v1/payroll/trial-runs` (`payroll.run.manage`; a separate route so the 43 `PayrollRunInput` literals in tests and the open S4 / S5 PRs stay untouched): `payroll_runs.is_trial`; never sent (409 `status` TRIAL_RUN), so never locked or paid; deletable (0058); only while no run of the legal entity was ever locked (LOCKED or reopened: 409 `legal_entity_id` LIVE_RUN_LOCKED at create and calculate); employees' own payslip reads exclude it; DB trigger `payroll_runs_check_trial`. **S5 rule (to build after #799 merges):** a trial run never counts for PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST (neither as the earlier open run nor as the latest run), and creating a trial run is itself not blocked by them; test with a trial month before and after a live month. Web part (summary PDF button, trial run create + TRIAL badge) is for claude-web.
@@ -467,3 +502,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend (#829 B1, question from the S9 web review): entries (`payroll_run_entries.run_id`) belong to the run and `run_delete` removes them with a trial run, so typed entries would be lost; everything a calculation holds (installments, penalties, custody charges, corrections) is released and paid by the next run. Guard added to #821: `runs::insert_entry` refuses entries on a trial run, 409 `status` TRIAL_RUN (one entry, bulk, Excel import), test in `trial_db`. No move endpoint targets an open run; carries come from LOCKED runs only, and no lock is possible while a trial run exists. 0104 unchanged (stripped sha256 e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448).
 - 2026-12-27 claude-backend: S5 follow-ups (q828-1/2/4/5/6/9) server written on task/T-0244-s5-followups (migration 0109,
   draft PR), stopped for the Owner's shutdown before tests and CI; the rest is in the daily report.
+- 2026-12-27 claude-backend: S4 follow-ups (queued reopen, queued payslip files) built on task/T-0244-s4-followups, migration 0107
+  (orch). Touched outside the slice list, flagged: `backend/crates/files/**` (`store_generated`, owner of the generated file
+  rows), `tests/isolation/**`, db `tests/common/mod.rs`, restore-drill seed. Trial-run guard added after 0104 merged (s4f-1 done).

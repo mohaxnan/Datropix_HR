@@ -1,3 +1,5 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
@@ -24,6 +26,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 hardening PR #842 (branch task/T-0244-s7-hardening, migration 0108 given by orch; 0105-0107
+  open, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed). T-0116 d779-10 + q827-2/4/5/6/7:
+  CHECK `payroll_salary_holds_release_to_month`; `blocked_by` = `SalaryHoldReleaseBlock` + `code`; `held_amount` required;
+  `given_back` on `PayrollExcludedPerson`; `holds::open_hold(.., lock)`. Web follow-up (TOO_MANY_CORRECTIONS text) for claude-web.
+  CI after resume (e2770e32): all green except the two gapless tests (rust-test 1/2); all 12 holds_db tests pass. Next: merge main after #833 (0107).
+  LESSONS: a check of existing rows in a migration needs FORCE RLS lifted (owner sees nothing otherwise); a new CHECK on a column
+  an isolation FK probe UPDATEs changes the probe's error (CHECK before FK): grep tests/isolation/src/registry.rs; I-SQL-10 static
+  scan refuses `sqlx::query_as(var)`: build the query inside each `if lock` branch (approvals engine.rs pattern).
 - 2026-12-27 IN REVIEW T-0244 S7 follow-ups PR #827 (branch task/T-0244-s7-preview from main 0e6a491d, agent worktree, NO
   migration; T-0116 u811-16 / u811-17). `holds::release_preview` (GET `.../release-preview?mode=STOP|GIVE_BACK`) and
   `holds::release` share `fate()` + `held_months()` + `last_sent()`; `corrections::held_to_give_back` = the read-only half
@@ -1709,6 +1719,13 @@
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
 - 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.
+- 2026-12-27 T-0116 q818-1 (branch task/T-0244-identity-mask, no migration): mask at the one reader (`employees::find`) and the list
+  (`matching`), so every answer and the PDF follow; internal callers that need the whole value read their own `*_enc` (bank file)
+  or `stored_numbers`. A masked field must also pass the CLIENT checks (web `isMaskedNumber`) and the contract `pattern` (the
+  normalizer compares patterns, not descriptions). The permission catalog test compares the Rust description with the migrated
+  row: widening what a right does without a migration = change only the i18n role labels. A reveal of a sub-row (document) needs
+  its matrix case BEFORE the DELETE of that row.
+- 2026-12-27 shutdown: PR #845 (q818-1) pushed, CI not finished when stopped. Resume = read its checks first.
 - 2026-12-27 shutdown: PR #826 (u822-21, 0106 sha 7062f8df, claude-db approved #830) has main with 0102-0105 merged; CI was
   running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
   itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
@@ -1717,3 +1734,11 @@
   one first (a held row never moves, so two land in one month). A fallback on "calculation failed" must whitelist the
   domain refusals (Conflict/ValidationFailed minus PAYROLL_BUSY); DB errors all map to Internal, so a trigger can only
   test the propagation, not the fallback.
+
+- 2026-12-27 T-0244 S4 follow-ups (branch task/T-0244-s4-followups, migration 0107): runtime roles may never write an `id`
+  column (catalog test), so a row the worker must point a file at gets its own `owner_ref uuid` chosen by the worker
+  (`Uuid::now_v7()`; the crate has no v4). `files::FileOwner` authorizes per `(owner_type, owner_id)`, so per-employee
+  visibility of generated files needs one owner row per file, not the operation id. A free-text reason in a queued request
+  goes to the audit (once, on `operations::start_new().created`), never to the operation request. Stripped migration hash =
+  sha256 of the LF text without lines whose trimmed start is `--`. The harness can remove an agent worktree mid-task:
+  recreate it with `git worktree add` from the same branch; never fall back to the main checkout (other agents' edits).

@@ -263,6 +263,9 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         // T-0116 s788-1: one whole account number, audited.
         .routes(routes!(people::reveal_employee_payroll_number))
+        // T-0116 q818-1: one whole identity number, audited.
+        .routes(routes!(people::reveal_employee_identity_number))
+        .routes(routes!(people::reveal_identity_document_number))
         // T-0211 S1: contract end and probation end, decided by a person.
         .routes(routes!(
             people_reviews::get_contract_end_terms,
@@ -647,6 +650,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::list_reopened_payslips))
         // T-0244 S4: the queued form of calculate / review / lock is read here.
         .routes(routes!(operations::get_async_operation))
+        .routes(routes!(operations::list_async_operation_files))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(

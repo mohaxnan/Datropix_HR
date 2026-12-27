@@ -589,8 +589,12 @@ const SELF_OWNED: [(&str, &str); 1] = [("POST", "/v1/me/notifications/{notificat
 
 /// T-0244 S4: a queued operation is read by the member who asked or with the module's read right; an unknown id is a
 /// 404 for everyone. The own / read-right rule, the 404 for anyone else and for another company are tested in
-/// crates/payroll tests/run_operations_db.rs.
-const OPERATION_OWNED: [(&str, &str); 1] = [("GET", "/v1/operations/{operation_id}")];
+/// crates/payroll tests/run_operations_db.rs. The files of an operation (payslip PDFs) need payroll.run.read and an
+/// operation of that kind (404 otherwise, also for an unknown id): tested in crates/payroll tests/payslip_files_db.rs.
+const OPERATION_OWNED: [(&str, &str); 2] = [
+    ("GET", "/v1/operations/{operation_id}"),
+    ("GET", "/v1/operations/{operation_id}/files"),
+];
 
 /// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
 /// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
@@ -4145,6 +4149,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/documents/{document}"),
             Some(document_body),
         ),
+        // T-0116 q818-1: the whole document number has the reveal right (before the DELETE ends it).
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/documents/{document_id}/reveal",
+                format!("/v1/people/employees/{employee}/documents/{document}/reveal"),
+                None,
+            )
+        },
         case(
             "DELETE",
             "/v1/people/employees/{employee_id}/documents/{document_id}",
@@ -4240,6 +4254,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
                 "/v1/people/employees/{employee_id}/payroll-details/reveal",
                 format!("/v1/people/employees/{employee}/payroll-details/reveal"),
                 Some(json!({"field": "IBAN"})),
+            )
+        },
+        // T-0116 q818-1: a whole identity number, with the same right.
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/identity-numbers/reveal",
+                format!("/v1/people/employees/{employee}/identity-numbers/reveal"),
+                Some(json!({"field": "NATIONAL_ID"})),
             )
         },
     ];

@@ -12,7 +12,7 @@
 //! is calculated again or deleted. The bank file's own skips (no IBAN, no identity number) are not "left out": he is
 //! paid, only not through the bank file.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use access::Caller;
 use db::TenantTx;
@@ -20,6 +20,7 @@ use kernel::{AppError, Money};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::corrections::held_to_give_back;
 use crate::month::{ended_before, net_code};
 use crate::payslips::PayslipEmployee;
 use crate::runs::{PayrollRun, RunStatus, load};
@@ -78,10 +79,13 @@ pub struct PayrollExcludedPerson {
     /// SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub hold_id: Option<Uuid>,
-    /// Halalas a court hold kept back of his payslip in this run (its SALARY_HELD lines); null when it kept nothing.
-    /// Always sent.
-    #[cfg_attr(feature = "openapi", schema(required = false))]
+    /// Halalas a court hold kept back of his payslip in this run: what this run kept (its SALARY_HELD lines), also
+    /// after a give-back returned it (then `given_back` is true). Null when it kept nothing.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
     pub held_amount: Option<Money>,
+    /// True when the release of a cancelled court order gave `held_amount` back (a payslip correction of this month
+    /// that the next run pays); false otherwise.
+    pub given_back: bool,
 }
 
 /// The people left out for one reason.
@@ -270,6 +274,13 @@ pub async fn of_run(
     .await
     .map_err(query_failed("read the people left out of a run"))?;
     let employees: Vec<Uuid> = rows.iter().map(|row| row.0).collect();
+    // Given back = the standing lines of the payslip (its last correction that stands) keep nothing any more.
+    let mut given_back = HashSet::new();
+    for (employee, _, _, _, held) in &rows {
+        if *held > 0 && held_to_give_back(&mut tx, run_id, *employee).await?.amount == 0 {
+            given_back.insert(*employee);
+        }
+    }
     let facts: HashMap<Uuid, PayslipEmployee> = people::payroll::row_facts(&mut tx, &employees)
         .await?
         .into_iter()
@@ -280,6 +291,7 @@ pub async fn of_run(
     let mut groups: BTreeMap<PayrollExclusionReason, Vec<PayrollExcludedPerson>> = BTreeMap::new();
     for (employee, code, hold_id, net, held) in rows {
         let reason = PayrollExclusionReason::from_db(&code).ok_or_else(AppError::internal)?;
+        let returned = given_back.contains(&employee);
         let employee = facts
             .get(&employee)
             .cloned()
@@ -292,6 +304,7 @@ pub async fn of_run(
                 net_amount: Money::from_halalas(net),
                 hold_id,
                 held_amount: (held > 0).then(|| Money::from_halalas(held)),
+                given_back: returned,
             });
     }
     Ok(PayrollRunExclusions {

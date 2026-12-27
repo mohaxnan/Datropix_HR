@@ -10,7 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-27 (newest): #827 T-0244 S7 server (salary-hold release preview `previewSalaryHoldRelease` + `held_amount` on
+- 2026-12-27 (newest): #851 T-0244 test-only deflake of employeePay run-page send guard @ c3e72cb5:
+  APPROVE (comment 8123557600), records records/claude-qa-pr851. Cause confirmed in PayrollRunPage: listEntries is its own
+  useApiLoad, so a late answer that includes the API-added item makes the run look outdated and hides the send button. The wait is on the
+  entries region (renders only when ready) plus toBeEnabled; no assertion dropped. q851-1..2 -> T-0116.
+  LESSON: a flake where a node disappears between find and click usually means a second, independent load that changes the render.
+- 2026-12-27: #827 T-0244 S7 server (salary-hold release preview `previewSalaryHoldRelease` + `held_amount` on
   PayrollExcludedPerson / Payslip, no migration) @ 28a70fa0: APPROVE. Preview and release share `holds::fate` + `held_months`;
   preview uses `last_sent` (lock-free half of `last_sent_month`), `runs::load` (not `lock_status`), `held_to_give_back`; walked every
   call: no FOR UPDATE, no write, no audit. Refactor checked case by case vs old loop: same. Same right + 404 order as release;
@@ -1004,6 +1009,10 @@
 - 2026-12-12 (#303): `pnpm` needs approval but `npm --prefix <wt> …` runs fine (repo uses npm workspaces anyway);
   `git -C C:\dev\Datropix_HR …` works, `git -C <worktree>` for diff/push works; avoid `cd && git` and `$VAR` in Bash.
 
+- 2026-12-27 (#842): a "derived" flag (e.g. `given_back` = held line gone) is only right if nothing else can remove the
+  line: check every writer (recalculating corrections via `never_calculated_again`, typed lines via `amount_kind`).
+  CI run headSha may be an older PR commit: `git diff --stat <ci sha> <head>` to prove the delta is docs only.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -1723,3 +1732,6 @@
   records/qa-pr821; blocking only isolation / auth / data loss / trial payslip to employees or paid; no local cargo.
 - 2026-12-27 re-check #821 delta @ 0c2685fa (B1, q821-1/2/3/6, skip TRIAL_RUN; 0104 new lock trigger); if fine -> APPROVED in
   #823 with the new sha + T-0116 row for the 0101 skip trigger; short PR comment.
+- 2026-12-27 review #842 (T-0244 S7 hardening, 0108) @ df3ccc34: **APPROVE**, no blocker; PR comment 8122050860;
+  q842-1..6 to T-0116; records PR from records/claude-qa-pr842. #842 CONFLICTING (AREA.md after 0106) -> rebase + CI;
+  0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.

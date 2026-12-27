@@ -234,6 +234,11 @@ RUN_SETTLED_DEDUCTIONS (a loan, penalty, refund or custody line: the lock settle
 back). It holds every later run of the legal entity (in month order) before it looks, so a sending cannot slip past (s776-1). Later open runs get `needs_recalculation`. The status trigger of 0097 refuses the same move in SQL and sets `reopened_at`.
 - **Bank file**: a WPS export stamps `wps_exported_at`. Exported since the last reopening: 409 `acknowledge_bank_file` BANK_FILE_EXPORTED unless the request sends `acknowledge_bank_file: true` (audited; the reason should say what happens to the file sent to the bank).
 - **Copies** (d776-2): before anything changes, each locked payslip is copied to `payroll_reopened_payslips` with the new `reopen_count`; never changed or deleted. `GET /v1/payroll/runs/{id}/reopened-payslips?reopen_count=n` (`payroll.run.read`) lists them by employee code.
+- **Queued** (T-0244 S4 follow-ups, migration 0107): with `Prefer: respond-async` + `Idempotency-Key` the reopening is a queued
+  operation (`payroll.run.reopen`, `run_operations::start_reopen`): right and reason checked first (403 / 400), the written reason
+  goes to the audit entry `payroll.run.reopen_requested` (once per operation), the worker runs the same `reopen` as the member who
+  asked and its audit entry names the operation (`reason_asked_with_operation`). The worker holds `UPDATE (reopen_count,
+  reopened_at)` on `payroll_runs` (0107). The same key with another reason answers the first operation.
 ## Months close in order (src/month_order.rs, T-0244 S5, migration 0101)
 `POST /v1/payroll/runs` answers 409 `month` EARLIER_THAN_LATEST (detail `latest_month:<YYYY-MM>`) before the entity's latest run
 (q799-2) and 409 `month` PREVIOUS_UNCLOSED (detail `previous_month:<YYYY-MM>` = its status) while an earlier
@@ -367,6 +372,16 @@ such files at a time on one server and one per company (`place`), else 429 `empl
 layout grows, run the ignored test `the_longest_file_fits`.
 Under an overtime line stand the four steps of the screen, from the stored `PayLine.overtime` (T-0218); a payslip without it prints
 as before. If the explanations make a file too large, one sentence replaces them (`shorten_explanations`) and the file still comes out.
+
+## Payslip files of a whole run (src/payslip_files.rs, T-0244 S4 follow-ups, migration 0107)
+`POST …/payslips/pdf` with `Prefer: respond-async` + `Idempotency-Key` (no `employee_ids`): a queued operation
+`payroll.run.payslip_files`. The worker makes one PDF per payslip as the member who asked (`payroll.run.read` checked again), keeps
+each in `files` (`files::store_generated`: encrypted with the tenant key, CLEAN with scanner `generated`, owner type
+`payroll_payslip_file`, owner id = the row's `owner_ref`) and records it in `payroll_payslip_files` with the run's `calculated_at`.
+`GET /v1/operations/{id}/files` lists them (`payroll.run.read`); a file opens through the files link (10 minutes, one membership)
+for a payroll reader while the run is as calculated then, and for the employee only his own file of a LOCKED run made while locked
+(never from a trial run). Calculated again meanwhile: FAILED `run` RECALCULATED; afterwards the file is `current: false` and 409
+RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was asked for (`payroll.run.payslip_files_expire`).
 
 ## Rules (src/calc.rs — pure, unit-tested)
 - money: integer halalas; one exact fraction per line in `i128`, rounded half away from zero;

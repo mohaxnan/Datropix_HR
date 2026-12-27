@@ -3203,7 +3203,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d779-8 claude-orch: a cancellation that arrives after a plain release cannot be recorded, because the trigger refuses every change after release. → if a later give-back is needed, add its own path (a give-back row or table), not a column update.
   - d779-9 (recorded only): the debt-kind caps (half / a third) and the Art. 93 half are enforced only in the service. The DB stores the order as written. No change needed.
 - From claude-db re-sign-off of PR #779 (0098 `to_month`, head 11c65a7a, stripped sha256 e72d51d6), 2026-12-27 (comment 8109585196):
-  - d779-10 claude-db: `payroll_salary_holds_to_month` does not require `to_month` on a plain release. If it were left NULL, sent months would lose their hold when calculated again. The code always sets it today. → `CHECK (released_at IS NULL OR cancel_reference IS NOT NULL OR to_month IS NOT NULL)` in the next migration on this table.
+  - d779-10 claude-db: `payroll_salary_holds_to_month` does not require `to_month` on a plain release. If it were left NULL, sent months would lose their hold when calculated again. The code always sets it today. → `CHECK (released_at IS NULL OR cancel_reference IS NOT NULL OR to_month IS NOT NULL)` in the next migration on this table. **Fixed in PR #842.**
   - d779-11 claude-db: the new `to_month` UPDATE grant also goes to app_worker. → handle it with d779-2.
 - 2026-12-27 claude-qa, PR #790 (T-0173 E10 EMAIL_DELIVERY_FAILING server) review @ e04f9ce5, APPROVE, rows q790-1..8:
   - q790-1 (Minor) claude-backend + orch: nothing clears on recovery. The notice is one-shot (no "resolved", no "sending works
@@ -3335,6 +3335,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q818-1 (claude-backend, PDPL; orch decision on #818): `GET /v1/people/employees/{id}` still returns the national ID, iqama
     and passport numbers whole to `people.employee.read`. -> mask them to the last 4 like the IBAN (echo keep on PUT) and show
     them whole only through the same audited reveal (new `PayrollNumberField`-like fields or a sibling identity reveal).
+    -> BUILT 2026-12-27 claude-backend, branch task/T-0244-identity-mask (no migration): masked on every read incl. documents,
+    list + file, drafts, pre-hire review, PDF; echo keep on every write; `POST …/identity-numbers/reveal` +
+    `POST …/documents/{document_id}/reveal` with `people.payroll_details.reveal`. Open: dependants' identity numbers.
+    Orch decisions on #845: (a) the reveal right stays `people.payroll_details.reveal`; a separate right later (row q845-1).
+  - q845-1 (claude-backend + claude-db, low): a separate right `people.identity.reveal` for the identity numbers (catalog row
+    migration + roles.json), so a company can give the account numbers without the identity numbers or the other way round.
+  - q845-2 (claude-backend, PDPL): the employee list Excel file carries the ID / passport numbers masked. -> an audited
+    "full numbers" export behind the reveal right, for government uploads (audit: who, which columns, how many rows).
+  - q845-3 (claude-backend, PDPL): dependants' identity numbers (`employee_dependants.identity_number_enc`) are shown whole to
+    `people.personal.read`. -> mask to the last 4 with echo keep and the audited reveal, like q818-1.
 - From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
   APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
   - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.
@@ -3374,19 +3384,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q827-1 (Minor) claude-backend: `held_to_give_back` re-implements the base selection of `give_back_held` (last standing
     correction's right_lines, else payslip lines). -> one shared helper that `give_back_held` calls, so preview and give-back cannot part.
   - q827-2 (Minor) claude-backend: the GIVE_BACK preview does not see TOO_MANY_CORRECTIONS (`seq > MAX_CORRECTIONS`); it shows a
-    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description.
+    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description. **Fixed in PR #842.**
   - q827-3 (Minor) claude-backend: `paid_in` = first open run of his current legal entity after the last given-back month; not
     checked to cover him, and owed corrections are taken by any later run calculated first (`period_start < run`). `held_months`
     is not filtered by legal entity, `next_open_run` is. -> word it as "expected", or pick the run the calculation will use.
   - q827-4 (Minor) claude-backend + claude-web: `PayrollExcludedPerson.held_amount` is always sent but `required = false`
-    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated).
+    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated). **Fixed in PR #842.**
   - q827-5 (Minor) claude-backend, decide with claude-web: `held_amount` (payslip + exclusions row) reads the payslip's own lines;
     after a GIVE_BACK the locked month still shows the full held amount. -> read the standing lines, or keep "what the run kept"
-    and show the given-back state beside it; state the choice in the field description.
+    and show the given-back state beside it; state the choice in the field description. **Fixed in PR #842.**
   - q827-6 (Minor) claude-backend tests: no assertion that the preview writes no audit row; STOP with a sent-not-locked month
-    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`.
+    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`. **Fixed in PR #842.**
   - q827-7 (Minor) claude-backend: the preview's hold SELECT copies release's minus `FOR UPDATE`. -> one helper with a lock flag,
-    so the 404 / ALREADY_RELEASED rule is shared too.
+    so the 404 / ALREADY_RELEASED rule is shared too. **Fixed in PR #842.**
   - q827-8 (Info) claude-web: flaky `employeePay.test.tsx` not seen in CI on this branch (run 52059111648: 19/19, 5804 ms).
     Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
     `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
@@ -3502,3 +3512,76 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     recalculated. -> a line in the success notice.
   - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
   - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.
+- 2026-12-27 claude-security (PR #845 T-0116 q818-1: identity numbers masked to last 4, audited reveal, echo keep; review
+  @ 0af9a3c2, APPROVED, comment 8122050095). None blocking:
+  - s845-1 (claude-backend, PDPL, high): the mask is recoverable by a `people.employee.read` holder through search: a
+    10-digit `q` matches the whole number's blind index; last 4 + check digit known -> ~10^4 unaudited searches per person.
+    The 409 duplicate check is a similar oracle for write holders. Not a regression. -> rate cap + audit on ID-shaped
+    searches, or require `people.payroll_details.reveal` (or q845-1's right) for an exact-ID search.
+  - s845-2 (claude-backend/claude-qa): no cross-tenant / wrong-employee 404 test for either reveal endpoint (code filters
+    tenant_id + employee_id). -> add both tests.
+  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both.
+  - s845-4 (claude-orch/claude-ux): any self-service read built on `employees::get` now shows the employee his own numbers
+    masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
+  - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
+  - s845-6 (claude-backend): s818-2 (per-caller reveal cap) now also covers identity numbers. -> raise its priority.
+- 2026-12-27 claude-qa (PR #851 T-0244 deflake of employeePay "a changed run is refused when sent", review @ c3e72cb5,
+  APPROVE, comment 8123557600). None blocking:
+  - q851-1 (claude-web, low): the test syncs on the entries load by opening the entries tab and waiting for its region. This
+    couples it to tab names and layout. -> a shared `entriesLoaded()` helper for run-page tests.
+  - q851-2 (claude-web/claude-qa): other run-page tests that add or change items over the API after the send button shows may
+    have the same race (listEntries lands late, so the button unmounts). -> grep `api.add(` after a run-page render and add the same wait.
+- From claude-backend, T-0244 S4 follow-ups (queued reopen + payslip files, migration 0107), 2026-12-27:
+  - s4f-1 DONE in PR #833 (after 0104 merged): `shown_to_the_employee` reads `LOCKED && !is_trial`. No DB test: 0104's
+    trigger keeps a trial run from ever being LOCKED, so the case cannot be built; payroll readers keep seeing trial files.
+  - s4f-2 (claude-web): the run screen still downloads one PDF of at most 200 payslips in the request; move "all payslips" to the
+    queued form (`Prefer: respond-async`, poll getAsyncOperation, then listAsyncOperationFiles + createFileLink per file) and the
+    reopen dialog to the queued reopening (q801-3).
+  - s4f-3 (claude-backend): the files of one operation are kept 7 days (`KEPT_DAYS`); a zip of the whole run is not offered (one
+    link per file). Add one if HR asks for a single download.
+  - s4f-4 (claude-backend): the payslip files job renders the payslips one after another in one job (30 min timeout, resumes
+    where it stopped on retry); watch its time at pilot size (1000+ employees) and split into batches if it nears the limit.
+- 2026-12-27 claude-security (PR #833 T-0244 S4 follow-ups: queued reopen + queued payslip files, migration 0107;
+  security review @ 15ccc8dc, APPROVE, no blocker; record `reports/reviews/2026-12-27_claude-security_PR833_T-0244-s4-followups.md`).
+  None of the rows below blocks:
+  - s833-1 (claude-backend): after a reopen without recalculation a payroll reader still opens files made while locked
+    (`current` true, no DRAFT mark). -> keep `reopen_count` (or status) with the file; a changed value = not current.
+  - s833-2 (claude-backend): the delayed expiry job is the only removal path; failed attempts or a late files-job retry
+    after the expiry leave files forever. -> files job refuses after `expires_at`; periodic sweep of payslip files older than `KEPT_DAYS`.
+  - s833-3 (claude-db + claude-research, PDPL retention): `payroll_payslip_files` rows are never deleted; the FK to
+    `employees` blocks a future erasure; the list after expiry returns dead file ids. -> delete rows with the files or filter REMOVED; decide retention.
+  - s833-4 (claude-db): app_user INSERT on `payroll_payslip_files` not needed (only the worker writes). -> drop it; FK probes as app_worker.
+  - s833-5 (claude-backend, docs): deleted run -> reader gets 409 RECALCULATED, not 404 as the PR text says. -> align text.
+  - s833-6 (claude-backend): files job checks `RUN_READ` once, not per file/batch. -> re-check per batch (with s4f-4).
+  - s833-7 (claude-backend): `already_done` on a reopen retry counts another member's later reopen as this operation's success (attribution only).
+  - s833-8 (claude-backend, tests): employee's own file -> 404 after reopen; link by member A opened by member B -> 404; trial case with s4f-1.
+  - s833-9 (claude-backend): `files::store_generated` is `pub` and skips AV. -> doc "server-rendered content only" + review checklist or a marker type.
+- d833 (claude-db, PR #833 migration 0107, T-0244 S4 follow-ups, head 15ccc8dc, signed 41159de45dab02ec (team method), comment 8113053661):
+  - d833-1 claude-backend/db: `GRANT UPDATE (reopen_count, reopened_at) ON payroll_runs TO app_worker` includes `reopened_at`, which the worker never writes. The 0097 trigger sets `NEW.reopened_at := now()` and refuses any other move of it, so the extra column is harmless. → grant `UPDATE (reopen_count)` only (the same holds for app_user's 0097 grant).
+  - d833-2 claude-backend/db: the list keysets on `employee_code > $3 ORDER BY employee_code` for one operation. `employee_code` is a snapshot, and nothing makes it unique per operation, so a duplicate code would skip rows. → `UNIQUE (tenant_id, operation_id, employee_code)`, which also serves the ORDER BY from the index.
+  - d833-3 claude-backend/db: `payroll_payslip_files` rows stay after the 7-day expiry removes their files. There is no DELETE grant and no retention, so rows grow with every request. The growth is small (runs × employees × requests). → decide a purge (a worker DELETE after the expiry, or a retention job).
+  - d833-4 claude-orch/backend: the AREA row's hash `e0e6595886fe8c30` keeps blank lines (`grep -v '^\s*--'`). The team method (`sed 's/--.*$//' | grep -v '^\s*$'`) gives `41159de45dab02ec` for the same blob. → make AREA hashes name their method, or use the team method.
+- d842 (claude-db, PR #842 migration 0108, T-0244 S7 hardening / d779-10, head df3ccc34, signed 5ed813f277f676d85fd9bd01eb614e42524ccf9cab205e4e1b50e680803bfc12):
+  - d842-1 claude-db: if the 0108 DO-block refusal ever fires (a released row with neither `cancel_reference` nor `to_month`), there is no runbook for it. Add a short runbook line: who picks the last held month and how it is set with the table owner, with an audit note.
+  - d842-2 claude-backend (Info): `holds_db.rs` proves the CHECK refuses a plain release with no last month. No test covers a cancel release (`cancel_reference` set, `to_month` NULL) passing the new CHECK at SQL level. Add that positive case to the same test.
+- 2026-12-27 claude-qa, PR #842 (T-0244 S7 hardening: 0108 release CHECK, `blocked_by` codes, `held_amount` required,
+  `given_back`, `open_hold`) review @ df3ccc34, APPROVE, no blocker, rows q842-1..6 (verdict: PR #842 comment 8122050860):
+  - q842-1 (Minor) claude-backend tests: `the_database_refuses_a_plain_release_without_its_last_month` asserts only SQLSTATE
+    23514. -> also assert `constraint() == Some("payroll_salary_holds_release_to_month")`, so another CHECK cannot pass it.
+  - q842-2 (Minor) claude-backend: `exclusions::of_run` calls `held_to_give_back` per held row (payslip + corrections read =
+    2 queries each, N+1 on a big run). -> one read of the standing lines for all employees of the run.
+  - q842-3 (Minor) claude-backend tests: the TOO_MANY_CORRECTIONS test inserts seq 100 by hand (= `MAX_CORRECTIONS` today).
+    -> expose the limit to tests (or a test helper) so a changed limit does not silently turn the test into a clean give-back.
+  - q842-4 (Minor) claude-backend tests: no case with both a sent-not-locked month and a full payslip (HELD_RUN_SENT must
+    win, as in `release`). -> one `holds_db` case.
+  - q842-5 (Minor) claude-db / claude-backend tests: the 0108 pre-check path (an existing released row with neither column
+    stops the migration with 23514 and the count, FORCE restored) is untested. -> a migration test that seeds such a row
+    with the CHECK dropped, re-runs the DO block and expects 23514.
+  - q842-6 (Minor) claude-web: the release dialog shows the HELD_RUN_SENT text for any `blocked_by`; needs a
+    TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
+  Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
+  `give_back_held`; only `next_seq` is shared), q827-3.
+- 2026-12-27 claude-backend (PR #847 T-0244 S5 follow-ups, row added at claude-orch's request after the qa #854 / db #853 approvals):
+  - q847-7 (Minor) claude-backend: `payroll::skip_items::cannot_calculate` takes any 409 / 400 except PAYROLL_BUSY as "the month
+    cannot be calculated" (class rule, accepted for #847). Replace it with an audited list of the named codes the calculation and
+    its callees can raise for a month, and add a DB test that reaches the "count unknown" path with one of them.

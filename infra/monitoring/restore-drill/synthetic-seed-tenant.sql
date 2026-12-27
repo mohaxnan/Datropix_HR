@@ -614,6 +614,17 @@ FROM user_memberships WHERE tenant_id = :'tenant'::uuid ORDER BY id LIMIT 1;
 INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at)
 SELECT tenant_id, id, uploaded_by_membership_id, sha256(convert_to(id::text, 'UTF8')), now() + interval '1 minute'
 FROM files WHERE tenant_id = :'tenant'::uuid;
+-- T-0244 S4 follow-ups (migration 0107): that file as one employee's payslip PDF made by a queued operation.
+INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, file_id, owner_ref,
+                                   run_calculated_at, made_while_locked)
+SELECT f.tenant_id, o.id, r.id, e.id, e.employee_code, f.id, f.owner_id, now(), false
+FROM files AS f
+JOIN async_operations AS o ON o.tenant_id = f.tenant_id
+JOIN employees AS e ON e.tenant_id = f.tenant_id
+JOIN payroll_runs AS r ON r.tenant_id = f.tenant_id
+WHERE f.tenant_id = :'tenant'::uuid
+ORDER BY o.id, e.id, r.id
+LIMIT 1;
 -- T-0149 attendance month (migration 0039): the March sheet with decisions, opinions and an exclusion, confirmed as
 -- version 1 with a day per employee; then a late fact per employee and the confirmation in the history.
 INSERT INTO time_sheets (tenant_id, legal_entity_id, month)
