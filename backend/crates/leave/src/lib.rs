@@ -14,6 +14,7 @@
 //! - `counting` — the days a leave counts: the employee's own schedule, else the company weekend (T-0254 S2), and the
 //!   holidays that apply to him (T-0254 S4);
 //! - `recount` — a changed holiday counts the PENDING requests it touches again and lists the APPROVED ones (T-0254 S4);
+//! - [`half_day`] — the first or second half of one work day, cut from the employee's shift (T-0253);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
 //! - [`window`] — how many days before and after today a request may start (company setting, per type; T-0254);
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
@@ -43,6 +44,7 @@ pub mod decision;
 pub mod demo;
 pub mod entitlements;
 pub mod events;
+pub mod half_day;
 pub mod holidays;
 pub mod law;
 pub mod paper;
@@ -325,11 +327,11 @@ async fn upgrade_type(tx: &mut TenantTx, default: &law::TypeDefault) -> Result<(
         "INSERT INTO leave_types (tenant_id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, \
          annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref, request_max_past_days, request_max_future_days) \
+         min_notice_days, law_ref, request_max_past_days, request_max_future_days, half_day_allowed) \
          SELECT tenant_id, code, (now() AT TIME ZONE 'Asia/Riyadh')::date, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, \
                 threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender, \
                 paper_after_days, origin, $3, $4, self_service, private, $5, $6, request_max_past_days, \
-                request_max_future_days \
+                request_max_future_days, half_day_allowed \
          FROM leave_types WHERE tenant_id = $1 AND code = $2 \
            AND effective_from <= (now() AT TIME ZONE 'Asia/Riyadh')::date \
          ORDER BY effective_from DESC LIMIT 1 \

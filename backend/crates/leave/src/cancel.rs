@@ -187,8 +187,11 @@ pub struct LeaveCancellationPreview {
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
-    /// The counted days that come back.
+    /// The counted days that come back (the counted dates: 1 for a half-day leave).
     pub days: i32,
+    /// Hundredths of a day the leave took (T-0253): `days` x 100, or 50 for a half day. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub days_x100: i64,
     /// Null for a type without a balance (unpaid, marriage, …).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub balance: Option<LeaveBalanceChange>,
@@ -248,6 +251,7 @@ pub async fn preview(
         start_date: request.start_date,
         end_date: request.end_date,
         days: request.days,
+        days_x100: request.days_x100,
         balance: before.zip(after).map(|(before, after)| LeaveBalanceChange {
             as_of: CivilDate::from_naive(as_of),
             available_before_x100: before,
@@ -323,7 +327,7 @@ pub async fn cancel(
             after: Some(json!({
                 "status": LeaveStatus::Cancelled, "employee_id": request.employee_id,
                 "leave_type_code": request.leave_type_code, "start_date": request.start_date,
-                "end_date": request.end_date, "days": request.days,
+                "end_date": request.end_date, "days": request.days, "days_x100": request.days_x100,
                 "balance_returned_x100": returned_x100, "pay_run_ids": runs,
             })),
         },
@@ -383,7 +387,7 @@ async fn take_back(
     if rule != BalanceRule::Accrual.db_value() {
         return Ok(0);
     }
-    let days_x100 = i64::from(request.days) * 100;
+    let days_x100 = request.days_x100;
     let returned = sqlx::query(
         "UPDATE leave_balances SET used_x100 = used_x100 - $4 \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND used_x100 >= $4",

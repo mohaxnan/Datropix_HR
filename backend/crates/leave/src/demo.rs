@@ -168,6 +168,7 @@ fn request(
     end: NaiveDate,
 ) -> LeaveRequestInput {
     LeaveRequestInput {
+        day_part: None,
         outside_window_reason: None,
         employee_id: employee,
         leave_type_code: code.to_owned(),

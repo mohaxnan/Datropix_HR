@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
@@ -27,6 +28,22 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0253 S1 server PR #865 (branch task/T-0253-s1, worktree `.claude/worktrees/be-t0253`, migration 0112 given
+  by orch; 0111 = T-0237 slice 2 is open, gapless red until it merges; stripped sha256 `f2420cb82b264d42...`; claude-db sign-off
+  needed: `days_x100` is a STORED generated column = one rewrite of `leave_requests`). Half-day leave: setting
+  `leave.half_day_enabled` (tenancy, off) + `leave_types.half_day_allowed` per version (annual + company types, no tiers, no event,
+  full pay until S2); request `day_part` FIRST_HALF / SECOND_HALF on one date, window from the shift (`leave::half_day::window_of`:
+  one period = midpoint, two periods = the two halves, else refused), stored as `part_start_minute` / `part_end_minute`.
+  `leave_requests.days_x100` (50 for a half, else days x 100) is THE figure of every balance sum: `balances.rs`, `law::year_ends`
+  (`approved` = (start, hundredths) now), `decision`, `years::approved_late`, `cancel`, `check_yearly_limit`,
+  `reporting::approved_x100_starting`; `days` stays the counted dates. `requests::day_count_of(.., day_part)` previews the half;
+  `MyLeave.requestable_types[].half_day`; `Absence.day_part` (not on the Today wire yet). Leave report: `taken_in_period_x100`.
+  NEXT: S2 = attendance (`LeaveSpan` gets the half: expected window = the other half) + payroll (unpaid half = half a day; then drop
+  NEEDS_FULL_PAY in `types::validate`); S3 = claude-web (dialog, type switch, settings label, calendar labels, mocks, i18n of the
+  new codes); approvals `task_brief::SHOWN` may show the `day_part` fact (it is stored in the request facts).
+  LESSONS: a PR that conflicts with main gets NO CI run at all ("no checks reported"): merge main first; a new sum of leave days
+  reads `days_x100`, never `days * 100`; `rustfmt --edition 2024 <files>` alone is light enough to run locally (no cargo);
+  the client generator needs `contracts/tools/node_modules`: a junction to another worktree's copy works (remove it after).
 - 2026-12-27 IN REVIEW T-0237 slice 2 part 1 (branch task/T-0237-s2-server, worktree be-t0237-s2, migration 0111 given by orch).
   `attendance::policies`: group targets (`PolicyRow.group_ids` + `group_members` filled by `load_kind_for(tx, kind, only)` from
   `people::groups::resolve`, today = wall clock), `conflicts()` + `TimePolicyList.conflicts` + `manage::conflicts_preview`
@@ -1778,3 +1795,5 @@
   `reports/daily/2026-12-27_2359_claude-backend_T-0255-s1-server-wip.md`. Lessons so far: `Tolerance`, `DayFacts`, `PatternSettings`
   literals live only in the attendance crate, but `WorkPatternInput` literals are in 8 files (payroll tests too); punches are read
   for a day in two places only (`report.rs`, `now.rs`); `time_punches` has no UPDATE grant, so no row lock on it.
+- 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
+  an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).

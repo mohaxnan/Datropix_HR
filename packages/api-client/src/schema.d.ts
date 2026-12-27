@@ -7069,6 +7069,9 @@ export interface paths {
          *     lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
          *     `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
          *     before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
+         *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
+         *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
+         *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -10651,12 +10654,25 @@ export interface components {
              * @description The days this type counts (calendar or working days).
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day a request for these dates takes from a balance (T-0253): `days` x 100, or 50 when asked
+             *     with `day_part`. Always sent.
+             */
+            days_x100?: number;
+            /** @description With `day_part`: the half and its clock times from the employee's shift of that day. Left out otherwise. */
+            half_day?: null | components["schemas"]["HalfDay"];
             leave_type_code: string;
             /** @description A request for these days is not taken without a paper. */
             paper_required?: boolean;
             /** Format: int64 */
             working_days: number;
         };
+        /**
+         * @description Which half of the work day a half-day leave takes (T-0253).
+         * @enum {string}
+         */
+        DayPart: "FIRST_HALF" | "SECOND_HALF";
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
         /** @description Body of deactivate. */
@@ -13275,6 +13291,18 @@ export interface components {
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
         };
+        /** @description The half of a day a request is for, with its clock times (local time of the shift). */
+        HalfDay: {
+            day_part: components["schemas"]["DayPart"];
+            /** @description `HH:MM`. */
+            end_time: string;
+            /** @description The half ends on the day after the leave date, midnight included. */
+            ends_next_day: boolean;
+            /** @description `HH:MM`. */
+            start_time: string;
+            /** @description The half starts on the day after the leave date (the second half of a night shift). */
+            starts_next_day: boolean;
+        };
         /**
          * @description Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under
          *     it, or chosen employees. 400 `employee_ids` NOT_WITH_ORG_UNIT (both given), OUT_OF_RANGE (not 1–500),
@@ -13831,6 +13859,11 @@ export interface components {
              * @description The counted days that come back.
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave took (T-0253): `days` x 100, or 50 for a half day. Always sent.
+             */
+            days_x100?: number;
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"];
@@ -14050,6 +14083,12 @@ export interface components {
              * @description Counted days (calendar or working days per the type).
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes from a balance (T-0253): `days` x 100, or 50 for a half day (`days` is
+             *     then 1, the counted date). Always sent.
+             */
+            days_x100?: number;
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             employee_id: string;
@@ -14060,6 +14099,11 @@ export interface components {
              *     Always sent.
              */
             event_date?: null | components["schemas"]["CivilDate"];
+            /**
+             * @description The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
+             *     Left out for a request of whole days.
+             */
+            half_day?: null | components["schemas"]["HalfDay"];
             /** Format: uuid */
             id: string;
             /** @description The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178). */
@@ -14089,6 +14133,18 @@ export interface components {
         };
         /** @description A new leave request. */
         LeaveRequestInput: {
+            /**
+             * @description Half-day leave (T-0253): the first or the second half of the one day `start_date` = `end_date`; omit or null =
+             *     whole days. It takes half a day from the balance; the half's clock times come from the employee's published
+             *     shift of that day (one work period: cut at its midpoint; two periods: the first and the second) and are kept
+             *     with the request. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
+             *     `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NEEDS_FULL_PAY (the
+             *     type is not paid in full), NO_SHIFT_THAT_DAY
+             *     (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
+             *     MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date`
+             *     OVERLAPS; the two halves of one day are two requests and make one day.
+             */
+            day_part?: null | components["schemas"]["DayPart"];
             /**
              * Format: uuid
              * @description The employee; omit for yourself (your user must be linked to an employee).
@@ -14159,9 +14215,14 @@ export interface components {
             pending_x100: number;
             /**
              * Format: int64
-             * @description Days of APPROVED requests of this type that start in the period.
+             * @description Whole days of APPROVED requests of this type that start in the period: `taken_in_period_x100` without the part of a day.
              */
             taken_in_period_days: number;
+            /**
+             * Format: int64
+             * @description What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent.
+             */
+            taken_in_period_x100?: number;
             /** Format: int64 */
             used_x100: number;
         };
@@ -14232,6 +14293,11 @@ export interface components {
             floor?: null | components["schemas"]["LeaveTypeFloor"];
             /** @description `MALE` / `FEMALE` when only one may take it. */
             gender: string | null;
+            /**
+             * @description A request of this type may be for the first or the second half of one work day (T-0253), when the company
+             *     setting `leave.half_day_enabled` is on too. Always sent.
+             */
+            half_day_allowed?: boolean;
             /** Format: uuid */
             id: string;
             /** @description The article the type comes from, for example `Art. 151(1)`. */
@@ -14309,6 +14375,11 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             event_rule: components["schemas"]["EventRule"];
+            /**
+             * @description true = a request may be for half a day (T-0253); needs `event_rule` NONE and `pay_bp` 10000 (400
+             *     `half_day_allowed` NOT_ALLOWED / NEEDS_FULL_PAY). Default false.
+             */
+            half_day_allowed?: boolean;
             /**
              * Format: int32
              * @description 1–366 counted days per request; null = no limit.
@@ -14432,6 +14503,11 @@ export interface components {
             name_en: string;
             /** Format: int64 */
             taken_in_period_days: number;
+            /**
+             * Format: int64
+             * @description What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent.
+             */
+            taken_in_period_x100?: number;
         };
         /** @description A new version of a leave type (a law or policy change from `effective_from` on). */
         LeaveTypeVersionInput: {
@@ -14459,6 +14535,13 @@ export interface components {
              */
             event_window_days?: number | null;
             gender?: string | null;
+            /**
+             * @description true = a request may be for half a day (T-0253). Omit = as the version before. Only the annual leave and a
+             *     company type, without an event date and paid in full: otherwise 400 `half_day_allowed` NOT_ALLOWED (a
+             *     statutory type other than annual, a type with pay tiers or an event date) or NEEDS_FULL_PAY (`pay_bp` below
+             *     10000).
+             */
+            half_day_allowed?: boolean;
             /** @description 1–60 characters; null = none. Omit = as the version before. */
             law_ref?: string | null;
             /** Format: int32 */
@@ -18766,6 +18849,8 @@ export interface components {
              */
             earliest_start_date?: null | components["schemas"]["CivilDate"];
             event_rule: components["schemas"]["EventRule"];
+            /** @description May be asked for half a day (T-0253): the company setting is on and the type allows it. Always sent. */
+            half_day?: boolean;
             /** @description The last day a request of this type may start; null = no limit. Always sent. */
             latest_start_date?: null | components["schemas"]["CivilDate"];
             law_ref: string | null;
@@ -28978,6 +29063,8 @@ export interface operations {
     countLeaveDays: {
         parameters: {
             query: {
+                /** @description Ask as a half-day request of the one day `start_date` = `end_date` (T-0253): `days_x100` 50 and `half_day` with the clock times from the employee's shift, or the 400 on `day_part` a submit would give. */
+                day_part?: "FIRST_HALF" | "SECOND_HALF";
                 /** @description Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252). */
                 employee_id?: string;
                 end_date: string;
