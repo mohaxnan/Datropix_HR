@@ -152,6 +152,9 @@ const PayrollCorrectionsPage = lazy(() =>
 const EntryNamesPage = lazy(() =>
   import('@/modules/payroll/EntryNamesPage').then((module) => ({ default: module.EntryNamesPage })),
 );
+const PayGroupsPage = lazy(() =>
+  import('@/modules/payroll/payGroups/PayGroupsPage').then((module) => ({ default: module.PayGroupsPage })),
+);
 const PayrollRoutePage = lazy(() =>
   import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
 );
@@ -341,6 +344,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/month': PayrollMonthPage,
   '/payroll/corrections': PayrollCorrectionsPage,
   '/payroll/names': EntryNamesPage,
+  '/payroll/pay-groups': PayGroupsPage,
   '/payroll/underpaid-sick-leave': UnderpaidSickPage,
   '/payroll/open-differences': OpenDifferencesPage,
   '/payroll/open-payments': OpenSalariesPage,

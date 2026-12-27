@@ -6,7 +6,7 @@ import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, LoadMore, Notice, TableRegion } from '@/modules/approvals/approvalsUi';
@@ -15,13 +15,16 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
+import { payGroupsApi } from './payGroups/payGroupsApi';
+import { type PayGroup, groupIsOff, groupsOf, hasGroupChoice, hasOwnGroups, openGroupsOf } from './payGroups/payGroupsModel';
+import { PayGroupBadge, isNobodyToPay, useGroupName, usePayGroups } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { RunPaymentState } from './payments/paymentsUi';
 import { monthOrderRefusal } from './skip/skipModel';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun, RunStatus } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
-import { lockedEntities, trialRefusalOf } from './trial/trialModel';
+import { lockedEntities, trialRefusalOf, wasLocked } from './trial/trialModel';
 import { TrialBadge } from './trial/TrialUi';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -33,7 +36,7 @@ export function PayrollRunsPage() {
   const client = useApiClient();
   const permissions = usePermissions();
   const search = useLocationSearch();
-  const { entity, newMonth } = readRunsQuery(search);
+  const { entity, group, newMonth } = readRunsQuery(search);
   const today = useTodayCivilDate();
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   const entities = useLegalEntities();
@@ -41,14 +44,25 @@ export function PayrollRunsPage() {
   const deleted = useDeletedRun();
   const [month, setMonth] = useState('');
   const [creating, setCreating] = useState<'live' | 'trial' | null>(mayManage && newMonth !== null ? 'live' : null);
-  const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
-  /** Entities the server refused a trial run for in this visit (409 LIVE_RUN_LOCKED). */
+  const list = usePaged(
+    (cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, pay_group_id: group ?? undefined, cursor }),
+    [client, entity, group],
+  );
+  // T-0250 S1: the groups are named and offered only where a legal entity has one besides its default group.
+  const { groups } = usePayGroups();
+  const groupName = useGroupName();
+  const groupChoice = hasOwnGroups(groups, entity) ? (entity ? groupsOf(groups, entity) : groups) : [];
+  /** Entities (pay groups, where the entity has several) the server refused a trial run for in this visit (409 LIVE_RUN_LOCKED). */
   const [refusedTrial, setRefusedTrial] = useState<readonly string[]>([]);
   /** The entities offered by the trial dialog, fixed when it opens: one refused meanwhile stays there, beside its error. */
   const [trialChoice, setTrialChoice] = useState<readonly string[]>([]);
   // T-0244 S9: a trial run only before an entity's first lock; what the list shows hides it, the server decides the rest.
   const locked = lockedEntities(list.items, refusedTrial);
-  const trialEntities = entities.list.filter(({ id }) => !locked.has(id) && (!entity || id === entity)).map(({ id }) => id);
+  // T-0250 S1: the first lock is judged per pay group, so an entity with several groups is offered while one of them never locked.
+  const lockedGroups = new Set(list.items.flatMap((run) => (wasLocked(run) && run.pay_group_id ? [run.pay_group_id] : [])));
+  const trialOpen = (id: string) =>
+    hasGroupChoice(groups, id) ? openGroupsOf(groups, id).some((item) => !lockedGroups.has(item.id) && !refusedTrial.includes(item.id)) : !locked.has(id);
+  const trialEntities = entities.list.filter(({ id }) => trialOpen(id) && (!entity || id === entity)).map(({ id }) => id);
 
   const shown = list.items.filter((run) => !month || run.month === month);
   const caption = t('runs.caption');
@@ -97,11 +111,8 @@ export function PayrollRunsPage() {
             <Select
               {...control}
               value={entity ?? ''}
-              onChange={(event) =>
-                navigate(event.target.value ? `${PAYROLL_PATHS.runs}?entity=${event.target.value}` : PAYROLL_PATHS.runs, {
-                  replace: true,
-                })
-              }
+              // A group belongs to one legal entity: another entity starts with all its groups.
+              onChange={(event) => navigate(PAYROLL_PATHS.runsOf(event.target.value), { replace: true })}
             >
               <option value="">{t('runs.allEntities')}</option>
               {entities.list.map((item) => (
@@ -117,7 +128,29 @@ export function PayrollRunsPage() {
             <Input {...control} type="month" value={month} onChange={(event) => setMonth(event.target.value)} />
           )}
         </Field>
+        {groupChoice.length > 0 ? (
+          <Field label={t('groups.filter.label')}>
+            {(control) => (
+              <Select {...control} value={group ?? ''} onChange={(event) => navigate(PAYROLL_PATHS.runsOf(entity, event.target.value), { replace: true })}>
+                <option value="">{t('groups.filter.all')}</option>
+                {groupChoice.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {/* Without a chosen entity two groups may share a name: the entity tells them apart. */}
+                    {entity ? groupName(item) : `${groupName(item)} · ${entities.name(item.legal_entity_id)}`}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        ) : null}
       </div>
+      {mayManage || hasOwnGroups(groups) ? (
+        <p className="mb-4 text-sm">
+          <Link href={PAYROLL_PATHS.payGroups} className="text-primary underline-offset-4 hover:underline">
+            {t('groups.manage')}
+          </Link>
+        </p>
+      ) : null}
 
       {list.state.status === 'loading' ? (
         <LoadingState lines={6} />
@@ -172,6 +205,7 @@ export function PayrollRunsPage() {
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         <RunStatusBadge status={run.status} />
                         <TrialBadge run={run} />
+                        <PayGroupBadge run={run} groups={groups} />
                       </span>
                       {run.status === 'SKIPPED' && run.skip_reason ? (
                         <span className="mt-1 block text-xs text-muted-foreground" dir="auto">
@@ -203,12 +237,19 @@ export function PayrollRunsPage() {
           // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).
           defaultEntity={creating === 'trial' ? (trialChoice.length === 1 ? trialChoice[0]! : '') : (entity ?? (entities.list.length === 1 ? entities.list[0]!.id : ''))}
           defaultMonth={newMonth}
+          groups={groups}
+          defaultGroup={group}
+          lockedGroups={lockedGroups}
           onTrialRefused={(id) => setRefusedTrial((before) => [...before, id])}
-          heldByTrial={(entityId, wanted) => list.items.some((run) => run.is_trial === true && run.legal_entity_id === entityId && run.month === wanted)}
+          heldByTrial={(entityId, wanted, groupId) =>
+            list.items.some(
+              (run) => run.is_trial === true && run.legal_entity_id === entityId && run.month === wanted && (!groupId || run.pay_group_id === groupId),
+            )
+          }
           onClose={() => {
             setCreating(null);
             // The link asked for it once; a reload must not open it again.
-            if (newMonth) navigate(entity ? `${PAYROLL_PATHS.runs}?entity=${entity}` : PAYROLL_PATHS.runs, { replace: true });
+            if (newMonth) navigate(PAYROLL_PATHS.runsOf(entity, group), { replace: true });
           }}
           onCreated={(run) => navigate(PAYROLL_PATHS.run(run.id))}
         />
@@ -230,6 +271,8 @@ function monthOrderKey(order: NonNullable<ReturnType<typeof monthOrderRefusal>>)
 /** Who is still due in a locked month, with the way there: an old month that is not finished stands out (T-0150). */
 function Payment({ run }: { run: PayrollRun }) {
   const { t } = usePayrollTranslation();
+  // No payment step (T-0250 S1): said in words, with no way to a payments page.
+  if (isNobodyToPay(run)) return <span>{t('groups.nobody.title')}</span>;
   if (!run.payment) return <span className="max-md:hidden">—</span>;
   if (run.payment.state === 'NOT_TRACKED') return <RunPaymentState payment={run.payment} />;
   return (
@@ -244,6 +287,9 @@ function NewRunDialog({
   entities,
   defaultEntity,
   defaultMonth,
+  groups,
+  defaultGroup,
+  lockedGroups,
   onTrialRefused,
   heldByTrial,
   onClose,
@@ -251,16 +297,22 @@ function NewRunDialog({
 }: {
   /** A trial run (T-0244 S9): calculated and exported, never sent; it holds the month until it is deleted. */
   trial: boolean;
-  /** The server says this entity locked a run already: no trial run for it. */
-  onTrialRefused: (entityId: string) => void;
-  /** A trial run of the list holds this entity's month: it must be deleted before the real run (T-0244 S9). */
-  heldByTrial: (entityId: string, month: string) => boolean;
+  /** The server says this entity (this pay group, when one was chosen) locked a run already: no trial run for it. */
+  onTrialRefused: (entityOrGroupId: string) => void;
+  /** Pay groups known to have locked a run: not offered for a trial run. */
+  lockedGroups: ReadonlySet<string>;
+  /** A trial run of the list holds this month of the entity (of the group, when one is chosen): it must be deleted before the real run (T-0244 S9). */
+  heldByTrial: (entityId: string, month: string, groupId: string | null) => boolean;
+  /** The company's pay groups (T-0250 S1): the group is asked for only where the entity has one besides its default group. */
+  groups: readonly PayGroup[];
+  /** The group the list is filtered by, offered first. */
+  defaultGroup: string | null;
   entities: ReadonlyArray<{ id: string; name: string }>;
   defaultEntity: string;
   /** Null: this month. */
   defaultMonth: string | null;
   onClose: () => void;
-  onCreated: (run: PayrollRun) => void;
+  onCreated: (run: Pick<PayrollRun, 'id'>) => void;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -268,7 +320,13 @@ function NewRunDialog({
   const monthLabel = useMonthLabel();
   const [entityId, setEntityId] = useState(defaultEntity);
   const [month, setMonth] = useState(() => defaultMonth ?? monthOf(today));
-  const [errors, setErrors] = useState<{ entity?: string; month?: string }>({});
+  const [groupId, setGroupId] = useState(defaultGroup ?? '');
+  const groupName = useGroupName();
+  const [errors, setErrors] = useState<{ entity?: string; month?: string; group?: string }>({});
+  // Hidden while the entity has its default group only: the run is then made as it always was.
+  const offered = entityId && hasGroupChoice(groups, entityId) ? openGroupsOf(groups, entityId).filter(({ id }) => !trial || !lockedGroups.has(id)) : [];
+  /** The group of the new run: the chosen one, else the default group. Null = no choice was offered. */
+  const chosenGroup = offered.find(({ id }) => id === groupId) ?? offered.find((item) => item.is_default) ?? offered[0] ?? null;
   /** The month is out of order (T-0244 S5): which month is in the way, and its status. */
   const [order, setOrder] = useState<ReturnType<typeof monthOrderRefusal>>(null);
   const [saving, setSaving] = useState(false);
@@ -285,25 +343,35 @@ function NewRunDialog({
     setSaving(true);
     setFailure(null);
     const body = { legal_entity_id: entityId, month };
-    const outcome = await callApi(() => (trial ? payrollApi.createTrialRun(client, body) : payrollApi.createRun(client, body)));
+    // The default group's run is the run of the legal entity, made as before; another group's run names its group.
+    const ofGroup = chosenGroup && !chosenGroup.is_default ? chosenGroup.id : null;
+    const outcome: CallOutcome<Pick<PayrollRun, 'id'>> = ofGroup
+      ? await callApi(() => payGroupsApi.createRun(client, ofGroup, { month, is_trial: trial }))
+      : await callApi(() => (trial ? payrollApi.createTrialRun(client, body) : payrollApi.createRun(client, body)));
     setSaving(false);
     if (outcome.ok) {
       onCreated(outcome.data);
       return false;
     }
     if (trialRefusalOf(outcome.failure) === 'LIVE_RUN_LOCKED') {
-      setErrors({ entity: 'trial.err.LIVE_RUN_LOCKED' });
-      onTrialRefused(entityId);
+      setErrors(chosenGroup ? { group: 'groups.run.trialLocked' } : { entity: 'trial.err.LIVE_RUN_LOCKED' });
+      onTrialRefused(chosenGroup?.id ?? entityId);
       return true;
     }
+    if (groupIsOff(outcome.failure)) {
+      setErrors({ group: 'groups.run.off' });
+      return true;
+    }
+    // Where groups are offered, the month order and the one run per month are the group's, and the sentence says so.
+    const ofGroupKey = (key: string) => (chosenGroup ? key.replace('runs.error.', 'groups.run.') : key);
     const outOfOrder = monthOrderRefusal(outcome.failure);
     if (outOfOrder) {
       setOrder(outOfOrder);
-      setErrors({ month: monthOrderKey(outOfOrder) });
+      setErrors({ month: ofGroupKey(monthOrderKey(outOfOrder)) });
       return true;
     }
     if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
-      setErrors({ month: trial ? 'trial.err.monthTaken' : heldByTrial(entityId, month) ? 'trial.err.monthHeld' : 'runs.error.exists' });
+      setErrors({ month: trial ? 'trial.err.monthTaken' : heldByTrial(entityId, month, chosenGroup?.id ?? null) ? 'trial.err.monthHeld' : ofGroupKey('runs.error.exists') });
       return true;
     }
     setFailure(outcome.failure);
@@ -347,6 +415,28 @@ function NewRunDialog({
           </Select>
         )}
       </Field>
+      {offered.length > 0 ? (
+        <Field label={t('groups.run.group')} required hint={t('groups.run.groupHint')} error={errors.group ? t(errors.group) : undefined}>
+          {(control) => (
+            <Select
+              {...control}
+              name="pay_group_id"
+              value={chosenGroup?.id ?? ''}
+              onChange={(event) => {
+                setGroupId(event.target.value);
+                // Another group may have no run in this month yet.
+                setErrors({});
+              }}
+            >
+              {offered.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {groupName(item)}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+      ) : null}
       <Field
         label={t('runs.month')}
         required
