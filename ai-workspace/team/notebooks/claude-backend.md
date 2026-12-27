@@ -29,7 +29,7 @@
   open, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed). T-0116 d779-10 + q827-2/4/5/6/7:
   CHECK `payroll_salary_holds_release_to_month`; `blocked_by` = `SalaryHoldReleaseBlock` + `code`; `held_amount` required;
   `given_back` on `PayrollExcludedPerson`; `holds::open_hold(.., lock)`. Web follow-up (TOO_MANY_CORRECTIONS text) for claude-web.
-  Stopped on the Owner's word: contract, rust, node, e2e and isolation green; rust-test and build still running then. Next: read them.
+  CI after resume (e2770e32): all green except the two gapless tests (rust-test 1/2); all 12 holds_db tests pass. Next: merge main after #833 (0107).
   LESSONS: a check of existing rows in a migration needs FORCE RLS lifted (owner sees nothing otherwise); a new CHECK on a column
   an isolation FK probe UPDATEs changes the probe's error (CHECK before FK): grep tests/isolation/src/registry.rs; I-SQL-10 static
   scan refuses `sqlx::query_as(var)`: build the query inside each `if lock` branch (approvals engine.rs pattern).

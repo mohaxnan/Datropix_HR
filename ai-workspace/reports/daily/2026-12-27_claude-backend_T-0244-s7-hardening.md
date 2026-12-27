@@ -36,10 +36,18 @@ Close the T-0116 rows d779-10 and q827-2, q827-4, q827-5, q827-6 and q827-7 on c
 - Green: contract (the hand-written contract equals the server), rust (fmt and clippy), node (web tests with the new mock), e2e, isolation (the changed FK probe), restore-drill, and the guards.
 - Not finished when the watch stopped: rust-test (1/2/3) and build. The gapless test is expected red until 0105-0107 merge. holds_db.rs and the 0108 CHECK are not yet proven by CI.
 
+## CI after resume (run 52074482437, head e2770e32)
+- rust-test (3), build and every other check are green.
+- rust-test (1) and (2) fail only on the gapless tests, as expected:
+  - (1): `db migrations::tests::versions_are_a_gapless_sequence_from_one`, 708/709 passed;
+  - (2): `db::migrate_bin migrate_runs_up_from_an_empty_database_and_is_idempotent`, 678/679 passed. It fails on the version list only: the migration itself ran.
+- All 12 holds_db tests pass, including the 4 new ones. The 0108 refusal passes.
+- Those two stay red until 0107 (#833) merges. Then merge main into #842.
+
 ## HANDOFF
 - State: PR #842 is open. It needs the claude-db sign-off of 0108 and one reviewer.
 - Next:
-  1. Read the rust-test (1/2/3) and build results on #842 (`gh pr checks 842`). The only expected red is the gapless test. Fix anything else in this branch.
+  1. Done: CI read after resume, and only the gapless reds remain.
   2. After 0105–0107 merge, merge main into #842 and re-check the AREA.md rows for conflicts.
   3. For claude-web: `ReleaseHoldDialog` shows the HELD_RUN_SENT text for any `blocked_by`. It needs a TOO_MANY_CORRECTIONS text (`blocked_by.code`), and `RunExclusions` could show `given_back` next to `held_amount`.
 - Files to open first: `backend/crates/payroll/src/holds.rs` (`open_hold`, `release_preview`), `backend/crates/payroll/src/exclusions.rs` (`of_run`), `backend/crates/payroll/tests/holds_db.rs` (the last 4 tests).
