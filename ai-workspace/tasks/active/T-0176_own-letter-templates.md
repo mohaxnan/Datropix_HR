@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server in a draft PR (branch `task/T-0176-s1-kinds-and-versions`, migration 0123); S2–S5 not started |
+| Status | ACTIVE — S1 server in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`, migration 0123); S2–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
@@ -297,7 +297,13 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
     another company, rights: `company_kinds_versions_and_preview`.
   - NOT counted (run on a target shared between worktrees before claude-orch forbade it; CI must confirm):
     `cargo test -p db --test catalog --test isolation` (10 + 6 passed there). NOT run locally: the `isolation-tests`
-    crate, the restore drill, the web type check against the regenerated client, `permission_matrix` (see the PR checks).
+    crate (see the PR checks).
+  - CI on PR #895, head `3991e5df` (2026-12-28): `rust` (fmt + clippy), `contract`, `node`, `e2e`, `restore-drill`,
+    `build`, `web build` green; `rust-test` 3 shards: 2137 tests, the ONLY two failures are the expected gap ones
+    (`db migrations::tests::versions_are_a_gapless_sequence_from_one`, `db::migrate_bin
+    migrate_runs_up_from_an_empty_database_and_is_idempotent`: 0114–0122 are other open PRs). `isolation` and
+    `supply-chain` failed for one cause: `tests/isolation/Cargo.lock` (its own lock file, `--locked`) lacked the new
+    `icu_calendar`; fixed in the next commit, their result is on the PR checks.
   - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
 

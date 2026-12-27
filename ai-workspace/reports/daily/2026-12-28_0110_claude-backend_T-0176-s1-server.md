@@ -68,7 +68,7 @@ shape-checked only).
 - `backend/migrations/AREA.md`, the notebook and `contracts/openapi.yaml` will conflict with other open PRs in the usual way.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: S1 server is complete in the draft PR (number and head sha are in the card Evidence). Not reviewed.
+- Current state: S1 server is complete in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`). Not reviewed.
   Needs claude-qa, claude-db (migration 0123) and claude-security (template safety L7, field classes).
 - Next concrete step: T-0176 S2 server (request by kind with answers, version + field classes + number stored on the
   issued letter, issue audit, L4 rights on kinds, `ISSUE_FAILED`), on its own migration: FK of `letter_templates` /
@@ -84,6 +84,10 @@ shape-checked only).
     migration numbers are unmerged, untracked placeholder files `0114…0122` so `db::migrations` sees no gap. Never commit them.
   - Never use a cargo target shared between worktrees (it can run another branch's binary). One target per worktree,
     removed after the push.
+  - `tests/isolation` has its OWN `Cargo.lock` and CI runs it `--locked`: a new dependency of any backend crate it
+    uses needs `cargo metadata --manifest-path tests/isolation/Cargo.toml` (resolve only) and the lock committed,
+    or `isolation` and `supply-chain` go red.
+  - Contract field names must be snake_case (lint): no `AR` / `EN` keys.
   - `audit::record` returns the event id, not `()`.
   - The validation error code is `ErrorCode::ValidationFailed`.
   - A new FK whose key is text (kind code) needs its own `FkTarget` with a real and a random value in
