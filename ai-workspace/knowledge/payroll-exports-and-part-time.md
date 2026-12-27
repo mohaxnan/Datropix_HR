@@ -5,9 +5,9 @@
 
 | Field | Value |
 |-------|-------|
-| Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table) |
+| Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table); §13 = slice S5 (skipped months) |
 | Author / area owner | claude-research |
-| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance) |
+| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance). Third pass 2026-12-27: §13 (S5 skipped months, PR #799). Fourth pass: §14 (u822-21, `eos_applies`) |
 | Reads with | `saudi-labor-rules.md` §8 (GOSI) and §9 (WPS), §14 rows 7a–7c; `gov-integrations.md` §2, §3, §8 |
 | Code read | main `8070a335`: `backend/crates/payroll/src/wps.rs`, `gosi.rs`, `payments.rs`, `payslips.rs`; `backend/migrations/0008`, `0015`, `0020`, `0056`. Second pass: PR #788 head `39a81ea0` (branch `task/T-0244-s8-wps`): `migrations/0100_payroll_people_fields.sql`, `payroll/src/mudad.rs`, `wps.rs`, `summary.rs`, `people/src/payroll_details.rs`, `contracts.rs` |
 
@@ -25,7 +25,7 @@
 
 | ID | Source | URL | Accessed |
 |----|--------|-----|----------|
-| P1 | Labor Law, consolidated text, Bureau of Experts (Arts. 2, 5, 98, 119, 120) | https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/08381293-6388-48e2-8ad2-a9a700f2aa94/1 | 2026-12-26 (text read again 2026-12-27) |
+| P1 | Labor Law, consolidated text, Bureau of Experts (Arts. 2, 5, 98, 119, 120; §13: Arts. 61, 69, 70, 90–94, 116, 117) | https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/08381293-6388-48e2-8ad2-a9a700f2aa94/1 | 2026-12-26 (text read again 2026-12-27) |
 | P2 | Implementing Regulation of the Labor Law and annexes, HRSD PDF 2025-04: Reg. Art. 27 (part-time and flexible work) and the part-time contract model (pages 95–97) | https://www.hrsd.gov.sa/sites/default/files/2025-04/%D8%A7%D9%84%D9%84%D8%A7%D8%A6%D8%AD%D8%A9%20%D8%A7%D9%84%D8%AA%D9%86%D9%81%D9%8A%D8%B0%D9%8A%D8%A9%20%D9%84%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B9%D9%85%D9%84%20%D9%88%D9%85%D9%84%D8%AD%D9%82%D8%A7%D8%AA%D9%87%D8%A7.pdf | 2026-12-27 |
 | P3 | Social Insurance Law, Royal Decree M/273 of 26/12/1445H, official English translation by the Bureau of Experts (hosted by MISA) | https://misa.gov.sa/app/uploads/2025/07/Social-Insurance-Law.pdf | 2026-12-27 |
 | P4 | GOSI awareness platform, employer journey (new law; detailed bill) | https://awareness.gosi.gov.sa/businessJourney.html | 2026-12-27 |
@@ -211,7 +211,7 @@ Personal data in a trial run gets the same protection as in a live run (PDPL; `p
 | D2 | Values | (a) FULL_TIME / PART_TIME; (b) + FLEXIBLE now | **(a)**, enum open for FLEXIBLE later | Flexible work has its own rules (no leave pay, no EOS, hourly, Saudis only, §1.2); building it is a new card, not S8 |
 | D3 | Who decides the kind | (a) declared by HR; (b) derived from hours | **(a) declared + warning** | The threshold is relative and open (Q-PT2); the contract is the legal fact. Warn when PART_TIME hours ≥ half of the usual day, or FULL_TIME hours < half |
 | D4 | Fixed term for part-time | (a) DB CHECK `PART_TIME ⇒ contract_type = FIXED`; (b) warning | **(a) CHECK** | Reg. Art. 27 first (1) is mandatory text (HIGH); existing rows default to FULL_TIME so the check cannot fail on deploy |
-| D5 | Part-time EOS | (a) no EOS by default, company may grant it in the contract; (b) full Art. 84 EOS | **(a)**, setting per contract `eos_applies` default **true for FULL_TIME, false for PART_TIME**, HR can switch on; lawyer Q-PT1 | Silence of the minister's list (R-PT-12, MEDIUM). A wrong "no" underpays, so the screen tells HR to confirm with the contract |
+| D5 | Part-time EOS | (a) no EOS by default, company may grant it in the contract; (b) full Art. 84 EOS | **(a)**, setting per contract `eos_applies` default **true for FULL_TIME, false for PART_TIME**, HR can switch on; lawyer Q-PT1 | Silence of the minister's list (R-PT-12, MEDIUM). A wrong "no" underpays, so the screen tells HR to confirm with the contract. **FULL_TIME may not be set to false** (Arts. 84, 8: §14, u822-21) |
 | D6 | Part-time leave, holidays, overtime | (a) same rules as full-time; (b) pro-rated | **(a) same rules** (days; pay at his own wage) | R-PT-07, R-PT-08 (HIGH) |
 | D7 | Part-time GOSI rates | (a) same as full-time by nationality + regime; (b) own rate rows | **(a)** until GOSI text is read | No source for a difference (R-PT-10 UNVERIFIED); our rates are data, so a later row can change it |
 | D8 | Salary destination per employee | (a) one enum on `employees` + account fields; (b) a separate accounts table (several accounts) | **(a)** now: `BANK_ACCOUNT_KSA` / `PAYROLL_CARD` / `FOREIGN_BANK_ACCOUNT` / `CASH` | One destination per salary is what WPS carries; split salaries are not a need we have. `CASH` only selectable while the tenant's exemption setting is on (same rule as `payments.rs`) |
@@ -408,3 +408,183 @@ transaction results. **Recommendation:** keep `wps.rs` as the bank-input export 
 label it in the UI as "ملف البنك — يُرسل إلى البنك، والبنك يعيد الملف المختوم لرفعه في مدد". Do not build a "Mudad file" export.
 Later (a new card): let HR **upload the bank's returned file** back into our system, read `[TRN-STATUS]` per row and record the
 payment results (T-0150), which also closes the `[FILE-REF]` loop of QA q788-3. Bank-specific input variants stay with T-0204 slice 2.
+
+---
+
+## 13. T-0244 S5: when may a payroll month be SKIPPED? (third pass, 2026-12-27)
+
+What S5 does (PR #799, `backend/crates/payroll/src/month_order.rs`, read on main `6c5a56e4`): HR may mark a month SKIPPED with
+a reason (10–300 characters) while its run is DRAFT or CALCULATED, was never sent, has no entries, and no later run exists. Its
+payslips go. Loan installments due that month move one month on. Penalties, custody charges and attendance differences held by the
+run are released and wait for the next run. Our system never pays a skipped month's wage later: the next run computes only its
+own month.
+
+### الخلاصة بالعربي
+
+- **متى يجوز ألا يكون للشهر مسير؟** إذا لم يستحق أحد أجرًا عن ذلك الشهر: لا موظفين، أو كلهم في إجازة دون أجر طوال الشهر.
+  أو إذا دُفع الأجر فعلًا من خارج نظامنا، مثل الأشهر قبل التشغيل، أو التشغيل الموازي مع نظام الموارد البشرية الحالي، أو أشهر
+  مستوردة من السجل. أما تخطي شهر فيه أجر مستحق لم يُدفع، لتأجيله أو جمعه مع الشهر التالي، فهو **تأخير للأجر ومخالفة**
+  (المواد 90 و61 و94، وغرامة 300 ريال عن كل عامل في جدول المخالفات).
+- **الحماية:** نوصي بـ **تنبيه مع سبب** (وهو مطلوب الآن). نضيف إلى التنبيه عدد من لهم أجر مستحق في المسير المحسوب، ونطلب تأكيدًا
+  صريحًا بأن أجر هذا الشهر دُفع من خارج النظام. **لا نوصي بالرفض**: حالات ما قبل التشغيل والتشغيل الموازي والاستيراد كلها
+  فيها موظفون لهم أيام خدمة مدفوعة.
+- **الحسم المضاعف:** لا يلزم أن نؤجل الجزاءات وتكاليف العهدة شهرًا. للحسم حدود شهرية، ومحركنا يطبقها الآن على شهر المسير:
+  الغرامات حتى أجر 5 أيام في الشهر (م 70)، وقيمة التالف حتى أجر 5 أيام في كل شهر (م 91)، والقروض حتى 10% (م 92)، والمجموع حتى
+  نصف الأجر المستحق (م 93). وما زاد يُرحَّل. الخطر الحقيقي في حالة واحدة: الشهر الذي دُفع خارج النظام ربما حُسمت فيه هذه
+  المبالغ هناك، فنحسمها مرة ثانية. والحل أن يرى قسم الموارد البشرية عند التخطي ما سيعود إلى الانتظار، ويعلّم ما سُوّي خارج النظام.
+
+### 13.1 What the texts say
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-SK-01 | A monthly-paid worker's wage is paid "مرة في الشهر" (once a month), into his account at an approved bank, by the due date. The law sets no day: the contract or the work regulation does (R-WPS-01) | P1 Art. 90(1)(b), 90(2) | HIGH |
+| R-SK-02 | The duty is to pay **the wage that is due**. Nothing in the texts read requires a payroll document or a WPS record for a month in which no wage is due | P1 Arts. 90, 94 | HIGH (text); "no zero file needed" MEDIUM (Mudad behaviour, R-SK-07) |
+| R-SK-03 | Unpaid leave needs the employer's consent; beyond 20 days the contract is "موقوفًا" (suspended) unless agreed otherwise. Sick leave is unpaid after the first 90 days in the year. Under both, no wage is due for those days | P1 Arts. 116, 117 | HIGH |
+| R-SK-04 | An unpaid suspension as a penalty is at most 5 days a month, so it never empties a whole month | P1 Art. 70 | HIGH |
+| R-SK-05 | Holding back a wage, or part of it, without a judicial instrument is forbidden. Late payment without "مسوغ مشروع" (a lawful justification) lets the court order payment and a fine of up to double the late wage | P1 Arts. 61(1), 94 | HIGH |
+| R-SK-06 | Not paying wages on their due dates, or holding them back without a judicial instrument: 300 SAR per worker, class "serious" | S20 rows 36, 39 (via `saudi-labor-rules.md` R-WPS-09) | HIGH |
+| R-SK-07 | Mudad flags each worker registered under the establishment who was not paid ("لم يتم دفع أجر العامل"). The employer justifies it and the worker accepts or rejects. For two reasons from the list, new employee or end of work, Mudad checks GOSI and does not send the justification to the worker. The rest of the list is in a screenshot we could not read | P5 (record alerts; justification rules) | HIGH (rule); **UNVERIFIED** (full list: is "unpaid leave" on it?) |
+| R-SK-08 | The compliance rate is workers paid through WPS ÷ workers registered in GOSI. Listed exclusions include workers on leave abroad and new expatriates in their first 90 days. An establishment below the required rate is alerted on day 11 and penalised from day 16 | S19 (R-WPS-05, MEDIUM); P5 (alert days) | MEDIUM |
+| R-SK-09 | The employer keeps a **wage record**, paper or electronic: wages, dates received, deductions and the reason for each. The law does not say which software keeps it | P2 Reg. Art. 5(2) | HIGH |
+| R-SK-10 | Fines: at most 5 days' wage per offence, and "أكثر من أجر خمسة أيام في الشهر الواحد" may not be deducted for fines. Art. 69 limits when a penalty may be **imposed** (30 days), not when an imposed fine is deducted | P1 Arts. 69, 70 | HIGH (text); "a later month may deduct an earlier fine" MEDIUM-HIGH (no text forbids it) |
+| R-SK-11 | Damage to or loss of employer property in the worker's custody: the deduction for it is at most "أجر خمسة أيام في كل شهر"; more needs a claim | P1 Art. 91(1) | HIGH |
+| R-SK-12 | Employer loans without consent: what is deducted is at most 10% of his wage. All deductions together are at most half of the wage due, "في جميع الأحوال" (in all cases), unless the labour court allows more | P1 Arts. 92(1), 93 | HIGH |
+
+### 13.2 Answer 1: when is it lawful to have no payroll for a month?
+
+| Case | Lawful? | Why | What Mudad will show |
+|------|---------|-----|----------------------|
+| (a) Nobody employed that month (before the first hire, or between the last exit and a new hire) | **Yes** | No wage is due (R-SK-02) | Nothing to justify if nobody is registered in GOSI under the establishment (R-SK-08). If a person is still registered after leaving, use the "end of work" reason (R-SK-07) |
+| (b) Every employee on unpaid leave (or unpaid sick leave) for the **whole** month | **Yes** | No wage is due for those days (R-SK-03) | "Not paid" for each registered worker, justified by HR; whether an "unpaid leave" reason exists is UNVERIFIED (R-SK-07, lawyer Q46) |
+| (c) Month paid outside our system: before go-live, or by the HR system the pilot still runs beside ours | **Yes** | The law asks for the payment and the wage record (R-SK-01, R-SK-09), not for a given software. The wage record of that month lives in the other system | The bank file of the other system was uploaded; nothing from us |
+| (d) Import of history (past months entered as records) | **Yes** | Same as (c): the wages were paid. Skipping only says our system will not compute them | Same as (c) |
+| (e) A month in which wages were due and **not paid**, skipped to defer or to pay two months together | **No** | A late wage without a lawful justification (R-SK-05, R-SK-06). Our system never pays a skipped month later, so the wage would stay unpaid unless HR pays it outside | "Not paid" per worker, alerts from day 11, penalties from day 16 (R-SK-08) |
+| (f) Some employees had paid days (for example joiners late in the month) and the company wants to pay their first days with the next month | **Open** | Art. 90 says once a month but sets no day. Whether paying a first part-month with the next month's wage is late is not answered. A skip is the wrong tool anyway: it drops the whole month for everybody | Lawyer Q47 |
+
+### 13.3 Answer 2: should the system guard the skip?
+
+**Recommendation: "warn and require a reason"** (the reason is already required), with two additions. Do **not** refuse.
+
+- **Why not refuse:** cases (c) and (d) are lawful, and in both active employees had paid service days. For a company that starts
+  beside its current HR system, (c) is the normal first months. A refusal would block the pilot.
+- **Why not allow silently:** case (e) is a violation per worker (R-SK-05, R-SK-06), and the skip is the only step in our system
+  that drops a month's wage for good.
+- **Additions (for claude-backend / claude-ux, a hardening item, not a legal blocker):**
+  1. The run is calculated before it can be skipped, so the server knows who has a positive wage due. When that count is above 0,
+     the dialog shows the count and asks HR to confirm "wages of this month were paid outside this system". The skip request
+     carries the confirmation, and the audit event stores it. The 409/400 shape for a missing confirmation follows the module's
+     error format.
+  2. The dialog says in one line that the skipped month's wage will **not** be added to the next run.
+  When the count is 0 (cases a, b), no warning is needed.
+
+### 13.4 Answer 3: double deductions in the next run
+
+**Answer: it is fine within the caps, and the caps are monthly. Penalties and custody charges need not move one month like loans.**
+
+- Each cap is counted on the month of the deduction: fines up to 5 days' wage (R-SK-10), damage up to 5 days' wage (R-SK-11), loans
+  up to 10% (R-SK-12), everything up to half the wage due (R-SK-12). The engine already holds them that way in each run, and what does
+  not fit carries to the next run (`discipline::payroll::hold_for_run`, `custody::payroll`, `payroll::deduction_limit`, read on main
+  `6c5a56e4`). So "two months of penalties in one run" can only mean the next run fills its own monthly room. It never takes two
+  months' caps at once. That is lawful.
+- Loans are different for a reason of design, not law: the installment plan is a schedule agreed with the worker. Moving it keeps
+  that schedule, and the 10% cap would cut a double installment anyway.
+- **The real risk is case (c):** in a month paid outside our system, the same fines, custody charges or attendance differences may
+  already have been deducted there. Taking them again is a deduction without basis, so it must be refunded, and the court may fine
+  up to double (Art. 94). **Recommendation:** when a run with held items is skipped, list those items (count and total per kind) in
+  the skip dialog. Before the next run, HR can mark each one "settled outside this system" or cancel it. This is a money-safety
+  item for claude-orch to card. It belongs beside the confirmation of 13.3.
+- An unpaid **suspension** served in the skipped month belongs to that month. Its days are not wage of the next month. It falls
+  under the same "settled outside" step.
+
+### 13.5 Not verified
+
+- The full list of Mudad's "not paid" justification reasons (screenshot in P5, not readable) → Q46.
+- Whether GOSI contributions continue during a whole month of unpaid leave (not researched here; GOSI site not readable).
+- Paying a late joiner's first part-month with the next month's wage → Q47.
+- The regulation text (P2) was read from a copy downloaded on 2026-12-24 from the same URL. The Labor Law (P1) and the Mudad guide
+  (P5) were downloaded again and read on 2026-12-27.
+
+---
+
+## 14. u822-21: may HR switch off `eos_applies` on a contract? (fourth pass, 2026-12-27)
+
+The question: PR #822 lets HR untick `eos_applies` on any contract (§7, D5). claude-ux says that for a full-time worker this is void
+under Arts. 84 and 8. The texts below come from P1 (Labor Law, Bureau of Experts, read 2026-12-27) and P2 (Reg. Art. 27, the
+regulation copy of 2026-12-24).
+
+### الخلاصة بالعربي
+
+- **المكافأة حق نظامي لكل عامل يخضع لنظام العمل** عند انتهاء علاقة العمل بأي سبب، للعقد المحدد المدة وغير المحدد (م 84).
+  وشرط إسقاطها في العقد **باطل** (م 8)، إلا ما يكون أكثر فائدة للعامل. والاستثناء الوحيد المسموح بالاتفاق هو إخراج
+  العمولات والنسب من أجر الحساب (م 86).
+- **لا تُستحق المكافأة نظامًا في حالات محددة:**
+  - **حالات تتعلق بنوع العقد:**
+    - العمل المرن، بنص اللائحة؛
+    - عقد التأهيل والتدريب، ومنه تدريب الطلاب، لأنه ليس عقد عمل؛
+    - من استثنتهم المادة 7؛
+    - العمل لبعض الوقت، على قراءتنا، وهي سؤال للمحامي.
+  - **حالات تتعلق بطريقة الانتهاء، لا بالعقد:**
+    - الإنهاء خلال فترة التجربة (م 54)؛
+    - الفسخ في حالات المادة 80؛
+    - الاستقالة قبل سنتين (م 85).
+- **التوصية:** الخادم **يرفض** `eos_applies=false` على عقد دوام كامل (400). على عقد العمل لبعض الوقت يبقى الخيار كما هو. وحالات
+  الانتهاء يحسبها محرك نهاية الخدمة من سبب الانتهاء، لا من مفتاح في العقد.
+
+### 14.1 What the texts say
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-EO-01 | "إذا انتهت علاقة العمل وجب على صاحب العمل أن يدفع" an award: half a month per year for the first five years, a month per year after, on the last wage, pro rata for part years. The article sets no condition on the contract type: it covers fixed-term and open-ended contracts and any way the relationship ends; Arts. 85 and 80 then cut it in named cases | P1 Art. 84 | HIGH |
+| R-EO-02 | Every condition against the law is void, and so is every release or settlement of the worker's rights under the law made while the contract runs, "ما لم يكن أكثر فائدة للعامل" (unless more beneficial to the worker). A contract clause "no EOS" for a worker the law covers is therefore void | P1 Art. 8 | HIGH |
+| R-EO-03 | The only agreed reduction the law allows, "استثناء من حكم المادة (الثامنة)": the parties may leave commissions, sales percentages and similar variable elements out of the wage the award is computed on | P1 Art. 86 | HIGH |
+| R-EO-04 | Renewals of a fixed-term contract extend the original period for rights that depend on length of service | P1 Art. 56 | HIGH |
+| R-EO-05 | **Ending by the way the contract ends, not by a contract term.** If the contract ends during probation, "لا يستحق العامل مكافأة نهاية الخدمة عن ذلك" | P1 Art. 54 (M/46 text) | HIGH |
+| R-EO-06 | The employer may end the contract without award, notice or compensation only in the cases listed in Art. 80 | P1 Art. 80 | HIGH |
+| R-EO-07 | Resignation: one third after 2 to 5 years, two thirds after 5 to 10 years, the full award after 10 years. Nothing before 2 years. Full award when the worker leaves because of force majeure, or for a woman who ends the contract within 6 months of marriage or 3 months of giving birth | P1 Arts. 85, 87 | HIGH |
+| R-EO-08 | **Flexible work** (Reg. Art. 27 second): "لا يلزم صاحب العمل تعويض العامل ... بمكافأة نهاية الخدمة" | P2 Reg. Art. 27 second (5) | HIGH |
+| R-EO-09 | **Part-time:** the Labor Law reaches part-timers only for safety, occupational health, work injuries "وما يقرره الوزير". The minister's rules list leave, weekly rest, holidays and overtime, not EOS (R-PT-03, R-PT-07, R-PT-12) | P1 Arts. 5(5), 120; P2 Reg. Art. 27 first | MEDIUM (reading from silence; lawyer Q-PT1) |
+| R-EO-10 | **Training and qualification contract** (Arts. 45–49) is not a work contract (Art. 50 defines that). Art. 49 applies to it only the rules on annual leave, holidays, maximum hours, rest, safety, work injuries "وما يقرره الوزير", and EOS is not among them. The trainee gets a training allowance ("مكافأة") fixed in the contract. Reg. Art. 16 bis (1) covers training of students and graduates under Art. 47. **A student employed on a normal work contract is a worker like any other**: no text excludes students as such | P1 Arts. 45–50; P2 Reg. Art. 16 bis | HIGH (texts); "student on a work contract has EOS" MEDIUM-HIGH |
+| R-EO-11 | Outside the Labor Law altogether (Art. 7, as amended by M/44): family members of the employer working in an establishment that employs nobody else, club and federation players and coaches, domestic workers, agricultural workers and private shepherds, and non-Saudis coming for a set task of at most two months | P1 Art. 7 | HIGH (list); their own regulations not read |
+
+### 14.2 Answers
+
+1. **Does Art. 84 apply to every worker, part-time and fixed-term included?** It covers every worker under the Labor Law, both
+   **fixed-term** (expiry is an end of the relationship, R-EO-01, R-EO-04) and open-ended. **Part-time**: the law reaches part-timers
+   only as far as the minister decides, and the minister's rules leave EOS out. So, on our reading, Art. 84 does not apply to them
+   unless their contract grants it (R-EO-09, MEDIUM, Q-PT1).
+2. **Does Art. 8 void a waiver in the contract?** Yes. A clause or release that drops a right the law gives is void while the contract
+   runs, unless it is better for the worker (R-EO-02). Only commissions and similar variable elements may be left out of the base
+   (R-EO-03).
+3. **When does EOS lawfully not apply?**
+
+| Case | EOS? | Where it belongs in our system |
+|------|------|--------------------------------|
+| Flexible work (Saudis only, Reg. Art. 27 second) | **No**, by text (R-EO-08) | Contract kind FLEXIBLE (not built; D2) |
+| Part-time under the part-time rules | **No unless granted**, our reading (R-EO-09) | Contract kind PART_TIME, `eos_applies` default false, HR may switch on (D5) |
+| Training / qualification contract, including student training | **No**, it is not a work contract; the training allowance is fixed in the contract (R-EO-10) | A separate contract kind if ever built; not a FULL_TIME contract with the flag off |
+| Student on an ordinary work contract (summer or part of the year) | **Yes**, as any worker (full-time), or as a part-timer (R-EO-10) | Normal contract kind |
+| Persons outside the Labor Law (Art. 7) | Not under the Labor Law (R-EO-11) | Not a case for this flag; their own regulations apply (not read) |
+| Ended during probation | **No** (R-EO-05) | Exit reason, computed by the EOS engine (T-0152), never a contract flag |
+| Ended under Art. 80 | **No** (R-EO-06) | Exit reason |
+| Resignation before 2 years; a third or two thirds later | **Nothing / part** (R-EO-07) | Exit reason and service length |
+
+4. **What the server should do:** **refuse**, for FULL_TIME only:
+   - **FULL_TIME:** `eos_applies=false` → 400 on field `eos_applies`. The error code is the backend's to name, for example
+     `EOS_REQUIRED_FULL_TIME`. This holds on create, update and renewal. The UI shows the box ticked and disabled, with one line:
+     "مكافأة نهاية الخدمة حق نظامي للعامل بدوام كامل (المادتان 84 و8)". A warning is not enough: the clause is void, so a saved
+     `false` could only ever underpay at exit (the worker's claim, and the court's power under Art. 94). Dropping the flag would remove
+     the lawful part-time choice.
+   - **PART_TIME:** keep the flag. The default stays false and HR may switch it on (D5, until Q-PT1 is answered).
+   - **Existing rows:** before the CHECK goes in, any FULL_TIME contract with `false` is set to `true` with an audit entry. The flag is
+     not yet read by the EOS calculation (q788-5), so no award changes.
+   - A table CHECK `employment_kind <> 'FULL_TIME' OR eos_applies` keeps it true in the database too, as with
+     `contracts_part_time_fixed_term`.
+   - When FLEXIBLE or a training contract kind is built, `eos_applies` is false and fixed for them by the same CHECK pattern.
+     That is a new card, not this fix.
+   - Exit-time cases (probation, Art. 80, resignation) stay with the EOS engine and the exit reason. They never come from this flag.
+
+### 14.3 Not verified
+
+- Part-time EOS (Q-PT1, already on the lawyer list).
+- The regulations for the Art. 7 groups (not read; not in scope of an HR system for private-sector workers).
+- The time limit for an EOS claim: the BOE page marks Chapter 14 (Art. 222) as repealed by decree M/1 of 1435H, so it is not cited.
