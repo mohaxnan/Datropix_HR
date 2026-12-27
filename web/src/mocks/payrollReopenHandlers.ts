@@ -25,7 +25,7 @@ type AuditEvent = Schemas['AuditEventView'];
 
 export interface ReopenMock {
   /** false = the caller does not hold `payroll.run.reopen` (403). */
-  right: boolean;
+  allowed: boolean;
   /** The locked payslips copied by each reopening, by run id. */
   copies: Map<string, Copy[]>;
   /** The audit entries of the reopenings, the latest first. */
@@ -34,7 +34,7 @@ export interface ReopenMock {
   sent: Schemas['PayrollRunReopenInput'][];
 }
 
-export const createReopenMock = (): ReopenMock => ({ right: true, copies: new Map(), audit: [], sent: [] });
+export const createReopenMock = (): ReopenMock => ({ allowed: true, copies: new Map(), audit: [], sent: [] });
 
 function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
@@ -127,7 +127,7 @@ export function createReopenHandlers(db: PayrollDb): RequestHandler[] {
   const mock = db.reopen;
   return [
     http.post('*/v1/payroll/runs/:runId/reopen', async ({ params, request }) => {
-      if (!mock.right) return error(403, 'FORBIDDEN');
+      if (!mock.allowed) return error(403, 'FORBIDDEN');
       const input = (await request.json()) as Schemas['PayrollRunReopenInput'];
       mock.sent.push(input);
       const reason = input.reason.trim();

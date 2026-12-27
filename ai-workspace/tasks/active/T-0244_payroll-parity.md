@@ -184,6 +184,19 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/roles.json` (the web test needs a label for every catalog code).
 - Not done in S2 server: web `ReopenRun.tsx` (claude-web). Employees who got PAYSLIP_AVAILABLE keep that notice; opening it
   answers 404 while the run is open (no "withdrawn" notice).
+- S2 web (claude-web, branch task/T-0244-s2-web, PR #810): folder `web/src/modules/payroll/reopen/` instead of one
+  `ReopenRun.tsx` (lazy chunks from `PayrollRunPage`): `ReopenRunDialog` (only LOCKED + `payroll.run.reopen`; reason 10-500
+  trimmed code points; bank file: known from `wps_exported_at` after `reopened_at`, or 409 `acknowledge_bank_file`
+  BANK_FILE_EXPORTED -> explicit checkbox, same reason sent again with `acknowledge_bank_file: true`, hint names the bank
+  file), one ar + en sentence per refusal (`reopen.refused.*`, the four "stays locked" ones point to the payslip
+  correction; RUN_SETTLED_DEDUCTIONS explains loan / penalty / custody / court-hold months, q776-4), `ReopenHistory`
+  (count, last reopening, steps while open again, who / why from `GET /v1/audit/events` with `platform.audit.read`),
+  `LockedVersionDialog` (read only, `reopened-payslips?reopen_count=n`, all pages, totals). Old approval progress hidden
+  while reopened and not sent again (`reopenedSinceSent`). Body sends the run's `reopen_count` (q776-5).
+  Mock `web/src/mocks/payrollReopenHandlers.ts` (reopen.rs checks in order); WPS mock stamps `wps_exported_at`.
+  Tests `reopen/reopen.test.tsx` (12 incl. a 4-row refusal table), `reopen/reopenModel.test.ts` (6). No local npm; CI.
+  Locks used (claude-web zone): `PayrollRunPage.tsx`, `payrollApi.ts`, `payrollTypes.ts`, `lib/permissions.tsx`,
+  `mocks/payrollHandlers.ts`, `packages/i18n/locales/{ar,en}/payroll.json`, `web/AREA.md`.
 
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
@@ -192,3 +205,4 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
 - 2026-12-27 claude-backend: S2 server built (PR #776, migration 0097); a run whose lock settled loans, penalties or custody charges stays locked too (RUN_SETTLED_DEDUCTIONS). Web part for claude-web.
 - 2026-12-27 claude-backend: S2 review round on #776 (d776-1/2/5, s776-1/2/3/5) in one push; 0097 edited in place (sha `c923c321ac3b03b9`); payslip copies table + bank file flag + later-run row locks.
+- 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
