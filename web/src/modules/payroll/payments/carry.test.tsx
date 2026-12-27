@@ -180,13 +180,13 @@ describe('the paper and the bank file', () => {
       skipped: Array.from({ length: skipped }, (_, n) => left(n)),
     });
     const first = renderScreen(<BankFileResult file={file(9, 2)} names={new Map([['e0', 'سالم']])} />, { client: api.client });
-    expect(await screen.findByText(/^حُمّل ملف حماية الأجور: 9 موظفين، بإجمالي/)).toBeInTheDocument();
+    expect(await screen.findByText(/^نُزِّل ملف البنك \(حماية الأجور\): 9 موظفين، بإجمالي/)).toBeInTheDocument();
     expect(screen.getByText('لم يدخل الملف موظفان:')).toBeInTheDocument();
     expect(screen.getByText(/^سالم/)).toBeInTheDocument();
     expect(screen.getByText('E001')).toBeInTheDocument();
     first.unmount();
     renderScreen(<BankFileResult file={file(11, 1)} />, { client: api.client });
-    expect(await screen.findByText(/^حُمّل ملف حماية الأجور: 11 موظفًا، بإجمالي/)).toBeInTheDocument();
+    expect(await screen.findByText(/^نُزِّل ملف البنك \(حماية الأجور\): 11 موظفًا، بإجمالي/)).toBeInTheDocument();
     expect(screen.getByText('لم يدخل الملف موظف واحد:')).toBeInTheDocument();
   });
 

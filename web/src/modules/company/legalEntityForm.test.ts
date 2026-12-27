@@ -70,4 +70,16 @@ describe('legal entity form', () => {
       address_city: 'admin:common.invalidFormat',
     });
   });
+  it('carries the usual working day (1–8, default 8) and the bank establishment ID (T-0244 S8)', () => {
+    expect(emptyValues().usual_daily_hours).toBe('8');
+    expect(valuesFromEntity(legalEntity({ usual_daily_hours: 6, bank_establishment_id: 'EST01' }))).toMatchObject({ usual_daily_hours: '6', bank_establishment_id: 'EST01' });
+    expect(toInput({ ...valuesFromEntity(legalEntity()), usual_daily_hours: '٧' })).toMatchObject({ usual_daily_hours: 7, bank_establishment_id: null });
+    for (const hours of ['0', '9', '', '7.5']) {
+      expect(validate({ ...valuesFromEntity(legalEntity()), usual_daily_hours: hours }).usual_daily_hours).toBe('admin:entities.error.daily_hours');
+    }
+    expect(validate({ ...valuesFromEntity(legalEntity()), bank_establishment_id: 'EST-01' }).bank_establishment_id).toBe('admin:entities.error.bank_establishment_id');
+    expect(validate({ ...valuesFromEntity(legalEntity()), bank_establishment_id: 'a'.repeat(25) }).bank_establishment_id).toBe('admin:entities.error.bank_establishment_id');
+    expect(validate({ ...valuesFromEntity(legalEntity()), bank_establishment_id: 'Est01', usual_daily_hours: '8' })).toEqual({});
+    expect(serverFieldErrors([{ field: 'usual_daily_hours', code: 'OUT_OF_RANGE' }])).toEqual({ usual_daily_hours: 'admin:entities.error.daily_hours' });
+  });
 });

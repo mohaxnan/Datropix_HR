@@ -339,7 +339,12 @@
       "other": "Other allowances",
       "total": "Total monthly salary",
       "emptyTitle": "No contract",
-      "empty": "No contract is recorded for this employee yet."
+      "empty": "No contract is recorded for this employee yet.",
+      "employmentKind": "Full or part time",
+      "workDays": "Working days a week",
+      "eos": "End-of-service award",
+      "eosYes": "Applies",
+      "eosNo": "Doesn't apply"
     },
     "history": {
       "caption": "Employment history",
@@ -537,19 +542,34 @@
       "weekly_hours": "Weekly working hours",
       "basic_salary": "Basic salary",
       "housing_allowance": "Housing allowance",
-      "other_allowances": "Other allowances"
+      "other_allowances": "Other allowances",
+      "employment_kind": "Full or part time",
+      "work_days_per_week": "Working days a week",
+      "eos_applies": "The end-of-service award applies"
     },
     "hint": {
       "hours": "1 to 72 hours.",
       "probation": "At most 180 days after the start date.",
-      "nonSaudi": "A non-Saudi's contract is always fixed term (Art. 37)."
+      "nonSaudi": "A non-Saudi's contract is always fixed term (Art. 37).",
+      "employmentKind": "As the written contract says. Part time is a fixed-term contract only.",
+      "workDays": "1 to 7. Used to compare the hours with the company's usual working day.",
+      "workDaysPartTime": "1 to 7. Needed to check that the hours are less than half the usual working day.",
+      "eos": "Ticked by default for full time.",
+      "eosPartTime": "Not ticked by default for part time. Tick it only if the contract grants the award."
     },
     "error": {
       "beforeStart": "This date is before the start date.",
       "probationTooLong": "Probation can last at most 180 days.",
       "hours": "Enter a number from 1 to 72.",
       "money": "Enter an amount, e.g. 8000 or 8000.50.",
-      "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term."
+      "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
+      "partTimeFixed": "A part-time contract is always fixed term. Choose fixed term.",
+      "workDays": "Enter a number from 1 to 7."
+    },
+    "warning": {
+      "PART_TIME_HOURS_NOT_BELOW_HALF": "The hours are not less than half the company's usual working day, so this may not count as part time. Check the hours or the kind.",
+      "FULL_TIME_HOURS_BELOW_HALF": "The hours are less than half the company's usual working day. Is this contract part time?",
+      "WORK_DAYS_MISSING": "Enter the working days a week of this part-time contract, so its hours can be checked."
     }
   },
   "orgForm": {
@@ -2537,6 +2557,76 @@
         "DECIDED": "A probation decision is recorded on this contract, so its periods no longer change.",
         "months": "Enter 1 to {{max}} months."
       }
+    }
+  },
+  "employmentKind": {
+    "FULL_TIME": "Full time",
+    "PART_TIME": "Part time"
+  },
+  "payrollDetails": {
+    "title": "Where the salary goes",
+    "about": "The bank file and the payroll read this. Account numbers are personal data: shown only to readers of the employee file.",
+    "loading": "Loading where the salary goes…",
+    "edit": "Change",
+    "editTitle": "Where the salary goes",
+    "editAbout": "Choose how he is paid and enter the account of that choice. GOSI facts are below.",
+    "saved": "Saved.",
+    "gosi": "GOSI",
+    "field": {
+      "salary_destination": "Salary goes to",
+      "iban": "IBAN",
+      "payroll_card_number": "Payroll card number",
+      "foreign_account": "Account number abroad",
+      "foreign_bank_bic": "SWIFT code of the bank abroad",
+      "foreign_bank_name": "Bank and branch abroad",
+      "gosi_prior_periods": "GOSI periods before 3 July 2024",
+      "gosi_registered_wage": "Wage registered at GOSI (SAR)",
+      "gosi_registered_wage_on": "Registered wage confirmed on"
+    },
+    "destination": {
+      "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
+      "PAYROLL_CARD": "Payroll card",
+      "FOREIGN_BANK_ACCOUNT": "Bank account abroad",
+      "CASH": "Cash"
+    },
+    "destinationHint": {
+      "BANK_ACCOUNT_KSA": "The IBAN is kept in the employee details.",
+      "PAYROLL_CARD": "A prepaid card at the company's payroll bank.",
+      "FOREIGN_BANK_ACCOUNT": "An account at a bank outside the Kingdom, with its SWIFT code.",
+      "CASH": "Only with the company's recorded exemption from paying through a bank (Art. 90). Not in the bank file."
+    },
+    "hint": {
+      "card": "20 digits. Spaces are allowed.",
+      "foreignAccount": "Up to 34 letters and digits; an IBAN abroad has its check digits checked.",
+      "bic": "8 or 11 characters, e.g. ABCDGB2L.",
+      "bankName": "Name and branch only. Never put an account or ID number here: this field is shown as written.",
+      "prior": "Decides which GOSI scheme applies to a Saudi employee. Leave it to the hire date when unknown.",
+      "wage": "The contributory wage GOSI shows for him. Enter it with the date it was confirmed."
+    },
+    "prior": {
+      "DERIVE": "Decide from the hire date",
+      "YES": "He had GOSI periods before then",
+      "NO": "No GOSI periods before then"
+    },
+    "ibanOnFile": "On file",
+    "ibanKept": "The IBAN on file is used.",
+    "ibanMissing": "No IBAN is on file yet.",
+    "changeIban": "Change the IBAN",
+    "addIban": "Add the IBAN",
+    "gap": {
+      "noIban": "No IBAN is on file: the bank file leaves him out until one is added.",
+      "missingAccount": "The account number of this choice is missing: the bank file leaves him out until it is added.",
+      "cash": "Paid in cash: he is not in the bank file. Mudad shows him as not paid, and you justify it there."
+    },
+    "error": {
+      "card": "Enter the 20 digits of the payroll card.",
+      "foreignAccount": "Enter up to 34 letters and digits. An IBAN must have correct check digits.",
+      "SAUDI_IBAN": "This is a Saudi IBAN: choose “Bank account in the Kingdom” and enter it in the employee details.",
+      "bic": "Enter a SWIFT code of 8 or 11 characters.",
+      "bankName": "Enter at most 140 characters.",
+      "BOTH_OR_NONE": "Enter the registered wage and its date together, or neither.",
+      "NOT_FOR_DESTINATION": "This field doesn't belong to the chosen way of payment.",
+      "CASH_NOT_EXEMPT": "Cash needs the company's recorded exemption from paying through a bank. Record it in the payroll settings first."
     }
   }
 }
