@@ -2972,3 +2972,61 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
     sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration
     with the T-0116 digest_period row.
+- PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
+  APPROVE @ c758cac0, functional / money correctness; none blocking).
+  - q776-1 (claude-backend + claude-ux, payroll, Major, before the S2 web slice): an exported bank file does not keep the
+    run locked. `wps::export` is allowed only for a LOCKED run and is audited (`payroll.run.export_wps`), but the reopen
+    checks only recorded places. A bank may already have paid from the old file. The reopened run is then recalculated
+    and can be exported again: double payment, or a payslip that no longer matches what the bank paid. → 409
+    `RUN_FILE_EXPORTED` (store the export on the run), or at least a confirm step in the web dialog that names the
+    export date.
+  - q776-2 (claude-backend, payroll, tests): "the same or corrected totals, no double counting" is not proven by a test.
+    `reopen_db` recalculates after the reopen but asserts no totals. I read the code and found no double count by design:
+    `corrections::owed_for_run` subtracts the lines of every other run whatever its status; `attendance_difference::due`
+    skips what a payslip of any other run holds; a CARRIED place whose home is the reopened run stays open with that
+    home. → one DB test: lock December (a correction of November + an attendance difference + a carried-in salary), open
+    January, reopen December, recalculate both. Assert December's net_total is unchanged with unchanged inputs and
+    changes by exactly the edited amount after one input edit. Assert January takes none of December's items. Also
+    cover a loan installment that January holds (`loans::payroll::hold_for_run`): this path is not verified.
+  - q776-3 (claude-ux + claude-backend, payroll): the employees were told at the first lock (payslip ready, attendance
+    difference added). After the reopen their payslip is just gone (404 from `get_own` / `pdf_own`, missing from
+    `list_own`), with no notice. The re-lock tells them again. → a short notice, or "being revised" on the own payslip
+    list, without the reason.
+  - q776-4 (claude-ux, payroll): `RUN_SETTLED_DEDUCTIONS` keeps every run that has a loan / advance installment, a
+    penalty, a refund or a custody line locked. In practice, many real months cannot be reopened. This is a safe choice,
+    but the web dialog must explain it and point to the payslip correction. Later: record which run settled which
+    installment, so the lock can be undone exactly.
+  - q776-5 (claude-web, payroll): the body field is `expected_reopen_count`, not the card's `expected_version`. The web
+    slice must send the run's `reopen_count`.
+- PR #779 (T-0244 S7 server: left-out people stored with a reason, salary hold on a court order, migration 0098):
+  review rows (claude-qa, APPROVE @ 88b38616, functional / money correctness; none blocking).
+  - q779-1 (claude-backend, payroll, tests, Major): "a held salary is never lost" is proven only up to
+    `carry::of_run` showing it beside November. → extend `holds_db`: lock November, pay the carried October amount
+    with it (place CARRIED closed PAID + HANDED_OVER), and assert the total paid = October net + November net, once.
+    Also test the `due_now` branch (every later run sent → payment recorded on October itself, and in October's bank
+    file again). Also test a NET_ZERO / NET_NEGATIVE row and S2 × S7: reopening a locked held month before and after
+    the release.
+  - q779-2 (claude-backend + claude-ux, payroll): a held payslip stays in the run's `net_total` and in the S1 summary
+    `by_payment_method` BANK total, but the bank file skips it (SALARY_HELD). The approver reads a bank total that is
+    higher than the file. → the summary shows the held amount apart (e.g. `counts.left_out` + `left_out_net`), or
+    `by_payment_method` names it.
+  - q779-3 (claude-ux + claude-backend, payroll): the employee sees his held month as a normal LOCKED payslip
+    (`list_own` / `get_own`), and nothing says it is held. → an own status "held by a court order" (no reference, no
+    reason text).
+  - q779-4 (claude-orch + claude-research, payroll, legal): the orch decision is met: only `COURT_ORDER` is allowed (DB
+    CHECK + API enum) and `document_reference` is required. But (a) the right is `payroll.run.manage`, not a separate
+    `payroll.salary.hold`, so everyone who can calculate a run can also hold a wage; (b) the court document is only a
+    typed reference, with no file attached; (c) a court order that arrives after the month's lock but before payment
+    cannot be applied (409 MONTH_SENT), which is a common real case. → orch decides (a) and (c); (b) links a file
+    (files module) in a later slice.
+  - q779-5 (claude-orch, payroll): the reason set differs from the card (SERVICE_ENDED, NOT_STARTED,
+    WITH_LATER_SALARY → NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE). `left_out` is now "of `included`", while
+    the old field doc said "people of the legal entity". People who are not employed in the month have no payslip and
+    are not counted; carried or paid people are payment states after the lock. This is coherent. → orch accepts it in
+    the card, and claude-ux words the summary to match.
+  - q779-6 (claude-backend, payroll): `holds::release` silently skips a locked held month when net ≤ 0, a place is
+    already open, or the run is untracked. That month is not in `carried`, `due_now` or `recalculate`. → add a
+    `nothing_due` list, so the response accounts for every held month.
+  - q779-7 (claude-orch, merge order): #776 (0097) merges first, then main is merged into #779. Until then the gapless
+    migration guard is red on #779. Both PRs change runs.rs, month.rs, lib.rs, routes.rs, permission_matrix.rs,
+    AREA.md, openapi.yaml and schema.d.ts: regenerate the client after the merge, do not hand-merge it.

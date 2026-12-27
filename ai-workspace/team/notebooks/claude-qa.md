@@ -1655,3 +1655,9 @@
   clock and `created_at` from the DB clock; q766-3: a test assertion behind a wall-clock `if`). Records branch
   records/qa-pr766. Lesson: when a "done for this period" check compares a computed instant with a DEFAULT now() column,
   ask whether both come from the same clock. Also grep tests for `if now` branches that silently skip assertions.
+- 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ c758cac0 and PR #779 (T-0244 S7 exclusions + COURT_ORDER hold, 0098) @
+  88b38616: one round each, **APPROVE** both, not merged. q776-1..5, q779-1..7 → T-0116 (q776-1: a WPS export does not
+  stop a reopen; q779-1: the "never lost" test stops at carry::of_run). Merge order: #776, then main into #779. Records
+  branch records/qa-pr776-779. Lesson: for "undo a final state", list every side effect of reaching it: DB rows
+  (places, settled installments), but also things outside the DB that the system only audits (an exported bank file,
+  a sent notice). The guard usually covers only the first kind.
