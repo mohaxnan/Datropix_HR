@@ -213,7 +213,7 @@ function Problem({ state: { refusal, failure, unsure, file, check, busy, again }
   if (failure) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <SaveFailureMessage failure={failure} />
+        <SaveFailureMessage failure={failure} denied={t('amountsRight.denied')} />
         {file && !check ? (
           <Button type="button" variant="outline" disabled={!!busy} onClick={() => void again()}>
             {t('excel.again')}

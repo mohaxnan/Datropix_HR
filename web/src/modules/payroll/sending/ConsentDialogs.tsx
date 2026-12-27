@@ -28,6 +28,7 @@ function ConsentForm<T>({
   onSaved,
   onRefused,
   onClose,
+  denied,
 }: {
   title: string;
   /** Halalas, above zero. */
@@ -38,6 +39,8 @@ function ConsentForm<T>({
   /** The screen behind is out of date. */
   onRefused: () => void;
   onClose: () => void;
+  /** The sentence for a 403: which rights this save needs (T-0244 S3). */
+  denied: string;
 }) {
   const { t } = usePayrollTranslation();
   const today = useTodayCivilDate();
@@ -72,7 +75,7 @@ function ConsentForm<T>({
   }
 
   return (
-    <FormDialog title={title} saving={saving} failure={failure} hasErrors={!!error} onClose={onClose} onSubmit={submit} submitLabel={t('consent.save')} hideSubmit={refused !== null}>
+    <FormDialog title={title} saving={saving} failure={failure} denied={denied} hasErrors={!!error} onClose={onClose} onSubmit={submit} submitLabel={t('consent.save')} hideSubmit={refused !== null}>
       {refused ? (
         <InlineMessage tone="danger" role="alert">
           {t(refused)}
@@ -130,6 +133,7 @@ export function EntryConsentDialog({
       onSaved={(after) => onSaved(entry, { ...after, file_count: after.file_count ?? entry.file_count })}
       onRefused={onRefused}
       onClose={onClose}
+      denied={t('amountsRight.denied')}
     />
   );
 }
@@ -163,6 +167,7 @@ export function DifferenceConsentDialog({
       onSaved={onSaved}
       onRefused={onRefused}
       onClose={onClose}
+      denied={t('amountsRight.deniedBoth')}
     />
   );
 }

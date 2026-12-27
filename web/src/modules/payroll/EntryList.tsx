@@ -6,7 +6,7 @@ import { EntryFilesButton, EntryFilesDialog } from './EntryFiles';
 import { LegalHint } from './LegalHints';
 import { useDateFormatters } from '@/lib/date';
 import { PRIOR_OVERPAYMENT } from './payrollModel';
-import type { PayrollRun, RunEntry } from './payrollTypes';
+import type { EntrySource, PayrollRun, RunEntry } from './payrollTypes';
 import { CorrectedNote, EntryValue, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
@@ -31,6 +31,7 @@ export function EditEntryDialog({
   onEdited,
   onRefused,
   onStale,
+  source,
 }: {
   run: PayrollRun;
   entry: RunEntry;
@@ -41,6 +42,7 @@ export function EditEntryDialog({
   onRefused: () => void;
   /** Somebody else changed or deleted it: the list behind is read again. */
   onStale: () => void;
+  source?: EntrySource;
 }) {
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
@@ -55,6 +57,7 @@ export function EditEntryDialog({
       title={() => t('edit.title', { type: lineLabel(entry) })}
       description={run.status === 'DRAFT' ? undefined : t('edit.hint')}
       submitLabel={() => t('edit.save')}
+      source={source}
       onClose={onClose}
       onRefused={onRefused}
       onStale={onStale}
@@ -83,10 +86,12 @@ export interface EntryListProps {
   /** The run closed meanwhile. */
   onRefused: () => void;
   onStale: () => void;
+  /** Where the list is shown, for the audit row of a change (T-0244 S3). */
+  source?: EntrySource;
 }
 
 /** Entries of one employee with their note and files, and the way to correct or delete each. */
-export function EntryList({ run, items, entries, isNew, editable, kinds = false, onEdited, onDeleted, onEmptied, onFilesClosed, onRefused, onStale }: EntryListProps) {
+export function EntryList({ run, items, entries, isNew, editable, kinds = false, onEdited, onDeleted, onEmptied, onFilesClosed, onRefused, onStale, source }: EntryListProps) {
   const { t } = usePayrollTranslation();
   const lineLabel = useLineLabel();
   const dates = useDateFormatters();
@@ -136,6 +141,7 @@ export function EntryList({ run, items, entries, isNew, editable, kinds = false,
           run={run}
           entry={items.find((item) => item.id === editing.id) ?? editing}
           entries={items}
+          source={source}
           onClose={() => setEditing(null)}
           onRefused={onRefused}
           onStale={onStale}
@@ -159,6 +165,7 @@ export function EntryList({ run, items, entries, isNew, editable, kinds = false,
         <DeleteEntryDialog
           entry={removing}
           month={run.month}
+          source={source}
           onClose={() => setRemoving(null)}
           onRefused={onRefused}
           onDeleted={() => {

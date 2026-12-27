@@ -1741,3 +1741,24 @@
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
 
+## 2026-12-27 — T-0244 S3 web: the amounts right in the run table (IN REVIEW, branch `task/T-0244-s3-web` from 7155b39f)
+- Server (#775, 0099): `payroll.run.edit_amounts` for entry POST / PATCH / DELETE, bulk, Excel, entry files, `GET entry-names`;
+  `payroll.run.manage` keeps create / calculate / send / delete run / company names / payments. Both rights: payslip
+  correction store + close, difference consent, court decision record + end (preview stays manage).
+- `PERMISSION.payrollRunEditAmounts`. Run page: `mayEditAmounts` drives `month.editable`, half-moves, sending stops, Excel
+  section; `RunAttendanceBlock editable` = manage AND amounts (it only gates the consent date). `ClosedNote` takes `mayEdit`:
+  open + manage without amounts → one line `amountsRight.noRight` (no "nothing can be changed" title).
+- `?source=`: `payrollApi.addEntry / updateEntry / deleteEntry(…, source = 'ENTRY_LIST')` always send it; `EntryDialog`,
+  `DeleteEntryDialog`, `EditEntryDialog`, `EntryList` take `source`; `CellEntriesDialog` passes TABLE_CELL, the row "+"
+  (`adding` EntryDialog in EmployeesSection, also used by the employee side panel's add) passes TABLE_CELL.
+- 403 sentence: `SaveFailureMessage` + approvals `FormDialog` got an optional `denied` text, used only for a 403 without
+  details (OWN_PAYSLIP etc. keep theirs). Keys `payroll:amountsRight.{noRight,noRightBoth,denied,deniedBoth}` (placed before
+  top-level `fix`, away from the S2 / S7 hunks). `stops.who` now names the amounts right.
+- `correctionModel.mayCorrect(permissions)` = both; used by PayslipCorrections (link + close), UnderpaidSickLeave link,
+  CorrectPayslipPage (store disabled + `noRightBoth`). CourtDecisionsSection: both; either alone → `noRightBoth` line.
+- Roles: added to `REACH_NOT_YET_CODES` (server checks it company-wide, like manage). Mock role payroll_maker has it.
+- Tests: every payroll test permission set with manage got edit_amounts too (as 0099 does); new `editAmounts.test.tsx`.
+  Recording source in a test: an MSW resolver that returns `undefined` passes the request on to the mock server.
+- Not done: entry FILES (shared `Attachments` component) keep their own 403 text; the readOnly gate hides the change.
+- #816 ux round (u816-1..5): copy from the review record; `UncalculatedBar` says who calculates when `!mayManage`
+  (`bar.staleOther` / `bar.draftOther`). `closed.noRight` now edited too (one-line clash with #810's `closed.LOCKED` likely).

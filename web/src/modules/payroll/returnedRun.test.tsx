@@ -23,7 +23,7 @@ import { recalculatedSince, sentBackBy } from './ReturnedRun';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const NOTE = 'راجع بدل النقل للموظف الثاني';
 const riyals = (halalas: number) => (halalas / 100).toLocaleString('en-US', { minimumFractionDigits: 2 });
 const SEND = 'حُسب المسير من جديد. راجع الأرقام، ثم أرسله للاعتماد. يُرسل بطلب جديد.';

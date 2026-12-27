@@ -39,7 +39,7 @@ vi.mock('@/modules/auth/session', async (original) => ({
 }));
 
 const ME = 'member-1';
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
 function setWidth(wide: boolean) {
   vi.spyOn(window, 'matchMedia').mockImplementation(
