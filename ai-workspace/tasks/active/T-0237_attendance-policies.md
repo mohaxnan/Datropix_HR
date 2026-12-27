@@ -223,4 +223,6 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   Red: `rust` (one clippy lint, `bool::then` with a needless closure) and rust-test shard 2 (693 of 694 passed: my new DB test asked
   the HR user for a 403, and HR may manage shifts; the code was right, the test now asks the manager). Fixed in one commit; the
   result of round 2 is in the PR checks.
+- CI on the round 2 commit (1a9012af): rust-test 1-3, isolation, contract, restore-drill, node, e2e green (the new DB tests included);
+  `rust` red on one clippy lint (`type_complexity` on a 5-tuple in `payroll/src/overtime.rs`), fixed by a type alias in the next commit.
 - Acceptance of the slice 2 additions: the three boxes are covered by the DB tests above once CI is green; claude-qa ticks them.

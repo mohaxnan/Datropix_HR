@@ -13,6 +13,9 @@ use uuid::Uuid;
 
 use crate::query_failed;
 
+/// An OVERTIME line as it was priced: (run, employee, day rule, premium, last day of the run's month).
+type PricedLine = (Uuid, Uuid, Option<String>, Option<i32>, NaiveDate);
+
 /// The runs among `runs` with an OVERTIME line priced with another rule, or another premium, than the company
 /// has now. The caller passes open runs only.
 pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet<Uuid>, AppError> {
@@ -21,7 +24,7 @@ pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet
     }
     let rule = tenancy::current_settings(tx).await?.overtime_day;
     // The unit leaves out a one-off entry that was given the code before it was reserved.
-    let lines: Vec<(Uuid, Uuid, Option<String>, Option<i32>, NaiveDate)> = sqlx::query_as(
+    let lines: Vec<PricedLine> = sqlx::query_as(
         "SELECT DISTINCT p.run_id, p.employee_id, l.line->'overtime'->>'day_rule', \
                 (l.line->'overtime'->>'premium_bp')::int, r.period_end \
          FROM payroll_payslips p \
