@@ -144,13 +144,14 @@ pub struct PayrollDetailsInput {
     pub salary_destination: SalaryDestination,
     /// PAYROLL_CARD only (else 400 NOT_FOR_DESTINATION): 20 digits, spaces allowed on input (INVALID_FORMAT).
     /// Omitted: the stored number stays while the destination is PAYROLL_CARD (it is cleared for any other
-    /// destination); null clears it.
+    /// destination); null clears it. The masked number of a read sent back unchanged is read as omitted.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default, deserialize_with = "crate::common::present")]
     pub payroll_card_number: Option<Option<String>>,
     /// FOREIGN_BANK_ACCOUNT only (else NOT_FOR_DESTINATION): 1–34 letters and digits, spaces allowed on input; an IBAN
     /// (two letters, two digits, …) must pass its check digits (INVALID_FORMAT). A Saudi IBAN is BANK_ACCOUNT_KSA
-    /// (SAUDI_IBAN). Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it.
+    /// (SAUDI_IBAN). Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it. The masked number of a
+    /// read sent back unchanged is read as omitted.
     #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
     #[serde(default, deserialize_with = "crate::common::present")]
     pub foreign_account: Option<Option<String>>,
@@ -233,6 +234,15 @@ struct Valid {
 pub(crate) fn unmask(given: &Option<String>, stored: Option<&str>) -> Option<String> {
     match (given.as_deref(), stored) {
         (Some(given), Some(stored)) if given == mask(stored) => Some(stored.to_owned()),
+        _ => given.clone(),
+    }
+}
+
+/// A sealed-number field of the payroll-details write with the masked echo of the stored number read as omitted
+/// (kept while the destination stays its own); anything else as given.
+fn kept_if_echoed(given: &Option<Option<String>>, stored: Option<&str>) -> Option<Option<String>> {
+    match (given, stored) {
+        (Some(Some(value)), Some(stored)) if value.trim() == mask(stored) => None,
         _ => given.clone(),
     }
 }
@@ -429,9 +439,15 @@ pub async fn update(
     employee_id: Uuid,
     input: &PayrollDetailsInput,
 ) -> Result<PayrollDetails, AppError> {
-    let valid = validate(input)?;
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = read(&mut tx, ctx, employee_id, true).await?;
+    // The masked number of a read sent back unchanged keeps the stored one, as if the key were left out.
+    let input = &PayrollDetailsInput {
+        payroll_card_number: kept_if_echoed(&input.payroll_card_number, before.card.as_deref()),
+        foreign_account: kept_if_echoed(&input.foreign_account, before.foreign.as_deref()),
+        ..input.clone()
+    };
+    let valid = validate(input)?;
     if valid.destination == SalaryDestination::Cash
         && before.destination != SalaryDestination::Cash
         && !tenancy::settings::pays_wages_in_cash(&mut tx).await?
@@ -1013,6 +1029,17 @@ mod tests {
         assert_eq!(unmask(&None, stored), None);
         // A mask of nothing stored stays as given (and fails the format check).
         assert_eq!(unmask(&echo, None), echo);
+    }
+
+    #[test]
+    fn a_masked_card_or_account_sent_back_is_read_as_omitted() {
+        let stored = Some("12345678901234567890");
+        let echo = Some(Some("****************7890".to_owned()));
+        assert_eq!(kept_if_echoed(&echo, stored), None);
+        let typed = Some(Some("09876543210987654321".to_owned()));
+        assert_eq!(kept_if_echoed(&typed, stored), typed);
+        assert_eq!(kept_if_echoed(&Some(None), stored), Some(None));
+        assert_eq!(kept_if_echoed(&echo, None), echo);
     }
 
     #[test]

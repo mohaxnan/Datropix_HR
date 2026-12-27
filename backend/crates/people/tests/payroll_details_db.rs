@@ -244,6 +244,19 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
         kept.payroll_card_number_masked,
         saved.payroll_card_number_masked
     );
+    // The masked number of the read sent back (what a form echoes): kept as well, no change audited; the bank file
+    // below still reads the whole number.
+    let echoed = PayrollDetailsInput {
+        payroll_card_number: Some(kept.payroll_card_number_masked.clone()),
+        ..card.clone()
+    };
+    let kept = payroll_details::update(&ctx, &meta(), person.id, &echoed)
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.payroll_card_number_masked,
+        saved.payroll_card_number_masked
+    );
     let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
     let sealed: Vec<u8> =
         sqlx::query_scalar("SELECT payroll_card_number_enc FROM employees WHERE id = $1")
@@ -452,7 +465,9 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
         .unwrap();
     assert!(bank[&person.id].account.is_none());
     tx.rollback().await.unwrap();
+    // The bank added with the masked account sent back: the whole account is kept.
     let with_bank = PayrollDetailsInput {
+        foreign_account: Some(saved.foreign_account_masked.clone()),
         foreign_bank_bic: Some("WESTGB2L".into()),
         ..foreign.clone()
     };
@@ -462,6 +477,15 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
             .unwrap()
             .account_complete
     );
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[person.id])
+        .await
+        .unwrap();
+    assert!(matches!(
+        &bank[&person.id].account,
+        Some(PayAccount::Foreign { account, .. }) if account == "GB82WEST12345698765432"
+    ));
+    tx.rollback().await.unwrap();
 
     // Cash only with the company's recorded exemption (Art. 90).
     let cash = details(SalaryDestination::Cash);
