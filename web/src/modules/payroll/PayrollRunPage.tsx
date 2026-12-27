@@ -96,6 +96,8 @@ import { reopenedSinceSent } from './reopen/reopenModel';
 import { useReturnToRow } from './returnToRow';
 import { RunSummary } from './RunSummary';
 import { RunExclusions } from './holds/RunExclusions';
+import { isTrial, trialRefusalOf } from './trial/trialModel';
+import { TrialBadge, TrialRefusalMessage, TrialRunNote } from './trial/TrialUi';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -136,6 +138,8 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 /** Only for a locked or a reopened run, and only with their rights (T-0244 S2): their own chunks. */
 const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
+const SummaryPdfButton = lazy(() => import('./trial/SummaryPdfButton').then((module) => ({ default: module.SummaryPdfButton })));
 
 type Tab = 'employees' | 'entries';
 
@@ -287,6 +291,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           <span className="inline-flex flex-wrap items-center gap-2">
             {entities.name(run.legal_entity_id)}
             <RunStatusBadge status={run.status} />
+            <TrialBadge run={run} />
           </span>
         }
       />
@@ -306,6 +311,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
+      <TrialRunNote run={run} />
       <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
       <HalfMoves
         halves={halves}
@@ -630,6 +636,8 @@ function RunActions({
   }
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  /** Never sent, skipped or locked (T-0244 S9): those buttons are not offered, and one line says why. */
+  const trial = isTrial(run);
   const buttons = [
     actions.includes('calculate') && mayManage && calculateHere ? (
       <Button key="calc" type="button" variant={run.status === 'DRAFT' || outdated ? 'default' : 'outline'} disabled={!!busy} onClick={onCalculate}>
@@ -637,13 +645,13 @@ function RunActions({
         {busy === 'calculate' ? t('run.calculating') : run.status === 'DRAFT' ? t('run.calculate') : t('run.recalculate')}
       </Button>
     ) : null,
-    actions.includes('review') && mayManage && !outdated ? (
+    actions.includes('review') && mayManage && !outdated && !trial ? (
       <Button key="review" ref={sendRef} type="button" disabled={!!busy} onClick={() => void askSend()}>
         <SendIcon aria-hidden="true" />
         {t('run.review')}
       </Button>
     ) : null,
-    actions.includes('lock') && permissions.can(PERMISSION.payrollRunLock) ? (
+    actions.includes('lock') && permissions.can(PERMISSION.payrollRunLock) && !trial ? (
       <Button key="lock" type="button" disabled={!!busy} onClick={() => setConfirmLock(true)}>
         <LockIcon aria-hidden="true" />
         {t('run.lock')}
@@ -677,6 +685,11 @@ function RunActions({
         {t('reopen.button')}
       </Button>
     ) : null,
+    run.calculated_at && permissions.can(PERMISSION.payrollRunExport) ? (
+      <Suspense key="summaryPdf" fallback={null}>
+        <SummaryPdfButton run={run} disabled={!!busy} />
+      </Suspense>
+    ) : null,
     mayManage && isDeletable(run) ? (
       <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
         <Trash2Icon aria-hidden="true" />
@@ -700,8 +713,9 @@ function RunActions({
           ) : null}
         </InlineMessage>
       ) : null}
-      {run.status === 'CALCULATED' && !outdated ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
+      {run.status === 'CALCULATED' && !outdated && !trial ? <p className="text-sm text-muted-foreground">{t('run.reviewHint')}</p> : null}
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
+      {trial ? <p className="text-sm text-muted-foreground">{t('trial.whyNoSend')}</p> : null}
       {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
       {run.status === 'LOCKED' && run.payment ? (
         <p className="text-sm text-muted-foreground">
@@ -760,13 +774,14 @@ function RunActions({
           title={t('send.title')}
           description={t('send.description')}
           saving={busy === 'review'}
-          failure={isRunBusy(sendFailure) ? null : sendFailure}
+          failure={isRunBusy(sendFailure) || trialRefusalOf(sendFailure) ? null : sendFailure}
           hasErrors={false}
           onClose={() => setConfirmSend(false)}
           onSubmit={() => send()}
           submitLabel={t('send.confirm')}
         >
           {isRunBusy(sendFailure) ? <RunBusy at="send" /> : null}
+          <TrialRefusalMessage failure={sendFailure} run={run} />
           <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
             {[
               { label: t('col.entity'), value: entityName },
@@ -815,14 +830,17 @@ function RunActions({
           title={t('lock.title')}
           description={t('lock.description')}
           saving={busy === 'lock'}
-          failure={isRunBusy(lockFailure) ? null : lockFailure}
+          failure={isRunBusy(lockFailure) || trialRefusalOf(lockFailure) ? null : lockFailure}
           hasErrors={false}
           onClose={() => setConfirmLock(false)}
           onSubmit={lock}
           submitLabel={t('lock.confirm')}
           submitVariant="destructive"
+          // A trial run of the legal entity must be deleted first: pressing again cannot help.
+          hideSubmit={trialRefusalOf(lockFailure) === 'TRIAL_RUN_EXISTS'}
         >
           {isRunBusy(lockFailure) ? <RunBusy at="lock" /> : null}
+          <TrialRefusalMessage failure={lockFailure} run={run} />
           <ul className="list-disc ps-5 text-sm text-muted-foreground">
             <li>{t('lock.point1')}</li>
             <li>{t('lock.point2')}</li>

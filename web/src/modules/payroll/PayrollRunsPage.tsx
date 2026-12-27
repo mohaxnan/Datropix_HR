@@ -1,10 +1,10 @@
-import { BanknoteIcon, PlusIcon } from 'lucide-react';
+import { BanknoteIcon, FlaskConicalIcon, PlusIcon } from 'lucide-react';
 import { useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
@@ -20,6 +20,8 @@ import { RunPaymentState } from './payments/paymentsUi';
 import { payrollApi } from './payrollApi';
 import type { PayrollRun } from './payrollTypes';
 import { PhoneNet, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities } from './payrollUi';
+import { lockedEntities, trialRefusalOf } from './trial/trialModel';
+import { TrialBadge } from './trial/TrialUi';
 import { UnderpaidSickLine } from './UnderpaidSickLeave';
 import { usePayrollTranslation } from './usePayrollTranslation';
 import { WaitingMoneyLines } from './waiting/OpenSalaries';
@@ -37,8 +39,15 @@ export function PayrollRunsPage() {
   const monthLabel = useMonthLabel();
   const deleted = useDeletedRun();
   const [month, setMonth] = useState('');
-  const [creating, setCreating] = useState(mayManage && newMonth !== null);
+  const [creating, setCreating] = useState<'live' | 'trial' | null>(mayManage && newMonth !== null ? 'live' : null);
   const list = usePaged((cursor) => payrollApi.listRuns(client, { legal_entity_id: entity ?? undefined, cursor }), [client, entity]);
+  /** Entities the server refused a trial run for in this visit (409 LIVE_RUN_LOCKED). */
+  const [refusedTrial, setRefusedTrial] = useState<readonly string[]>([]);
+  /** The entities offered by the trial dialog, fixed when it opens: one refused meanwhile stays there, beside its error. */
+  const [trialChoice, setTrialChoice] = useState<readonly string[]>([]);
+  // T-0244 S9: a trial run only before an entity's first lock; what the list shows hides it, the server decides the rest.
+  const locked = lockedEntities(list.items, refusedTrial);
+  const trialEntities = entities.list.filter(({ id }) => !locked.has(id) && (!entity || id === entity)).map(({ id }) => id);
 
   const shown = list.items.filter((run) => !month || run.month === month);
   const caption = t('runs.caption');
@@ -50,10 +59,25 @@ export function PayrollRunsPage() {
         subtitle={t('runs.subtitle')}
         actions={
           mayManage ? (
-            <Button type="button" onClick={() => setCreating(true)}>
-              <PlusIcon aria-hidden="true" />
-              {t('runs.new')}
-            </Button>
+            <>
+              <Button type="button" onClick={() => setCreating('live')}>
+                <PlusIcon aria-hidden="true" />
+                {t('runs.new')}
+              </Button>
+              {trialEntities.length > 0 ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    setTrialChoice(trialEntities);
+                    setCreating('trial');
+                  }}
+                >
+                  <FlaskConicalIcon aria-hidden="true" />
+                  {t('trial.new')}
+                </Button>
+              ) : null}
+            </>
           ) : null
         }
       />
@@ -105,7 +129,7 @@ export function PayrollRunsPage() {
           description={mayManage ? t('runs.emptyManage') : t('runs.empty')}
           action={
             mayManage ? (
-              <Button type="button" variant="outline" onClick={() => setCreating(true)}>
+              <Button type="button" variant="outline" onClick={() => setCreating('live')}>
                 {t('runs.new')}
               </Button>
             ) : undefined
@@ -144,7 +168,10 @@ export function PayrollRunsPage() {
                     </th>
                     <td className={tdClasses}>{entities.name(run.legal_entity_id)}</td>
                     <td className={tdClasses}>
-                      <RunStatusBadge status={run.status} />
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <RunStatusBadge status={run.status} />
+                        <TrialBadge run={run} />
+                      </span>
                     </td>
                     <td className={moneyClasses}>{run.employee_count}</td>
                     <td className={moneyClasses}>{run.calculated_at ? <Sar halalas={run.gross_total} /> : '—'}</td>
@@ -164,12 +191,14 @@ export function PayrollRunsPage() {
 
       {creating ? (
         <NewRunDialog
-          entities={entities.list.map((item) => ({ id: item.id, name: entities.name(item.id) }))}
+          trial={creating === 'trial'}
+          entities={(creating === 'trial' ? trialChoice : entities.list.map(({ id }) => id)).map((id) => ({ id, name: entities.name(id) }))}
           // With several entities HR chooses: a run of the wrong one is easy to miss (walk 8).
-          defaultEntity={entity ?? (entities.list.length === 1 ? entities.list[0]!.id : '')}
+          defaultEntity={creating === 'trial' ? (trialChoice.length === 1 ? trialChoice[0]! : '') : (entity ?? (entities.list.length === 1 ? entities.list[0]!.id : ''))}
           defaultMonth={newMonth}
+          onTrialRefused={(id) => setRefusedTrial((before) => [...before, id])}
           onClose={() => {
-            setCreating(false);
+            setCreating(null);
             // The link asked for it once; a reload must not open it again.
             if (newMonth) navigate(entity ? `${PAYROLL_PATHS.runs}?entity=${entity}` : PAYROLL_PATHS.runs, { replace: true });
           }}
@@ -193,12 +222,18 @@ function Payment({ run }: { run: PayrollRun }) {
 }
 
 function NewRunDialog({
+  trial,
   entities,
   defaultEntity,
   defaultMonth,
+  onTrialRefused,
   onClose,
   onCreated,
 }: {
+  /** A trial run (T-0244 S9): calculated and exported, never sent; it holds the month until it is deleted. */
+  trial: boolean;
+  /** The server says this entity locked a run already: no trial run for it. */
+  onTrialRefused: (entityId: string) => void;
   entities: ReadonlyArray<{ id: string; name: string }>;
   defaultEntity: string;
   /** Null: this month. */
@@ -224,14 +259,20 @@ function NewRunDialog({
     if (Object.keys(next).length > 0) return true;
     setSaving(true);
     setFailure(null);
-    const outcome = await callApi(() => payrollApi.createRun(client, { legal_entity_id: entityId, month }));
+    const body = { legal_entity_id: entityId, month };
+    const outcome = await callApi(() => (trial ? payrollApi.createTrialRun(client, body) : payrollApi.createRun(client, body)));
     setSaving(false);
     if (outcome.ok) {
       onCreated(outcome.data);
       return false;
     }
+    if (trialRefusalOf(outcome.failure) === 'LIVE_RUN_LOCKED') {
+      setErrors({ entity: 'trial.err.LIVE_RUN_LOCKED' });
+      onTrialRefused(entityId);
+      return true;
+    }
     if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
-      setErrors({ month: 'runs.error.exists' });
+      setErrors({ month: trial ? 'trial.err.monthTaken' : 'runs.error.exists' });
       return true;
     }
     setFailure(outcome.failure);
@@ -240,15 +281,24 @@ function NewRunDialog({
 
   return (
     <FormDialog
-      title={t('runs.newTitle')}
-      description={t('runs.newHint')}
+      title={t(trial ? 'trial.newTitle' : 'runs.newTitle')}
+      description={t(trial ? 'trial.newHint' : 'runs.newHint')}
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
       onClose={onClose}
       onSubmit={submit}
-      submitLabel={t('runs.create')}
+      submitLabel={t(trial ? 'trial.create' : 'runs.create')}
     >
+      {trial ? (
+        <InlineMessage tone="warning">
+          <ul className="list-disc ps-5">
+            <li>{t('trial.point.never')}</li>
+            <li>{t('trial.point.slot')}</li>
+            <li>{t('trial.point.firstLock')}</li>
+          </ul>
+        </InlineMessage>
+      ) : null}
       <Field label={t('runs.entity')} required error={errors.entity ? t(errors.entity) : undefined}>
         {(control) => (
           <Select {...control} value={entityId} onChange={(event) => {

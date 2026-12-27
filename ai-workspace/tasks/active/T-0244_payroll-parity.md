@@ -251,6 +251,18 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   alone, `mayCorrect`, roles reach `notYet`). Local: `tsc -p web` 0 errors, `eslint src` 0, vitest payroll + roles +
   settings + components 46 files / 888 tests green after one text fix (sending.test `stops.who`), `packages/i18n` 32/32.
 
+- S9 web (claude-web, branch task/T-0244-s9-web from main 00ec4225, contract + client taken from #821 @0c2685fa):
+  `web/src/modules/payroll/trial/` — `trialModel.ts` (refusal of each code read from its own field, `trial_month:` detail,
+  entities that ever locked), `TrialUi.tsx` (TRIAL badge on the run + list, run page note, refusal sentences with the way to
+  the entity's runs), lazy `SummaryPdfButton.tsx` (AR / EN menu, `payroll.run.export`, calculated runs only, 403 / 409
+  NOT_CALCULATED sentences). Runs list: «إنشاء مسير تجريبي» only for entities without a known locked run, 409
+  LIVE_RUN_LOCKED → field sentence + entity hidden for the visit; DUPLICATE → «takes the month's place». Run page: no send /
+  lock (no skip button exists yet) for a trial run + one line why; lock 409 TRIAL_RUN_EXISTS → sentence + trial month + link,
+  confirm hidden; calculate 409 LIVE_RUN_LOCKED sentence; delete dialog trial wording. Mock `mocks/payrollTrialHandlers.ts`
+  (first in the payroll handlers: create / calculate / review / skip / lock / summary PDF refusals as `trial.rs`).
+  Tests `trial/trial.test.tsx` (model, list, run page, lock, calculate, send, mock, PDF). NOT run locally (machine rule):
+  CI on the PR is the proof.
+
 ## Log
 - 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:
   run page `RunExclusions` (exclusions by reason in the server's order, count, ar + en explanation, link per person: SALARY_HELD →

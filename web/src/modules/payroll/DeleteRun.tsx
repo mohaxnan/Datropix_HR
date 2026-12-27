@@ -118,7 +118,8 @@ export function DeleteRunDialog({
   return (
     <FormDialog
       title={t('drop.title', { month: monthLabel(run.month) })}
-      description={t('drop.about')}
+      // A trial run was never paid nor seen by employees; deleting it frees the month for the live run (T-0244 S9).
+      description={run.is_trial ? t('trial.dropAbout') : t('drop.about')}
       saving={saving}
       savingLabel={t('drop.deleting')}
       failure={refusal ? null : failure}

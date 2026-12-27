@@ -38,6 +38,7 @@ import { type StoredCorrection, correctionLines, correctionsIn, createCorrection
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
+import { createTrialHandlers } from './payrollTrialHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -140,6 +141,7 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     reopen_count: 0,
     reopened_at: null,
     wps_exported_at: null,
+    is_trial: false,
   };
 }
 
@@ -854,6 +856,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     !editable(run) ? notOpen() : run.reviewed_at || run.approval_request_id ? error(409, 'CONFLICT', [{ field: 'status', code: 'WAS_SENT' }]) : null;
 
   return [
+    // First: trial runs refuse before the general routes answer (T-0244 S9).
+    ...createTrialHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
     ...createCorrectionHandlers(db, calculate),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
