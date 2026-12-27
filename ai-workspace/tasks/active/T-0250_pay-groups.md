@@ -77,9 +77,11 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; every change audited.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S1 = CI on PR #852 (no local cargo). New tests: `backend/crates/payroll/tests/pay_groups_db.rs` (6),
+  permission matrix (5 cases), isolation registries (2 tables, 4 FK probes). Existing payroll tests unchanged.
+- Screenshots / logs: PR #852 checks.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S1 gained the skipped month per group and the "nobody to pay" mark; S4 (move between groups with a reason per employee) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-27 claude-backend: S1 server + migration 0110 (with the claude-db part), draft PR #852. Groups table (one default per legal entity), dated membership, run key (legal entity, pay group, month), existing runs on the default group; month order / skip / trial per group; run list filter and run fields `pay_group_id`, `pay_group`, `nobody_to_pay`; routes `/v1/payroll/pay-groups`. Not built: reach limited to chosen groups (payroll rights are company-wide checks, the access model has no pay-group scope: needs its own card); month check / state still read the default group's run. Web: no fix needed (new fields optional).

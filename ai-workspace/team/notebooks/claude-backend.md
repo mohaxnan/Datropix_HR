@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
@@ -24,6 +25,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW (draft) T-0250 S1 pay groups PR #852 (branch task/T-0250-s1-pay-groups from main dab32391, agent worktree,
+  migration 0110 given by orch incl. the claude-db part; 0107-0109 open, gapless red until they merge). `payroll::pay_groups`
+  (default group per legal entity made on first use, dated membership, `crew()` = who a run pays, `RunTarget` Entity|Group,
+  `resolve`, `fill` names + `nobody_to_pay`), routes `/v1/payroll/pay-groups` (+ `{id}`, `/members`, `/runs`), run list filter.
+  Month order / skip / trial per group (service + 0101/0104 functions replaced). Reach by group NOT built (no scope kind).
+  LESSONS: a new NOT NULL key column on a table full of raw-INSERT test fixtures = a BEFORE INSERT trigger that fills the
+  default (name it so it sorts before the other BEFORE INSERT triggers); a backfill UPDATE of rows guarded by
+  "never changes" triggers = DISABLE those triggers by name for that one UPDATE + NO FORCE, then re-enable; FK probes run
+  for both runtime roles, so a new tenant table needs INSERT for app_worker too or its probe gets 42501; sqlx `query()`
+  takes only static SQL (`concat!` + a columns macro, never `&format!`).
 - 2026-12-27 IN REVIEW T-0244 S7 follow-ups PR #827 (branch task/T-0244-s7-preview from main 0e6a491d, agent worktree, NO
   migration; T-0116 u811-16 / u811-17). `holds::release_preview` (GET `.../release-preview?mode=STOP|GIVE_BACK`) and
   `holds::release` share `fate()` + `held_months()` + `last_sent()`; `corrections::held_to_give_back` = the read-only half
