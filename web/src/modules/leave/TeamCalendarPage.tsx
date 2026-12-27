@@ -11,6 +11,7 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { useOptionalSession } from '@/modules/auth/session';
 import { HalfDayLine, useHalfDayText } from './HalfDayUi';
 import { requestX100 } from './halfDayModel';
 import { DEFAULT_WEEKEND, formatDaysX100, monthDays, monthOf, monthRange, overlaps, shiftMonth, weekday } from './leaveModel';
@@ -19,6 +20,8 @@ import type { Holiday, LeaveRequest } from './leaveTypes';
 import { useEmployeeNames } from './LeaveBalancesPage';
 import { LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
 import { holidayScope, holidayStatus, holidaysByDay, touches } from './holidaysModel';
+import { CalendarFrame, CalendarTabs, TeamCalendarOverlap } from './TeamCalendarOverlap';
+import { type CalendarTab, dayCounts, loadCalendarView, saveCalendarView } from './teamCalendarModel';
 import { useHolidayDates } from './useHolidayDates';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
@@ -47,7 +50,10 @@ export function calendarRows(
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-/** `/leave/calendar` — who is off this month (approved, and pending shown apart), public holidays, weekends. */
+/**
+ * `/leave/calendar` — who is off this month (approved, and pending shown apart), public holidays, weekends; how many
+ * are off on each day, and who is off at the same time (T-0254 S5). The reader's tab is kept in this browser.
+ */
 export function TeamCalendarPage() {
   const { t } = useLeaveTranslation();
   const { i18n } = useTranslation();
@@ -61,6 +67,16 @@ export function TeamCalendarPage() {
   const names = useEmployeeNames();
   const halfText = useHalfDayText();
   const [month, setMonth] = useState(() => monthOf(today));
+  // The view of the signed-in person in this company; every change is remembered at once (in this browser only).
+  const session = useOptionalSession()?.state;
+  const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
+  // The choice of this visit belongs to who made it: a session that arrives late, or changes, reads its own stored view.
+  const [chosen, setChosen] = useState<{ who: string | undefined; tab: CalendarTab } | null>(null);
+  const tab = chosen && chosen.who === who ? chosen.tab : loadCalendarView(who).tab;
+  const chooseTab = (next: CalendarTab) => {
+    setChosen({ who, tab: next });
+    saveCalendarView(who, { tab: next });
+  };
   const year = Number(month.slice(0, 4));
   const approved = useApiLoad(() => leaveApi.listRequests(client, { status: 'APPROVED', limit: CALENDAR_PAGE }), [client]);
   const pending = useApiLoad(() => leaveApi.listRequests(client, { status: 'PENDING', limit: CALENDAR_PAGE }), [client]);
@@ -127,7 +143,10 @@ export function TeamCalendarPage() {
   const holidayOn = holidaysByDay(holidayList, monthSpan.from, monthSpan.to).everyone;
   const monthHolidays = holidayList.filter((holiday) => holidayStatus(holiday) === 'CONFIRMED' && touches(holiday, monthSpan.from, monthSpan.to));
 
-  return (
+  // The counters and the overlaps are of what was loaded: a cut page or a failed pending list means there may be more.
+  const incomplete = truncated || pending.state.status === 'failed';
+  const counts = dayCounts(all, days);
+  const top = (
     <>
       <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
       {header}
@@ -137,6 +156,20 @@ export function TeamCalendarPage() {
         </InlineMessage>
       ) : null}
       {pending.state.status === 'failed' ? <p className="mb-2 text-sm text-muted-foreground">{t('calendar.pendingFailed')}</p> : null}
+      <CalendarTabs value={tab} onChange={chooseTab} />
+    </>
+  );
+
+  if (tab === 'overlap') {
+    return (
+      <CalendarFrame top={top} tab={tab}>
+        <TeamCalendarOverlap requests={all} days={days} monthLabel={monthLabel} incomplete={incomplete} nameOf={nameOf} typeName={leaveTypes.name} />
+      </CalendarFrame>
+    );
+  }
+
+  return (
+    <CalendarFrame top={top} tab={tab}>
       <Legend />
       {rows.length === 0 ? (
         <EmptyState icon={TreePalmIcon} title={t('calendar.emptyTitle')} description={t('calendar.empty')} />
@@ -205,9 +238,39 @@ export function TeamCalendarPage() {
                 </tr>
               ))}
             </tbody>
+            <tfoot className="border-t-2 border-border bg-muted text-muted-foreground">
+              {(['approved', 'pending'] as const).map((kind) => (
+                <tr key={kind} className="border-t border-border">
+                  <th scope="row" className="sticky start-0 z-10 whitespace-nowrap bg-muted px-3 py-2 text-start font-medium">
+                    {t(`calendar.count.${kind}`)}
+                  </th>
+                  {days.map((day) => {
+                    const count = counts.get(day)?.[kind] ?? 0;
+                    return (
+                      <td key={day} className="px-0.5 py-2 text-center font-medium tabular-nums text-foreground">
+                        {count === 0 ? null : incomplete ? (
+                          <>
+                            <span aria-hidden="true">{count}+</span>
+                            <span className="sr-only">{t('calendar.count.atLeast', { n: count })}</span>
+                          </>
+                        ) : (
+                          count
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tfoot>
           </table>
         </TableRegion>
       )}
+      {rows.length > 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('calendar.count.note')}
+          {incomplete ? ` ${t('calendar.count.incomplete')}` : null}
+        </p>
+      ) : null}
 
       {rows.length > 0 ? (
         <section aria-labelledby="leave-month-list" className="mt-6">
@@ -270,7 +333,7 @@ export function TeamCalendarPage() {
           </ul>
         )}
       </section>
-    </>
+    </CalendarFrame>
   );
 }
 

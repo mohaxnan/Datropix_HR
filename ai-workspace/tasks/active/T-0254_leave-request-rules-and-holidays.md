@@ -48,6 +48,22 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 
 ### S5 — team calendar (P2)
 - An "overlap" tab (who is off at the same time in my team), counters per day, and a saved view per reader.
+- Built 2026-12-28 (claude-web, web only, branch `task/T-0254-s5-web`, stacked on PR #880): the team calendar `/leave/calendar` has two
+  tabs, "Month" and "Overlap". Month: two counter rows under the grid, people off per day, approved and waiting apart. Overlap: the
+  days of the shown month on which two or more people are off in the same half of the day, joined into spans, each with the people,
+  their leave type (a private type stays "Leave" as the server sends it), their own dates, the half, and approved / waiting.
+  The tab is kept per membership in this browser (`localStorage`), not on the server.
+- OPEN after this slice (each needs a server change, so it was left out):
+  - o-S5-1 "my team" for a manager: `GET /v1/leave/requests` without `employee_id` answers the whole company to a company-wide
+    `leave.request.read` and ONLY the caller's own requests to everybody else (`leave::requests::list`). A manager with a team reach
+    therefore sees his own leave only, and no overlap. Needed: the list (or a calendar operation) answers the caller's reach.
+  - o-S5-2 a complete month: the calendar reads the newest 200 approved and 200 pending requests by start date, not the requests of a
+    month. When the server says there is more, the counters read "N+" and both tabs say the list is not complete. Needed: a filter by
+    date range on the list, or a calendar operation per month.
+  - o-S5-3 a view kept across browsers and devices: no server store exists for a reader's view of this screen (the saved views of the
+    employee list are `/v1/people/employee-views`, bound to that list's filters, columns and sort). Needed: a per-reader preference store.
+  - o-S5-4 the weekend in the grid is still the web's Friday + Saturday default, and the counters follow a request's first to last date
+    like the marks of the grid do, not its `counted_dates`: a leave over a weekend counts the person as off on the weekend too.
 
 ## Scope
 - In: the five slices; audit entry for every setting change.
@@ -88,6 +104,11 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `HolidaysPanel.tsx`, `HolidayPlaces.tsx`, `HolidayEditResult.tsx`, `useHolidayDates.ts`, tests; `LeaveAdminPage`, `TeamCalendarPage`,
   `leaveApi`, `leaveTypes`, holiday part of `leaveModel` moved out), `web/src/mocks/leaveHandlers.ts`, `packages/i18n/locales/*/{leave,approvals}.json`;
   beyond the card's web list: `web/src/modules/approvals/standIn.ts` (one refusal line: 409 `request_id` INSUFFICIENT_BALANCE).
+
+- S5 screen (claude-web, 2026-12-28, branch task/T-0254-s5-web from origin/task/T-0253-s3-web 02bdb770, PR stacked on #880):
+  `web/src/modules/leave/TeamCalendarPage.tsx`, new `teamCalendarModel.ts`, `TeamCalendarOverlap.tsx`, `teamCalendarModel.test.ts`,
+  `teamCalendar.test.tsx`; `packages/i18n/locales/*/leave.json` (new keys `calendar.tab.*`, `calendar.count.*`, `calendar.overlap.*`
+  only, at the end of `calendar`); `web/AREA.md` (one row). No backend, contract, client, mock or migration file.
 
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
