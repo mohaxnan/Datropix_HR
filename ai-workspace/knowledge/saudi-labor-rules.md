@@ -666,14 +666,19 @@ Probation keeps the prefix R-PR (already used by T-0211's acceptance criteria); 
 31. Art. 117: does a new year start with the first sick leave after the old year ended; how is a leave counted
     that runs over that day; and do weekly rest days inside it take a place in the 30 / 60 / 30 days?
 
-32. Probation (R-PR-08): after signing, may a written amendment documented on the platform lengthen probation within the
-    180 days, or must every period be in the contract at signing (our reading)?
-33. Art. 55(2) (R-CT-06): do renewals made by signing a new fixed-term contract, not by a renewal clause, count toward the
-    three renewals / four years?
-34. Art. 55(2): does the contract become open-ended on the first day worked after the limit is reached (our reading), or
-    already during the renewal that reaches it?
+Questions 32 to 35 are on the lawyer page as items 40 to 43 (2026-12-27).
 
-Total open questions: **34** (two of them answered in part). The payroll ones are ready for a lawyer in
+32. Probation (R-PR-08) — lawyer item 40: after signing, may a written amendment documented on the platform lengthen probation within the
+    180 days, or must every period be in the contract at signing (our reading)?
+33. Art. 55(2) (R-CT-06) — lawyer item 41: do renewals made by signing a new fixed-term contract, not by a renewal clause, count toward the
+    three renewals / four years?
+34. Art. 55(2) — lawyer item 42: does the contract become open-ended on the first day worked after the limit is reached (our reading), or
+    already during the renewal that reaches it?
+35. Probation (R-PR-10, Arts. 53 and 54) — lawyer item 43: does a confirmation recorded before the probation end waive the
+    right to end the contract in probation for the rest of the period? (From T-0116 ux771-6.) Our build: confirmation is an
+    internal record only; the right ends in any case at the calculated end date.
+
+Total open questions: **35** (two of them answered in part). The payroll ones are ready for a lawyer in
 `reports/issues/2026-12-17_questions-for-the-lawyer.md`.
 
 ## 14. Built payroll defaults checked against the official texts (2026-12-17)
