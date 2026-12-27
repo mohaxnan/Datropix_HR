@@ -221,3 +221,8 @@ reads keep the real code. A difference's `facts_key` given to a reader outside t
 It implements `people::service_dates::ServiceDates` (`sheet::SheetDates`, wired in the api).
 
 Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQL).
+
+## Punch reminders (T-0265)
+`src/punch_reminders.rs`: four reminders around the shift to the employee who checks in himself (settings
+`time.punch_reminder.*`, minutes, 0 = off), sent by the per-minute job `time.punch_reminders.send` as the in-app
+notification PUNCH_REMINDER. It reads the shift book and the day plan; it must not change `compute.rs`.

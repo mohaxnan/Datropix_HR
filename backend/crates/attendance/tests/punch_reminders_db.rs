@@ -1,0 +1,300 @@
+//! T-0265 slice 1 against a real PostgreSQL (TestDb): the four punch reminders of an employee who checks in
+//! himself. The world's default shift is 08:00-17:00 with 15 minutes of grace, Sunday to Thursday. Synthetic data.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod sheet_world;
+
+use access::Principal;
+use attendance::LeaveSpan;
+use attendance::compute::{PunchDirection, local_instant};
+use attendance::policies::TimePolicyKind;
+use attendance::policies::manage::{self, TimePolicyInput};
+use attendance::punch_location::{PunchChannel, PunchLocationMode, PunchLocationRules};
+use attendance::punch_reminders::{self, SCHEDULE};
+use audit::RequestMeta;
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use serde_json::json;
+use tenancy::settings::{PUNCH_REMINDER_KEYS, SELF_PUNCH_ENABLED};
+use uuid::Uuid;
+
+use sheet_world::*;
+
+/// December 2026: the 14th is a Monday (a work day), the 18th a Friday (a rest day).
+fn dec(day: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(2026, 12, day).unwrap()
+}
+
+/// Saudi clock time on a December day.
+fn at(day: u32, hour: u32, minute: u32) -> DateTime<Utc> {
+    local_instant(dec(day), NaiveTime::from_hms_opt(hour, minute, 0).unwrap())
+}
+
+/// A location policy for everybody (`employees` empty) or for the listed employees.
+async fn policy(w: &World, name: &str, employees: &[Uuid], mode: PunchLocationMode) {
+    manage::create(
+        &w.module,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        &TimePolicyInput {
+            kind: TimePolicyKind::PunchLocation,
+            name: name.into(),
+            applies_to_all: employees.is_empty(),
+            org_unit_ids: Vec::new(),
+            employee_ids: employees.to_vec(),
+            group_ids: Vec::new(),
+            overtime: None,
+            excuse: None,
+            punch_correction: None,
+            punch_location: Some(PunchLocationRules {
+                mode,
+                channels: vec![PunchChannel::Web],
+                location_group_id: None,
+                keep_outside_position: false,
+            }),
+            is_default: None,
+            expected_version: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// The four reminders: before start, before late, before end, after end (0 = off).
+async fn minutes(w: &World, values: [i64; 4]) {
+    for (key, value) in PUNCH_REMINDER_KEYS.iter().zip(values) {
+        set(w, key, json!(value)).await;
+    }
+}
+
+/// Self check-in on from anywhere for everybody, reminders 10 / 5 / 5 / 5.
+async fn ready(w: &World) {
+    set(w, SELF_PUNCH_ENABLED, json!(true)).await;
+    policy(w, "Everybody", &[], PunchLocationMode::Anywhere).await;
+    minutes(w, [10, 5, 5, 5]).await;
+}
+
+/// One run of the job at `now`; the number of new notifications.
+async fn run(w: &World, now: DateTime<Utc>) -> u64 {
+    w.clock.set(now);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let sent = punch_reminders::send_due(&mut tx, w.calendar.as_ref(), now)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    sent
+}
+
+/// The reminders `who` has, as `day.STATE`, oldest first.
+async fn reminders(w: &World, who: &Principal) -> Vec<String> {
+    let tenant = w.tenant.tenant_id.as_uuid();
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query_scalar(
+        "SELECT (params->>'due_date') || '.' || (params->>'state') FROM notifications \
+         WHERE tenant_id = $1 AND recipient_membership_id = $2 AND kind = 'PUNCH_REMINDER' \
+           AND entity_type = 'EMPLOYEE' ORDER BY created_at, id",
+    )
+    .bind(tenant)
+    .bind(who.membership_id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap()
+}
+
+async fn as_migrator(w: &World, sql: &'static str, binds: &[Uuid]) {
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let mut query = sqlx::query(sql).bind(w.tenant.tenant_id.as_uuid());
+    for value in binds {
+        query = query.bind(*value);
+    }
+    query.execute(&mut *tx).await.unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn each_reminder_comes_once_at_its_minute_and_not_when_the_punch_exists() {
+    let w = world().await;
+    ready(&w).await;
+
+    // 07:49: one minute early. 07:50: before the start, to the four employees with a user.
+    assert_eq!(run(&w, at(14, 7, 49)).await, 0);
+    assert_eq!(run(&w, at(14, 7, 50)).await, 4);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+    // The same minute again (a retry), and the next minutes (the look-back overlaps): nothing new.
+    assert_eq!(run(&w, at(14, 7, 50)).await, 0);
+    assert_eq!(run(&w, at(14, 7, 51)).await, 0);
+
+    // The staff member checks in at 08:05; the manager does not.
+    w.clock.set(at(14, 8, 5));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(14, 8, 5)).await;
+    // 08:10 = 5 minutes before the grace ends (08:15): only to those who have not checked in.
+    assert_eq!(run(&w, at(14, 8, 10)).await, 3);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+    assert_eq!(
+        reminders(&w, &w.manager).await,
+        ["2026-12-14.BEFORE_START", "2026-12-14.BEFORE_LATE"]
+    );
+
+    // 16:55 = 5 minutes before the end: only to who is in.
+    assert_eq!(run(&w, at(14, 16, 54)).await, 0);
+    assert_eq!(run(&w, at(14, 16, 55)).await, 1);
+    // 17:05 = 5 minutes after the end without a check-out.
+    assert_eq!(run(&w, at(14, 17, 5)).await, 1);
+    assert_eq!(run(&w, at(14, 17, 6)).await, 0);
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        [
+            "2026-12-14.BEFORE_START",
+            "2026-12-14.BEFORE_END",
+            "2026-12-14.AFTER_END"
+        ]
+    );
+    // The manager never came: nothing to check out of.
+    assert_eq!(reminders(&w, &w.manager).await.len(), 2);
+
+    // The next day, he checks out on time: no reminder after the end.
+    w.clock.set(at(15, 8, 0));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(15, 8, 0)).await;
+    w.clock.set(at(15, 17, 0));
+    manual_punch(&w, w.staff_employee, PunchDirection::Out, at(15, 17, 0)).await;
+    assert_eq!(run(&w, at(15, 17, 5)).await, 0);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_late_run_still_sends_within_the_look_back_and_never_a_stale_reminder() {
+    let w = world().await;
+    ready(&w).await;
+    // The worker was away until 08:00: "before start" (07:50) is 10 minutes old and is dropped.
+    assert_eq!(run(&w, at(14, 8, 0)).await, 0);
+    // Away until 08:14: "before late" (08:10) is 4 minutes old and still comes.
+    assert_eq!(run(&w, at(14, 8, 14)).await, 4);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_LATE"]);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn no_reminder_on_leave_a_holiday_a_rest_day_or_without_self_check_in() {
+    let w = world().await;
+    ready(&w).await;
+
+    // Friday: a rest day of the pattern.
+    assert_eq!(run(&w, at(18, 7, 50)).await, 0);
+
+    // Approved leave of the staff member on Monday: the three others only.
+    w.calendar.approved.lock().unwrap().push(LeaveSpan {
+        employee_id: w.staff_employee,
+        start: dec(14),
+        end: dec(14),
+        leave_type_code: "annual".into(),
+    });
+    assert_eq!(run(&w, at(14, 7, 50)).await, 3);
+    assert!(reminders(&w, &w.staff).await.is_empty());
+
+    // A public holiday on Tuesday: nobody.
+    w.calendar.holidays.lock().unwrap().insert(dec(15));
+    assert_eq!(run(&w, at(15, 7, 50)).await, 0);
+
+    // A policy that blocks the manager's own check-in (HR enters his punches): not him.
+    policy(
+        &w,
+        "No self check-in",
+        &[w.manager_employee],
+        PunchLocationMode::Blocked,
+    )
+    .await;
+    as_migrator(
+        &w,
+        "UPDATE time_policies SET position = CASE WHEN name = 'No self check-in' THEN 1 ELSE position + 1 END \
+         WHERE tenant_id = $1 AND kind = 'PUNCH_LOCATION'",
+        &[],
+    )
+    .await;
+    assert_eq!(run(&w, at(16, 7, 50)).await, 3);
+    assert_eq!(reminders(&w, &w.manager).await, ["2026-12-14.BEFORE_START"]);
+
+    // Self check-in switched off for the company: nobody.
+    set(&w, SELF_PUNCH_ENABLED, json!(false)).await;
+    assert_eq!(run(&w, at(17, 7, 50)).await, 0);
+
+    // On again, but only "after end" kept on: the morning has nothing.
+    set(&w, SELF_PUNCH_ENABLED, json!(true)).await;
+    minutes(&w, [0, 0, 0, 5]).await;
+    assert_eq!(run(&w, at(17, 8, 10)).await, 0);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_site_in_another_time_zone_is_reminded_at_its_local_time() {
+    let w = world().await;
+    ready(&w).await;
+    // The staff member works at a site one hour ahead of Saudi time: his 08:00 is 07:00 in Riyadh.
+    as_migrator(
+        &w,
+        "WITH site AS (INSERT INTO work_locations (tenant_id, code, name_ar, name_en, time_zone) \
+           VALUES ($1, 'DXB', 'موقع', 'Site ahead', 'Asia/Dubai') RETURNING id) \
+         UPDATE employees SET work_location_id = (SELECT id FROM site) WHERE tenant_id = $1 AND id = $2",
+        &[w.staff_employee],
+    )
+    .await;
+    assert_eq!(run(&w, at(14, 6, 50)).await, 1);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+    assert!(reminders(&w, &w.manager).await.is_empty());
+    // The others at 07:50 Saudi time; he is not reminded a second time.
+    assert_eq!(run(&w, at(14, 7, 50)).await, 3);
+    assert_eq!(reminders(&w, &w.staff).await.len(), 1);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn the_schedule_follows_the_settings() {
+    let w = world().await;
+    let schedule = || async {
+        let state: Option<(bool, String)> = {
+            let tenant = w.tenant.tenant_id.as_uuid();
+            let mut tx = w.db.migrator().begin().await.unwrap();
+            sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+                .bind(tenant.to_string())
+                .execute(&mut *tx)
+                .await
+                .unwrap();
+            sqlx::query_as(
+                "SELECT enabled, cron FROM job_schedules WHERE tenant_id = $1 AND name = $2",
+            )
+            .bind(tenant)
+            .bind(SCHEDULE.as_str())
+            .fetch_optional(&mut *tx)
+            .await
+            .unwrap()
+        };
+        state
+    };
+    let changed = |keys: &'static [&'static str]| {
+        punch_reminders::settings_changed(&w.module, &w.tenant, keys.iter().copied())
+    };
+
+    // Another key: nothing is registered.
+    minutes(&w, [10, 0, 0, 0]).await;
+    changed(&["work.week_start"]).await;
+    assert_eq!(schedule().await, None);
+    // A reminder key: every minute.
+    changed(&[PUNCH_REMINDER_KEYS[0]]).await;
+    assert_eq!(schedule().await, Some((true, "* * * * *".to_owned())));
+    // The last reminder off: the schedule is switched off; on again: back.
+    minutes(&w, [0, 0, 0, 0]).await;
+    changed(&[PUNCH_REMINDER_KEYS[0]]).await;
+    assert_eq!(schedule().await.map(|(enabled, _)| enabled), Some(false));
+    minutes(&w, [0, 0, 0, 5]).await;
+    changed(&[PUNCH_REMINDER_KEYS[3]]).await;
+    assert_eq!(schedule().await.map(|(enabled, _)| enabled), Some(true));
+    w.db.drop_database().await;
+}

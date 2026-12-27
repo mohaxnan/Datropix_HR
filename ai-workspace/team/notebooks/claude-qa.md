@@ -1798,3 +1798,5 @@
   records/claude-qa-pr879. Lesson: when a PR adds a waiting state, look for the old actions that do not know it, above all in files the PR did not change.
 - 2026-12-28 PR #888 (T-0264 S4 invitation tracker, server) @ bb4f0c5d4: one round **APPROVE** with the claude-security view; s888-1, q888-1..3 to T-0116;
   records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
+- 2026-12-28 PR #883 (T-0265 S1a punch reminders, server) @ bde851045: one round **APPROVE** when CI is green; q883-1..5 to T-0116;
+  records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
