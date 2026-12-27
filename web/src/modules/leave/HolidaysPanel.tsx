@@ -32,6 +32,16 @@ import { useLeaveTranslation } from './useLeaveTranslation';
 const textareaClasses =
   'w-full rounded-input border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-danger-border';
 
+/** The first year the server lists holidays for (contract: `year` 2000–2100). */
+const FIRST_HOLIDAY_YEAR = 2000;
+const LAST_HOLIDAY_YEAR = 2100;
+
+/** Every year that can be read, up to two years ahead: older years stay readable for audit (u764-10). */
+export function holidayYears(thisYear: number): number[] {
+  const last = Math.min(thisYear + 2, LAST_HOLIDAY_YEAR);
+  return Array.from({ length: Math.max(last - FIRST_HOLIDAY_YEAR + 1, 1) }, (_, index) => FIRST_HOLIDAY_YEAR + index);
+}
+
 type Editing = { mode: 'add' } | { mode: 'edit'; holiday: Holiday } | { mode: 'confirm'; holiday: Holiday };
 
 /**
@@ -73,7 +83,7 @@ export function HolidaysPanel() {
         <Field label={t('holidays.year')} className="w-40">
           {(control) => (
             <Select {...control} name="year" value={year} onChange={(event) => setYear(Number(event.target.value))}>
-              {[thisYear - 1, thisYear, thisYear + 1, thisYear + 2].map((value) => (
+              {holidayYears(thisYear).map((value) => (
                 <option key={value} value={value}>
                   {value}
                 </option>
@@ -188,7 +198,10 @@ export function HolidaysPanel() {
       {editing?.mode === 'confirm' ? (
         <ConfirmHolidayDialog
           holiday={editing.holiday}
-          onClose={() => setEditing(null)}
+          onClose={(gone) => {
+            setEditing(null);
+            if (gone) reload();
+          }}
           onSaved={(edit) => saved(t('holidays.confirmed', { name: pick(edit.holiday.name_ar, edit.holiday.name_en) }), edit)}
         />
       ) : editing ? (
@@ -351,25 +364,46 @@ function HolidayDialog({
   );
 }
 
-/** A proposed (seeded) holiday becomes CONFIRMED with the dates shown: from then on it applies. */
-function ConfirmHolidayDialog({ holiday, onClose, onSaved }: { holiday: Holiday; onClose: () => void; onSaved: (edit: HolidayEdit) => void }) {
+/**
+ * A proposed (seeded) holiday becomes CONFIRMED with the dates shown: from then on it applies. A refusal is said in
+ * words with what to do (u764-2): the dates or places must be edited first, or the holiday is gone (`onClose(true)`
+ * then reads the list again).
+ */
+function ConfirmHolidayDialog({
+  holiday,
+  onClose,
+  onSaved,
+}: {
+  holiday: Holiday;
+  onClose: (gone?: boolean) => void;
+  onSaved: (edit: HolidayEdit) => void;
+}) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const pick = usePick();
   const holidayDates = useHolidayDates();
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [gone, setGone] = useState(false);
   const [saving, setSaving] = useState(false);
 
   async function submit(): Promise<boolean> {
     setSaving(true);
     setFailure(null);
+    setRefusal(null);
     const outcome = await callApi(() => leaveApi.updateHoliday(client, holiday.id, toHolidayInput(holidayValuesOf(holiday), { confirm: true })));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
       return false;
     }
-    setFailure(outcome.failure);
+    if (outcome.failure.code === 'NOT_FOUND') {
+      setGone(true);
+      return false;
+    }
+    const reason = Object.values(holidayServerErrors(outcome.failure.details))[0];
+    if (reason) setRefusal(reason);
+    else setFailure(outcome.failure);
     return false;
   }
 
@@ -380,10 +414,22 @@ function ConfirmHolidayDialog({ holiday, onClose, onSaved }: { holiday: Holiday;
       saving={saving}
       failure={failure}
       hasErrors={false}
-      onClose={onClose}
+      onClose={() => onClose(gone)}
       onSubmit={submit}
       submitLabel={t('holidays.confirm')}
-    />
+      hideSubmit={gone}
+      dismissLabel={gone ? t('common.close') : undefined}
+    >
+      {gone ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('holidays.error.GONE')}
+        </InlineMessage>
+      ) : refusal ? (
+        <InlineMessage tone="danger" role="alert">
+          {t('holidays.error.confirmFirst', { reason: t(refusal) })}
+        </InlineMessage>
+      ) : null}
+    </FormDialog>
   );
 }
 

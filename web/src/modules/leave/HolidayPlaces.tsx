@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type LoadState, useApiLoad } from '@/lib/apiResult';
 import { usePick } from '@/modules/approvals/approvalsUi';
@@ -92,8 +93,9 @@ export function HolidayScopeFields({
 }) {
   const { t } = useLeaveTranslation();
   const scopeError = errors.applies_to ? t(errors.applies_to) : undefined;
+  const errorId = `${useId()}-scope-error`;
   return (
-    <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4" aria-describedby={scopeError ? 'holiday-scope-error' : undefined}>
+    <fieldset className="flex flex-col gap-3 rounded-card border border-border p-4" aria-describedby={scopeError ? errorId : undefined}>
       <legend className="px-1 text-sm font-semibold">{t('holidays.scope.label')}</legend>
       <div className="flex flex-col gap-1">
         {(['COMPANY', 'CHOSEN'] as const).map((scope) => (
@@ -103,6 +105,9 @@ export function HolidayScopeFields({
               name="holiday_applies_to"
               className="size-4 accent-primary"
               checked={values.applies_to === scope}
+              // u764-5: the refusal belongs to the choice, so each radio carries it.
+              aria-invalid={scopeError ? true : undefined}
+              aria-describedby={scopeError ? errorId : undefined}
               onChange={() => onChange({ applies_to: scope })}
             />
             {t(`holidays.scope.${scope}`)}
@@ -118,7 +123,7 @@ export function HolidayScopeFields({
         </>
       ) : null}
       {scopeError ? (
-        <p id="holiday-scope-error" role="alert" className="text-xs font-medium text-danger-fg">
+        <p id={errorId} role="alert" className="text-xs font-medium text-danger-fg">
           {scopeError}
         </p>
       ) : null}
@@ -145,12 +150,19 @@ function PlaceChecks({
   const toggle = (id: string, on: boolean) => onChange({ [list]: on ? [...chosen, id] : chosen.filter((item) => item !== id) } as Partial<HolidayValues>);
   // A place chosen before and gone since (or not readable now) stays named, so it can be taken off.
   const unknown = kind.status === 'ready' ? chosen.filter((id) => !kind.options.some((option) => option.id === id)) : [];
+  const errorId = `${useId()}-error`;
   return (
-    <fieldset className="flex flex-col gap-1">
+    <fieldset className="flex flex-col gap-1" aria-describedby={error ? errorId : undefined}>
       <legend className="text-sm font-medium">{t(`holidays.scope.kind.${list}`)}</legend>
       {list === 'org_unit_ids' ? <p className="text-xs text-muted-foreground">{t('holidays.scope.subUnits')}</p> : null}
       {kind.status === 'loading' ? <p className="text-sm text-muted-foreground">{t('holidays.scope.loading')}</p> : null}
-      {kind.status === 'failed' ? <p className="text-sm text-muted-foreground">{t('holidays.scope.failed')}</p> : null}
+      {kind.status === 'failed' ? (
+        <p className="text-sm text-muted-foreground">
+          {t('holidays.scope.failed')}
+          {/* u764-7: the names cannot be shown, but what was chosen is still sent with the holiday. */}
+          {chosen.length > 0 ? ` ${t('holidays.scope.failedKept')}` : ''}
+        </p>
+      ) : null}
       {kind.status === 'ready' && kind.options.length === 0 ? <p className="text-sm text-muted-foreground">{t('holidays.scope.none')}</p> : null}
       {kind.options.map((option) => (
         <label key={option.id} className="flex min-h-(--control-height) items-center gap-2 text-sm">
@@ -164,14 +176,15 @@ function PlaceChecks({
           {option.name}
         </label>
       ))}
-      {unknown.map((id) => (
+      {unknown.map((id, index) => (
         <label key={id} className="flex min-h-(--control-height) items-center gap-2 text-sm">
           <input type="checkbox" className="size-4 accent-primary" checked onChange={() => toggle(id, false)} />
-          {t('holidays.scope.gone')}
+          {/* u764-6: several gone places are numbered, so each box has its own name. */}
+          {unknown.length > 1 ? t('holidays.scope.goneN', { n: index + 1 }) : t('holidays.scope.gone')}
         </label>
       ))}
       {error ? (
-        <p role="alert" className="text-xs font-medium text-danger-fg">
+        <p id={errorId} role="alert" className="text-xs font-medium text-danger-fg">
           {error}
         </p>
       ) : null}

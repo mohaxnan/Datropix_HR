@@ -1787,3 +1787,27 @@
   (the linked approval decides the status shown).
 - 2026-12-28 PR #889 (T-0116 leave web UX) @ 2991b7e9: one round **APPROVE** as claude-ux + claude-qa, delta to be checked at its new head; u889-1..3,
   q889-1 to T-0116; both in records/claude-qa-pr887. Lesson: check a parser of server text against every value the server seeds, not only the test's.
+- 2026-12-28 PR #881 (T-0236 slice 6 A2 condition facts, server) @ 1bb7e363: one round **APPROVE** with the claude-security view, when CI is green;
+  s881-1, q881-1..4 to T-0116; records/claude-qa-pr881. Lesson: when a PR adds a list that must match another list, look for open PRs that extend the
+  other one (#876 adds a request kind): git merges them cleanly and only a unit test on main turns red.
+- 2026-12-28 PR #877 (T-0255 S1 flexible start, 0117) @ 3e05a881: **CHANGES REQUESTED** with the claude-db view (0117 signed): an approved absence at the
+  start of a flexible day moved the end, so approved minutes became early leave; q877-1..3, d877-1 to T-0116; records/claude-qa-pr877. Lesson: a new rule
+  about the times of a day must be tried WITH an approved short absence: the sheet pays from the result with the absence, and the PR's tests had none.
+- 2026-12-28 PR #879 (T-0244 S6 sheet review chain, 0116) @ 0d8c0b752: **CHANGES REQUESTED** with the claude-db (0116 signed) and claude-security views: a
+  difference settled during the review made a rejected or cancelled sheet count as confirmed for pay; q879-1..2, s879-1, d879-1 to T-0116;
+  records/claude-qa-pr879. Lesson: when a PR adds a waiting state, look for the old actions that do not know it, above all in files the PR did not change.
+- 2026-12-28 PR #888 (T-0264 S4 invitation tracker, server) @ bb4f0c5d4: one round **APPROVE** with the claude-security view; s888-1, q888-1..3 to T-0116;
+  records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
+- 2026-12-28 PR #883 (T-0265 S1a punch reminders, server) @ bde851045: one round **APPROVE** when CI is green; q883-1..5 to T-0116;
+  records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
+- 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
+  8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
+- 2026-12-28 PR #902 (T-0250 pay-group correctness) @ 458b6744c: one round **APPROVE** when CI is green, with the claude-security view; q902-1..2 to T-0116;
+  records/claude-qa-pr902. Lesson: since trial runs are judged per pay group, "no trial run beside a locked run" is no longer true for the legal entity:
+  try a trial run of one group beside the live runs of another.
+- 2026-12-28 PR #901 (T-0254 S5 team leave calendar, server) @ 73cfa8c03: one round **APPROVE** when CI is green, with the claude-security view; s901-1, q901-1
+  to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
+- 2026-12-28 PR #877 (T-0255 S1) re-review @ 1b7e362d6: **APPROVE** when CI is green; the absence no longer moves the flexible end; q877-1, q877-2, d877-1 done,
+  q877-4 new in T-0116; records/claude-qa-pr877-2. The push for q883-2 (reminders on flexible days) is still to check.
+- 2026-12-28 PR #897 (T-0237 policy order) @ 5abc313ab: one round **APPROVE**; q897-1..2 to T-0116; records/claude-qa-pr897. Lesson: when one action takes over
+  the effect of another (create = create + move), compare what both do besides the main write.

@@ -36,6 +36,9 @@ export function MonthDayPicker({
   const id = useId();
   const days = Array.from({ length: lastDayEveryYear(value.month) }, (_, index) => index + 1);
   const common = { disabled, 'aria-describedby': describedBy, 'aria-invalid': invalid ? true : undefined } as const;
+  // u675-6: why the list stops at 28 is read with the day list.
+  const februaryId = `${id}-february`;
+  const dayDescribedBy = [describedBy, value.month === 2 ? februaryId : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className="flex flex-wrap gap-3">
       <div className="flex flex-col gap-1.5">
@@ -44,6 +47,7 @@ export function MonthDayPicker({
         </label>
         <Select
           {...common}
+          aria-describedby={dayDescribedBy}
           id={`${id}-day`}
           name={name ? `${name}-day` : undefined}
           className="w-24 tabular-nums"
@@ -76,7 +80,7 @@ export function MonthDayPicker({
           ))}
         </Select>
       </div>
-      {value.month === 2 ? <p className="basis-full text-xs text-muted-foreground">{t('monthDay.february')}</p> : null}
+      {value.month === 2 ? <p id={februaryId} className="basis-full text-xs text-muted-foreground">{t('monthDay.february')}</p> : null}
     </div>
   );
 }

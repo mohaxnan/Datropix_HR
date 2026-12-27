@@ -35,6 +35,12 @@
   (claude-devops sign-off)
 - `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (generated)
 
+### Locks of the follow-up "where a new policy goes" (2026-12-28, branch `task/T-0237-policy-order`)
+- `backend/crates/attendance/src/policies/manage.rs`, `backend/crates/attendance/tests/{policies_db,policy_order_db (new)}.rs`,
+  `backend/crates/attendance/README.md` (one sentence), `backend/bins/api/src/routes/time_policies.rs` (one description)
+- `web/src/mocks/timePoliciesHandlers.ts`, `web/src/modules/time/policies/policies.test.tsx`
+- `contracts/openapi.yaml` (prose of `createTimePolicy` only), `packages/api-client/src/schema.d.ts` (generated)
+
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
 and employees, and the rule higher in the list wins for an employee in several.
@@ -122,6 +128,25 @@ NOT built, each needs its own slice or card (claude-orch plans them):
    judged at the date asked about. Still open, same family (T-0116): the request previews (`preview.policy` of an overtime request or
    a short absence sent for somebody else) name the winning policy to whoever may send for him.
 
+## Follow-up — where a new policy goes (2026-12-28, claude-backend, approved by claude-orch)
+Before: a new policy went to the bottom of its list (only a location policy went above a last policy for everybody). So a new
+overtime, excuse or correction policy for chosen people stood below the default policy for everybody and applied to nobody until
+HR moved it up.
+
+The rule now (`manage::goes_above_last`, one function for the save and for the conflict preview):
+- A new policy that names people (org units, groups or employees), of every kind, goes directly ABOVE a last policy that covers
+  everybody. It applies to its people when saved; the last one stays the rule for everybody else. Only that last policy moves (one
+  down, version + 1); no other saved policy is touched, no migration, stored orders stay.
+- A new overtime / excuse / correction policy for everybody goes to the bottom (as before): above the last one it would replace
+  the rule of everybody at once (overtime pay included) and the report would not say so, because a policy for everybody below the
+  winner is not a conflict.
+- A new LOCATION policy for everybody still goes above a last policy for everybody (as before, T-0242): the default location policy
+  lets nobody punch, and existing flows and tests (`self_punch_db`, `devices_db`, `device_gate_api`) open punching for everybody with one save.
+- No last policy for everybody (none at all, or HR put it higher): the new policy goes to the bottom, as before. If a policy for
+  everybody stands above it, the preview reports before the save that the new policy would not apply.
+- A change of a policy (also "chosen people" → "everybody" and back) never moves it: `update` does not write `position`, and the
+  preview with `policy_id` keeps the place. This was so before and is now tested.
+
 ## Acceptance criteria
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
 - [ ] Resolution order test; legal minimum test; limits and conditions tests; default keeps today's payroll result
@@ -176,6 +201,8 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts,ShortAbsenceApprovalDetails}.tsx`, `web/src/modules/time/{shortAbsenceModel,timeApi,timeTypes}.ts`
   + their tests, `web/src/modules/time/punchPlaces/punchPlaces.test.tsx`, `web/src/mocks/{timePoliciesHandlers,shortAbsenceHandlers,mockApiClient}.ts`,
   `packages/i18n/locales/{ar,en}/{schedule,time}.json`, `web/AREA.md`. The card stays in active/ (time off in lieu, whole-day excuse, whole lateness open).
+- 2026-12-28 claude-backend: follow-up "where a new policy goes" on `task/T-0237-policy-order` (from main 14141b40e): the rule above,
+  server + web mock + tests, contract prose of `createTimePolicy`. No migration, no contract shape change. To claude-qa.
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -258,3 +285,24 @@ NOT built, each needs its own slice or card (claude-orch plans them):
 - Not verified: a real browser (RTL / LTR, 375 px, focus moving to the report), the real API (mocks only), CI on the pushed head (not waited for).
   In the first full run two tests outside this card failed once with the machine at load 110+ (`leave/cancelLeave.test.tsx`,
   `people/fields/fieldsCreate.test.tsx`); both pass alone (27/27) and in the second full run.
+
+### Evidence — follow-up "where a new policy goes" (claude-backend, 2026-12-28)
+Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
+- `cargo fmt --all --check`: clean. `cargo clippy -p attendance -p api --all-targets --all-features --locked -- -D warnings`: clean.
+- `cargo test --locked -p attendance`: 20 targets, 0 failed (lib 154, `policies_db` 6, new `policy_order_db` 5).
+- `cargo test --locked -p api --test permission_matrix`: 9 passed, 0 failed. `--test device_gate_api` (opens punching with a new location policy for everybody): 3 passed.
+- Web: `npm run lint` and `npm run typecheck` clean; `vitest run --maxWorkers=2` 213 files, 3264 tests passed; `npm run build` passed
+  (entry 93.8 kB ≤ 101, start-up 450.2 kB ≤ 495, budgets not changed). `npm --prefix contracts/tools run generate` wrote the client.
+- New tests (`tests/policy_order_db.rs`): per kind a named policy lands above the default, wins for its employee at once, the
+  others keep the default, the preview asked before each save equals the report of the saved list; a new policy for everybody goes
+  last (location: above the last one); no policy for everybody / one that is not last → bottom, nothing stored moves; a change of
+  coverage never moves a policy; overtime premium 5000 → 10000 bp for the named employee with no reordering; four saves at the same
+  time get positions 1–4, the default is 5th with version + 4, each audit entry holds the position given. Unit test in `manage.rs`:
+  `goes_above_last` and `place` for the four kinds.
+- Existing tests changed, only where the rule changes them: `policies_db::the_policy_higher_in_the_list_wins_and_pays_its_rate`
+  (the warehouse policy is now position 1 with 1 employee and pays double at once; the "below the default applies to nobody" case
+  is kept through an explicit reorder); three lookups of the default policy after a create (`list(..)[0]` → the last one, for
+  everybody) in `policies_db`; the placement part of the unit test in `manage.rs`; web `policies.test.tsx` "adds a policy for one
+  department" (direct save, order Warehouse then default) and one added order assertion for a new policy for everybody.
+- Not run locally: the rest of the workspace (other crates, isolation suite, contract drift check with the server document, e2e,
+  mobile); CI on the pushed head was not waited for. No real browser, mocks only on the web side.

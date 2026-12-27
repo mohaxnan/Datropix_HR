@@ -43,9 +43,10 @@ function useYearWords() {
 }
 
 /**
- * The leave year part of the employee file (T-0252 S3): the year he is in (the company's or his own), when the next one
- * starts, and the year ends the daily job wrote for him (held, carried, lapsed, and the rule). HR with
- * `leave.type.manage` gives him his own year or the company's again; never on one's own file (OWN_BALANCE_YEAR).
+ * The leave year part of the employee file (T-0252 S3): the year the employee is in (the company's or the employee's
+ * own), when the next one starts, and the year ends the daily job wrote (held, carried, lapsed, and the rule). HR with
+ * `leave.type.manage` sets the employee's own year or the company's again; never on one's own file (OWN_BALANCE_YEAR),
+ * and not on a file that is not in active service (said in a line, u675-4).
  * Lines of a private type outside the reader's circle never arrive (the server leaves them out).
  */
 export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEmployee }) {
@@ -81,7 +82,7 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
         {failure.kind === 'denied' ? (
           <InlineMessage tone="info">{t('year.denied')}</InlineMessage>
         ) : failure.code === 'NOT_FOUND' ? (
-          <EmptyState icon={CalendarDaysIcon} title={t('year.title')} description={t('year.notAvailable')} />
+          <EmptyState icon={CalendarDaysIcon} title={t('year.notAvailableTitle')} description={t('year.notAvailable')} />
         ) : (
           <ApiFailureState failure={failure} onRetry={reload} />
         )}
@@ -107,6 +108,7 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
         ) : null}
       </div>
       {canManage && employee.self ? <InlineMessage tone="info">{t('year.refusal.OWN_BALANCE_YEAR')}</InlineMessage> : null}
+      {canManage && !employee.self && !employee.active ? <InlineMessage tone="info">{t('year.inactive')}</InlineMessage> : null}
       <Notice text={notice} />
       <div className="rounded-card border border-border p-4 text-sm">
         <p className="font-medium">{t('year.current', { from: dates.civil(view.year_start), to: dates.civil(yearLastDay(view)) })}</p>
@@ -129,10 +131,19 @@ export function EmployeeBalanceYearPanel({ employee }: { employee: EntitlementEm
   );
 }
 
+/**
+ * May the reader read the leave settings: the platform's read right, or the right that changes this section
+ * (`leave.type.manage`), as the server and the settings page decide it (u683-6).
+ */
+function useMayReadLeaveSettings(): boolean {
+  const permissions = usePermissions();
+  return permissions.can(PERMISSION.settingsRead) || permissions.can(PERMISSION.leaveManage);
+}
+
 /** The company's year-end rule, read from the settings when the reader may read them (else null: the line stays general). */
 function useYearEndRule(): YearEndRuleSetting | null {
   const client = useApiClient();
-  const mayRead = usePermissions().can(PERMISSION.settingsRead);
+  const mayRead = useMayReadLeaveSettings();
   const { state } = useApiLoad<CompanySettings>(
     () => (mayRead ? client.GET('/v1/tenancy/settings') : Promise.resolve({ data: NO_SETTINGS, response: new Response() })),
     [client, mayRead],
@@ -143,12 +154,14 @@ function useYearEndRule(): YearEndRuleSetting | null {
 
 /**
  * When the next year starts and which year-end rule applies to the balance then (u675-3): named from the settings when
- * the reader may read them, with a link to change it there; otherwise a general sentence.
+ * the reader may read them, with a link to it there; otherwise a general sentence. The link says "change" only to
+ * a reader who may change it (u683-6).
  */
 function YearEndRuleLine({ nextYearStart }: { nextYearStart: string }) {
   const { t } = useLeaveTranslation();
   const dates = useDateFormatters();
-  const mayRead = usePermissions().can(PERMISSION.settingsRead);
+  const mayRead = useMayReadLeaveSettings();
+  const mayChange = usePermissions().can(PERMISSION.leaveManage);
   const setting = useYearEndRule();
   const date = dates.civil(nextYearStart);
   return (
@@ -158,7 +171,7 @@ function YearEndRuleLine({ nextYearStart }: { nextYearStart: string }) {
       </p>
       {mayRead ? (
         <Link href={YEAR_END_SETTING_HREF} className="mt-1 inline-flex min-h-11 items-center font-medium text-primary underline-offset-4 hover:underline sm:min-h-0">
-          {t('year.ruleLink')}
+          {t(mayChange ? 'year.ruleLink' : 'year.ruleLinkRead')}
         </Link>
       ) : null}
     </>
@@ -218,7 +231,7 @@ function YearEndLines({ lines }: { lines: readonly LeaveYearEndLine[] }) {
   );
 }
 
-/** Give him his own leave year, or the company's again. Written year ends stay; the new year counts after the last. */
+/** Set the employee's own leave year, or the company's again. Written year ends stay; the new year counts after the last. */
 function BalanceYearDialog({
   employee,
   view,

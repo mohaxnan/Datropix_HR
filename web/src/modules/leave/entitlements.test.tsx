@@ -218,7 +218,7 @@ describe('Entitlement on the employee file (T-0252 S1)', () => {
     const { container } = renderScreen(<EmployeeEntitlementPanel employee={fileOf(api, 0)} />, { client });
     await waitFor(() => expect(container.querySelector('[aria-busy]')).toBeNull());
     expect(screen.queryByRole('heading', { name: 'استحقاق الإجازة السنوية' })).not.toBeInTheDocument();
-    expect(screen.getByText('لا تملك صلاحية الاطلاع على استحقاق الإجازة لهذا الموظف.')).toBeInTheDocument();
+    expect(screen.getByText('ليست لديك صلاحية الاطلاع على استحقاق الإجازة لهذا الموظف.')).toBeInTheDocument();
   });
 
   it('offers no «منح» until the list is read (u659-5)', async () => {

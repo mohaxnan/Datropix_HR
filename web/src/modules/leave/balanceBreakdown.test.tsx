@@ -44,10 +44,10 @@ async function card(name: string): Promise<HTMLElement> {
   return heading.closest('li') as HTMLElement;
 }
 
-/** The figure next to a label in a card, as a number of days ("−3" → -3). */
+/** The figure next to a label in a card, as a number of days ("−3" → -3): the number itself, without the word a screen reader gets for its sign. */
 function figure(within_: HTMLElement, label: RegExp | string): number {
   const term = within(within_).getByText(label, { selector: 'dt' });
-  const text = (term.nextElementSibling?.textContent ?? '').replace('\u2212', '-').replace('+', '');
+  const text = (term.nextElementSibling?.querySelector('bdi')?.textContent ?? '').replace('\u2212', '-').replace('+', '');
   return Number(text);
 }
 
@@ -100,16 +100,18 @@ describe('the annual balance breakdown (T-0252 S4)', () => {
     const { client } = mockApi();
     renderScreen(<BalanceCards typeName={typeName} items={[ANNUAL]} />, { client, locale: 'en' });
     const annual = await card('Annual leave');
-    expect(within(annual).getByText(/^Balance year: .*15 Sept? 2026 to .*14 Sept? 2027$/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^Balance year: .*15 Sept? 2026 to .*14 Sept? 2027\. Figures are in days\.$/)).toBeInTheDocument();
     expect(figure(annual, /^Balance at the year start \(.*15 Sept? 2026\)$/)).toBe(34);
     expect(figure(annual, 'Earned since the year start')).toBe(13.68);
-    expect(figure(annual, 'Taken this year')).toBe(-3);
+    expect(figure(annual, 'Taken this year (with leave under way)')).toBe(-3);
     expect(figure(annual, 'Booked for approved leave ahead')).toBe(-4);
     expect(figure(annual, 'Waiting for approval')).toBe(-2);
     expect(figure(annual, 'Available now')).toBe(38.68);
     expect(within(annual).getByText(/^Of the booked days, 2 days fall in the next balance year \(from .*15 Sept? 2027\)\.$/)).toBeInTheDocument();
     expect(figure(annual, /^Expected at the year end/)).toBe(43);
-    expect(within(annual).getByText(/^13 days may lapse at the year end under the company's year-end rule, unless used in leave that starts by .*14 Sept? 2027\.$/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^13 days may lapse at the year end under the company's year-end rule, unless used in leave that starts on or before .*14 Sept? 2027\.$/)).toBeInTheDocument();
+    // u683-5: the figure is named once, by the total row.
+    expect(within(annual).queryByText('Available balance today')).toBeNull();
     // The old entitled / adjustment lines give way to the breakdown.
     expect(within(annual).queryByText('Earned to date')).toBeNull();
   });
@@ -129,7 +131,25 @@ describe('the annual balance breakdown (T-0252 S4)', () => {
     const annual = await card('إجازة سنوية');
     expect(within(annual).getByText('المكتسب منذ بداية السنة')).toBeInTheDocument();
     expect(within(annual).getByText('محجوز لإجازات معتمدة قادمة')).toBeInTheDocument();
-    expect(within(annual).getByText(/^قد يسقط في نهاية السنة 13 يومًا بحكم نهاية السنة في المنشأة/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^قد تسقط 13 يومًا في نهاية السنة حسب حكم نهاية السنة في المنشأة، إلا إذا استُخدمت في إجازة تبدأ في .+ أو قبله\.$/)).toBeInTheDocument();
+    expect(within(annual).getByText(/^سنة الرصيد: من .+ إلى .+\. الأرقام بالأيام\.$/)).toBeInTheDocument();
+    expect(within(annual).getByText('المأخوذ هذه السنة (مع الإجازة الجارية)')).toBeInTheDocument();
+  });
+
+  it('says each sign in a word for a screen reader and hides the mark itself (u683-3)', async () => {
+    const { client } = mockApi();
+    renderScreen(<BalanceCards typeName={() => 'إجازة سنوية'} items={[ANNUAL]} />, { client });
+    const annual = await card('إجازة سنوية');
+    const cell = (label: string | RegExp) => within(annual).getByText(label, { selector: 'dt' }).nextElementSibling as HTMLElement;
+    const earned = cell('المكتسب منذ بداية السنة');
+    expect(within(earned).getByText('يُضاف')).toHaveClass('sr-only');
+    expect(within(earned).getByText('+')).toHaveAttribute('aria-hidden', 'true');
+    const taken = cell('المأخوذ هذه السنة (مع الإجازة الجارية)');
+    expect(within(taken).getByText('يُطرح')).toHaveClass('sr-only');
+    expect(within(taken).getByText('\u2212')).toHaveAttribute('aria-hidden', 'true');
+    // The opening balance and the total carry no sign, so no word either.
+    expect(cell(/^الرصيد في بداية السنة/)).toHaveTextContent(/^34$/);
+    expect(cell('المتاح الآن')).toHaveTextContent(/^38\.68$/);
   });
 
   it('keeps the old lines for a balance without a breakdown (other readers of the card)', async () => {
@@ -146,7 +166,7 @@ describe('the sick pay tiers left (T-0252 S4)', () => {
     const { client } = mockApi();
     renderScreen(<BalanceCards typeName={typeName} items={[SICK]} />, { client, locale: 'en' });
     const sick = await card('Sick leave');
-    expect(within(sick).getByText('Left in each pay tier')).toBeInTheDocument();
+    expect(within(sick).getByText('Left in each pay tier (after approved and pending days)')).toBeInTheDocument();
     const terms = within(sick).getAllByText(/^(Full pay|75% of pay|Unpaid)$/, { selector: 'dt' });
     expect(terms.map((term) => `${term.textContent} ${term.nextElementSibling?.textContent}`)).toEqual([
       'Full pay 0 of 30 days',
@@ -171,7 +191,7 @@ describe('the employee file balances (T-0252 S4)', () => {
     const parts = [
       figure(annual, /^Balance at the year start/),
       figure(annual, 'Earned since the year start'),
-      figure(annual, 'Taken this year'),
+      figure(annual, 'Taken this year (with leave under way)'),
       figure(annual, 'Booked for approved leave ahead'),
       figure(annual, 'Waiting for approval'),
     ];
@@ -182,7 +202,7 @@ describe('the employee file balances (T-0252 S4)', () => {
     expect(sum).toBeCloseTo(figure(annual, 'Available now'), 2);
     expect(within(annual).getByText(/fall in the next balance year/)).toBeInTheDocument();
     const sick = await card('Sick leave');
-    expect(within(sick).getByText('Left in each pay tier')).toBeInTheDocument();
+    expect(within(sick).getByText('Left in each pay tier (after approved and pending days)')).toBeInTheDocument();
     expect(screen.getByText(/Every other leave type has its own limits/)).toBeInTheDocument();
   });
 
@@ -197,7 +217,7 @@ describe('the employee file balances (T-0252 S4)', () => {
       ...createBalanceYearHandlers(createBalanceYearDb({ employees: api.employees, today: TODAY })),
     ]);
     renderScreen(<EmployeeLeaveTab employee={fileOf(api, 1)} />, { client: denied });
-    expect(await screen.findByText('لا تملك صلاحية الاطلاع على أرصدة إجازات هذا الموظف.')).toBeInTheDocument();
+    expect(await screen.findByText('ليست لديك صلاحية الاطلاع على أرصدة إجازات هذا الموظف.')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'سنة رصيد الإجازة' })).toBeInTheDocument());
   });
 });
@@ -211,6 +231,22 @@ describe('the leave year names the year-end rule (u675-3)', () => {
       permissions: grantedPermissions([PERMISSION.leaveRead, PERMISSION.settingsRead]),
     });
     expect(await screen.findByText(/^The next year starts on .+; the year-end rule then applies to the balance: Carry up to 30 days\.$/)).toBeInTheDocument();
+    // u683-6: a reader who may not change it is not told "change".
+    expect(screen.getByRole('link', { name: 'The year-end rule in settings' })).toHaveAttribute(
+      'href',
+      '/admin/settings/leave?focus=leave.annual_year_end',
+    );
+    expect(screen.queryByRole('link', { name: 'Change the year-end rule in settings' })).toBeNull();
+  });
+
+  it('who holds the right that changes the leave settings reads the rule and is offered to change it (u683-6)', async () => {
+    const api = mockApi({ settings: true });
+    renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1)} />, {
+      client: api.client,
+      locale: 'en',
+      permissions: grantedPermissions([PERMISSION.leaveRead, PERMISSION.leaveManage]),
+    });
+    expect(await screen.findByText(/the year-end rule then applies to the balance: Carry up to 30 days\.$/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Change the year-end rule in settings' })).toHaveAttribute(
       'href',
       '/admin/settings/leave?focus=leave.annual_year_end',
@@ -224,6 +260,6 @@ describe('the leave year names the year-end rule (u675-3)', () => {
       permissions: grantedPermissions([PERMISSION.leaveRead]),
     });
     expect(await screen.findByText(/حكم نهاية السنة المحدد في إعدادات المنشأة\.$/)).toBeInTheDocument();
-    expect(screen.queryByRole('link', { name: 'تغيير حكم نهاية السنة في الإعدادات' })).toBeNull();
+    expect(screen.queryByRole('link', { name: /حكم نهاية السنة في الإعدادات/ })).toBeNull();
   });
 });

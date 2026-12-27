@@ -431,3 +431,27 @@ numbers and is never logged (the audit row holds counts only).
   overtime or day entry typed into it would never be paid. `runs::insert_entry` (one entry, bulk, Excel import) refuses it
   with 409 `status` TRIAL_RUN (`trial::refuse_entries`). No move can target a trial run: carries and corrections come from
   LOCKED runs only, and no run is locked while a trial run exists.
+
+## Calculation settings per pay group (src/calculation_settings.rs, T-0251 S1, migration 0114)
+- Two settings, the day rules of a run (`calc::DayRules`): `day_basis` (DAYS_30 built in / CALENDAR_DAYS: what the
+  monthly wage is divided by for the wage of a day) and `proration` (CALENDAR_DAYS built in / DAY_BASIS: how a month
+  worked in part is paid). The built-in values are the behaviour before the settings, so nothing changes for a company
+  that never opens them.
+- Scopes: the company default (`pay_group_id` NULL) and one pay group, one row each in `payroll_calculation_settings`. A
+  value not stated is inherited: group -> company -> built in. `GET` / `PUT /v1/payroll/calculation-settings` and
+  `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (`payroll.run.read` / `payroll.component.manage`); the
+  answer marks what is inherited and lists the values that can be chosen. Audited `payroll.calculation_setting.update`
+  with the old and the new value.
+- A run takes the values of its group when it is opened and keeps them (`payroll_runs.day_basis`, `.proration`, triggers
+  `payroll_runs_take_settings` / `_keep_settings`; shown as `PayrollRun.day_rules`). A change reaches the runs opened
+  after it; an open month and a closed month keep theirs. To calculate an open month with new values, delete the run and
+  open it again.
+- What follows the day basis in `calc::calculate`: absence, unpaid leave, the unpaid share of sick days, days added or
+  taken off by hand, and the minute wage (late, early leave, short hours). What never does: overtime (30 days, Art. 107
+  with the ministry's divisor), the Art. 70 penalty cap, and the GOSI wage of a part month (always by the days of the
+  month).
+- Offered today: the built-in values only (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; another value = 400 NOT_OFFERED).
+  Before more is offered: (1) the law check of the day basis that the card asks for; (2) the places that price a day
+  outside `calculate` must read the run's rules: `corrections` (`calc::days_line`), `sick_review::right_amount`,
+  `attendance_difference` (`Taken::pay`), `work_days` (`day_divisor` on the payslip). A third basis (working days of the
+  month) is not built: it needs the law check and a source for the work days of a month.

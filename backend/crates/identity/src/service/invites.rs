@@ -760,6 +760,58 @@ impl Identity {
     }
 }
 
+/// Where the newest invitation to one address (kind MEMBER) or of one pre-hire space (kind PREHIRE)
+/// stands: what an invitation tracker reads (card T-0264 S4).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteStanding {
+    pub id: Uuid,
+    pub kind: InviteKind,
+    /// The invited address (lower case). Personal data: never logged.
+    pub email: Pii<String>,
+    /// The pre-hire space, for kind PREHIRE.
+    pub prehire_space_id: Option<Uuid>,
+    /// Read against the database clock, so an invitation reads EXPIRED by itself.
+    pub state: InviteState,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+}
+
+/// The newest invitation of every invited address (MEMBER) and of every pre-hire space (PREHIRE)
+/// of the transaction's company. No right is checked: the caller did (it reads them next to the
+/// people it may read, and shows no address from here).
+pub async fn invite_standings_in(tx: &mut db::TenantTx) -> Result<Vec<InviteStanding>, AppError> {
+    let rows = sqlx::query(
+        "(SELECT DISTINCT ON (email) id, kind, email, prehire_space_id, role_codes, created_at, expires_at, \
+                 accepted_at, revoked_at, invited_by_membership_id, clock_timestamp() AS now \
+          FROM user_invites WHERE tenant_id = $1 AND kind = 'member' \
+          ORDER BY email, created_at DESC, id DESC) \
+         UNION ALL \
+         (SELECT DISTINCT ON (prehire_space_id) id, kind, email, prehire_space_id, role_codes, created_at, \
+                 expires_at, accepted_at, revoked_at, invited_by_membership_id, clock_timestamp() AS now \
+          FROM user_invites WHERE tenant_id = $1 AND kind = 'prehire' \
+          ORDER BY prehire_space_id, created_at DESC, id DESC)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read invite standings"))?;
+    rows.iter()
+        .map(|row| {
+            let view = view_of(row)?;
+            Ok(InviteStanding {
+                id: view.id,
+                kind: view.kind,
+                email: Pii::new(view.email),
+                prehire_space_id: row.try_get("prehire_space_id")?,
+                state: view.state,
+                created_at: view.created_at,
+                expires_at: view.expires_at,
+            })
+        })
+        .collect::<Result<Vec<_>, sqlx::Error>>()
+        .map_err(query_failed("read invite standing"))
+}
+
 /// The open invitations of space `space_id` are revoked; answers their ids.
 async fn revoke_open_of_space(
     tx: &mut db::TenantTx,

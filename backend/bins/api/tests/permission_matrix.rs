@@ -2051,6 +2051,36 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"month": "2026-07"})),
             ADMINS,
         ),
+        // T-0251 S1: the calculation settings of the company and of one pay group (reads `payroll.run.read`, writes
+        // `payroll.component.manage`). The built-in value is stated, so no run is calculated differently.
+        case(
+            "GET",
+            "/v1/payroll/calculation-settings",
+            "/v1/payroll/calculation-settings".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/calculation-settings",
+            "/v1/payroll/calculation-settings".into(),
+            Some(json!({"day_basis": "DAYS_30", "proration": null})),
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings",
+            format!("/v1/payroll/pay-groups/{pay_group}/calculation-settings"),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings",
+            format!("/v1/payroll/pay-groups/{pay_group}/calculation-settings"),
+            Some(json!({"proration": "CALENDAR_DAYS"})),
+            ADMINS,
+        ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
         case(
             "GET",
@@ -4202,6 +4232,40 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/counts",
             "/v1/people/employees/counts?employment_state=ACTIVE".into(),
             None,
+        ),
+        // T-0264 S4: the invitation tracker. Reading follows the employee list. The bulk actions need the read
+        // right and `people.employee.write` (drafts) or `platform.role.assign` (employees): an id that is no
+        // row answers 200 NOT_FOUND, so every HR role passes here; what each role may do with a real row is in
+        // tests/invitations_api.rs (fake Keycloak).
+        case(
+            "GET",
+            "/v1/people/invitations",
+            "/v1/people/invitations?state=WAITING".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/invitations/counts",
+            "/v1/people/invitations/counts".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/send",
+            "/v1/people/invitations/send".into(),
+            Some(json!({"ids": [Uuid::now_v7()], "role_codes": ["employee"]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/resend",
+            "/v1/people/invitations/resend".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/cancel",
+            "/v1/people/invitations/cancel".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
         ),
         case(
             "GET",

@@ -145,7 +145,9 @@ export function floorMessage(field: FloorField, floor: LeaveTypeFloor): { key: s
     case 'max_days':
       return floor.max_days === null ? { key: 'types.floor.max_days_none' } : { key: 'types.floor.max_days', values: { n: floor.max_days } };
     case 'min_service_days':
-      return { key: 'types.floor.min_service_days', values: { n: floor.min_service_days } };
+      return floor.min_service_days === 0
+        ? { key: 'types.floor.min_service_days_none' }
+        : { key: 'types.floor.min_service_days', values: { n: floor.min_service_days } };
     case 'gender':
       return { key: floor.gender === 'MALE' || floor.gender === 'FEMALE' ? `types.floor.gender_${floor.gender}` : 'types.floor.gender_none' };
     case 'paper':
