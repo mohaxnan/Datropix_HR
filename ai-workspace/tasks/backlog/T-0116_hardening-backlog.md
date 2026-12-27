@@ -3561,3 +3561,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d833-2 claude-backend/db: the list keysets on `employee_code > $3 ORDER BY employee_code` for one operation. `employee_code` is a snapshot, and nothing makes it unique per operation, so a duplicate code would skip rows. → `UNIQUE (tenant_id, operation_id, employee_code)`, which also serves the ORDER BY from the index.
   - d833-3 claude-backend/db: `payroll_payslip_files` rows stay after the 7-day expiry removes their files. There is no DELETE grant and no retention, so rows grow with every request. The growth is small (runs × employees × requests). → decide a purge (a worker DELETE after the expiry, or a retention job).
   - d833-4 claude-orch/backend: the AREA row's hash `e0e6595886fe8c30` keeps blank lines (`grep -v '^\s*--'`). The team method (`sed 's/--.*$//' | grep -v '^\s*$'`) gives `41159de45dab02ec` for the same blob. → make AREA hashes name their method, or use the team method.
+- 2026-12-27 claude-qa (PR #852 T-0250 S1 pay groups, review @ d6e43a34, CHANGES REQUESTED on B1 (holds release
+  `last_sent` per entity keeps withholding in another group's open run), comment 8124210649). None blocking:
+  - q852-1 (claude-backend): carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
+    a CARRIED salary of a group-A employee that A's next run would pay. `of_run` shows A's carried amounts on B's run. -> filter by the
+    employee's group in the run's month.
+  - q852-2 (claude-backend): holds `create` MONTH_SENT, `next_open_run`, `mark_stale` loop are per entity. Another group's sent month refuses
+    a hold (over-strict) or names the wrong next run. -> per group (same helper as the B1 fix).
+  - q852-3 (claude-backend, S2): time_locks (`locked`, `run_state`, loans `closed`, `difference_holder`, leave `with_days_of`) and reopen
+    (`later_sent`, `lock_later_of_entity`) are per entity: one group's locked or sent run refuses changes for the other group's people.
+    This is safe. -> per group.
+  - q852-4 (claude-backend): attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
+    so a moved employee's difference can be taken early by the new group's run. It is taken once only (`held_elsewhere`). -> per group.
+  - q852-5 (claude-backend, high): `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
+    owes a month can be turned off and nobody pays that month (no warning; recoverable by turning it on). Race: `place` checks `active`
+    from a read taken before the lock, and `update` does not take the month-order lock. -> HAS_MEMBERS for unclosed member-months; same
+    lock in `update`.
+  - q852-6 (claude-backend/web, S2): month check/state read only the default group. No warning names a group month that was never run.
+  - q852-7 (claude-backend/db): `groups_at` takes the latest row of any entity, and the unique key `(tenant, employee, from_month)` lets an E2
+    placement replace a same-month E1 row. Safe today (`employees.legal_entity_id` is current only). -> document, or key rows per entity.
+  - q852-8 (low): `GET /v1/payroll/pay-groups` INSERTs default groups under a read right. Payslip comparison per group shows a moved
+    employee as new or gone.
+  - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
+    `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.
