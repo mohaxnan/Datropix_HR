@@ -249,6 +249,18 @@ export function articleNumber(ref: string): string | null {
   return found ? found[1]! : null;
 }
 
+/**
+ * Where a type's rule comes from, as a key with values for the reader's language (u635-2, u645-4). The server sends
+ * `law_ref` as text in two shapes: `Art. 109` (the labour law) and `Annex 1 Art. 42` (an annex of the law's
+ * implementing regulation, `knowledge/saudi-labor-rules.md` source S5). Any other text is shown as it was sent.
+ */
+export function lawSource(ref: string): { key: string; n?: string; annex?: string; ref?: string } {
+  const annex = /^Annex\s+(\d+)\s+Art\.\s*(.+)$/.exec(ref.trim());
+  if (annex) return { key: 'request.law.regulation', annex: annex[1]!, n: annex[2]! };
+  const article = articleNumber(ref);
+  return article ? { key: 'request.law.article', n: article } : { key: 'request.law.statutory', ref };
+}
+
 /** The law line of a type, as keys with values: source, days, yearly limit, pay (only what is known). */
 export function lawLineParts(
   type: Pick<OfferedType, 'law_ref' | 'origin' | 'max_days' | 'max_days_per_year' | 'pay_bp' | 'balance_rule'>,
@@ -276,7 +288,7 @@ export function refusalMessage(
   type: Pick<OfferedType, 'event_window_days' | 'min_notice_days' | 'max_days_per_year'> | undefined,
   mine: boolean,
   window?: StartWindow,
-): { key: string; n?: number; days?: number; from?: string; to?: string } {
+): { key: string; days?: number; from?: string; to?: string } {
   const code = key.replace(/^leave:error\./, '');
   if (code === 'BEFORE_REQUEST_WINDOW' || code === 'AFTER_REQUEST_WINDOW') {
     const range = window ? windowSentence(window) : null;
@@ -284,7 +296,7 @@ export function refusalMessage(
   }
   if (field === 'event_date' && code === 'OUT_OF_RANGE') return { key: 'leave:error.EVENT_OUT_OF_RANGE' };
   if (code === 'NOT_ELIGIBLE' && mine) return { key: 'leave:error.NOT_ELIGIBLE_MINE' };
-  if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', n: type.event_window_days };
+  if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', days: type.event_window_days };
   if (code === 'NOTICE_TOO_SHORT' && type?.min_notice_days) return { key: 'leave:error.NOTICE_TOO_SHORT_n', days: type.min_notice_days };
   if (code === 'ABOVE_YEARLY_LIMIT' && type?.max_days_per_year) return { key: 'leave:error.ABOVE_YEARLY_LIMIT_n', days: type.max_days_per_year };
   return { key };

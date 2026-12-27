@@ -162,11 +162,13 @@ interface FactSpec {
   line?: true;
   /** The line names the number itself ("Net 1,200.00"); a month or a choice needs no label there. */
   lineLabel?: true;
+  /** The fact is left out, and not counted as kept back, when the request's own card says it another way. */
+  unless?: (all: Record<string, unknown>) => boolean;
 }
 
 /** Facts the request's own card already shows (leave, attendance correction) or that only make a link. */
 const ELSEWHERE: Record<string, readonly string[]> = {
-  leave: ['leave_type_code'],
+  leave: ['leave_type_code', 'day_part'],
   loan_change: ['loan_id'],
   // Read together with the start and with the minutes of the month.
   short_absence: ['to_time', 'limit_minutes'],
@@ -204,7 +206,8 @@ const SPECS: Record<string, readonly FactSpec[]> = {
     { key: 'letter_type', label: 'letter_type', read: names('letterType'), line: true },
     { key: 'language', label: 'language', read: names('letterLanguage') },
   ],
-  leave: [{ key: 'days', label: 'days', read: count }],
+  // A half-day leave (T-0253) carries `days: 1`, the counted date: the leave card says "half a day", so the "1" is not shown (q880-2).
+  leave: [{ key: 'days', label: 'days', read: count, unless: (all) => all.day_part === 'FIRST_HALF' || all.day_part === 'SECOND_HALF' }],
   attendance_correction: [{ key: 'work_date', label: 'work_date', read: date }],
   // When, how long and how many this month: the approver decides from the line (T-0207).
   short_absence: [
@@ -306,6 +309,7 @@ export function readFacts(typeCode: string, facts: unknown): ReadFacts {
   for (const spec of specs) {
     if (!Object.hasOwn(all, spec.key)) continue;
     named.add(spec.key);
+    if (spec.unless?.(all)) continue;
     const raw = all[spec.key];
     // "No warnings", "no deduction": nothing to say, and nothing is kept back.
     if (raw === null || raw === '') continue;

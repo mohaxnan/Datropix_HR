@@ -5,7 +5,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { toLatinDigits } from '@/lib/digits';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
-import { type Errors, type TypeVersionField, type TypeVersionValues, serverFieldErrors, toTypeVersionInput, typeToVersionValues, validateTypeVersion } from './leaveModel';
+import { type Errors, type TypeVersionField, type TypeVersionValues, dayWords, serverFieldErrors, toTypeVersionInput, typeToVersionValues, validateTypeVersion } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { DAY_COUNTS, EVENT_RULES, type EventRule, type LeaveType } from './leaveTypes';
 import { type HalfDayTypeRefusal, halfDayTypeRefusal, mayAllowHalfDays, serverHalfDayTypeRefusal } from './halfDayModel';
@@ -26,6 +26,7 @@ import {
   validateCompanyType,
 } from './leaveTypesModel';
 import { LeaveAudienceFields } from './LeaveAudienceFields';
+import { useLawSourceText } from './leaveUi';
 import type { WindowMode, WindowRule } from './requestWindowModel';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
@@ -231,6 +232,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const pick = usePick();
+  const lawSourceText = useLawSourceText();
   const today = useTodayCivilDate();
   const company = type.origin === 'COMPANY';
   const [values, setValues] = useState<TypeVersionValues>(() => typeToVersionValues(type, today));
@@ -320,7 +322,9 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
     if (!below.includes(field) && !serverBelow.fields.includes(field)) return undefined;
     if (!floor) return t('types.floor.general');
     const message = floorMessage(field, floor);
-    return t(message.key, message.values ?? {});
+    const n = message.values?.n;
+    // u635-4: a count of days is said with its plural form («21 يومًا», «5 أيام»).
+    return t(message.key, { ...message.values, days: n === undefined ? undefined : t('common.days', { ...dayWords(n) }) });
   };
   const error = (field: TypeVersionField) => (errors[field] ? t(errors[field]!) : undefined);
   const text = (field: TypeVersionField, label: string, options: { required?: boolean; hint?: string; numeric?: boolean; law?: FloorField } = {}) => (
@@ -354,7 +358,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
       wide
       stickyActions
     >
-      {floor && type.law_ref ? <p className="text-sm text-muted-foreground">{t('types.lawLine', { ref: type.law_ref })}</p> : null}
+      {floor && type.law_ref ? <p className="text-sm text-muted-foreground">{t('types.lawLine', { source: lawSourceText(type.law_ref) })}</p> : null}
       {serverBelow.other ? <InlineMessage tone="danger">{t('types.floor.general')}</InlineMessage> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {text('effective_from', t('types.field.effective_from'), { required: true, hint: t('types.hint.effective_from') })}
