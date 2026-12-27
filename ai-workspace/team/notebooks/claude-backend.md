@@ -1,4 +1,5 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
@@ -45,6 +46,18 @@
   writes (script: GRANT statements to app_user without app_worker); a second 2xx response in the contract turns the typed
   client's `data` into a union, so web calls on that path break unless typed (draft client); `cargo` cannot run here, but
   `rustfmt --edition 2024 <file>` and the node contract tools can.
+- 2026-12-27 IN REVIEW T-0244 S9 server PR #821 (branch task/T-0244-s9-summary-trial, agent worktree, migration 0104 reserved by
+  orch; 0101-0103 open PRs, gapless red until they merge; stripped sha256 `2475329ab7f2ac8d...`; claude-db sign-off needed). GOSI
+  file NOT built (no official upload file, knowledge §12). `summary_pdf.rs` + `summary.typ` (right payroll.run.export reused,
+  `summary::build` split out of `summary()`, `exclusions::counts_by_reason`, audit `payroll.run.export_summary` in NO_INPUT_ACTIONS).
+  `trial.rs`: `POST /v1/payroll/trial-runs` (own route: PayrollRunInput has 43 test literals), `is_trial`, TRIAL_RUN on review,
+  LIVE_RUN_LOCKED at create + calculate (ever locked = LOCKED or reopen_count > 0), own payslips exclude trial; trigger
+  `payroll_runs_check_trial` (insert-only lock rule: month check / input check calculate open runs in rolled-back tx).
+  OPEN: S5 rule (trial never counts for PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST) after #799 merges; web part for claude-web.
+  LESSONS: `node contracts/tools/src/cli.mjs check` runs `cargo run` (dump-openapi): never run it locally on this machine,
+  only `generate`; it left a 1.1 GB backend/target that I deleted. A field added to a widely-built input struct = many test
+  literals + conflicts with open PRs: a separate route keeps the change local. A DB rule that the rolled-back "what if"
+  calculations also hit must not raise on UPDATE, or those reads 500.
 - 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
   0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
   Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional
@@ -1682,3 +1695,4 @@
   `NO_INPUT_ACTIONS` with every new read-only/bank-header action, or runs get marked as changed. A new right needs: people
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
+- 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.

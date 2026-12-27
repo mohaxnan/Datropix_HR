@@ -779,6 +779,7 @@ mod tests {
                 reopen_count: 0,
                 reopened_at: None,
                 wps_exported_at: None,
+                is_trial: false,
                 payment: None,
                 previous_month_skipped: None,
             },

@@ -644,7 +644,12 @@ fn notes(
                 .to_owned(),
         ));
     }
-    if !matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
+    if run.is_trial {
+        notes.push(pick(
+            "مسير تجريبي: لا يُرسل للاعتماد ولا يُقفل ولا يُصرف.".to_owned(),
+            "TRIAL RUN: never sent for approval, locked or paid.".to_owned(),
+        ));
+    } else if !matches!(run.status, RunStatus::Approved | RunStatus::Locked) {
         notes.push(pick(
             "المسير لم يُعتمد بعد، وقد تتغير المبالغ.".to_owned(),
             "The run is not approved yet, so the amounts may change.".to_owned(),
