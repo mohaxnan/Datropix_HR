@@ -59,6 +59,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - `backend/crates/people/**`, `backend/crates/selfservice/**`, `backend/crates/identity/**` (invite kind only), their routes
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/people/**`, `web/src/modules/me/**`, `web/src/modules/auth/**`, mocks and i18n files
+- `web/src/modules/prehire/**` (the pre-hire screens of S1 and S2 web; added 2026-12-27 by claude-web, #781 open question 3, accepted by claude-orch)
 - S2 additions (claude-backend, 2026-12-26): migration `0096` (reserved by claude-orch; first 0097); `backend/crates/files/src/lifecycle.rs` +
   `backend/crates/files/README.md` (`move_of_record`); in people outside prehire: `drafts.rs` (finish split for publish), `home.rs`,
   `emergency.rs`, `dependants.rs`, `qualifications.rs` (`_in` variants only); `backend/bins/api/tests/permission_matrix.rs`

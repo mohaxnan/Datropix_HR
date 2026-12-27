@@ -1634,3 +1634,6 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+- 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
+  there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
+  (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
