@@ -2,7 +2,7 @@
 import { fileURLToPath, URL } from 'node:url';
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
-import { defineConfig } from 'vite';
+import { type Plugin, defineConfig } from 'vite';
 
 // The browser calls the API on the web origin (no CORS, no API address in the bundle).
 // `vite dev` / `vite preview` forward API paths to the local API (default = the API's default bind address).
@@ -13,8 +13,52 @@ const apiProxy = { '/health': apiProxyTarget, '/v1': apiProxyTarget };
 // not a secret; empty = the links are hidden.
 const idpAccountUrl = process.env.WEB_IDP_ACCOUNT_URL ?? '';
 
+/** Folder of a module for the report: the npm package, or the source folder two levels deep. */
+function moduleGroup(id: string): string {
+  const path = id.replace(/\\/g, '/').replace(/\?.*$/, '');
+  const pkg = path.match(/node_modules\/((?:@[^/]+\/)?[^/]+)/);
+  if (pkg?.[1]) return pkg[1];
+  const source = path.match(/\/(web\/src|packages)\/(.*)$/);
+  if (!source?.[2]) return path;
+  return `${source[1]}/${source[2].split('/').slice(0, 2).join('/')}`;
+}
+
+/**
+ * Build log: what the start-up JS is made of (the entry + every chunk it imports statically = what index.html
+ * preloads; scripts/check-bundle-budget.js checks the total). Sizes are before minification, largest first, so
+ * the next lazy cut is easy to find when the budget fails.
+ */
+function startUpReport(): Plugin {
+  return {
+    name: 'datropix-start-up-report',
+    apply: 'build',
+    generateBundle(_options, bundle) {
+      const chunks = new Map(
+        Object.values(bundle).flatMap((output) => (output.type === 'chunk' ? [[output.fileName, output] as const] : [])),
+      );
+      const queue = [...chunks.values()].filter((chunk) => chunk.isEntry).map((chunk) => chunk.fileName);
+      const seen = new Set<string>();
+      const groups = new Map<string, number>();
+      while (queue.length > 0) {
+        const name = queue.shift() as string;
+        const chunk = chunks.get(name);
+        if (!chunk || seen.has(name)) continue;
+        seen.add(name);
+        queue.push(...chunk.imports);
+        for (const [id, module] of Object.entries(chunk.modules)) {
+          const group = moduleGroup(id);
+          groups.set(group, (groups.get(group) ?? 0) + module.renderedLength);
+        }
+      }
+      const largest = [...groups].sort((a, b) => b[1] - a[1]).slice(0, 30);
+      console.log(`start-up report: ${[...seen].join(', ')}`);
+      for (const [group, bytes] of largest) console.log(`start-up report: ${(bytes / 1000).toFixed(1).padStart(7)} kB ${group}`);
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), tailwindcss()],
+  plugins: [react(), tailwindcss(), startUpReport()],
   define: { 'import.meta.env.VITE_IDP_ACCOUNT_URL': JSON.stringify(idpAccountUrl) },
   resolve: {
     alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) },
