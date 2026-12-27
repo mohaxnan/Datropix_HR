@@ -1051,3 +1051,8 @@
   paper move, QUARANTINED and left-behind papers, tests.
 - Lesson: when a new screen shows data that already has a split read right (T-0200 personal), check the new path against that
   right and its view audit, not only against the right of the screen's owner (drafts = employee.write).
+
+## 2026-12-27 — PR #775 T-0244 S3 edit_amounts @ 793744a8
+- APPROVE, no blocker. Method that worked: `git grep -iE "(insert into|update|delete from) +payroll_run_entr"` on the PR ref
+  lists every write path; then check each one's `caller.require`. Other money tables (payslip corrections, consents,
+  court decisions) are NOT run entries — flagged as orch decision (s775-1), not a blocker.
