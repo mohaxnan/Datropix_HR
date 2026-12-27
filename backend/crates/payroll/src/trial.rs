@@ -4,16 +4,18 @@
 //! it was never sent). Employees never see its payslips: they read payslips of LOCKED runs only
 //! ([`crate::payslips::list_own`]), and a trial run is never locked.
 //!
-//! A trial run is made, and calculated, only while its legal entity has no run that was ever locked (LOCKED now, or
-//! reopened after a lock). It takes the month like any run (one run per legal entity and month): to pay that month
+//! A trial run is made, and calculated, only while its pay group has no run that was ever locked (LOCKED now, or
+//! reopened after a lock). It takes the month like any run (one run per pay group and month): to pay that month
 //! for real, HR deletes the trial run and makes the live one.
+//!
+//! Every rule here holds per pay group (T-0250 S1): a trial run of one group is judged by the runs of that group.
 //!
 //! The database checks the same again (migration 0104, trigger `payroll_runs_check_trial`): the flag never changes,
 //! a trial run never passes CALCULATED, and it is inserted only before the first lock.
 //!
 //! While it exists it is an open run like any other for the rest of payroll: what its calculation holds for itself
 //! (loan installments, penalties, custody charges, corrections) is free again when it is deleted. So no run of its
-//! legal entity is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
+//! pay group is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
 //! first, and a forgotten one never keeps an installment or a charge from the live months. The month order of S5
 //! ([`crate::month_order`]) never counts a trial run.
 
@@ -25,6 +27,7 @@ use kernel::AppError;
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::pay_groups::RunTarget;
 use crate::runs::{PayrollRun, PayrollRunInput, RUN_CREATED, load};
 use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, field_error, invalid, query_failed};
 
@@ -32,19 +35,21 @@ use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, field_error, invalid, q
 pub const LIVE_RUN_LOCKED: &str = "LIVE_RUN_LOCKED";
 /// 409 detail code: a trial run is never sent for approval.
 pub const TRIAL_RUN: &str = "TRIAL_RUN";
-/// 409 detail code (field `run`): a trial run of the legal entity exists; delete it before the lock. Detail
+/// 409 detail code (field `run`): a trial run of the run's pay group exists; delete it before the lock. Detail
 /// `trial_month:<YYYY-MM>` = its status.
 pub const TRIAL_RUN_EXISTS: &str = "TRIAL_RUN_EXISTS";
 
-/// No run is locked while a trial run of its legal entity exists: 409 `run` [`TRIAL_RUN_EXISTS`] with the trial
+/// No run is locked while a trial run of its pay group exists (T-0250 S1, d852-4): 409 `run` [`TRIAL_RUN_EXISTS`] with the trial
 /// month as the detail `trial_month:<YYYY-MM>`. Under the run's row lock, in the lock's transaction.
 pub(crate) async fn refuse_lock(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     let trial: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
-         WHERE tenant_id = $1 AND legal_entity_id = $2 AND is_trial ORDER BY period_start LIMIT 1",
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND pay_group_id = $3 AND is_trial \
+         ORDER BY period_start LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.legal_entity_id)
+    .bind(run.pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find a trial run of the legal entity"))?;
@@ -72,33 +77,44 @@ pub async fn create(
     meta: &RequestMeta,
     input: &PayrollRunInput,
 ) -> Result<PayrollRun, AppError> {
-    let (from, to) = attendance::report::parse_month(&input.month)
-        .ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
+    let target = RunTarget::Entity(input.legal_entity_id);
+    create_for(module, caller, meta, target, &input.month).await
+}
+
+/// [`create`] for the default group of a legal entity or for a chosen pay group (T-0250 S1): "ever locked" and
+/// DUPLICATE are about the runs of that group.
+pub(crate) async fn create_for(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    target: RunTarget,
+    month: &str,
+) -> Result<PayrollRun, AppError> {
+    let (from, to) =
+        attendance::report::parse_month(month).ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
-    if tenancy::legal_entities::payroll_header(&mut tx, input.legal_entity_id)
-        .await?
-        .is_none()
-    {
-        return Err(invalid("legal_entity_id", "NOT_FOUND"));
-    }
-    if ever_locked(&mut tx, input.legal_entity_id).await? {
+    let (legal_entity_id, group) = crate::pay_groups::resolve(&mut tx, target).await?;
+    if ever_locked(&mut tx, group).await? {
         return Err(live_run_locked());
     }
     ensure_setup(&mut tx).await?;
+    // As a live run: a placement in a pay group holds the same lock (s852-2).
+    crate::month_order::hold_month_order(&mut tx, legal_entity_id).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id, \
-         is_trial) VALUES ($1, $2, $3, $4, $5, true) \
-         ON CONFLICT (tenant_id, legal_entity_id, period_start) DO NOTHING RETURNING id",
+         is_trial, pay_group_id) VALUES ($1, $2, $3, $4, $5, true, $6) \
+         ON CONFLICT (tenant_id, legal_entity_id, pay_group_id, period_start) DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(input.legal_entity_id)
+    .bind(legal_entity_id)
     .bind(from)
     .bind(to)
     .bind(caller.principal.membership_id)
+    .bind(group)
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("insert trial payroll run"))?;
@@ -109,6 +125,10 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
+    let mut after = json!({ "legal_entity_id": legal_entity_id, "month": month, "is_trial": true });
+    if matches!(target, RunTarget::Group(_)) {
+        after["pay_group_id"] = json!(group);
+    }
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -118,9 +138,7 @@ pub async fn create(
             entity_type: "payroll_run",
             entity_id: Some(id),
             before: None,
-            after: Some(json!({
-                "legal_entity_id": input.legal_entity_id, "month": input.month, "is_trial": true,
-            })),
+            after: Some(after),
         },
     )
     .await?;
@@ -134,7 +152,8 @@ pub async fn create(
 pub(crate) async fn refuse_calculation(tx: &mut TenantTx, run_id: Uuid) -> Result<(), AppError> {
     let refused: Option<bool> = sqlx::query_scalar(
         "SELECT r.is_trial AND EXISTS (SELECT 1 FROM payroll_runs l WHERE l.tenant_id = r.tenant_id \
-           AND l.legal_entity_id = r.legal_entity_id AND (l.status = 'LOCKED' OR l.reopen_count > 0)) \
+           AND l.legal_entity_id = r.legal_entity_id AND l.pay_group_id = r.pay_group_id \
+           AND (l.status = 'LOCKED' OR l.reopen_count > 0)) \
          FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -182,14 +201,14 @@ pub(crate) fn refuse_sending(run: &PayrollRun) -> Result<(), AppError> {
     Ok(())
 }
 
-/// Was a run of the legal entity ever locked (LOCKED now, or reopened after a lock)?
-async fn ever_locked(tx: &mut TenantTx, legal_entity_id: Uuid) -> Result<bool, AppError> {
+/// Was a run of the pay group ever locked (LOCKED now, or reopened after a lock)? (T-0250 S1: per group.)
+async fn ever_locked(tx: &mut TenantTx, pay_group_id: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 \
            AND (status = 'LOCKED' OR reopen_count > 0))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(legal_entity_id)
+    .bind(pay_group_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check the locked runs of a legal entity"))
@@ -240,6 +259,9 @@ mod tests {
             is_trial,
             payment: None,
             previous_month_skipped: None,
+            pay_group_id: Uuid::nil(),
+            pay_group: None,
+            nobody_to_pay: false,
         }
     }
 

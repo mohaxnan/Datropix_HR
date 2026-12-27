@@ -10,6 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 (newest): #852 T-0250 S1 pay groups @ d6e43a34: CHANGES REQUESTED (comment 8124210649), records
+  records/claude-qa-pr852. B1: holds `last_sent` reads sent runs of the entity (any group), so releasing a hold
+  keeps withholding in an open run of the employee's own group when another group already sent that month. Crew = the group at the first
+  day of the month; `place` MONTH_OPENED is correct, so no double or missed pay through a move. q852-1..9 -> T-0116.
+  LESSON: when a key widens (entity -> entity+group), grep every `legal_entity_id = $` reader. An over-inclusive one (locks, refusals) is
+  safe; one that decides "the last sent month" or "the next run" for one person is not.
 - 2026-12-27 (newest): #851 T-0244 test-only deflake of employeePay run-page send guard @ c3e72cb5:
   APPROVE (comment 8123557600), records records/claude-qa-pr851. Cause confirmed in PayrollRunPage: listEntries is its own
   useApiLoad, so a late answer that includes the API-added item makes the run look outdated and hides the send button. The wait is on the

@@ -20,6 +20,7 @@ import {
   type SalaryHoldMonth,
   type SalaryHoldRelease,
   type SalaryHoldReleasePreview,
+  releaseBlockedKey,
   releaseServerErrors,
   totalOf,
   validateRelease,
@@ -93,7 +94,7 @@ function Preview({ state, mode, holdFrom, onRetry }: { state: LoadState<SalaryHo
       <p className="text-muted-foreground">{t('holds.release.asNow')}</p>
       {preview.blocked_by ? (
         <InlineMessage tone="warning" role="status">
-          {t('holds.release.blocked', { month: monthLabel(preview.blocked_by.month) })}
+          {t(releaseBlockedKey(preview.blocked_by.code), { month: monthLabel(preview.blocked_by.month) })}
         </InlineMessage>
       ) : null}
       {mode === 'STOP' ? (

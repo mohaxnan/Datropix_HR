@@ -436,6 +436,9 @@ mod tests {
             is_trial,
             payment: None,
             previous_month_skipped: None,
+            pay_group_id: uuid::Uuid::nil(),
+            pay_group: None,
+            nobody_to_pay: false,
         }
     }
 

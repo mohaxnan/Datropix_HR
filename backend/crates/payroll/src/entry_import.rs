@@ -396,17 +396,11 @@ struct Staff {
 
 impl Staff {
     async fn of(tx: &mut TenantTx, run: &PayrollRun) -> Result<Staff, AppError> {
-        let ids: Vec<Uuid> = people::payroll::employees_for_period(
-            tx,
-            run.legal_entity_id,
-            run.period_start.as_naive(),
-            run.period_end.as_naive(),
-            None,
-        )
-        .await?
-        .into_iter()
-        .map(|employee| employee.id)
-        .collect();
+        let ids: Vec<Uuid> = crate::pay_groups::crew(tx, run, None)
+            .await?
+            .into_iter()
+            .map(|employee| employee.id)
+            .collect();
         Ok(Staff::new(people::insights::employee_refs(tx, &ids).await?))
     }
 

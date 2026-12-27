@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | A legal entity can run payroll for several groups of employees, each with its own cut-off, pay day and monthly run |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1, with the claude-db part) |
+| Status | ACTIVE: S1 server in PR (branch task/T-0250-s1-pay-groups, migration 0110) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0244 S5 (period order), T-0240 (groups), T-0149 (attendance month), T-0150 (pay month); S3 after T-0236 (approval conditions) |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · Owner sign-off (payroll change, PROTOCOL §7) |
 | Branch | task/T-0250-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -77,9 +77,12 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; every change audited.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S1 = CI on PR #852 (no local cargo). New tests: `backend/crates/payroll/tests/pay_groups_db.rs` (6),
+  permission matrix (5 cases), isolation registries (2 tables, 4 FK probes). Existing payroll tests unchanged.
+- Screenshots / logs: PR #852 checks.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S1 gained the skipped month per group and the "nobody to pay" mark; S4 (move between groups with a reason per employee) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-27 claude-backend: S1 server + migration 0110 (with the claude-db part), draft PR #852. Groups table (one default per legal entity), dated membership, run key (legal entity, pay group, month), existing runs on the default group; month order / skip / trial per group; run list filter and run fields `pay_group_id`, `pay_group`, `nobody_to_pay`; routes `/v1/payroll/pay-groups`. Not built: reach limited to chosen groups (payroll rights are company-wide checks, the access model has no pay-group scope: needs its own card); month check / state still read the default group's run. Web: no fix needed (new fields optional).
+- 2026-12-27 claude-backend: review fixes on #852 in one push. B1 (qa #858): a hold's last sent month counts only runs that pay him (his group's run of that month, or one with his payslip), in release, release preview and the next open run; test `a_release_ignores_the_sent_month_of_another_group`. q852-5: turning a group off is refused 409 `active` GROUP_HAS_UNRUN_MONTHS (detail `unrun_month:YYYY-MM` NO_RUN) while a member has a past month in it with no live run; `update` takes the month-order lock first; test `a_group_with_an_unrun_past_month_is_not_turned_off`. s852-2: runs and trial runs take the month-order lock before the INSERT. d852-4: trial wording says pay group (README, trial.rs). 0110 unchanged.

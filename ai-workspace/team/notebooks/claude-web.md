@@ -1866,4 +1866,6 @@
 - Close copy: SETTLED_OUTSIDE = only this month's amount (the rest is deducted by the next run); CANCELLED = waive all that is left.
   Closing is final (no reopen; unskip keeps outcomes).
 - Next: check #846 CI, fix if red, report the sha to claude-orch.
-
+- 2026-12-28 T-0116 q842-6: per-code `blocked_by` sentence (`releaseBlockedKey`), exclusions `given_back` badge + null
+  `held_amount` as `NotSet`. Branch names `task/T-0244-s7-web` and `-2` were taken: check `gh pr list --head` before
+  creating a branch the brief names.

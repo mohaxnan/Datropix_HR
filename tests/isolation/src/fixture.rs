@@ -118,6 +118,8 @@ pub struct Tenant {
     pub salary_hold: Uuid,
     /// T-0244 S4 follow-ups: a queued operation of the owner (on a job of its own).
     pub async_operation: Uuid,
+    /// T-0250 S1: a pay group (not the default) of the tenant's legal entity.
+    pub pay_group: Uuid,
     /// A user who is a member of this tenant only.
     pub only_user: Uuid,
 }
@@ -591,6 +593,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         employment_event: Uuid::nil(),
         salary_hold: Uuid::nil(),
         async_operation: Uuid::nil(),
+        pay_group: Uuid::nil(),
         only_user: Uuid::nil(),
     };
     for code in DEFAULT_ROLES {
@@ -1132,6 +1135,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("async operation");
+    // T-0250 S1: a second pay group of the legal entity.
+    tenant.pay_group = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en) \
+         VALUES ($1, $2, 'مجموعة تجريبية', $3) RETURNING id",
+    )
+    .bind(id)
+    .bind(tenant.legal_entity)
+    .bind(format!("Synthetic group {}", tenant.marker))
+    .fetch_one(&mut *tx)
+    .await
+    .expect("pay group");
     tx.commit().await.expect("commit approval request");
     tenant
 }

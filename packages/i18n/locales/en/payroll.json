@@ -2295,7 +2295,7 @@
       "ownRelease": "This is your own salary. Somebody else ends the hold.",
       "alreadyReleased": "This hold has ended already. Load the page again to see how.",
       "heldRunSent": "A held month was sent for approval and is not locked yet, so it cannot be given back. Lock that run first (or have it returned and calculated again), then end the hold.",
-      "tooManyCorrections": "A held month has the most corrections a payslip may have, so it cannot be given back. Settle the corrections of that payslip first.",
+      "tooManyCorrections": "The payslip of a held month has the most corrections a payslip may have and takes no more, so nothing that was held can be given back now. Contact support to resolve it, and do not pay the amount outside the system meanwhile, or it may be paid twice.",
       "cancelNotAllowed": "The reference of a cancelling document is sent only when the order was cancelled.",
       "referenceTooLong": "Write at most {{max_reference}} characters."
     },
@@ -2328,6 +2328,8 @@
       "paidIn": "Paid back once in the run of {{month}}, when that run is calculated.",
       "paidInNext": "Paid back once, in his next run when it is created.",
       "blocked": "The run of {{month}} was sent for approval and is not locked yet, so nothing can be given back now. Lock that run or reopen it for changes, then end the hold. Do not choose “Stop the hold” instead: after a stop, nothing that was held is given back.",
+      "blockedCorrections": "The payslip of {{month}} has the most corrections a payslip may have and takes no more, so nothing that was held can be given back now. Contact support to resolve it, and do not pay the amount to the employee outside the system meanwhile, or it may be paid twice. Do not choose “Stop the hold” instead: after a stop, nothing that was held is given back.",
+      "blockedOther": "What was held in {{month}} cannot be given back now. Load the page again; if this stays, contact support. Do not choose “Stop the hold” instead: after a stop, nothing that was held is given back.",
       "willGiveBack": "Will be given back",
       "noneToGiveBack": "No locked month held anything: nothing will be given back.",
       "staysHeld": "Stays held for the court or the creditor",
@@ -2372,6 +2374,9 @@
     },
     "net": "Net:",
     "held": "Kept back by a court order:",
+    "givenBack": "Given back by a correction",
+    "heldNothing": "Nothing held",
+    "givenBackHint": "The court order was cancelled: what was kept back is now a correction of this month, paid once by his next run.",
     "fix": {
       "hold": "Open the hold",
       "contract": "Open the contracts",

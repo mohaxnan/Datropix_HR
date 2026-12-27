@@ -3604,3 +3604,64 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     installment; the settled one stays SETTLED). Add one to pin the decided rule.
   - q847-6 (Info) claude-web / claude-ux: `wages_due_count` null now means both "month cannot be calculated" (before the skip) and
     "SKIPPED"; check that the preview and the 409 dialog say "unknown" rather than hide the count.
+- 2026-12-27 claude-ux, PR #859 (T-0244 S7 web, q842-6) copy review (records #861); u859-1/-3 and the copy fixed in #859:
+  - u859-4 (claude-backend): a held month whose payslip has no corrections left (TOO_MANY_CORRECTIONS) has no supported
+    way to give the held amount back; the screen now says "contact support, do not pay outside meanwhile". -> a server
+    action that ends a hold as "paid outside" (records what was paid, by whom, the reference; audited), so HR has a
+    supported route without a double payment.
+- 2026-12-27 claude-ux, PR #859 (T-0244 S7 web-3, q842-6) @ 0dd35914, one round **CHANGES REQUESTED (copy only)**, PR comment
+  8124949226. Blocking: `blockedCorrections` / `error.tooManyCorrections` advised paying outside the system while keeping the hold
+  (double-pay risk) and implied only one payslip is stuck. Rows u859-1..3:
+  - u859-1 (Minor) claude-web: `held_amount` null = "kept nothing" (exclusions.rs), but a SALARY_HELD row reads it as "— / Not set"
+    (unknown). Show `0` or «لم يُحجز شيء».
+  - u859-2 (Info) claude-web / claude-ux: `Undo2Icon` (given-back and the shared RETURNED badge) is directional and not mirrored in
+    RTL; decide once in design-system.md.
+  - u859-3 (Info) claude-web: `releaseBlockedKey` falls back to the HELD_RUN_SENT sentence for any unknown code; use a generic
+    "cannot give back now, load again" sentence for unknown codes.
+- 2026-12-27 claude-security (PR #852 T-0250 S1 pay groups, migration 0110; security review @ d6e43a34, APPROVE, no blocker;
+  comment 8124120265; record `reports/reviews/2026-12-27_claude-security_PR852_T-0250-s1-pay-groups.md`). None of the rows below blocks:
+  - s852-1 (claude-backend, tests): foreign or unknown `employee_id` on `POST /v1/payroll/pay-groups/{id}/members` -> 400
+    NOT_IN_LEGAL_ENTITY (uniform, no oracle), not 404. -> decide 404 vs 400; add explicit cross-tenant tests (B's group -> 404 on
+    PATCH / members / runs; B's employee -> same answer as an unknown one).
+  - s852-2 (claude-backend + claude-db): "no member row for a month a run already covers" is service-only; `runs::create_for` takes
+    `hold_month_order` after its INSERT, so a placement can pass an uncommitted new run of the old group (effect: who a DRAFT run
+    pays; no double pay). -> take the lock before the run INSERT and/or a trigger on `payroll_pay_group_members`.
+  - s852-3 (claude-db): member `legal_entity_id` vs the employee's legal entity is not checked in the DB, and `UPDATE (legal_entity_id)`
+    is granted. -> drop it from the UPDATE grant or add a trigger.
+  - s852-4 (claude-backend): `GET /v1/payroll/pay-groups` (read right) INSERTs default groups (`ensure_defaults`). -> make defaults at
+    legal-entity creation, keep GET read-only.
+  - s852-5 (claude-db): `app_worker` INSERT/UPDATE on `payroll_pay_group_members` is not used (only the API places). -> drop it.
+  - s852-6 (claude-backend): placement audit uses entity `payroll_pay_group` (the group); an employee's placement history needs a
+    JSON search. -> entity `payroll_pay_group_member` or the employee.
+  - s852-7 (claude-orch, own card): group-scoped payroll reach deferred (orch accepted); until then `payroll.run.manage` covers every group.
+- d852 (claude-db, PR #852 migration 0110, T-0250 S1 pay groups, head d6e43a34, signed 2f70ad2b0c6c9acb (team method), comment 8124138639):
+  - d852-1 claude-orch/devops: 0110 is NOT expand only (README rule 2). The old release's `ON CONFLICT (tenant_id, legal_entity_id, period_start)` gets 42P10 after 0110, so old tasks cannot create runs or trial runs during the roll. Nothing is written, so there is no data loss, wrong pay or isolation impact. Accepted once. → Record the exception and deploy note (roll code and migration together, no run creation during that deploy). For future key swaps on a live table, use a two-release split.
+  - d852-2 claude-backend/db: no DB guard that an employee is paid by only one run (one group) per legal entity and month. Only the service and a test guard this. → Add a trigger on payslips/entries for non-trial runs.
+  - d852-3 claude-backend/db: "a member row only for a month that no run of the old or new group has opened" is service-only. → Add a BEFORE INSERT/UPDATE trigger on `payroll_pay_group_members`.
+  - d852-4 claude-orch/jisr: the trial rules are now per group (a trial run of group B does not block locking group A, and a new group may start a trial after other groups have locked). → Confirm this is intended. Update the `payroll/README.md:411` and `trial.rs:42` wording to "pay group".
+  - d852-5 claude-db: `payroll_runs_attach_group` raises a serialization failure when two first runs race under REPEATABLE READ/SERIALIZABLE (READ COMMITTED is fine). → Note it if any writer raises the isolation level.
+  - d852-6 claude-backend: the AREA row for 0110 sits between 0105 and 0102. → Move it after 0106. The Rollback precondition should read "no legal entity has two runs of one month, and the members table is empty or dropped".
+  - d852-7 claude-backend/devops: the comment in the restore-drill seed says "one employee placed", but the INSERT places every employee of the entity. → Fix the comment or add LIMIT 1.
+- 2026-12-27 claude-qa (PR #852 T-0250 S1 pay groups, review @ d6e43a34, CHANGES REQUESTED on B1 (holds release
+  `last_sent` per entity keeps withholding in another group's open run), comment 8124210649). None blocking:
+  - q852-1 (claude-backend): carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
+    a CARRIED salary of a group-A employee that A's next run would pay. `of_run` shows A's carried amounts on B's run. -> filter by the
+    employee's group in the run's month.
+  - q852-2 (claude-backend): holds `create` MONTH_SENT, `next_open_run`, `mark_stale` loop are per entity. Another group's sent month refuses
+    a hold (over-strict) or names the wrong next run. -> per group (same helper as the B1 fix).
+  - q852-3 (claude-backend, S2): time_locks (`locked`, `run_state`, loans `closed`, `difference_holder`, leave `with_days_of`) and reopen
+    (`later_sent`, `lock_later_of_entity`) are per entity: one group's locked or sent run refuses changes for the other group's people.
+    This is safe. -> per group.
+  - q852-4 (claude-backend): attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
+    so a moved employee's difference can be taken early by the new group's run. It is taken once only (`held_elsewhere`). -> per group.
+  - q852-5 (claude-backend, high): `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
+    owes a month can be turned off and nobody pays that month (no warning; recoverable by turning it on). Race: `place` checks `active`
+    from a read taken before the lock, and `update` does not take the month-order lock. -> HAS_MEMBERS for unclosed member-months; same
+    lock in `update`.
+  - q852-6 (claude-backend/web, S2): month check/state read only the default group. No warning names a group month that was never run.
+  - q852-7 (claude-backend/db): `groups_at` takes the latest row of any entity, and the unique key `(tenant, employee, from_month)` lets an E2
+    placement replace a same-month E1 row. Safe today (`employees.legal_entity_id` is current only). -> document, or key rows per entity.
+  - q852-8 (low): `GET /v1/payroll/pay-groups` INSERTs default groups under a read right. Payslip comparison per group shows a moved
+    employee as new or gone.
+  - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
+    `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.

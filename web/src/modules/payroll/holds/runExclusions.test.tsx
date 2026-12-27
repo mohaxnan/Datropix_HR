@@ -99,6 +99,57 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     expect(await region('One employee this run does not pay')).toBeVisible();
   });
 
+  it('marks a held salary given back by a correction, and a held row with nothing kept says so (#842, u859-1)', async () => {
+    let answer: Record<string, unknown> = {};
+    const api = setup({ extra: [http.get(EXCLUSIONS, () => HttpResponse.json(answer))] });
+    const facts = (person: typeof api.a) => ({
+      employee_id: person.id,
+      employee_code: person.employee_code,
+      full_name_ar: person.full_name_ar,
+      full_name_en: person.full_name_en,
+      job_title_ar: null,
+      job_title_en: null,
+      nationality: 'SAU',
+      org_unit_name_ar: null,
+      org_unit_name_en: null,
+      payment_method: 'BANK_TRANSFER',
+    });
+    const row = (person: typeof api.a, held_amount: number | null, given_back: boolean) => ({
+      employee: facts(person),
+      hold_id: '92000000-0000-4000-8000-000000000001',
+      net_amount: 0,
+      held_amount,
+      given_back,
+    });
+    answer = {
+      run_id: api.run.id,
+      month: api.run.month,
+      status: api.run.status,
+      total: 2,
+      groups: [{ reason: 'SALARY_HELD', count: 2, people: [row(api.a, 450_000, true), row(api.b, null, false)] }],
+    };
+    const view = api.show();
+    const held = within(await region('Salary held by court order (2)'));
+    const [back, unknown] = held.getAllByRole('listitem');
+
+    // Given back: the badge and what it means, beside the figure the run kept.
+    expect(within(back!).getByText('Given back by a correction')).toBeVisible();
+    expect(within(back!).getByText(/^The court order was cancelled: what was kept back is now a correction of this month/)).toBeVisible();
+    expect(within(back!).getByText(/^Kept back by a court order:/)).toHaveTextContent(formatSar(450_000));
+
+    // Not given back, and no held figure: "Nothing held", no badge.
+    expect(within(unknown!).queryByText('Given back by a correction')).toBeNull();
+    const figure = unknown!.querySelector('[data-held-amount]')!;
+    expect(figure).toHaveTextContent(/^Kept back by a court order: Nothing held$/);
+    expect(unknown!.querySelector('[data-given-back]')).toBeNull();
+    view.unmount();
+
+    // In Arabic.
+    api.show(HR, 'ar');
+    const arabic = within(await region('راتب محجوز بأمر قضائي (2)'));
+    expect(arabic.getByText('رُدّ بتصحيح')).toBeVisible();
+  });
+
   it('without the employee file, says that there is no way in instead of a dead link', async () => {
     const api = setup();
     leaveOut(api.payroll, api.run.id, api.a.id, 'NO_CONTRACT');

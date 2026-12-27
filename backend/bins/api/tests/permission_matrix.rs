@@ -829,6 +829,8 @@ struct PayrollIds {
     reopenable: Uuid,
     /// T-0244 S9: a third legal entity without any run, where a trial run may be made.
     trial_entity: Uuid,
+    /// T-0250 S1: a second pay group of the fixture's legal entity, with nobody in it and no run.
+    pay_group: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -1891,6 +1893,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         salary_holder,
         reopenable,
         trial_entity,
+        pay_group,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1969,6 +1972,43 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/trial-runs",
             "/v1/payroll/trial-runs".into(),
             Some(json!({"legal_entity_id": trial_entity, "month": "2026-07"})),
+            ADMINS,
+        ),
+        // T-0250 S1: pay groups. The member is placed from a month no run covers; the group's first run may be any
+        // month.
+        case(
+            "GET",
+            "/v1/payroll/pay-groups",
+            "/v1/payroll/pay-groups".into(),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/pay-groups",
+            "/v1/payroll/pay-groups".into(),
+            Some(json!({"legal_entity_id": fresh_entity, "name_ar": "مجموعة جديدة"})),
+            ADMINS,
+        ),
+        case(
+            "PATCH",
+            "/v1/payroll/pay-groups/{pay_group_id}",
+            format!("/v1/payroll/pay-groups/{pay_group}"),
+            Some(json!({"name_en": "Synthetic branch two"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/pay-groups/{pay_group_id}/members",
+            format!("/v1/payroll/pay-groups/{pay_group}/members"),
+            Some(json!({"employee_id": employee, "from_month": "2031-01"})),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/pay-groups/{pay_group_id}/runs",
+            format!("/v1/payroll/pay-groups/{pay_group}/runs"),
+            Some(json!({"month": "2026-07"})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2765,6 +2805,19 @@ async fn payroll_ids(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    let pay_group = payroll::pay_groups::create(
+        &module,
+        &as_owner,
+        &meta,
+        &payroll::pay_groups::PayGroupInput {
+            legal_entity_id: entity,
+            name_ar: "مجموعة الفرع".into(),
+            name_en: Some("Synthetic branch".into()),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
     PayrollIds {
         fresh_entity,
         draft: draft.id,
@@ -2788,6 +2841,7 @@ async fn payroll_ids(
         salary_holder: other,
         reopenable,
         trial_entity,
+        pay_group,
     }
 }
 
@@ -6096,6 +6150,7 @@ fn the_matrix_lists_every_documented_operation() {
             salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
             trial_entity: Uuid::nil(),
+            pay_group: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

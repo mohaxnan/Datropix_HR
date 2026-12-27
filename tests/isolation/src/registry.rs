@@ -997,6 +997,26 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT s.tenant_id, s.run_id, s.employee_id, 'NET_ZERO' FROM s"
         ),
     },
+    // T-0250 S1 (0110): a pay group of a new legal entity, and an employee of it placed in a new group.
+    TenantTable {
+        name: "public.payroll_pay_groups",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+             SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p"
+        ),
+    },
+    TenantTable {
+        name: "public.payroll_pay_group_members",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, legal_entity_id, id) \
+             INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+             SELECT g.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM g, e"
+        ),
+    },
     TenantTable {
         name: "public.payroll_salary_holds",
         insert: with_params!(
@@ -1719,6 +1739,8 @@ pub enum FkTarget {
     SalaryHold,
     /// T-0244 S4 follow-ups: a queued operation of B.
     AsyncOperation,
+    /// T-0250 S1: a pay group of B.
+    PayGroup,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2577,6 +2599,34 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::LegalEntity,
         statement: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
                     VALUES ($2, $1::uuid, DATE '2032-01-01', DATE '2032-01-31')",
+    },
+    // T-0250 S1: a run, a group and a member pointing at B's legal entity or group (A's own legal entity / employee).
+    FkProbe {
+        constraint: "public.payroll_runs.payroll_runs_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_runs (tenant_id, legal_entity_id, pay_group_id, period_start, period_end) \
+                    SELECT $2, l.id, $1::uuid, DATE '2033-01-01', DATE '2033-01-31' FROM legal_entities l \
+                    WHERE l.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY l.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_groups.payroll_pay_groups_legal_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT $2, $1::uuid, 'probe' WHERE $3::uuid IS NOT NULL",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_members.payroll_pay_group_members_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, \
+                    from_month) SELECT $2, e.id, e.legal_entity_id, $1::uuid, DATE '2041-01-01' FROM employees e \
+                    WHERE e.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_pay_group_members.payroll_pay_group_members_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, \
+                    from_month) SELECT $2, $1::uuid, g.legal_entity_id, g.id, DATE '2041-01-01' FROM payroll_pay_groups g \
+                    WHERE g.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY g.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_created_by_fk",
@@ -3890,14 +3940,18 @@ pub const FK_PROBES: &[FkProbe] = &[
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_operation_fk",
         target: FkTarget::AsyncOperation,
-        // A new file for each attempt: the file is unique per row, so only the foreign key can refuse.
+        // A new file for each attempt and an (operation, employee) pair with no file yet: both are unique per row, so
+        // only the foreign key can refuse, whatever the seed's id order.
         statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
                     sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
                     'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
                     INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
                     file_id, owner_ref, run_calculated_at, made_while_locked) \
                     SELECT $2, $1::uuid, gen_random_uuid(), e.id, 'P1', f.id, gen_random_uuid(), now(), false \
-                    FROM employees e, f WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+                    FROM employees e, f WHERE e.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslip_files x WHERE x.tenant_id = $2 \
+                    AND x.operation_id = $1::uuid AND x.employee_id = e.id) \
+                    ORDER BY e.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_employee_fk",
@@ -3908,7 +3962,10 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
                     file_id, owner_ref, run_calculated_at, made_while_locked) \
                     SELECT $2, o.id, gen_random_uuid(), $1::uuid, 'P1', f.id, gen_random_uuid(), now(), false \
-                    FROM async_operations o, f WHERE o.tenant_id = $2 ORDER BY o.id LIMIT 1",
+                    FROM async_operations o, f WHERE o.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslip_files x WHERE x.tenant_id = $2 \
+                    AND x.operation_id = o.id AND x.employee_id = $1::uuid) \
+                    ORDER BY o.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_file_fk",
@@ -3917,6 +3974,8 @@ pub const FK_PROBES: &[FkProbe] = &[
                     file_id, owner_ref, run_calculated_at, made_while_locked) \
                     SELECT $2, o.id, gen_random_uuid(), e.id, 'P1', $1::uuid, gen_random_uuid(), now(), false \
                     FROM async_operations o, employees e WHERE o.tenant_id = $2 AND e.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM payroll_payslip_files x WHERE x.tenant_id = $2 \
+                    AND x.operation_id = o.id AND x.employee_id = e.id) \
                     ORDER BY o.id, e.id LIMIT 1",
     },
     FkProbe {

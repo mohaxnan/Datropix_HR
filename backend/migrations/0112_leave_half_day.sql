@@ -30,8 +30,8 @@
 --
 -- Idempotent: `ADD COLUMN IF NOT EXISTS`, every constraint checks the catalog first, `CREATE UNIQUE INDEX IF NOT
 -- EXISTS`; a second run changes nothing.
--- Written by claude-backend (card T-0253 S1; 0112 given by claude-orch: 0110 and 0111 are open PRs, the gapless test
--- stays red until they merge); claude-db sign-off pending.
+-- Written by claude-backend (card T-0253 S1; 0112 given by claude-orch: 0111 is T-0237 slice 2, an open PR, and the
+-- gapless test stays red until it merges); claude-db sign-off pending.
 
 ALTER TABLE leave_types
     ADD COLUMN IF NOT EXISTS half_day_allowed boolean NOT NULL DEFAULT false;
