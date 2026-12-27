@@ -30,7 +30,7 @@ import { createMePunchDb, createMePunchHandlers } from './mePunchHandlers';
 import { consentNotifications, createNotificationsDb, createNotificationsHandlers, sampleNotifications } from './notificationsHandlers';
 import { createPeopleDb } from './peopleData';
 import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './payrollHandlers';
-import { createPrehireDb, joinSpace, openSpace } from './prehireHandlers';
+import { createPrehireDb, joinSpace, openSpace, submitSpace } from './prehireHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
 import { createPunchPlacesDb, createPunchPlacesHandlers } from './punchPlacesHandlers';
@@ -115,6 +115,22 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
       return false;
     }
   })();
+  // HR's review (T-0264 S2): the second draft's new hire joined and sent his file (synthetic values).
+  const sentFile = openSpace(people.prehire, people.drafts.drafts[1]!.id, 'second.hire@example.com', ['PERSONAL', 'BANK', 'EMERGENCY_CONTACTS']);
+  joinSpace(people.prehire, sentFile.space.id);
+  submitSpace(people.prehire, sentFile.space.id, {
+    first_name_ar: 'ياسر',
+    family_name_ar: 'التجريبي',
+    first_name_en: 'Yasser',
+    family_name_en: 'Altajribi',
+    nationality: 'SAU',
+    gender: 'MALE',
+    birth_date: { gregorian: '1995-04-12', hijri: null, calendar_source: 'GREGORIAN' },
+    mobile: '0500000000',
+    iban: 'SA0380000000608010167519',
+    emergency_contacts: [{ name: 'جهة اتصال تجريبية', relationship: 'SIBLING', phone: '0500000001', call_order: 1 }],
+  });
+  people.prehire.me = null;
   if (asNewHire) joinSpace(people.prehire, sentSpace.space.id);
   const custody = createCustodyDb({ people, withRequests: true });
   linkDamageFiles(custody, files);

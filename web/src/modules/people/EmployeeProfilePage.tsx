@@ -12,6 +12,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
+import { HirePapers } from '@/modules/prehire/HirePapers';
 import { useMyEmployee } from '@/modules/time/timeUi';
 import { ContractDialog, useMoney } from './ContractDialog';
 import { DocumentDialog } from './DocumentDialog';
@@ -237,7 +238,11 @@ export function EmployeeProfilePage({ id }: { id: string }) {
           <LoadedQualificationsTab employeeId={employee.id} mayWrite={mayWrite} />
         </Tabs.Content>
         <Tabs.Content value="documents" className={cn('rounded-card', focusRingClasses)}>
-          <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
+          <div className="flex flex-col gap-6">
+            <DocumentsTab employeeId={employee.id} mayWrite={mayWrite} />
+            {/* T-0264 S2: the papers he brought with his pre-hire file. */}
+            <HirePapers employeeId={employee.id} />
+          </div>
         </Tabs.Content>
         <Tabs.Content value="contract" className={cn('rounded-card', focusRingClasses)}>
           <ContractTab employee={employee} mayWrite={mayWrite} mayChangePapers={mayChangePapers} />

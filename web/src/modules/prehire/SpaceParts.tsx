@@ -330,7 +330,7 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
 
 const itemName = (item: ListItem) => ('subject' in item ? item.subject : item.name);
 
-function ItemLine({ code, item }: { code: ListCode; item: ListItem }) {
+export function ItemLine({ code, item }: { code: ListCode; item: ListItem }) {
   const { t } = usePeopleTranslation();
   if (code === 'emergency_contacts') {
     const contact = item as EmergencyContactInput;
