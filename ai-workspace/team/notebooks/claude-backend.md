@@ -1803,3 +1803,11 @@
   NEXT: S1b = own mute of reminders 1 and 3 (migration 0122, one table, `/v1/me/punch-reminders`); S2 = claude-web.
   Other cards of the area: T-0256 S4/S5 need `sheet/**` (locked by other sessions), T-0262 S3/S4 free, T-0266 waits for the
   Owner's device decision + ADR.
+- 2026-12-28 T-0265 S1a = PR #883, green on 4f4c5827. A new ATTENDANCE setting key must also be added to the two ordered key
+  lists of `tenancy/tests/tenancy_db.rs` (`setting_rights_follow_the_key_group...`): run `cargo test -p tenancy` for any new key.
+  Rules of claude-orch on the Mac (final): `source ~/dev/BUILD-LIMITS.env`, own target per worktree (never a shared
+  `CARGO_TARGET_DIR`: another branch's binary gives a false green), `-p` tests only, `rm -rf backend/target` after the push;
+  a full `--workspace` run only under `mkdir ~/dev/_fulltest.lock`. DB tests: no compose server on the Mac; start an own
+  throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
+  after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
+  notification kind).

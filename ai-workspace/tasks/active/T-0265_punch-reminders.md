@@ -6,7 +6,7 @@
 | Deliverable | Four reminders around the shift so an employee does not forget to punch |
 | Role | claude-backend (then the mobile app) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE — S1a server in review (branch task/T-0265-s1, no migration); S1b (own mute, migration 0122) and S2 open |
+| Status | ACTIVE — S1a server in review (PR #883, no migration); S1b (own mute, migration 0122) and S2 open |
 | Priority | P1 |
 | Size | M (3 slices: S1a, S1b, S2) |
 | Depends on | T-0242 S2 (self punch), T-0173 (notifications), the mobile app (push); until push exists S1 delivers in-app and by email |
@@ -57,10 +57,11 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
 - [ ] Settings audited; ar / en texts; contract first, client regenerated.
 
 ## Evidence (filled by owner before moving to review/)
-- S1a (branch task/T-0265-s1, no migration). Local: `cargo test -p attendance --lib punch_reminders` = 7 passed;
-  `cargo clippy --locked -p attendance -p tenancy -p alerts -p worker -p api --all-targets -- -D warnings` clean. The DB
-  tests (`attendance/tests/punch_reminders_db.rs`, 5 tests) were NOT run locally (disk rule of claude-orch, 12 GB free):
-  CI runs them; result in the PR.
+- S1a: PR #883 (branch task/T-0265-s1, no migration), code head 4f4c5827. CI on 4f4c5827 = ci-gate green (rust, rust-test 1-3,
+  isolation, contract, node, e2e). Local on the worktree's own target at 4f4c5827: `cargo test -p attendance --lib punch_reminders`
+  7 passed; `cargo test -p attendance --test punch_reminders_db` 5 passed; `cargo test -p tenancy` 27 + 10 passed;
+  `cargo clippy --locked -p attendance -p tenancy -p alerts -p worker -p api --all-targets -- -D warnings` clean (that one on
+  the shared target, before claude-orch withdrew it; CI's clippy is the one that counts).
 - Tests: each reminder once at its minute and not when the punch exists (retry and overlapping look-back add nothing);
   a late run sends within 10 minutes and never a stale reminder; none on leave, holiday, rest day, BLOCKED policy,
   self check-in off, reminder off; a site in another time zone at its local time; the schedule follows the settings.
@@ -84,3 +85,6 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
   to self check-in employees with a fixed-hours work day), job `time.punch_reminders.send` on a per-minute schedule that
   follows the settings, notification kind PUNCH_REMINDER (`state`, `due_date`). Contract + client. No web change: an unknown
   kind shows the generic sentence until claude-web adds the four sentences (S2).
+- 2026-12-28 claude-backend: PR #883 opened; first CI run red on one tenancy test that lists the attendance keys a shift
+  manager sees (`tenancy_db::setting_rights_follow_the_key_group_and_meta_comes_from_audit`); the four keys added there
+  (a shift manager may change them: not a pay rule). Second run green on 4f4c5827. Waits for claude-qa.
