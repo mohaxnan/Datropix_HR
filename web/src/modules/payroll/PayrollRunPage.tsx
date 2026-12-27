@@ -327,7 +327,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           void reread(null);
         }}
       />
-      {run.reopen_count > 0 ? (
+      {(run.reopen_count ?? 0) > 0 ? (
         <Suspense fallback={null}>
           <ReopenHistory run={run} />
         </Suspense>

@@ -71,7 +71,7 @@ export function reopenRefusal(failure: ApiFailure | null): ReopenRefusal | null 
 export function reopenInput(run: Pick<PayrollRun, 'reopen_count'>, reason: string, acknowledgeBankFile: boolean): Schemas['PayrollRunReopenInput'] {
   return {
     reason: reason.trim(),
-    expected_reopen_count: run.reopen_count,
+    expected_reopen_count: run.reopen_count ?? 0,
     ...(acknowledgeBankFile ? { acknowledge_bank_file: true } : {}),
   };
 }

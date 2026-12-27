@@ -86,8 +86,8 @@ function copyOf(run: PayrollRun, slip: Payslip, count: number, at: string): Copy
 export function reopenRun(db: PayrollDb, run: PayrollRun, reason: string, bankFileAcknowledged = false): PayrollRun {
   const mock = db.reopen;
   const at = new Date(Math.max(Date.now(), Date.parse(run.locked_at ?? '') + 1 || 0)).toISOString();
-  const count = run.reopen_count + 1;
-  const before = { status: run.status, locked_at: run.locked_at, approval_request_id: run.approval_request_id, net_total: run.net_total, reopen_count: run.reopen_count, wps_exported_at: run.wps_exported_at };
+  const count = (run.reopen_count ?? 0) + 1;
+  const before = { status: run.status, locked_at: run.locked_at, approval_request_id: run.approval_request_id, net_total: run.net_total, reopen_count: run.reopen_count ?? 0, wps_exported_at: run.wps_exported_at };
   const copies = (db.payslips.get(run.id) ?? []).map((slip) => copyOf(run, slip, count, at));
   mock.copies.set(run.id, [...(mock.copies.get(run.id) ?? []), ...copies]);
   Object.assign(run, { status: 'CALCULATED', needs_recalculation: true, approved_at: null, locked_at: null, reopen_count: count, reopened_at: at, payment: null });
@@ -135,7 +135,7 @@ export function createReopenHandlers(db: PayrollDb): RequestHandler[] {
       if (length < REOPEN_REASON.min || length > REOPEN_REASON.max) return error(400, 'VALIDATION_FAILED', [{ field: 'reason', code: 'LENGTH' }]);
       const run = db.runs.find(({ id }) => id === params.runId);
       if (!run) return error(404, 'NOT_FOUND');
-      if (run.reopen_count !== input.expected_reopen_count) return conflict('expected_reopen_count', 'STALE_VERSION');
+      if ((run.reopen_count ?? 0) !== input.expected_reopen_count) return conflict('expected_reopen_count', 'STALE_VERSION');
       if (run.status !== 'LOCKED') return conflict('status', 'RUN_NOT_LOCKED');
       const kept = keptLocked(db, run);
       if (kept) return conflict('run', kept);

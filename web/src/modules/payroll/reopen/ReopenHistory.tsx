@@ -44,13 +44,14 @@ export function ReopenHistory({ run }: { run: PayrollRun }) {
   const mayReadAudit = permissions.can(PERMISSION.auditRead);
   const mayReadRun = permissions.can(PERMISSION.payrollRunRead);
   const [shown, setShown] = useState<number | null>(null);
+  const reopenCount = run.reopen_count ?? 0;
   const events = useApiLoad(
     () => (mayReadAudit ? readEvents(client, run.id) : Promise.resolve(NOTHING)),
     // A new reopening adds an entry.
-    [client, run.id, mayReadAudit, run.reopen_count],
+    [client, run.id, mayReadAudit, reopenCount],
   );
   const known = events.state.status === 'ready' ? reopeningsOf(events.state.data) : [];
-  const rows = reopeningRows(run.reopen_count, known);
+  const rows = reopeningRows(reopenCount, known);
   const openAgain = run.status !== 'LOCKED';
 
   return (
@@ -58,7 +59,7 @@ export function ReopenHistory({ run }: { run: PayrollRun }) {
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h2 id="run-reopenings" className="inline-flex items-center gap-2 font-semibold">
           <HistoryIcon className="size-4" aria-hidden="true" />
-          {t('reopen.history.title', { count: run.reopen_count })}
+          {t('reopen.history.title', { count: reopenCount })}
         </h2>
         {run.reopened_at ? <p className="text-sm text-muted-foreground">{t('reopen.history.last', { at: dates.instant(run.reopened_at) })}</p> : null}
       </div>
