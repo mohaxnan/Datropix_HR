@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Exit (reference parity, capture 2026-12-24) |
 | Deliverable | The company builds its own exit plans; clearance tasks run in order or in parallel and reach the right person |
 | Role | claude-backend → claude-web (claude-db for each migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 server part 1 in REVIEW (PR number in the log), migration 0113 (claude-db sign-off pending); S1 part 2 (changes on one case), S1 screen, S2-S4 open |
 | Priority | P1 (S3 is P2) |
 | Size | L (4 slices) |
 | Depends on | T-0148 A3 (task rules, built in T-0199), T-0152 S3 (clearance gate), T-0240 (groups), T-0154 (loans); S2 "area head" needs T-0249 S2; S3 needs T-0209 (richer task rules) |
 | Reviewer | claude-qa (each slice) |
 | Branch | task/T-0258-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -54,6 +54,43 @@ the company sets and are assigned by role in the org structure, with a warning w
 - The page ends with what still blocks the exit and why. Access to each part follows the reader's rights.
 - The page is read-only once the exit case is closed or cancelled; the server refuses changes, not only the screen.
 
+### S1 as built (server part 1, 2026-12-27) — decisions a later slice must know
+- **A plan is a task rule plus one row.** The name, the ordered lines and the escalation of a plan are a `task_rules`
+  row on event `EOS_CASE_OPENED`; `exit_plans` (migration 0113) adds the audience, the state and the default mark.
+  So a plan is validated, run, logged and frozen per run by the same code as every rule, and what S2 / S3 add to a
+  line (run order, start trigger, assignee by org role, task class) is added once, in `TaskRuleLine`.
+- **The audience is the shared one** (`approvals::audience::Audience`: legal entities, org units, roles, employee
+  groups, months of service, named people in and out). "Everyone / chosen employees / groups" of the card are three
+  uses of it; a company may also aim a plan at an entity or a unit without new code.
+- **Which plan** (`tasks::exit_plans::choose`, one function for the engine and for `GET /v1/exit-plan-match`): a
+  PUBLISHED plan that names the leaver, else one whose rules admit him, else one for everyone, else the default.
+  Among equals the default wins, then the oldest plan. No plan = no tasks (nothing is seeded).
+- **States**: DRAFT → PUBLISHED → DRAFT, any → ARCHIVED, ARCHIVED → DRAFT. Never deleted (runs and tasks name the
+  rule). A plan that leaves PUBLISHED loses the default mark. "Duplicate" makes a DRAFT copy.
+- **Start and end**: `eos::exit_cases::confirm` publishes `record.state_changed` for the settlement with state
+  `EXIT_CONFIRMED`, `source_ref` = the case and `employee_id` = the leaver; a cancel of a confirmed case publishes
+  `EXIT_CANCELLED` with `cancelled: true`. The tasks hang on the settlement (record `EOS_SETTLEMENT`) and name the
+  case as their source, so one run per case and plan, and the settlement gate of T-0152 S3 finds them by either.
+- **No approver or doer is fixed**: every line names its own assignee; nothing in the code picks a manager or HR.
+- **Permission**: `tasks.rule.manage` («automatic task rules and plans»). A separate right for exit plans is a
+  one-line change in `exit_plans.rs` plus a catalog row, if the Owner wants it.
+- **Refused on a plan line for now** (400 NOT_ALLOWED, so nothing is silently skipped at every exit): `after`
+  (S2 run order), `condition`, `termination_reasons`, `contract_types` and `result_to` (they need facts of the
+  exit case in the event), assignee LAST_APPROVER / REQUESTER (an exit has neither).
+- **Nothing here waits for a lawyer.** Which tasks hold the settlement (S2 classes, T-0152 S3 gate) is company
+  configuration; `blocks_settlement` is stored on a line and read by nobody yet.
+
+### S1 — what is still open
+- **Server part 2 — one case**: HR adds an ad-hoc task, removes or reassigns a planned one, or chooses "no plan"
+  (or another plan) for one exit case, each with a reason and audited; the case answers which plan it ran on.
+  Needs a small table (the choice per case, read by `choose` before the audience) and the decision of T-0152
+  "to decide (a)". AC 2 of S1 is not met yet.
+- **Group in use**: a group named by a plan's audience can still be deleted (it then admits nobody and the leaver
+  falls to the default). Add `GroupUseKind::ExitPlanAudience` + a `GroupUseSource` in the tasks crate once the
+  people files are free (T-0240 active, T-0250 #852 adds a kind in the same enum).
+- **Screen** (claude-web): the plans list and builder under settings, publish / default / duplicate, the match
+  preview; mocks and ar / en texts. The contract and the client are ready.
+
 ## Scope
 - In: the four slices; the settlement gate of T-0152 S3 reads the clearance tasks of this card.
 - Out (do NOT do here): the exit case fields and settlement lines (T-0259); handover of responsibilities (T-0152 S4);
@@ -78,10 +115,27 @@ the company sets and are assigned by role in the org structure, with a warning w
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: S1 server part 1 — nothing was compiled or run on this machine (under 1 GB RAM free: cargo,
+  npm test and tsc are CI only). `rustfmt --edition 2024 --check` on every touched Rust file: clean.
+  `npm --prefix contracts/tools run generate`: client regenerated. CI results: in the log below.
+  Tests written: `backend/crates/tasks/tests/exit_plans_db.rs` (5 DB tests: AC S1-1 two groups + default, named beats
+  group, default for the others; a plan edit reaches later cases only + cancel ends the tasks + a plan taken back is
+  not used; states / default / duplicate / stale version / audit without names; refusals + the rules API leaves the
+  exit event to the plans; 403 for officer / manager / employee on all 8 calls + another company sees nothing),
+  4 unit tests in `tasks/src/exit_plans.rs`, the outbox events in `eos/tests/exit_cases_db.rs`, permission matrix
+  rows, isolation registry (`public.exit_plans` + 2 FK probes), `TENANT_TABLES`, restore-drill seed.
+- Not verified: AC S1-2 (not built: part 2); the screen; a real exit case driving the worker end to end in one test
+  (the eos test proves the events, the tasks test proves what the engine does with them).
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-27). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S2 gained the three task classes and the per-case resolution of role assignees, from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-26 claude-research (for claude-orch): S4 (guided clearance page per leaver, step rights, read-only when closed) added from round 3 of the capture read. Size stays L. Docs only; nothing built or run.
+- 2026-12-27 claude-backend: claimed on claude-orch's brief (the cards it depends on are in review / active, their
+  code is on main). Checked first: no earlier PR for this card; T-0152 S3 and T-0148 A3 never built the exit plan, so
+  nothing was seeded ("the existing seeded plan" of the goal does not exist in code). Built S1 server part 1 on
+  branch task/T-0258-s1-server: migration 0113 `exit_plans` (0110-0112 are open PRs; gapless red until they merge;
+  stripped sha256 `40ea5b78724344a0dac669930b1def3522ec651b3e4c2d870e31d85ba41e4081`), `tasks::exit_plans`,
+  8 operations under `/v1/exit-plans` and `/v1/exit-plan-match`, the engine start / cancel, the two events of
+  `eos::exit_cases`. Card → active/. Decisions and what is open: section "S1 as built".

@@ -19481,6 +19481,242 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  # --- exit plans (T-0258 S1) ----------------------------------------------------------------
+  /v1/exit-plans:
+    get:
+      tags: [tasks]
+      operationId: listExitPlans
+      description: >-
+        Needs `tasks.rule.manage`. Every exit plan of the company, archived ones included: the default first, then
+        PUBLISHED, DRAFT, ARCHIVED, by name inside each.
+      responses:
+        "200":
+          description: Every exit plan of the company.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlanList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags: [tasks]
+      operationId: createExitPlan
+      description: >-
+        Needs `tasks.rule.manage`. The new plan is a DRAFT: it is used only once it is PUBLISHED. 400 every problem of
+        the lines (as for a task rule; a plan line carries no `after`, `condition`, `termination_reasons`,
+        `contract_types` or `result_to` yet, and no LAST_APPROVER / REQUESTER assignee: NOT_ALLOWED) and of the audience
+        (`audience.<field>`: TOO_MANY, OUT_OF_RANGE, INVALID_VALUE, NOT_FOUND). 403 when the audience names a group
+        the caller may not read the members of. Audited.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitPlanInput"
+        required: true
+      responses:
+        "201":
+          description: The new plan, a draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/exit-plans/{plan_id}:
+    get:
+      tags: [tasks]
+      operationId: getExitPlan
+      description: Needs `tasks.rule.manage`. 404 unknown.
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags: [tasks]
+      operationId: updateExitPlan
+      description: >-
+        Needs `tasks.rule.manage`. New name, audience, lines and escalation of a DRAFT or PUBLISHED plan; state and
+        default mark are changed by their own calls. `version` is required (400 `version` REQUIRED); 409 `version`
+        STATE_CHANGED when it is stale, `status` ARCHIVED for an archived plan (restore it first). The checks of the
+        create call apply. A published plan changes for the exits confirmed from now on: a case that is already
+        confirmed keeps the tasks it has. Audited.
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitPlanInput"
+        required: true
+      responses:
+        "200":
+          description: The edited plan.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/exit-plans/{plan_id}/status:
+    post:
+      tags: [tasks]
+      operationId: setExitPlanStatus
+      description: >-
+        Needs `tasks.rule.manage`. Publishes a plan (DRAFT → PUBLISHED), takes it back (PUBLISHED → DRAFT), archives
+        it (→ ARCHIVED) or restores it (ARCHIVED → DRAFT). 409 `version` STATE_CHANGED; `status` NO_CHANGE (it is in
+        that state) or ARCHIVED (an archived plan is restored to DRAFT before it is published). Publishing checks the
+        stored lines again (400, as on create: a template, role or person a line names may be gone). A plan that
+        leaves PUBLISHED stops being the default. Cases already confirmed keep their tasks. Audited.
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitPlanStatusInput"
+        required: true
+      responses:
+        "200":
+          description: The plan in its new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/exit-plans/{plan_id}/default:
+    post:
+      tags: [tasks]
+      operationId: setExitPlanDefault
+      description: >-
+        Needs `tasks.rule.manage`. Makes a PUBLISHED plan the company's default (used when no published plan fits the
+        leaver) or takes the mark off. The plan that was the default loses the mark in the same step. 409 `version`
+        STATE_CHANGED; `status` NOT_PUBLISHED; `is_default` NO_CHANGE. Audited.
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExitPlanDefaultInput"
+        required: true
+      responses:
+        "200":
+          description: The plan with its new default mark.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/exit-plans/{plan_id}/duplicate:
+    post:
+      tags: [tasks]
+      operationId: duplicateExitPlan
+      description: >-
+        Needs `tasks.rule.manage`. A DRAFT copy of a plan in any state, with the same audience and lines; never the
+        default. Its names start with «نسخة من» / "Copy of". Audited as a new plan.
+      parameters:
+        - name: plan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "201":
+          description: The copy, a draft.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/exit-plan-match:
+    get:
+      tags: [tasks]
+      operationId: getExitPlanMatch
+      description: >-
+        Needs `tasks.rule.manage`. The plan an exit of this employee would get today: the most specific PUBLISHED plan
+        that fits him (one that names him, then one whose audience rules admit him, then one for everyone), else the
+        default; among equals the default, then the oldest plan. `plan` null = his exit opens no tasks. 404 unknown
+        employee; 403 when a published plan names a group the caller may not read the members of.
+      parameters:
+        - name: employee_id
+          in: query
+          description: The employee whose exit is asked about.
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The plan his exit would get today, and why.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ExitPlanMatch"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   # --- files (T-0111) ------------------------------------------------------------------------
   /v1/files:
     get:
@@ -47459,6 +47695,137 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/TaskEventDef"
+    # --- exit plans (T-0258 S1) ----------------------------------------------------------------
+    ExitPlanStatus:
+      type: string
+      description: >-
+        DRAFT = being written, not used. PUBLISHED = used for the exits confirmed from now on. ARCHIVED = kept for the
+        cases that ran on it (a plan is never deleted).
+      enum: [DRAFT, PUBLISHED, ARCHIVED]
+    ExitPlan:
+      type: object
+      description: >-
+        One exit plan: who it applies to (`audience`, all empty = everyone), its tasks in the company's order
+        (`lines`, the lines of a task rule), its state and whether it is the default.
+      required: [id, name_ar, name_en, audience, lines, escalation_role_id, escalation_days, reassign_allowed, status,
+                 is_default, published_at, updated_at, version]
+      properties:
+        id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        audience:
+          $ref: "#/components/schemas/Audience"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleLine"
+        escalation_role_id:
+          type: [string, "null"]
+          format: uuid
+        escalation_days:
+          type: [integer, "null"]
+          format: int32
+        reassign_allowed:
+          type: boolean
+        status:
+          $ref: "#/components/schemas/ExitPlanStatus"
+        is_default:
+          type: boolean
+          description: Used when no published plan fits the leaver. At most one plan, always a PUBLISHED one.
+        published_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        updated_at:
+          $ref: "#/components/schemas/Timestamp"
+        version:
+          type: integer
+          format: int32
+    ExitPlanInput:
+      type: object
+      description: >-
+        A new plan (always a DRAFT) or the new content of one. Names 1–200 characters; 1–20 lines; escalation days
+        1–60; `audience` left out = everyone; `version` is required on update.
+      required: [name_ar, name_en, lines]
+      properties:
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        audience:
+          $ref: "#/components/schemas/Audience"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/TaskRuleLine"
+        escalation_role_id:
+          type: [string, "null"]
+          format: uuid
+        escalation_days:
+          type: [integer, "null"]
+          format: int32
+        reassign_allowed:
+          type: [boolean, "null"]
+        version:
+          type: [integer, "null"]
+          format: int32
+      additionalProperties: false
+    ExitPlanList:
+      type: object
+      required: [items]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ExitPlan"
+    ExitPlanStatusInput:
+      type: object
+      required: [status, version]
+      properties:
+        status:
+          $ref: "#/components/schemas/ExitPlanStatus"
+        version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    ExitPlanDefaultInput:
+      type: object
+      required: [is_default, version]
+      properties:
+        is_default:
+          type: boolean
+        version:
+          type: integer
+          format: int32
+      additionalProperties: false
+    ExitPlanMatchedBy:
+      type: string
+      description: >-
+        Why a plan is the one a leaver gets, most specific first: NAMED = the plan names him; AUDIENCE = its rules
+        (entity, unit, role, group, months of service) admit him; EVERYONE = the plan is for everyone; DEFAULT = no
+        published plan fits him, so the company's default is used.
+      enum: [NAMED, AUDIENCE, EVERYONE, DEFAULT]
+    ExitPlanMatch:
+      type: object
+      required: [plan, matched_by, other_matches]
+      properties:
+        plan:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ExitPlan"
+        matched_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/ExitPlanMatchedBy"
+        other_matches:
+          type: integer
+          format: int32
+          description: The other published plans that fit him too and were not chosen.
+    # --- end exit plans ------------------------------------------------------------------------
     TaskRuleRunOutcome:
       type: string
       enum: [MATCHED, NOT_MATCHED]

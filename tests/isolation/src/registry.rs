@@ -1445,6 +1445,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u"
         ),
     },
+    // T-0258 S1 (0113): an exit plan and the rule that holds its lines, in the same statement.
+    TenantTable {
+        name: "public.exit_plans",
+        insert: with_params!(
+            rule_cte!(),
+            " INSERT INTO exit_plans (tenant_id, rule_id, audience) \
+             SELECT r.tenant_id, r.id, jsonb_build_object('marker', p.marker) FROM r, p"
+        ),
+    },
     TenantTable {
         name: "public.task_series",
         insert: with_params!(
@@ -3746,6 +3755,21 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}' FROM r RETURNING id) \
                     INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
                     SELECT $2, id, 1, 'OPENED', $1::uuid FROM u",
+    },
+    // T-0258 S1 (0113): the rule of an exit plan, and who created the plan (with a rule of A made in the
+    // same statement, so the key "one plan per rule" cannot fire before the FK does).
+    FkProbe {
+        constraint: "public.exit_plans.exit_plans_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "INSERT INTO exit_plans (tenant_id, rule_id) VALUES ($2, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.exit_plans.exit_plans_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'EOS_CASE_OPENED', 'x', 'x', '[{}]', false) RETURNING id) \
+                    INSERT INTO exit_plans (tenant_id, rule_id, created_by_membership_id) \
+                    SELECT $2, id, $1::uuid FROM r",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",
