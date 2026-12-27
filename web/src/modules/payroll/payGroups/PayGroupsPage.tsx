@@ -155,6 +155,7 @@ function EntityGroups({
   onTask: (task: Task) => void;
 }) {
   const { t } = usePayrollTranslation();
+  const groupName = useGroupName();
   const caption = t('groups.caption', { entity });
   return (
     <section aria-labelledby={`pay-groups-${entityId}`} className="mb-8 flex flex-col gap-3">
@@ -180,7 +181,7 @@ function EntityGroups({
                   <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={() => onTask({ what, group })}>
                     {what === 'rename' ? <PencilIcon aria-hidden="true" /> : what === 'place' ? <UserPlusIcon aria-hidden="true" /> : null}
                     {t(what === 'rename' ? 'groups.rename' : what === 'place' ? 'groups.placeOne' : group.active ? 'groups.turnOff' : 'groups.turnOn')}{' '}
-                    <span className="sr-only">{group.name_ar}</span>
+                    <span className="sr-only">{groupName(group)}</span>
                   </Button>
                 );
                 return (
@@ -250,6 +251,7 @@ function GroupDialog({
   onSaved: (after: PayGroup) => void;
 }) {
   const { t } = usePayrollTranslation();
+  const groupName = useGroupName();
   const client = useApiClient();
   const [entityId, setEntityId] = useState(defaultEntity);
   const [nameAr, setNameAr] = useState(group?.name_ar ?? '');
@@ -294,7 +296,7 @@ function GroupDialog({
 
   return (
     <FormDialog
-      title={group ? t('groups.form.renameTitle', { name: group.name_ar }) : t('groups.form.newTitle')}
+      title={group ? t('groups.form.renameTitle', { name: groupName(group) }) : t('groups.form.newTitle')}
       description={t(group ? 'groups.form.renameHint' : 'groups.form.newHint')}
       saving={saving}
       failure={failure}
@@ -359,6 +361,7 @@ function GroupDialog({
 function SwitchGroupDialog({ group, onClose, onSaved }: { group: PayGroup; onClose: () => void; onSaved: (after: PayGroup) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
+  const groupName = useGroupName();
   const monthLabel = useMonthLabel();
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -379,7 +382,7 @@ function SwitchGroupDialog({ group, onClose, onSaved }: { group: PayGroup; onClo
 
   return (
     <FormDialog
-      title={t(turnOff ? 'groups.switch.offTitle' : 'groups.switch.onTitle', { name: group.name_ar })}
+      title={t(turnOff ? 'groups.switch.offTitle' : 'groups.switch.onTitle', { name: groupName(group) })}
       saving={saving}
       // A refusal the screen knows has its own sentence below.
       failure={refusal ? null : failure}

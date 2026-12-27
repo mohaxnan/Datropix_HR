@@ -721,7 +721,8 @@ function RunActions({
         </Link>
       </Button>
     ) : null,
-    actions.includes('handover') && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
+    // Nobody to hand a salary to, and a bank file would hold no employee (u866-7).
+    actions.includes('handover') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
       <Button key="handover" asChild variant="outline">
         <Link href={PAYROLL_PATHS.handover(run.id)}>
           <ClipboardListIcon aria-hidden="true" />
@@ -729,7 +730,7 @@ function RunActions({
         </Link>
       </Button>
     ) : null,
-    actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
+    actions.includes('wps') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunExport) ? (
       <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => setMakingBankFile(true)}>
         <DownloadIcon aria-hidden="true" />
         {t('run.wps')}

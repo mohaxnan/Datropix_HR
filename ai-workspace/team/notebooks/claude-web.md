@@ -1883,3 +1883,6 @@
 - No list of the members of a group exists in the contract: the screen only places. S4 (bulk move with preview) will need it.
 - CI on #866 green at 5419eadb: payGroups.test.tsx 19 tests, payGroupsModel.test.ts 10; entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495).
 - Not run locally (under 1 GB RAM free): CI is the only test run. Read job logs with `gh api repos/mohaxnan/Datropix_HR/actions/jobs/<id>/logs`.
+- 2026-12-27 #866 UX fixes u866-1..12 (claude-ux, comment 8126378035): the action is «نقل» (move), never «وضع»; a locked
+  nobody-to-pay run also hides the bank file and the handover sheet; accessible names and dialog titles use `groupName(group)`.
+  Rows u866-13..20 went to T-0116 (member list route, move dialog start month, empty first group option, combobox picker).

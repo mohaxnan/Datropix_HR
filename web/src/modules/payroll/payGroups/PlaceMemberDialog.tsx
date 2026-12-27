@@ -102,7 +102,7 @@ export function PlaceMemberDialog({
 
   return (
     <FormDialog
-      title={t('groups.place.title', { name: group.name_ar })}
+      title={t('groups.place.title', { name: groupName(group) })}
       description={t('groups.place.hint')}
       saving={saving}
       failure={failure}

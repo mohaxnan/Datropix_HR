@@ -27,7 +27,8 @@ const HR = grantedPermissions(MANAGE);
 const [LIVE, FRESH] = MOCK_LEGAL_ENTITIES as [(typeof MOCK_LEGAL_ENTITIES)[number], (typeof MOCK_LEGAL_ENTITIES)[number]];
 const MAIN = 'المجموعة الأساسية';
 const FACTORY = 'عمال المصنع';
-const NOBODY = 'لا أحد ليُصرف له';
+const NOBODY = 'لا أحد يُصرف له';
+const BANK_FILE = 'ملف البنك (حماية الأجور)';
 const LOCKED_AT = '2026-12-02T07:00:00Z';
 
 /** A month as the screens say it in Arabic. */
@@ -91,7 +92,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(factory.getByText('Factory workers')).toBeInTheDocument();
     expect(factory.queryByText('الأساسية')).toBeNull();
     expect(factory.getByRole('button', { name: button('إيقاف', FACTORY) })).toBeInTheDocument();
-    expect(factory.getByRole('button', { name: button('وضع موظف', FACTORY) })).toBeInTheDocument();
+    expect(factory.getByRole('button', { name: button('نقل موظف إليها', FACTORY) })).toBeInTheDocument();
     // The other entity has its default group only.
     expect(groupsTable(FRESH).getAllByRole('row')).toHaveLength(2);
   });
@@ -103,13 +104,13 @@ describe('the pay groups screen (T-0250 S1)', () => {
     expect(groupsTable().getByRole('rowheader', { name: new RegExp(FACTORY) })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'مجموعة جديدة' })).toBeNull();
     expect(screen.queryByRole('columnheader', { name: 'الإجراءات' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /تغيير الاسم|إيقاف|وضع موظف/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /تغيير الاسم|إيقاف|نقل موظف/ })).toBeNull();
     reader.unmount();
 
     await openGroups(api, grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]));
     expect(screen.getByRole('button', { name: 'مجموعة جديدة' })).toBeInTheDocument();
     expect(rowOf(FACTORY).getByRole('button', { name: button('إيقاف', FACTORY) })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /وضع موظف/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /نقل موظف/ })).toBeNull();
   });
 
   it('says so when the reader may not read pay groups', async () => {
@@ -183,12 +184,12 @@ describe('the pay groups screen (T-0250 S1)', () => {
     const { user } = await openGroups(api);
     await user.click(rowOf(FACTORY).getByRole('button', { name: button('إيقاف', FACTORY) }));
     let dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/لا يُنشأ لهذه المجموعة مسير جديد ولا يوضع فيها موظف/)).toBeInTheDocument();
+    expect(dialog.getByText(/لا يُنشأ لهذه المجموعة مسير جديد ولا يُنقل إليها موظف/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: 'إيقاف المجموعة' }));
     expect(await screen.findByText(`أُوقفت المجموعة «${FACTORY}».`)).toBeInTheDocument();
     expect(factory.active).toBe(false);
     expect(rowOf(FACTORY).getByText('موقوفة')).toBeInTheDocument();
-    expect(rowOf(FACTORY).queryByRole('button', { name: /وضع موظف/ })).toBeNull();
+    expect(rowOf(FACTORY).queryByRole('button', { name: /نقل موظف/ })).toBeNull();
 
     await user.click(rowOf(FACTORY).getByRole('button', { name: button('تفعيل', FACTORY) }));
     dialog = within(await screen.findByRole('dialog'));
@@ -212,8 +213,8 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await user.click(dialog.getByRole('button', { name: 'إيقاف المجموعة' }));
 
     const alert = await dialog.findByRole('alert');
-    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: شهر ${arMonth(unrun)} ليس له مسير لهذه المجموعة`);
-    expect(alert).toHaveTextContent(`أنشئ مسير ${arMonth(unrun)} وأقفله، أو تخطَّ ذلك الشهر، ثم أوقفها.`);
+    expect(alert).toHaveTextContent(`لم تُوقف المجموعة: كان فيها موظفون في ${arMonth(unrun)}، وليس لها مسير لذلك الشهر، فلم يُصرف لهم منها.`);
+    expect(alert).toHaveTextContent(`أنشئ مسير ${arMonth(unrun)} لهذه المجموعة، ثم أقفله أو تخطَّ شهره من صفحته، ثم أوقفها.`);
     expect(factory.active).toBe(true);
     await user.click(dialog.getByRole('button', { name: 'إبقاؤها مفعّلة' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -228,7 +229,7 @@ describe('the pay groups screen (T-0250 S1)', () => {
     await user.click(rowOf(FACTORY).getByRole('button', { name: button('إيقاف', FACTORY) }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'إيقاف المجموعة' }));
-    expect(await dialog.findByRole('alert')).toHaveTextContent('لم تُوقف المجموعة: فيها موظفون تُصرف لهم رواتبهم منها. ضعهم في مجموعة أخرى أولًا.');
+    expect(await dialog.findByRole('alert')).toHaveTextContent('لم تُوقف المجموعة: ما زالت تدفع لموظفين هذا الشهر أو في شهر قادم. انقلهم إلى مجموعة أخرى، ولو إلى الأساسية.');
     expect(factory.active).toBe(true);
   });
 });
@@ -240,7 +241,7 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     const employee = api.people.employees[0]!;
     const next = shiftMonth(api.thisMonth, 1);
     const { user } = await openGroups(api);
-    await user.click(rowOf(FACTORY).getByRole('button', { name: button('وضع موظف', FACTORY) }));
+    await user.click(rowOf(FACTORY).getByRole('button', { name: button('نقل موظف إليها', FACTORY) }));
     const dialog = within(await screen.findByRole('dialog'));
     const select = dialog.getByRole('combobox', { name: /^الموظف/ }) as HTMLSelectElement;
     await waitFor(() => expect(select).toBeEnabled());
@@ -249,23 +250,23 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     expect([...offered].sort()).toEqual(api.people.employees.filter((person) => person.legal_entity_id === LIVE.id).map(({ id }) => id).sort());
 
     // Nobody chosen yet.
-    await user.click(dialog.getByRole('button', { name: 'وضع الموظف' }));
+    await user.click(dialog.getByRole('button', { name: 'انقل الموظف' }));
     expect(await dialog.findByText('اختر الموظف.')).toBeInTheDocument();
 
     await user.selectOptions(select, employee.id);
     const month = dialog.getByLabelText(/ابتداءً من شهر/);
     expect(month).toHaveValue(api.thisMonth);
     // This month has a run of his current (default) group.
-    await user.click(dialog.getByRole('button', { name: 'وضع الموظف' }));
+    await user.click(dialog.getByRole('button', { name: 'انقل الموظف' }));
     expect(
       await dialog.findByText(
-        `شهر ${arMonth(api.thisMonth)} فتحه مسير رواتب من قبل، لمجموعته الحالية أو لهذه المجموعة، فلا يُنقل الموظف خلاله. اختر شهرًا بعد ${arMonth(api.thisMonth)}.`,
+        `لمجموعته الحالية أو لهذه المجموعة مسير لشهر ${arMonth(api.thisMonth)} (ولو مسودة أو تجريبيًا)، والشهر الذي له مسير لا تتغيّر مجموعة موظفيه. اختر شهرًا بعد آخر مسير للمجموعتين.`,
       ),
     ).toBeInTheDocument();
     expect(api.store.members).toHaveLength(0);
 
     fireEvent.change(month, { target: { value: next } });
-    await user.click(dialog.getByRole('button', { name: 'وضع الموظف' }));
+    await user.click(dialog.getByRole('button', { name: 'انقل الموظف' }));
     const done = await screen.findByText(new RegExp(`^تدفع المجموعة «${FACTORY}» للموظف`));
     expect(done).toHaveTextContent(`${employee.full_name_ar} · ${employee.employee_code} ابتداءً من ${arMonth(next)}.`);
     expect(api.store.members).toEqual([{ employee_id: employee.id, pay_group_id: factory.id, from_month: next }]);
@@ -279,7 +280,7 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     const next = shiftMonth(api.thisMonth, 1);
     placeInGroup(api.payroll, employee.id, factory, next);
     const { user } = await openGroups(api);
-    await user.click(rowOf(FACTORY).getByRole('button', { name: button('وضع موظف', FACTORY) }));
+    await user.click(rowOf(FACTORY).getByRole('button', { name: button('نقل موظف إليها', FACTORY) }));
     const dialog = within(await screen.findByRole('dialog'));
     const select = dialog.getByRole('combobox', { name: /^الموظف/ }) as HTMLSelectElement;
     await user.type(dialog.getByRole('searchbox', { name: 'ابحث عن الموظف' }), employee.employee_code);
@@ -287,8 +288,8 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     await waitFor(() => expect(select).toBeEnabled());
     await user.selectOptions(select, employee.id);
     fireEvent.change(dialog.getByLabelText(/ابتداءً من شهر/), { target: { value: next } });
-    await user.click(dialog.getByRole('button', { name: 'وضع الموظف' }));
-    expect(await dialog.findByText('هذا الموظف في هذه المجموعة من قبل في ذلك الشهر.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('button', { name: 'انقل الموظف' }));
+    expect(await dialog.findByText('هذه المجموعة تدفع لهذا الموظف في ذلك الشهر من قبل، فلا حاجة لنقله.')).toBeInTheDocument();
   });
 });
 
@@ -424,7 +425,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions: HR });
     await screen.findByRole('heading', { level: 1 });
     expect(await screen.findByText(NOBODY)).toBeInTheDocument();
-    expect(screen.getByText(/ليس له خطوة صرف: أرسله للاعتماد وأقفله كأي مسير، ليُفتح الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أرسله للاعتماد وأقفله كأي مسير، ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     expect(await screen.findByText(FACTORY)).toBeInTheDocument();
   });
 
@@ -439,9 +440,12 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     const empty = renderScreen(<PayrollRunPage runId={run.id} />, { client: api.client, permissions });
     await screen.findByRole('heading', { level: 1 });
     expect(await screen.findByText(NOBODY)).toBeInTheDocument();
-    expect(screen.getByText(/فليس له خطوة صرف\. أُقفل ليُفتح الشهر التالي لمجموعته\./)).toBeInTheDocument();
+    expect(screen.getByText(/ليس له خطوة صرف ولا ملف بنك\. أُقفل ليمكن إنشاء مسير الشهر التالي لمجموعته\./)).toBeInTheDocument();
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(5);
     expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
+    // No bank file and no handover sheet either (u866-7).
+    expect(screen.queryByRole('button', { name: BANK_FILE })).toBeNull();
+    expect(empty.container.querySelector(`a[href="${PAYROLL_PATHS.handover(run.id)}"]`)).toBeNull();
     empty.unmount();
 
     renderScreen(<PayrollRunPage runId={paying.id} />, { client: api.client, permissions });
@@ -449,6 +453,7 @@ describe('a run that pays nobody (T-0250 S1)', () => {
     const ways = await screen.findAllByRole('link', { name: 'صرف الرواتب' });
     expect(ways.some((link) => link.getAttribute('href') === PAYROLL_PATHS.payments(paying.id))).toBe(true);
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(6);
+    expect(screen.getByRole('button', { name: BANK_FILE })).toBeInTheDocument();
     expect(screen.queryByText(NOBODY)).toBeNull();
   });
 
