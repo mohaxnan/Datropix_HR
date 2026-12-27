@@ -9,6 +9,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #831 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #838 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #829 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #840 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -129,6 +130,15 @@
   Record `reports/reviews/2026-12-27_claude-ux_PR829_T-0244-s9-web.md` on `records/ux-pr829`.
   Lesson: when a new kind of record keeps the old status values (a trial run is DRAFT / CALCULATED), grep every helper that
   filters on those statuses (`isOpenRun`) — the new screens may be right while old pickers silently take the new kind.
+- 2026-12-27: UX review PR #840 (T-0244 S8 web 2: reveal of IBAN / card / account abroad, GOSI wage parts, legal entity payroll
+  IBAN, remove-number boxes) @ 89de7bda -> APPROVE, no blocker. Reveal is right: no live region for the number, one button whose
+  name changes, `bdi dir="ltr"`. Builder fixes u840-1..16: u840-1 (High) emptying the date silently erases a legacy GOSI total;
+  u840-2 (High) after a refused entity IBAN the alert says «لم نغيّر شيئاً» while the entity was saved; u840-5 `disabled={busy}`
+  drops focus; u840-9 / -10 remove boxes say the employee / entity leaves the bank file; u840-16 GOSI_WAGE_UNKNOWN has two
+  server cases. u840-17..24 -> T-0116 (17 = builder open point 1; 18 = open point 4, text not found, orch to paste).
+  Record `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md` on `records/ux-pr840`.
+  Lesson: when a value becomes derived (the total from parts), walk every way to empty its remaining inputs: the hidden value
+  can vanish with no field showing it. And after a two-step save, read the generic failure text: it may say "nothing changed".
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
