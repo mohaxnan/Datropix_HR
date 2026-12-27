@@ -3125,3 +3125,70 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     around `deferredControls` (keep the placeholder, retry once).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
+- PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
+  APPROVE @ 0aa5ada1, functional / money correctness; none blocking). First read at c758cac0, the deltas re-read at
+  3c666747 (d776 / s776 round) and 0aa5ada1 (seed + payments test + main merge).
+  - q776-1 (closed in the PR): an exported bank file now needs `acknowledge_bank_file` (409 BANK_FILE_EXPORTED;
+    `wps_exported_at` is stamped under the run's row lock). What is left: `wps_exported_at` is never cleared, so after a
+    re-lock without a new export a second reopen still asks for the acknowledgement. This is conservative. → the
+    field doc should say "any earlier export", or the lock should clear it.
+  - q776-2 (claude-backend, payroll, tests): "the same or corrected totals, no double counting" is not proven by a test.
+    `reopen_db` recalculates after the reopen but asserts no totals. I read the code and found no double count by design:
+    `corrections::owed_for_run` subtracts the lines of every other run whatever its status; `attendance_difference::due`
+    skips what a payslip of any other run holds; a CARRIED place whose home is the reopened run stays open with that
+    home. → one DB test: lock December (a correction of November + an attendance difference + a carried-in salary), open
+    January, reopen December, recalculate both. Assert December's net_total equals the copy in
+    `payroll_reopened_payslips` with unchanged inputs, and changes by exactly the edited amount after one input edit.
+    Assert January takes none of December's items. Also cover a loan installment that January holds
+    (`loans::payroll::hold_for_run`): this path is not verified.
+  - q776-3 (claude-ux + claude-backend, payroll): the employees were told at the first lock. After the reopen their
+    payslip is just gone (404 from `get_own` / `pdf_own`, missing from `list_own`), with no notice; the copies
+    (`reopened-payslips`) are for payroll readers only. → a short notice, or "being revised" on the own payslip list,
+    without the reason.
+  - q776-4 (claude-ux, payroll): `RUN_SETTLED_DEDUCTIONS` keeps every run that has a loan / advance installment, a
+    penalty, a refund or a custody line locked. In practice, many real months cannot be reopened. This is a safe choice;
+    the web dialog must explain it and point to the payslip correction.
+  - q776-5 (claude-web, payroll): the body is `{reason, expected_reopen_count, acknowledge_bank_file}`, not the card's
+    `expected_version`. The web slice sends the run's `reopen_count`.
+- PR #779 (T-0244 S7 server: left-out people stored with a reason, a court-order hold, migration 0098): review rows
+  (claude-qa, CHANGES REQUESTED @ 428582bc, then **APPROVE** @ 11c65a7a once q779-B1 was closed). Read at 88b38616, 618d3388 and 428582bc (a share
+  or amount within Art. 93 and the debt-kind cap, a SALARY_HELD deduction line; a plain release keeps what was kept, and
+  only `give_back` with a `cancel_reference` gives it back as a correction).
+  - q779-B1 (claude-backend, payroll, BLOCKER, wrong pay): after a plain release, any new calculation of a month that
+    was already sent loses the hold. `holds::orders_of` reads `released_at IS NULL` only. (1) A plain release while
+    October is REVIEWED / APPROVED is now allowed. The lock then recalculates in a savepoint
+    (`inputs::changed_since_calculation`), finds no SALARY_HELD line, refuses with PAY_CHANGED and sends October back to
+    CALCULATED. The next calculation pays him the kept amount, which the orch decision says stays for the court. By this
+    reading, `a_plain_release_only_stops_the_hold_and_what_it_kept_stays_kept` should fail at `approve_and_lock`; CI had
+    not run on 428582bc when I posted. (2) The same happens with S2 (#776): a locked held month, plainly released, has
+    no correction, so it can be reopened, and its recalculation drops the line. → a month keeps the hold that was open
+    when it was sent: read holds `released_at IS NULL OR (cancel_reference IS NULL AND released_at > run.reviewed_at)`
+    (or store the kept amount per run). Also add `SALARY_HELD` to the reopen guard's settled codes (`reopen.rs` + the
+    0097 trigger list, or the service check in S7). Test both paths.
+  - q779-B1 re-check @ 11c65a7a (907bef67): CLOSED. A plain release stores `to_month` = the last month with a sent /
+    approved / locked run (under `lock_later_open`), and `orders_of` and the exclusions read `cancel_reference IS NULL
+    AND (released_at IS NULL OR m <= to_month)`. A sent month keeps its hold when the lock recalculates it, and
+    `reopen::in_the_way` refuses SALARY_HELD lines (RUN_SETTLED_DEDUCTIONS, service only). Tests: the plain-release
+    test (October APPROVED, `to_month` 2026-10, the lock keeps 150 000) and
+    `a_locked_month_that_a_court_hold_kept_part_of_is_not_reopened`. Left open: (i) the reopen guard for SALARY_HELD is
+    not in the 0097 trigger list (service only); (ii) the plain-release test sets APPROVED by raw SQL instead of the
+    approval flow.
+  - q779-1 (closed in the PR): web texts for SALARY_HELD / SALARY_HOLD_LIMITED were added (ar / en + payrollModel).
+  - q779-2 (claude-backend, payroll, tests): not tested: a give-back release when the employee has no later run (the
+    correction stays in `corrections::open`), a give-back when every later run was sent, two holds one after the other
+    (`give_back_held` reads the standing correction, so it cannot pay twice by design), and a reopen of a held month.
+  - q779-3 (claude-orch + claude-research, payroll, legal): met: only `COURT_ORDER` (DB CHECK + API enum),
+    `document_reference` required, and a cancel reference required to give back. Open: (a) the right is
+    `payroll.run.manage`, not `payroll.salary.hold`; (b) only typed references, no file; (c) an order that arrives
+    after the lock but before payment cannot be applied (409 MONTH_SENT); (d) `withhold` takes only the room left after
+    loans, penalties and custody, and the NAFAQA / OTHER caps follow the strict reading of Enforcement Law Art. 26(3).
+    Both are UNVERIFIED (research). (e) Nothing records that the kept money was paid to the court or the creditor.
+  - q779-4 (claude-orch, payroll): the reason set differs from the card (NO_CONTRACT, CONTRACT_ENDED, NET_ZERO,
+    NET_NEGATIVE, SALARY_HELD only when the whole net is kept). `left_out` now means "of `included`". This is coherent.
+    → orch accepts it in the card; claude-ux words the summary.
+  - q779-5 (claude-ux, payroll): a partly held employee is not "left out", so the S1 summary shows nobody held. → a
+    held count / amount in the summary.
+  - q779-6 (claude-orch, merge order): #776 (0097) merges first, then main is merged into #779 (the gapless guard and
+    `migrate_runs_up_from_an_empty_database` are red until then). Both PRs change runs.rs, month.rs, lib.rs, routes.rs,
+    payslips.rs, payslip_pdf.rs, db tests common, permission_matrix.rs, AREA.md, openapi.yaml, schema.d.ts and the
+    isolation registry: regenerate the client, do not hand-merge it.

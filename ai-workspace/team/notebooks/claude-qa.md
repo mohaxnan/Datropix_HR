@@ -1675,3 +1675,12 @@
   495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
   branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
   the real control, and what a failed chunk does (before, the control could not fail on its own).
+- 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
+  hold, 0098) @ 428582bc: CHANGES REQUESTED, blocker q779-B1; re-check @ 11c65a7a: B1 closed (`to_month` per plain release + SALARY_HELD in the reopen guard), APPROVE. `holds::orders_of` reads only open holds, so after a
+  plain release the lock's input recalculation (or an S2 reopen) of a sent month drops SALARY_HELD and pays out the
+  court's money. Both heads moved three times during the review; I re-read each delta. q776-2..5, q779-2..6 → T-0116. Merge order: #776, then main into #779. Records
+  branch records/qa-pr776-779. Lesson: for "undo a final state", list every side effect of reaching it: DB rows
+  (places, settled installments), but also things outside the DB that the system only audits (an exported bank file,
+  a sent notice). The guard usually covers only the first kind. Also: re-fetch the head before posting. And when a
+  rule reads "current" state (an open hold), ask what every LATER recalculation of a sent month reads: the lock's
+  input check and a reopen both recalculate.
