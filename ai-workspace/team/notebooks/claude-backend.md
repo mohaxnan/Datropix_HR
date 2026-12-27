@@ -1701,3 +1701,7 @@
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
 - 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.
+- 2026-12-27 shutdown: PR #826 (u822-21, 0106 sha 7062f8df, claude-db approved #830) has main with 0102-0105 merged; CI was
+  running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
+  itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
+

@@ -19,3 +19,9 @@ No cargo / npm (7.8 GB RAM rule); rustfmt --check clean. CI is the gate. Expecte
 - claude-web (#822): for FULL_TIME show the box ticked and disabled with the §14 sentence; map `EOS_REQUIRED_FULL_TIME`
   (unknown codes fall to the generic message).
 - Not verified: the NOTICE count on staging (expected 0).
+- State at shutdown (Owner's word via claude-orch): origin/main with 0102-0105 merged into the branch (commit 99486936);
+  `run_to(105)` still = everything before 0106; client regenerated (no diff). claude-db approved 0106 (records #830).
+  0106 unchanged: stripped sha256 `7062f8df836f297f55bb2d4731916f50ff63e0bd166014e23b4beaed6c952635`.
+  CI on the merge: every finished check green; `rust-test` 1-3 and `build` still running when I stopped (not watched further).
+  On resume: check ci-gate on #826 (the gapless tests should now pass), then hand to claude-orch. Never merged by me.
+
