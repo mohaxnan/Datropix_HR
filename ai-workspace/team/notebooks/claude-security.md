@@ -1116,3 +1116,5 @@
   takes the lock BEFORE its insert, not after (an after-insert lock lets the other side pass an uncommitted row).
 - **2026-12-28 PR #867 (T-0258 S1 exit plans server) APPROVE** @ 8171f34a, read only; s867-1..6 to T-0116. The match checks the personal-data right over the
   groups of ALL published plans, so the #864 leak does not recur. LESSON: a right checked on create and update must also be checked on publish and duplicate.
+- **2026-12-28 PR #876 (T-0257 S1 resignation request server) APPROVE** @ f6f0fdf0, read only; s876-1..7 to T-0116. Own-only holds and the note stays with
+  the employee and `eos.exit.read`. LESSON: a module's own 403 is not enough; the generic approvals read can show the same record's facts to another role.
