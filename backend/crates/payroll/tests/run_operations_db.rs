@@ -223,7 +223,7 @@ async fn run_jobs(w: &World) -> usize {
     w.worker.run_once().await.unwrap()
 }
 
-async fn admin_count(admin: &PgPool, sql: &str, id: Uuid) -> i64 {
+async fn admin_count(admin: &PgPool, sql: &'static str, id: Uuid) -> i64 {
     sqlx::query_scalar(sql)
         .bind(id)
         .fetch_one(admin)

@@ -50,14 +50,18 @@ pub struct AsyncOperation {
     /// The record acted on (the payroll run).
     pub subject_id: Uuid,
     /// SUCCEEDED: what the record became (a payroll run: its status, e.g. CALCULATED); read the record again.
+    #[schema(required = true)]
     pub outcome: Option<String>,
     /// FAILED: the `code` the synchronous call would have answered in the standard error format (e.g. CONFLICT,
     /// FORBIDDEN, NOT_FOUND), or JOB_FAILED when the worker could not finish it (try again with a new key).
+    #[schema(required = true)]
     pub error_code: Option<String>,
     /// FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50.
     pub error_details: Vec<FieldError>,
     pub created_at: Timestamp,
+    #[schema(required = true)]
     pub started_at: Option<Timestamp>,
+    #[schema(required = true)]
     pub finished_at: Option<Timestamp>,
 }
 
