@@ -163,7 +163,8 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     };
     const daysBack = Math.round((Date.parse(`${db.today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
     let policy_problem: ExcusePolicyProblem | null = null;
-    if (rules && kind && !rules.kinds.includes(kind)) policy_problem = 'KIND_NOT_ALLOWED';
+    if (!kind) policy_problem = null;
+    else if (rules && !rules.kinds.includes(kind)) policy_problem = 'KIND_NOT_ALLOWED';
     else if (rules && rules.reasons === (reason === 'PERSONAL' ? 'WORK_ONLY' : 'PERSONAL_ONLY')) policy_problem = 'REASON_NOT_ALLOWED';
     else if (limits?.past_days != null && daysBack > limits.past_days) policy_problem = 'TOO_FAR_BACK';
     else if (remaining.daily_minutes !== null && minutes > remaining.daily_minutes) policy_problem = 'OVER_DAILY_MINUTES';
@@ -194,7 +195,8 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     else if (over && db.short.stop) problem = 'MONTHLY_LIMIT';
     const edges = { start: Math.min(...spans.map(([from]) => from)), end: Math.max(...spans.map(([, to]) => to)) };
     const kind = !hours || covered === 0 ? null : hours.from <= edges.start ? 'LATE_ARRIVAL' : hours.to >= edges.end ? 'EARLY_LEAVE' : 'MID_DAY';
-    const judged = kind ? excuse(employee, date, reason, kind, covered, counted) : { policy: null, policy_problem: null };
+    // His policy and what it leaves are answered for any work day, also before the hours are typed (as the server does).
+    const judged = periods.length > 0 ? excuse(employee, date, reason, kind, covered, counted) : { policy: null, policy_problem: null };
     // The day's minutes are counted once it is over: here the hours asked for are what he was away, nothing else.
     const figures = (late: number, early: number, short: number, allowed: number) => ({
       absent: false,

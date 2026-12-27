@@ -243,6 +243,12 @@ function markDefault(db: PoliciesDb, policy: TimePolicy) {
   policy.is_default = true;
 }
 
+/**
+ * Where a save puts a new policy: at the bottom of its list. A location policy goes above a last policy that covers
+ * everybody: that one stays the rule for everybody else (backend `policies::manage::new_position`).
+ */
+const aboveLast = (saved: readonly TimePolicy[], kind: TimePolicyKind): boolean => kind === 'PUNCH_LOCATION' && saved.at(-1)?.applies_to_all === true;
+
 /** Joins the policies mock to the people mock's employee groups: who a group holds today. */
 export function linkPolicyGroups(db: PoliciesDb, members: (groupId: string) => readonly string[] | undefined) {
   db.groups = { ...db.groups, members };
@@ -308,11 +314,14 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         ensureDefault(db, body.kind);
         if (self && body.kind !== self.kind) throw invalid('kind', 'KIND_FIXED');
         check(db, body, employees(), self);
-        // The policy as it would be saved: in its own place when changed, at the bottom (nil id) when new.
+        // The policy as it would be saved: in its own place when changed, where a new one goes (nil id) when new.
         const saved = ofKind(db, body.kind);
-        const draft: TimePolicy = { ...(self ?? { ...saved[0]!, id: UNSAVED_POLICY_ID, position: saved.length + 1 }) };
+        // Hidden by the groups of the SAVED policies, as on the list, also when the change takes such a group away.
+        if (hides(db, saved)) return HttpResponse.json(conflictsOf(db, employees(), saved));
+        const draft: TimePolicy = { ...(self ?? { ...saved[0]!, id: UNSAVED_POLICY_ID, is_default: false }) };
         store(draft, body);
-        const drafted = self ? saved.map((policy) => (policy.id === self.id ? draft : policy)) : [...saved, draft];
+        const at = saved.length - (aboveLast(saved, body.kind) ? 1 : 0);
+        const drafted = self ? saved.map((policy) => (policy.id === self.id ? draft : policy)) : [...saved.slice(0, at), draft, ...saved.slice(at)];
         return HttpResponse.json(conflictsOf(db, employees(), drafted));
       }),
     ),
@@ -321,8 +330,15 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         const body = (await request.json()) as TimePolicyInput;
         ensureDefault(db, body.kind);
         check(db, body, employees());
+        const last = ofKind(db, body.kind).at(-1);
+        const above = aboveLast(ofKind(db, body.kind), body.kind);
         const created = addPolicy(db, body.kind);
         store(created, body);
+        if (above && last) {
+          created.position = last.position;
+          last.position += 1;
+          last.version += 1;
+        }
         if (body.is_default === true) markDefault(db, created);
         counted(db, employees(), body.kind);
         return HttpResponse.json(created, { status: 201 });

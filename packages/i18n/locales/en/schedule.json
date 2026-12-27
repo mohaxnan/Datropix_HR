@@ -1032,23 +1032,23 @@
       "notYet": "Two choices are saved but not applied yet: a whole-day excuse (a whole day is still asked for as a leave), and counting the whole lateness once the grace is passed."
     },
     "conflicts": {
-      "title": "Employees named by more than one policy: {{n}}",
-      "titleDraft": "If you save, employees named by more than one policy: {{n}}",
-      "rule": "Only the policy higher in the list applies to each of them. Nothing is refused for this: change whom a policy covers, or the order, if that is not what you want.",
-      "list": "Who is named more than once and which policy applies",
-      "line": "Employees: {{n}}. Applies: {{winner}}. Also names them and does not apply: {{others}}.",
-      "quoted": "“{{name}}”",
-      "unsaved": "“{{name}}” (this policy, not saved yet)",
+      "title": "Employees named by a policy that does not apply to them: {{n}}",
+      "titleDraft": "If you save, employees named by a policy that does not apply to them: {{n}}",
+      "rule": "Only the highest policy in the list that covers an employee applies to him, also when that policy covers everybody. Nothing is refused for this: change whom a policy covers, or the order, if that is not what you want.",
+      "list": "Who is named by a policy that does not apply, and which policy applies",
+      "line": "Employees: {{n}}. Applies: {{winner}}. Names them and does not apply: {{others}}.",
+      "quoted": "policy “{{name}}”",
+      "unsaved": "policy “{{name}}” (this one, not saved yet)",
       "unknownPolicy": "a policy that is no longer in the list",
       "more": "Others not named here: {{n}}",
       "unnamed": "Employees whose names cannot be shown: {{n}}",
       "limited": "The first {{shown}} of {{n}} employees are listed.",
-      "hiddenTitle": "Who is named more than once cannot be shown",
+      "hiddenTitle": "Who is named by a policy that does not apply cannot be shown",
       "hidden": "A policy of this kind names a group that reads personal data you may not see, so nobody is counted or listed. The order still decides: the higher policy applies.",
       "hiddenDraft": "A policy of this kind names a group that reads personal data you may not see, so nobody is counted or listed. The order still decides: the higher policy applies. You can still save.",
       "confirm": "Nothing is saved yet. Press “Save anyway” to save the policy as it is, or change it first.",
       "saveAnyway": "Save anyway",
-      "notAsked": "We could not check whether this policy names employees another policy names too. You can still save: the higher policy in the list applies.",
+      "notAsked": "We could not check whether this policy names employees a higher policy applies to. You can still save: the highest policy in the list that covers an employee applies.",
       "denied": "The check was refused: a chosen group reads personal data you may not see, or your access does not include changing policies. Saving will most likely be refused too."
     }
   }

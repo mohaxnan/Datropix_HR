@@ -10,12 +10,15 @@ import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { storeShortAbsence } from '@/mocks/shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
+import { addPolicy } from '@/mocks/timePoliciesHandlers';
 import { RequestDetailPage } from '@/modules/approvals/RequestDetailPage';
 import { SessionProvider } from '@/modules/auth/session';
 import { testSession } from '@/test/apiStub';
 import { renderScreen } from '@/test/fakeApi';
 import { ShortAbsencesPage } from './ShortAbsencesPage';
+import type { ExcuseReasonLimits } from './policies/policyModel';
 import { isoWeekday, toSaudiInstant } from './timeModel';
+import type { ShortAbsenceDayFigures } from './timeTypes';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -57,13 +60,13 @@ function setup(extra: RequestHandler[] = []) {
 }
 type Setup = ReturnType<typeof setup>;
 
-function open(api: Setup, path: string, permissions: readonly string[] = EMPLOYEE) {
+function open(api: Setup, path: string, permissions: readonly string[] = EMPLOYEE, locale: 'en' | 'ar' = 'en') {
   window.history.replaceState(null, '', path);
   return renderScreen(
     <SessionProvider>
       <ShortAbsencesPage />
     </SessionProvider>,
-    { client: api.client, locale: 'en', permissions: grantedPermissions(permissions) },
+    { client: api.client, locale, permissions: grantedPermissions(permissions) },
   );
 }
 
@@ -223,14 +226,148 @@ describe('following and taking back', () => {
   });
 });
 
+/** An excuse policy for everybody whose personal reasons are limited; work reasons have no limit. */
+function limitPersonal(api: Setup, limits: Partial<ExcuseReasonLimits>) {
+  return addPolicy(api.time.policies, 'EXCUSE', {
+    name: 'Office staff',
+    excuse: {
+      kinds: ['LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'],
+      reasons: 'PERSONAL_AND_WORK',
+      personal: { monthly_requests: null, monthly_minutes: null, daily_minutes: null, past_days: null, ...limits },
+      work: null,
+      whole_lateness_over_grace: false,
+    },
+  });
+}
+
+const figures = (patch: Partial<ShortAbsenceDayFigures>): ShortAbsenceDayFigures => ({
+  absent: false,
+  late_minutes: 0,
+  early_leave_minutes: 0,
+  short_minutes: 0,
+  allowed_minutes: 0,
+  deducted_minutes: 0,
+  ...patch,
+});
+
+describe("the employee's excuse policy and what an approval changes (T-0237 slice 2)", () => {
+  it('a limit of the kind of reason refuses before sending and says what is left; the other kind is counted apart and is sent as chosen', async () => {
+    const previews: URLSearchParams[] = [];
+    const api = setup([
+      http.get('*/v1/time/short-absences/preview', ({ request }) => {
+        previews.push(new URL(request.url).searchParams);
+        return undefined;
+      }),
+    ]);
+    limitPersonal(api, { monthly_minutes: 90 });
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
+    const dialog = await fill(user, '15:00', '17:00');
+    expect(within(dialog).getByRole('radio', { name: 'Personal' })).toBeChecked();
+    expect(await within(dialog).findByText('The request is above the time a month the attendance policy allows for this kind of reason.')).toBeInTheDocument();
+    expect(within(dialog).getByText('Left for this month: 1 hour 30 minutes.')).toBeInTheDocument();
+    const box = within(dialog).getByRole('region', { name: 'Excuse policy' });
+    expect(within(box).getByText('Policy that applies: Office staff')).toBeInTheDocument();
+    expect(within(box).getByText('Time this month: 1 hour 30 minutes')).toBeInTheDocument();
+    expect(within(box).getByText(/Personal and work requests are counted apart\.$/)).toBeInTheDocument();
+    // A request the policy refuses has no figures of an approval, and is not sent.
+    expect(within(dialog).queryByRole('region', { name: 'What an approval changes on this day' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(posted(api)).toEqual([]);
+    expect(previews.filter((query) => query.get('starts_at')).every((query) => query.get('reason_kind') === 'PERSONAL')).toBe(true);
+
+    await user.click(within(dialog).getByRole('radio', { name: 'For work' }));
+    expect(await within(dialog).findByText('It sets no limits for this kind of reason.')).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^The request is above the time a month/)).toBeNull();
+    expect(previews.at(-1)!.get('reason_kind')).toBe('WORK');
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await screen.findByText('The short absence request was sent for approval.')).toBeInTheDocument();
+    expect(posted(api).map((call) => call.body)).toEqual([
+      { work_date: DAY, starts_at: `${DAY}T15:00:00+03:00`, ends_at: `${DAY}T17:00:00+03:00`, reason: 'Bank appointment', reason_kind: 'WORK' },
+    ]);
+    expect(api.time.short.rows[0]).toMatchObject({ reason_kind: 'WORK', kind: 'EARLY_LEAVE' });
+  });
+
+  it.each([
+    [{ monthly_minutes: 180 }, 'Time this month: 3 hours', /^The request is above the time a month the attendance policy allows/, 'Left for this month: 1 hour 30 minutes.'],
+    [{ monthly_requests: 1 }, 'Requests this month: 1', /^The request is above the number of requests a month the attendance policy allows/, 'No request is left this month.'],
+  ] as const)('a limit reached between the preview and sending (409) is said with what is left now: %o', async (limits, before, refusal, left) => {
+    const api = setup();
+    limitPersonal(api, limits);
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
+    const dialog = await fill(user, '15:00', '17:00');
+    // The preview allows it: the policy box says what is left, nothing refuses.
+    expect(await within(dialog).findByText(before)).toBeInTheDocument();
+    expect(within(dialog).queryByRole('alert')).toBeNull();
+    // Another request of his is stored in between (another tab, or HR for him).
+    api.store(0, DAY, '08:30', '10:00', 90);
+    await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
+    expect(await within(dialog).findByText(refusal)).toBeInTheDocument();
+    expect(await within(dialog).findByText(left)).toBeInTheDocument();
+    expect(posted(api)).toHaveLength(1);
+    expect(api.time.short.rows).toHaveLength(1);
+    expect(screen.queryByText('The short absence request was sent for approval.')).toBeNull();
+  });
+
+  it('before sending: the minutes of a day that is over, without the request and with it approved; a coming day says nothing is counted yet', async () => {
+    const api = setup();
+    api.time.short.monthLate = () => 25;
+    const back = (date: string): string => ([1, 2, 3, 4, 7].includes(isoWeekday(date)) ? date : back(addDays(date, -1)));
+    const past = back(addDays(todayCivilDate(), -3));
+    const first = open(api, `/time/short-absences?date=${past}&ask=1`);
+    const dialog = await form();
+    await first.user.click(await within(dialog).findByRole('button', { name: 'From the start of work 08:00' }));
+    await first.user.type(within(dialog).getByLabelText(/^To/), '09:00');
+    const changes = within(await within(dialog).findByRole('region', { name: 'What an approval changes on this day' }));
+    expect(changes.getByRole('columnheader', { name: 'Without this request' })).toBeInTheDocument();
+    expect(changes.getByRole('columnheader', { name: 'With it approved' })).toBeInTheDocument();
+    expect(changes.getByRole('row', { name: 'Late 1 hour 0 minutes' })).toBeInTheDocument();
+    expect(changes.getByRole('row', { name: 'Covered by approved short absences 0 minutes 1 hour' })).toBeInTheDocument();
+    expect(changes.getByRole('row', { name: 'Counted for deduction by the attendance rules 1 hour 0 minutes' })).toBeInTheDocument();
+    expect(changes.getByText(/^Late minutes in .+ so far$/).nextElementSibling).toHaveTextContent('25 minutes');
+    expect(changes.getByText(/^Other short absences in .+, waiting or approved$/).nextElementSibling).toHaveTextContent('0 minutes');
+    expect(changes.getByText(/^These are minutes, not money/)).toBeInTheDocument();
+    first.unmount();
+
+    const { user } = open(api, `/time/short-absences?date=${DAY}&ask=1`);
+    const coming = await fill(user, '15:00', '17:00');
+    const later = within(await within(coming).findByRole('region', { name: 'What an approval changes on this day' }));
+    expect(later.getByText(/^The day is not over yet, so nothing is counted for it\./)).toBeInTheDocument();
+    expect(later.queryByRole('table')).toBeNull();
+  });
+});
+
 describe('deciding', () => {
-  const openRequest = (api: Setup, id: string) =>
+  const openRequest = (api: Setup, id: string, locale: 'en' | 'ar' = 'en') =>
     renderScreen(
       <SessionProvider>
         <RequestDetailPage id={id} />
       </SessionProvider>,
-      { client: api.client, locale: 'en', permissions: grantedPermissions(HR) },
+      { client: api.client, locale, permissions: grantedPermissions(HR) },
     );
+  /** A waiting request of a colleague for work, leaving two hours early on a day that is over, with its figures. */
+  const withFigures = (api: Setup, after: Partial<ShortAbsenceDayFigures> = {}) => {
+    const row = storeShortAbsence(
+      api.time,
+      api.people.employees[2]!,
+      { work_date: DAY, starts_at: toSaudiInstant(DAY, '15:00'), ends_at: toSaudiInstant(DAY, '17:00'), reason: 'Site visit', reason_kind: 'WORK' },
+      {
+        minutes: 120,
+        month_minutes: 0,
+        limit_minutes: null,
+        kind: 'EARLY_LEAVE',
+        effect: {
+          before: figures({ early_leave_minutes: 120, deducted_minutes: 120 }),
+          after: figures({ allowed_minutes: 120, ...after }),
+          month_excuse_minutes: 60,
+          month_late_minutes: 15,
+          as_of: '2026-12-01T09:00:00Z',
+        },
+      },
+      MOCK_COLLEAGUE,
+    );
+    assignMock(api.requestOf(row), MOCK_ME);
+    return row;
+  };
   const card = async () => within(await screen.findByRole('region', { name: 'Short absence details' }));
 
   it('shows who, when, how many minutes, how many this month beside the limit, and his other requests', async () => {
@@ -251,6 +388,43 @@ describe('deciding', () => {
     const others = next.startsWith(DAY.slice(0, 7)) ? '1 other request of his in this month' : 'He has no other short absence in this month.';
     expect(await details.findByText(others)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  it('the approver reads the part of the day, the kind of reason and the minutes before and after an approval (T-0237 slice 2)', async () => {
+    const api = setup();
+    openRequest(api, withFigures(api).approval_request_id!);
+    const details = await card();
+    expect((await details.findByText('Part of the day')).nextElementSibling).toHaveTextContent('Leaving early');
+    expect(details.getByText('Kind of reason').nextElementSibling).toHaveTextContent('For work');
+    const changes = within(details.getByRole('region', { name: 'What an approval changes on this day' }));
+    expect(changes.getByRole('row', { name: 'Early leave 2 hours 0 minutes' })).toBeInTheDocument();
+    expect(changes.getByRole('row', { name: 'Covered by approved short absences 0 minutes 2 hours' })).toBeInTheDocument();
+    expect(changes.getByRole('row', { name: 'Counted for deduction by the attendance rules 2 hours 0 minutes' })).toBeInTheDocument();
+    expect(changes.getByText(/^Other short absences in .+, waiting or approved$/).nextElementSibling).toHaveTextContent('1 hour');
+    expect(changes.getByText(/^Late minutes in .+ so far$/).nextElementSibling).toHaveTextContent('15 minutes');
+    expect(changes.queryByText(/^No punch on this day/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Approve' })).toBeInTheDocument();
+  });
+
+  it('a day without any punch stays an absence, and the card says so; Arabic shows the same card', async () => {
+    const api = setup();
+    openRequest(api, withFigures(api, { absent: true }).approval_request_id!, 'ar');
+    const details = within(await screen.findByRole('region', { name: 'ما يغيّره الاعتماد في هذا اليوم' }));
+    expect(details.getByText('لا بصمة في هذا اليوم: يُحسب غيابًا مهما اعتُمد فيه.')).toBeInTheDocument();
+    expect(details.getByRole('columnheader', { name: 'دون هذا الطلب' })).toBeInTheDocument();
+    expect(details.getByRole('columnheader', { name: 'بعد اعتماده' })).toBeInTheDocument();
+    expect(screen.getByText('انصراف مبكر')).toBeInTheDocument();
+    expect(screen.getByText('للعمل')).toBeInTheDocument();
+  });
+
+  it('a record without figures (from before they were kept, or unreadable) shows no table and no kind', async () => {
+    const api = setup();
+    const row = api.store(2, DAY, '15:00', '17:00', 120, MOCK_COLLEAGUE);
+    openRequest(api, row.approval_request_id!);
+    const details = await card();
+    expect(await details.findByText('Bank appointment')).toBeInTheDocument();
+    expect(details.queryByRole('region', { name: 'What an approval changes on this day' })).toBeNull();
+    expect(details.queryByText('Part of the day')).toBeNull();
   });
 
   it('nobody decides on himself: a request HR sent for me has no decision buttons for me', async () => {
