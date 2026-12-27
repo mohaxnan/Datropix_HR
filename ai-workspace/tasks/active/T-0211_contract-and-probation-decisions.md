@@ -89,6 +89,12 @@ Read them before building; S1 can start.
   version-list tests (`versions_are_a_gapless_sequence_from_one`, `migrate_runs_up_from_an_empty_database_and_is_idempotent`:
   0093 missing until #736 merges) and ci-gate, which follows them.
 - Screenshots / logs: none (server slice; the screen is claude-web's S1 part).
+- S1 screen (claude-web, PR #771, branch task/T-0211-s1-web from 2fd351b5): `/people/contract-reviews` (list, filters,
+  decide dialog, opinion dialog, decision paper), end terms on the contract tab, ContractDialog non-Saudi fixed only.
+  Tests `web/src/modules/people/reviews/reviewsModel.test.ts` (TC-PR-05, TC-PR-06, R-CT-05, refusal mapping, end terms) +
+  `contractReviews.test.tsx` (order with late on top, legal effects, moved days, Arabic, rights, CONFIRM / EXTEND / END /
+  RENEW / late NOT_RENEW / ALREADY_DECIDED / opinion / end terms). No local npm (machine rule): typecheck, lint, tests in
+  CI on #771 only. Gaps for orch: issue `reports/issues/2026-12-26_T-0211-s1-web_review-row-gaps.md`.
 
 ## Log
 - 2026-12-16 claude-research: card created at claude-orch's order. Nothing built or run.
@@ -105,3 +111,6 @@ Read them before building; S1 can start.
   (no 90-day drop). q747-9 closed: `contracts::create` / `update` refuse INDEFINITE for a non-Saudi (400
   `contract_type` `NON_SAUDI_FIXED_ONLY`). Tests: extend test asserts the new date, periods {90,60}, one audit row; new
   `a_non_saudi_contract_is_never_open_ended`. Merge of main after #736 pending.
+- 2026-12-26 claude-web: S1 screen built (PR #771). The list of decisions due, the decide flow with the exact legal
+  meaning of each decision and every server refusal in ar + en, the opinion, the paper on the history line, end terms on
+  each contract. Actions by `people.employee.write` (+ `eos.exit.manage` for END / NOT_RENEW). Nothing run locally.

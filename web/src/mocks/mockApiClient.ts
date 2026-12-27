@@ -33,6 +33,7 @@ import { createPayrollDb, createPayrollHandlers, linkPayrollApprovals } from './
 import { createPrehireDb, joinSpace, openSpace } from './prehireHandlers';
 import { employeeAnswers, paidByColleague, trackRun } from './paymentsMock';
 import { createPeopleHandlers, linkDecisionPapers } from './peopleHandlers';
+import { createReviewDb, seedContractReviews } from './contractReviewHandlers';
 import { createPunchPlacesDb, createPunchPlacesHandlers } from './punchPlacesHandlers';
 import { createReportsDb, createReportsHandlers } from './reportsHandlers';
 import { createScheduleDb, createScheduleHandlers } from './scheduleHandlers';
@@ -100,6 +101,9 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const consents = seedConsents(loans);
   approvals.lastApproval = loanGuard(loans);
   linkDecisionPapers(people, files);
+  // Contract and probation decisions (T-0211 S1): seven people with a date to decide.
+  people.reviews = createReviewDb();
+  seedContractReviews(people, people.reviews);
   // The new hire's space (T-0264 S1): the first draft was sent to its person. `localStorage['datropix.mock.prehire'] = '1'`
   // signs in as that person instead (a pre-hire session: only `/prehire`).
   people.prehire = createPrehireDb({ draftIds: () => people.drafts.drafts.map(({ id }) => id), files, today: people.today });
