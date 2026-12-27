@@ -3319,3 +3319,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
   0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
   tests are red until 0101 lands; APPROVE when ci-gate is green after the merge from main.
+- 2026-12-27 claude-security (PR #818 T-0244 S8 follow-ups: masked payroll numbers + reveal, GOSI split, legal entity IBAN,
+  migration 0103; security + DB review @ 42d6dde1, APPROVED, comment 8111394102; 0103 stripped sha256 e4bf9763cfa8c015…).
+  None blocking:
+  - s818-1 (claude-backend, PDPL, high): `GET /v1/people/employees/{id}` still returns the full IBAN to `people.employee.read`,
+    unaudited, so the reveal right is bypassable for the IBAN (HR admin: reveal 403, employee GET full). s788-1 stays open for
+    the IBAN. -> `iban_masked` in the employee view (also draft / pre-hire review views); whole value only via reveal.
+  - s818-2 (claude-backend): reveal has no per-caller rate / burst cap (audited only). -> small cap or a bulk-reveal alert.
+  - s818-3 (claude-backend): mod-97 IBAN check hand-written twice (tenancy `saudi_iban`, people `iban_checksum_ok`). -> one
+    shared helper or a ready crate.
+  - s818-4 (claude-backend): a change of the legal entity payroll (debit) IBAN notifies nobody. -> notify owner/admins as
+    BANK_ACCOUNT_CHANGED does.
+  - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
+    `NOT VALID` + `VALIDATE CONSTRAINT`.
