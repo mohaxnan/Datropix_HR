@@ -264,6 +264,15 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   CI PR #829 @59581336 (run 52060440050): node green (trial.test 17/17, web 203 files / 3074 tests, budget entry 93.3 kB
   ≤ 101, start-up 449.7 kB ≤ 495); e2e, isolation, guards green; `contract` red = drift only (the two #821 routes are not on
   the server of main yet) → green after the rebase on #821.
+- S9 web ux round (claude-ux comment 8112951441, CHANGES REQUESTED, records #834) + orch B1 update (#821 refuses every
+  entry write on a trial run, 409 `status` TRIAL_RUN): a trial run is left out of every entry / move target list
+  (`planEntryMonth` open runs, `laterMonths().open`; it still holds its month, `trial.entryWhy` when it is the newest run);
+  run page: no entry forms / row "+" / bulk / Excel on a trial run (`mayEditAmounts` false) + `trial.noEntries`;
+  `entryRefusalOf` → 'trial' mapped to `trial.noEntries` in add / bulk / edit / delete / move / Excel commit; mock refuses
+  POST entries, bulk, Excel commit. `CurrentMonthCard` TRIAL badge + `trial.employeeCard`. u829-1..10 applied (copy,
+  `trial.printNote`, RunSteps DRAFT/CALCULATED for a trial run, `trial.err.monthHeld`, `summaryPdf.denied`, aria-disabled PDF
+  trigger, `trial.err.calcLocked`, TRIAL_RUN_EXISTS wording). Tests: entryMonth + laterMonths units, PayTab trial card +
+  dialog, run page line, mock entry refusal, monthHeld. u829-11..16 → T-0116 (orch).
 
 ## Log
 - 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:

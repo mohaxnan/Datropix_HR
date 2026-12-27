@@ -10,22 +10,22 @@ export function isOpenRun(run: { status: RunStatus }): boolean {
 /**
  * Which month an entry from the employee's file enters (spec 14 §2.2, cases M1–M6):
  * - `open`: one open run (M1, nothing to ask) or several (M2, `preselected` is only a proposal). A trial run (T-0244 S9)
- *   is offered but never proposed: what enters it is never paid and is deleted with it; only trial runs = no proposal.
+ *   is never offered: it takes no entry.
  * - `create`: no open run. `month` is the only run that can be created; `newest` is the run that
  *   explains why (null when this month simply has no run yet, M3).
  */
 export type EntryMonthPlan =
-  | { kind: 'open'; runs: PayrollRun[]; preselected: PayrollRun | null }
+  | { kind: 'open'; runs: PayrollRun[]; preselected: PayrollRun }
   | { kind: 'create'; month: string; newest: PayrollRun | null };
 
 /** `runs` = the runs of ONE legal entity (one per month), in any order; `thisMonth` = `YYYY-MM`. */
 export function planEntryMonth(runs: readonly PayrollRun[], thisMonth: string): EntryMonthPlan {
   const byMonth = [...runs].sort((a, b) => a.month.localeCompare(b.month));
-  const open = byMonth.filter(isOpenRun);
+  // A trial run takes no entry (T-0244 S9): never offered, but it still holds its month (`byMonth`).
+  const open = byMonth.filter((run) => isOpenRun(run) && run.is_trial !== true);
   const oldestOpen = open[0];
   if (oldestOpen) {
-    const live = open.filter((run) => run.is_trial !== true);
-    return { kind: 'open', runs: open, preselected: live.find((run) => run.month === thisMonth) ?? live[0] ?? null };
+    return { kind: 'open', runs: open, preselected: open.find((run) => run.month === thisMonth) ?? oldestOpen };
   }
   const newest = byMonth.at(-1);
   if (!newest || !byMonth.some((run) => run.month === thisMonth)) return { kind: 'create', month: thisMonth, newest: null };
@@ -69,12 +69,13 @@ export function newEntryKey(): string {
   return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
 }
 
-/** Why the server refused an entry for this month: the run closed (M7) or does not pay him (M8). */
-export type EntryRefusal = 'closed' | 'notInRun';
+/** Why the server refused an entry for this month: the run closed (M7), does not pay him (M8), or is a trial run (T-0244 S9). */
+export type EntryRefusal = 'closed' | 'notInRun' | 'trial';
 
 export function entryRefusalOf(details: ReadonlyArray<{ field: string; code: string }>): EntryRefusal | null {
   if (details.some((detail) => detail.code === 'RUN_NOT_OPEN')) return 'closed';
   if (details.some((detail) => detail.code === 'NOT_IN_RUN')) return 'notInRun';
+  if (details.some((detail) => detail.field === 'status' && detail.code === 'TRIAL_RUN')) return 'trial';
   return null;
 }
 

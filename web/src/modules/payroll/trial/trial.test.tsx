@@ -183,6 +183,8 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
+    // No entry form on a trial run, and one line says why.
+    expect(screen.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'حذف المسير' }));
     const dialog = within(await screen.findByRole('dialog'));
@@ -253,6 +255,9 @@ describe('a trial run on its page (T-0244 S9)', () => {
     const skipped = await api.client.POST('/v1/payroll/runs/{run_id}/skip', { params: { path: { run_id: run.id } }, body: { reason: 'لا رواتب هذا الشهر' } });
     expect(skipped.response.status).toBe(409);
     expect(run.status).toBe('CALCULATED');
+    const entry = await payrollApi.addEntry(api.client, run.id, { employee_id: api.payroll.people.employees[3]!.id, kind: 'ADDITION', code: 'BONUS', amount: 10_000, note: 'x' });
+    expect(entry.response.status).toBe(409);
+    expect(api.payroll.entries).toHaveLength(0);
   });
 });
 
@@ -322,7 +327,7 @@ describe('older screens do not take a trial run for a real one (T-0244 S9, ux B1
   const en = (month: string) =>
     new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 
-  it('the employee pay tab marks the trial month, and the add dialog proposes the real run and warns on the trial one', async () => {
+  it('the employee pay tab marks the trial month, and the add dialog never offers the trial run', async () => {
     const api = setup();
     const previous = api.payroll.runs.find(({ status }) => status === 'LOCKED')!;
     const current = api.payroll.runs.find(({ status }) => status === 'DRAFT')!;
@@ -339,12 +344,10 @@ describe('older screens do not take a trial run for a real one (T-0244 S9, ux B1
 
     await user.click(await screen.findByRole('button', { name: 'Add deduction' }));
     const dialog = await screen.findByRole('dialog', { name: `Add deduction · ${employee.name} ${employee.code}` });
-    const month = await within(dialog).findByLabelText(/Salary month/, { selector: 'select' });
-    expect(month).toHaveValue(previous.month);
-    expect(within(month).getByRole('option', { name: `${en(current.month)} · Draft · Trial` })).toBeInTheDocument();
-    expect(within(dialog).queryByText(/This is a trial run/)).toBeNull();
-    await user.selectOptions(month, current.month);
-    expect(within(dialog).getByText('This is a trial run: what you add to it is never paid, and it is deleted with the run.')).toBeInTheDocument();
+    // The one live open run is the month, said as text; the trial month is not there at all.
+    expect(await within(dialog).findByText(`${en(previous.month)} · Calculated`)).toBeInTheDocument();
+    expect(within(dialog).queryByLabelText(/Salary month/, { selector: 'select' })).toBeNull();
+    expect(within(dialog).queryByText(new RegExp(en(current.month)))).toBeNull();
   });
 
   it('a live run refused because a trial run holds its month says to delete the trial run first', async () => {

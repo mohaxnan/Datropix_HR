@@ -158,12 +158,8 @@ export function laterMonths(run: Pick<PayrollRun, 'legal_entity_id' | 'month'>, 
   const later = runs.filter((one) => one.legal_entity_id === run.legal_entity_id && one.month > run.month).sort((a, b) => a.month.localeCompare(b.month));
   let next = shiftMonth(run.month, 1);
   while (later.some((one) => one.month === next)) next = shiftMonth(next, 1);
-  return { open: later.filter(isOpenRun), next };
-}
-
-/** The later run proposed for a moved amount: the nearest open run that is not a trial run (T-0244 S9); none → the user chooses. */
-export function defaultLaterRun(open: readonly PayrollRun[]): PayrollRun | null {
-  return open.find((one) => one.is_trial !== true) ?? null;
+  // A trial run takes no entry (T-0244 S9): never a target, but it holds its month for `next`.
+  return { open: later.filter((one) => isOpenRun(one) && one.is_trial !== true), next };
 }
 
 // --- a court decision -------------------------------------------------------------------------------

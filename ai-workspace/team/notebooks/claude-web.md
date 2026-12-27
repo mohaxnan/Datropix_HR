@@ -1791,3 +1791,6 @@
 - Mock `mocks/payrollTrialHandlers.ts` registered FIRST in `createPayrollHandlers`; resolvers return undefined to fall through.
   `trialOf(db)` WeakMap store: `exportAllowed`, `summaryPdfs`. `newRun` sets `is_trial: false`.
 - Nothing run locally (machine rule); CI only.
+- #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
+  a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
+  `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).

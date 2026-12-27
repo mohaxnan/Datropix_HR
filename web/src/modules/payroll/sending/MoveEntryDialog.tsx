@@ -13,7 +13,7 @@ import { PRIOR_OVERPAYMENT, entryServerErrors, formatSar, sarInputValue } from '
 import type { PayrollRun, RunEntry, StopEntry } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { FinishPanel, type Pending, finishLabel, seenOf, useFinishMove } from './HalfMoves';
-import { cameFrom, couldStay, defaultLaterRun, laterMonths, partOf, restOf, unfinishedSource } from './sendingModel';
+import { cameFrom, couldStay, laterMonths, partOf, restOf, unfinishedSource } from './sendingModel';
 
 /**
  * A part of a typed deduction stays in this month, or nothing, and the rest is entered in a later one. Two steps: the
@@ -57,8 +57,7 @@ export function MoveEntryDialog({
   const runs = useApiLoad(() => payrollApi.listRuns(client, { legal_entity_id: run.legal_entity_id, limit: PAYROLL_MAX_PAGE }), [client, run.legal_entity_id]);
   const later = runs.state.status === 'ready' ? laterMonths(run, runs.state.data.items) : null;
   const [chosen, setChosen] = useState('');
-  // Never a trial run by default (T-0244 S9): an amount moved into it is never paid and is deleted with it.
-  const target = later?.open.find((one) => one.id === chosen) ?? (later ? defaultLaterRun(later.open) : null);
+  const target = later?.open.find((one) => one.id === chosen) ?? later?.open[0] ?? null;
   const [key] = useState(newEntryKey);
   const [error, setError] = useState<string | undefined>();
   const [refused, setRefused] = useState<string | null>(null);
@@ -124,7 +123,7 @@ export function MoveEntryDialog({
       setSaving(false);
       const refusal = entryRefusalOf(outcome.failure.details);
       const named = Object.values(entryServerErrors(outcome.failure.details))[0];
-      if (refusal) setRefused(t(refusal === 'closed' ? 'err.closedRun' : 'err.notInRun', { month: monthLabel(target.month) }));
+      if (refusal) setRefused(t(refusal === 'closed' ? 'err.closedRun' : refusal === 'trial' ? 'trial.noEntries' : 'err.notInRun', { month: monthLabel(target.month) }));
       else if (named) setRefused(t(named));
       else setFailure(outcome.failure);
       if (refusal === 'closed') runs.reload();
@@ -184,27 +183,18 @@ export function MoveEntryDialog({
           ) : null}
           {runs.state.status === 'loading' ? <LoadingState lines={1} /> : null}
           {runs.state.status === 'failed' ? <ApiFailureState failure={runs.state.failure} onRetry={runs.reload} headingLevel={3} /> : null}
-          {later && later.open.length > 0 ? (
-            <>
-              <Field label={t('move.month')} required>
-                {(control) => (
-                  <Select {...control} value={target?.id ?? ''} onChange={(event) => setChosen(event.target.value)}>
-                    {target ? null : <option value="">{t('add.pickMonth')}</option>}
-                    {later.open.map((one) => (
-                      <option key={one.id} value={one.id}>
-                        {one.is_trial ? `${monthLabel(one.month)} · ${t('trial.badge')}` : monthLabel(one.month)}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-              {target?.is_trial ? <InlineMessage tone="warning">{t('trial.moveTarget')}</InlineMessage> : null}
-              {defaultLaterRun(later.open) ? null : (
-                <Button type="button" size="sm" variant="outline" className="self-start max-sm:h-11" disabled={creating} onClick={() => void create(later.next)}>
-                  {creating ? t('open.creating') : t('open.create', { month: monthLabel(later.next) })}
-                </Button>
+          {later && target ? (
+            <Field label={t('move.month')} required>
+              {(control) => (
+                <Select {...control} value={target.id} onChange={(event) => setChosen(event.target.value)}>
+                  {later.open.map((one) => (
+                    <option key={one.id} value={one.id}>
+                      {monthLabel(one.month)}
+                    </option>
+                  ))}
+                </Select>
               )}
-            </>
+            </Field>
           ) : later ? (
             <InlineMessage tone="info">
               <p>{t('move.noMonth')}</p>

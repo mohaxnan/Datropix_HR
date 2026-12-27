@@ -2502,10 +2502,10 @@
       "monthHeld": "A trial run holds this month. Delete it first, then create the real run.",
       "calcLocked": "This trial run can no longer be calculated, because a run of this legal entity has been locked. Delete it to free the month for the real run."
     },
-    "target": "This is a trial run: what you add to it is never paid, and it is deleted with the run.",
-    "moveTarget": "This is a trial run: an amount moved into it is never paid, and it is deleted with the run.",
     "employeeCard": "Trial run: this pay is only a trial and is never paid.",
-    "printNote": "Every page says TRIAL RUN, because this run is never locked or paid."
+    "printNote": "Every page says TRIAL RUN, because this run is never locked or paid.",
+    "noEntries": "A trial run takes no items (additions, deductions or overtime), because they would be deleted with it. Enter them in the real run.",
+    "entryWhy": "The {{month}} run is a trial run and takes no items. Create the {{next}} run, or delete the trial run and then create the real run of its month."
   },
   "summaryPdf": {
     "button": "Run summary PDF",

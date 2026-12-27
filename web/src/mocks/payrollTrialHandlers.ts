@@ -56,6 +56,10 @@ export function createTrialHandlers(db: PayrollDb, newRun: (legalEntityId: strin
       const run = find(params.runId);
       return run?.is_trial && everLocked(db, run.legal_entity_id) ? liveRunLocked() : undefined;
     }),
+    // No entry enters a trial run (one, bulk, Excel commit; the Excel check still runs): it would be deleted with it.
+    ...['*/v1/payroll/runs/:runId/entries', '*/v1/payroll/runs/:runId/entries/bulk', '*/v1/payroll/runs/:runId/entries-excel'].map((path) =>
+      http.post(path, ({ params }) => (find(params.runId)?.is_trial ? trialRun() : undefined)),
+    ),
     // Never sent, so never approved, locked or paid; never skipped either.
     http.post('*/v1/payroll/runs/:runId/review', ({ params }) => (find(params.runId)?.is_trial ? trialRun() : undefined)),
     http.post('*/v1/payroll/runs/:runId/skip', ({ params }) => (find(params.runId)?.is_trial ? trialRun() : undefined)),

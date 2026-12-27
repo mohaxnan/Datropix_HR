@@ -177,7 +177,9 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
   // The entries are money: their own right (T-0244 S3); calculating and sending stay with mayManage.
-  const mayEditAmounts = permissions.can(PERMISSION.payrollRunEditAmounts);
+  const holdsAmountsRight = permissions.can(PERMISSION.payrollRunEditAmounts);
+  // A trial run takes no entry at all (T-0244 S9, server 409 TRIAL_RUN): they would be deleted with it.
+  const mayEditAmounts = holdsAmountsRight && !isTrial(run);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
   const halves = useHalfMoves(run, items, open && mayEditAmounts && entries.state.status === 'ready');
@@ -312,7 +314,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunSteps run={run} />
       <Notice text={notice} />
       <TrialRunNote run={run} />
-      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
       <HalfMoves
         halves={halves}
         run={run}
@@ -400,7 +402,13 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           ]}
         />
       </div>
-      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />}
+      {isTrial(run) && open ? (
+        <InlineMessage tone="info" className="mb-4">
+          {t('trial.noEntries')}
+        </InlineMessage>
+      ) : returned.kind === 'loading' ? null : (
+        <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />
+      )}
       {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
         <>
           {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
