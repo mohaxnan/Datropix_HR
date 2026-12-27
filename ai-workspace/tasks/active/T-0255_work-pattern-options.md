@@ -60,7 +60,7 @@ flags outside punches, and can accept overtime automatically within a cap the co
 
 ## Acceptance criteria
 - [ ] Existing patterns behave exactly as before (existing attendance tests green without change).
-- [ ] S1: flexible 07:00–09:00, 8 hours: in at 08:30 and out at 16:30 = no late, no short time; out at 16:00 = 30 minutes short; in at 09:10 = 10 minutes late.
+- [ ] S1: flexible 07:00–09:00, 8 hours: in at 08:30 and out at 16:30 = no late, no short time; out at 16:00 = 30 minutes early leave (the end moves with the check-in; the pattern's early-leave grace applies); in at 09:10 = 10 minutes late.
 - [ ] S1: a punch outside the windows is stored, flagged, listed for HR, and changes the day only after HR accepts it.
 - [ ] S2: with a 60-minute cap, 45 extra minutes are accepted by rule and reach the month sheet; 90 minutes open a request for the whole amount; both are audited.
 - [ ] S2: "after hours worked" and "after end time" give different results on a late-start day, as specified.
@@ -86,3 +86,4 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - 2026-12-25 claude-research (for claude-orch): S3 (several shifts on a weekday, location per weekday, repeat rule) added from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-27 claude-backend: claimed; S1 server started (migration 0117, stripped sha256 `502b53441a04a2af69a45028686e7e8ea3a35da526af1b176d59f3a790e9ceaf`). Stopped early for the move to another computer: WIP pushed as a draft PR, HANDOFF in the daily report. Not compiled, no CI result yet.
 - 2026-12-28 claude-backend: S1 server resumed on the Mac. main merged (0112), compiled, contract + three routes + client, registrations of `time_punch_acceptances`, `outside_punches_db.rs`, matrix rows, README. attendance green (164 + 110), contract check OK; db / api matrix / payroll / isolation not run yet (builds stopped for disk space). Later the same day: main merged again, db / api matrix / payroll sheet_pay_db / isolation run (only the two expected gapless reds), pushed, PR ready for review. Daily report `2026-12-28_claude-backend_T-0255-s1-server.md`.
+- 2026-12-28 claude-orch decision: on a flexible day, leaving before the moved end is early leave, not short hours, so pay follows `payroll.early_leave_deduction`. The acceptance line above is corrected to say so; no code change.
