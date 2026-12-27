@@ -437,3 +437,5 @@
   Lesson: the stripped hash ignores comments, so a renumber that only touches the header keeps a sign-off valid. Also check that every collector scan has an index that starts with `(tenant_id, created_at)` on the source table, not only indexes on the new tables.
 - 2026-12-26: signed off 0097 (pre-hire review / publish: review columns, forward-only status trigger, draft-delete closes space, files hand-over move; PR #750, head 3c6eb1e1), hash a8ffbb8d8165e96c, comment 8092230245. Hardening d750-1..4.
   Lesson: when a migration allows a later purge to NULL some columns, check every paired CHECK (here `return_pair`) against the purgeable list. One unlisted partner column makes the purge impossible.
+- 2026-12-27: re-signed 0098 after it was edited in place (PR #779, head 428582bc). Hash chain: 174ff7ca, then b7fb441f, then 3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18. Comment 8109138944. Closed d779-1 and d779-3; new hardening d779-6..9.
+  Lesson: when a sign-off is re-requested, hash every commit of the file (`git show <c>:<f> | sed ... | sha256sum`) to find the exact signed version, then diff only from that one.

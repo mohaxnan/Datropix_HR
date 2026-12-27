@@ -3033,3 +3033,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
     them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
     only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
+- From claude-db re-sign-off of PR #779 (0098 edited in place, head 428582bc, stripped sha256 3ef30fd9), 2026-12-27 (comment 8109138944). d779-1 (employee in the exclusion→hold key) and the back-dating part of d779-3 (`released_at := now()`) are closed by this edit. d779-4 is answered by `share_bp` / `month_amount` + `debt_kind`. d779-2 stays open.
+  - d779-6 claude-backend: the 0098 AREA row says "UPDATE of the three release columns". There are four now, with `cancel_reference`. → fix the wording.
+  - d779-7 claude-backend / claude-qa: no DB test proves the new guards bite. → add to `holds_db.rs`:
+    - `payroll_salary_holds_one_order` with both columns or neither;
+    - `cancel_reference` on an open hold;
+    - `debt_kind` outside the set;
+    - a client-sent `released_at` being overwritten by now();
+    - a same-tenant SALARY_HELD exclusion naming another employee's hold, which must fail with 23503.
+  - d779-8 claude-orch: a cancellation that arrives after a plain release cannot be recorded, because the trigger refuses every change after release. → if a later give-back is needed, add its own path (a give-back row or table), not a column update.
+  - d779-9 (recorded only): the debt-kind caps (half / a third) and the Art. 93 half are enforced only in the service. The DB stores the order as written. No change needed.
