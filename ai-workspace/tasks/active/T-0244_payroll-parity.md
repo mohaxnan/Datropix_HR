@@ -252,6 +252,16 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   settings + components 46 files / 888 tests green after one text fix (sending.test `stops.who`), `packages/i18n` 32/32.
 
 ## Log
+- 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:
+  run page `RunExclusions` (exclusions by reason in the server's order, count, ar + en explanation, link per person: SALARY_HELD →
+  Pay tab, NO_CONTRACT / CONTRACT_ENDED → contracts, NET_ZERO / NET_NEGATIVE → payslip; hidden on 403 / 404 / NOT_CALCULATED / none);
+  Pay tab `SalaryHoldsSection` (list under payroll.run.read; form under payroll.run.manage: reference, debt kind NAFAQA / OTHER with
+  its cap line, from month, share % or monthly amount (one), reason 10–300); `ReleaseHoldDialog` (STOP default / GIVE_BACK with
+  cancel reference; preview read from his payslips from `from_month`: stays held / given back / calculated again / blocked by a sent
+  unlocked month; then the response's `given_back[]` and `recalculate[]`); a sentence for every hold / release / exclusions code
+  (`holdsModel.ts`); SALARY_HOLD_LIMITED text names the debt-kind cap. Mock `mocks/salaryHoldsMock.ts` (holds.rs / exclusions.rs
+  order and codes); summary `left_out` from it. Open: no preview endpoint on the server (the dialog reads pay history + payslips,
+  at most 36 months), see PR questions.
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
   run with a SALARY_HELD line is refused (409 `run` RUN_SETTLED_DEDUCTIONS), in the service only (claude-orch OK; the DB
   trigger of 0097 gets it in a later migration, T-0116 row). Test in holds_db.rs. TENANT_TABLES 142.

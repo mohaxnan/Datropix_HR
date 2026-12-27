@@ -95,6 +95,7 @@ import {
 import { reopenedSinceSent } from './reopen/reopenModel';
 import { useReturnToRow } from './returnToRow';
 import { RunSummary } from './RunSummary';
+import { RunExclusions } from './holds/RunExclusions';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -365,6 +366,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunTotals run={run} outdated={open && changed} />
       {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
       {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
+      {run.calculated_at ? <RunExclusions key={`exclusions-${run.calculated_at}`} run={run} outdated={open && changed} /> : null}
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}

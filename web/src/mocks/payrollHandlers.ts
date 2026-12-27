@@ -43,6 +43,7 @@ import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
+import { LIMITED as HOLD_LIMITED, createSalaryHoldHandlers, exclusionsOf, withhold } from './salaryHoldsMock';
 
 /**
  * MSW handlers for the T-0121 payroll API (paths and shapes of `backend/bins/api/src/routes/payroll.rs`):
@@ -371,6 +372,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       unit: null,
       rate_bp: saudi ? 1175 : 200,
     });
+    // A court-order hold keeps back its part after every other line (T-0244 S7).
+    const holdLimited = withhold(db, run, employee.id, lines);
     const gross = lines.filter((line) => line.kind === 'EARNING').reduce((sum, line) => sum + line.amount, 0);
     const deductions = lines.filter((line) => line.kind === 'DEDUCTION').reduce((sum, line) => sum + line.amount, 0);
     const employer = lines.filter((line) => line.kind === 'EMPLOYER').reduce((sum, line) => sum + line.amount, 0);
@@ -381,6 +384,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     const warnings: string[] = [...(employee.iban ? [] : ['NO_IBAN']), ...attended.warnings];
     const manual = entries.reduce((sum, entry) => sum + (entry.kind === 'DEDUCTION' ? (entry.amount ?? 0) : 0), 0);
     if (!db.attendanceRecorded) warnings.push('NO_ATTENDANCE_RECORDED');
+    if (holdLimited) warnings.push(HOLD_LIMITED);
     if (manual > gross / 2) warnings.push('MANUAL_DEDUCTIONS_OVER_HALF_WAGE');
     if (byHand.DEDUCTION.days > 0 && unpaid.some(({ reason }) => reason === 'ABSENCE' || reason === 'UNPAID_LEAVE')) warnings.push('DEDUCTED_DAYS_MAY_REPEAT');
     if (carried.some((line) => line.reason === 'ART_70_MONTHLY_PENALTY_CAP')) warnings.push('PENALTIES_OVER_MONTHLY_CAP');
@@ -594,7 +598,7 @@ const SUMMARY_METHODS: ReadonlyArray<Schemas['PaymentMethod']> = ['BANK_TRANSFER
 /**
  * `GET …/runs/{id}/summary` (T-0244 S1, `payroll::summary`): the run's columns and group totals as they are, the people
  * and net per payment method (every method, fixed order), and the latest LOCKED run of the same legal entity before
- * this month with the change. Nothing is left out in the mock (`left_out` 0, as the server until slice 7).
+ * this month with the change. `left_out` = the run's exclusions (S7, `salaryHoldsMock`).
  */
 export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Payslip[]): Schemas['RunSummary'] {
   const { columns, totals } = runColumnsOf(db, run.id, slips);
@@ -607,7 +611,7 @@ export function runSummaryOf(db: PayrollDb, run: PayrollRun, slips: readonly Pay
     .filter((other) => other.legal_entity_id === run.legal_entity_id && other.status === 'LOCKED' && other.month < run.month)
     .sort((a, b) => b.month.localeCompare(a.month))[0];
   const base = { run_id: run.id, month: run.month, status: run.status, breakdown_withheld: false, totals, by_item: columns, by_payment_method };
-  const counts = { included: slips.length, left_out: 0 };
+  const counts = { included: slips.length, left_out: exclusionsOf(db, run, (slip) => rowFacts(db, slip)).total };
   if (!previousRun) return { ...base, counts, previous: null, change: null };
   const before = db.payslips.get(previousRun.id) ?? [];
   const then = runColumnsOf(db, previousRun.id, before).totals;
@@ -856,6 +860,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...runAttendanceHandlers(db),
     ...lawHandlers(db),
     ...createReopenHandlers(db),
+    ...createSalaryHoldHandlers(db, { facts: (slip) => rowFacts(db, slip) }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
       if (!db.people.employees.some((employee) => employee.id === id)) return error(404, 'NOT_FOUND');

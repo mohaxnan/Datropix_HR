@@ -3332,3 +3332,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     BANK_ACCOUNT_CHANGED does.
   - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
     `NOT VALID` + `VALIDATE CONSTRAINT`.
+- From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
+  APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
+  - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.
+  - u811-11: a server error on `share_bp` / `month_amount` can land on the field that is hidden by the unit radio. → switch the
+    unit to the refused field, or show the error above the form.
+  - u811-12: changing the unit radio (share ↔ amount) clears the value typed in the other field. → keep both values, send one.
+  - u811-13: focus after the release dialog remounts with the result (FormDialog swapped): check where it lands (WCAG 2.4.3).
+  - u811-14: the radio focus ring is the browser default, not the token ring. → token focus ring on the hold / release radios.
+  - u811-15: `type="month"` falls back to a plain text box in desktop Firefox and Safari. → a month picker shared with the other
+    month fields (loans, runs page), or a format hint.
+  - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
+    preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
+    → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
+  - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
+    hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
