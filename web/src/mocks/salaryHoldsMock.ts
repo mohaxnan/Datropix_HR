@@ -107,7 +107,9 @@ export function exclusionsOf(db: PayrollDb, run: PayrollRun, facts: (slip: Paysl
     const hold = reason === 'SALARY_HELD' ? holdFor(db, slip.employee_id, run.month) : undefined;
     const list = people.get(reason) ?? [];
     // The net of the payslip for every reason, as exclusions.rs (zero when a hold kept it all).
-    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: slip.net_amount, held_amount: held > 0 ? held : null });
+    // `given_back`: a release of a cancelled order gave this month's kept part back (`held_amount` stays what the run kept).
+    const givenBack = held > 0 && holdsOf(db).givenBack.some((one) => one.run_id === run.id && one.employee_id === slip.employee_id);
+    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: slip.net_amount, held_amount: held > 0 ? held : null, given_back: givenBack });
     people.set(reason, list);
   }
   const groups = REASONS.flatMap((reason) => {
@@ -140,8 +142,8 @@ interface Fate {
   kept: HoldMonth[];
   given_back: HoldMonth[];
   recalculate: HoldMonth[];
-  /** GIVE_BACK: a held month sent and not locked (HELD_RUN_SENT). */
-  blocked: HoldMonth | null;
+  /** GIVE_BACK: a held month sent and not locked (HELD_RUN_SENT). The mock has no TOO_MANY_CORRECTIONS. */
+  blocked: Schemas['SalaryHoldReleaseBlock'] | null;
 }
 
 /**
@@ -164,7 +166,7 @@ function fateOf(db: PayrollDb, hold: Hold, sentMonths: readonly string[], giveBa
     if (isOpen(run) && !(toMonth !== null && run.month <= toMonth)) fate.recalculate.push(month);
     else if (!giveBack) fate.kept.push(month);
     else if (run.status === 'LOCKED') fate.given_back.push(month);
-    else if (run.status === 'REVIEWED' || run.status === 'APPROVED') fate.blocked ??= month;
+    else if (run.status === 'REVIEWED' || run.status === 'APPROVED') fate.blocked ??= { ...month, code: 'HELD_RUN_SENT' };
   }
   return { ...fate, held };
 }

@@ -346,6 +346,14 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
 
 ## Log
+- 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
+  by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
+  T-0116 d779-10 (CHECK `payroll_salary_holds_release_to_month`, existing rows checked first, none changed), q827-2 (`blocked_by`
+  = `SalaryHoldReleaseBlock` with `code` HELD_RUN_SENT / TOO_MANY_CORRECTIONS, HELD_RUN_SENT first as the release), q827-4
+  (`PayrollExcludedPerson.held_amount` required nullable), q827-5 (`held_amount` = what this run kept; new `given_back` bool),
+  q827-6 (holds_db: preview writes no audit row, STOP keeps a sent-not-locked month; + TOO_MANY_CORRECTIONS, given_back, 0108
+  refusal), q827-7 (`holds::open_hold(.., lock)`). Client regenerated, web mock follows. Open for claude-web: dialog text for
+  TOO_MANY_CORRECTIONS (today the HELD_RUN_SENT text shows for any `blocked_by`) and showing `given_back` on the exclusions row.
 - 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
   `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /
   `stops_from` / `kept` / `recalculate`; GIVE_BACK `given_back` + total, `paid_in` (null = next run once it exists), `recalculate`,

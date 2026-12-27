@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
@@ -25,6 +26,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 hardening PR #842 (branch task/T-0244-s7-hardening, migration 0108 given by orch; 0105-0107
+  open, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed). T-0116 d779-10 + q827-2/4/5/6/7:
+  CHECK `payroll_salary_holds_release_to_month`; `blocked_by` = `SalaryHoldReleaseBlock` + `code`; `held_amount` required;
+  `given_back` on `PayrollExcludedPerson`; `holds::open_hold(.., lock)`. Web follow-up (TOO_MANY_CORRECTIONS text) for claude-web.
+  CI after resume (e2770e32): all green except the two gapless tests (rust-test 1/2); all 12 holds_db tests pass. Next: merge main after #833 (0107).
+  LESSONS: a check of existing rows in a migration needs FORCE RLS lifted (owner sees nothing otherwise); a new CHECK on a column
+  an isolation FK probe UPDATEs changes the probe's error (CHECK before FK): grep tests/isolation/src/registry.rs; I-SQL-10 static
+  scan refuses `sqlx::query_as(var)`: build the query inside each `if lock` branch (approvals engine.rs pattern).
 - 2026-12-27 IN REVIEW T-0244 S7 follow-ups PR #827 (branch task/T-0244-s7-preview from main 0e6a491d, agent worktree, NO
   migration; T-0116 u811-16 / u811-17). `holds::release_preview` (GET `.../release-preview?mode=STOP|GIVE_BACK`) and
   `holds::release` share `fate()` + `held_months()` + `last_sent()`; `corrections::held_to_give_back` = the read-only half

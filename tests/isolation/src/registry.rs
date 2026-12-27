@@ -2734,8 +2734,9 @@ pub const FK_PROBES: &[FkProbe] = &[
     FkProbe {
         constraint: "public.payroll_salary_holds.payroll_salary_holds_released_by_fk",
         target: FkTarget::Membership,
+        // A plain release names its last month (0108).
         statement: "UPDATE payroll_salary_holds SET released_at = now(), released_by_membership_id = $1::uuid, \
-                    release_reason = 'Synthetic probe reason' WHERE tenant_id = $2 \
+                    release_reason = 'Synthetic probe reason', to_month = DATE '2026-01-01' WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM payroll_salary_holds WHERE tenant_id = $2 \
                     AND released_at IS NULL ORDER BY id LIMIT 1)",
     },

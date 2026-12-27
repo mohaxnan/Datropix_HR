@@ -12570,7 +12570,7 @@ paths:
               - GIVE_BACK
       responses:
         "200":
-          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
+          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
           content:
             application/json:
               schema:
@@ -36972,7 +36972,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
-          description: "Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything."
+          description: "Halalas a court hold kept back of this payslip: what this run kept (its SALARY_HELD deduction lines, T-0244), also after the release of a cancelled order gave it back as a correction. Left out when no hold kept anything."
         run_id:
           type: string
           format: uuid
@@ -37917,14 +37917,19 @@ components:
         - employee
         - net_amount
         - hold_id
+        - held_amount
+        - given_back
       properties:
         employee:
           $ref: "#/components/schemas/PayslipEmployee"
+        given_back:
+          type: boolean
+          description: True when the release of a cancelled court order gave `held_amount` back (a payslip correction of this month that the next run pays); false otherwise.
         held_amount:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
-              description: "Halalas a court hold kept back of his payslip in this run (its SALARY_HELD lines); null when it kept nothing. Always sent."
+              description: "Halalas a court hold kept back of his payslip in this run: what this run kept (its SALARY_HELD lines), also after a give-back returned it (then `given_back` is true). Null when it kept nothing."
         hold_id:
           type:
             - string
@@ -38168,8 +38173,8 @@ components:
         blocked_by:
           oneOf:
             - type: "null"
-            - $ref: "#/components/schemas/SalaryHoldMonth"
-              description: "GIVE_BACK: the first held month whose run was sent for approval and is not locked yet. While it is set the release is refused (409 HELD_RUN_SENT): lock that run first. Always null for STOP."
+            - $ref: "#/components/schemas/SalaryHoldReleaseBlock"
+              description: "GIVE_BACK: the month that makes the release refuse now, with the 409 code it would answer (`code`): the first held month whose run was sent and is not locked yet (HELD_RUN_SENT), else the first locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). That month is in no other list. Always null for STOP."
         given_back:
           type: array
           items:
@@ -38206,6 +38211,32 @@ components:
             - string
             - "null"
           description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
+    SalaryHoldReleaseBlockCode:
+      type: string
+      description: "Why a release would be refused now: the 409 `status` code the release answers. HELD_RUN_SENT: The run of that month was sent for approval and is not locked yet: lock it first. TOO_MANY_CORRECTIONS: The payslip of that month has the most corrections a payslip may have: nothing more can be given back of it."
+      enum:
+        - HELD_RUN_SENT
+        - TOO_MANY_CORRECTIONS
+    SalaryHoldReleaseBlock:
+      type: object
+      description: "A held month that would make the release refuse now, and why."
+      required:
+        - run_id
+        - month
+        - amount
+        - code
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: Halalas the hold kept back of that payslip.
+        code:
+          $ref: "#/components/schemas/SalaryHoldReleaseBlockCode"
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
     SalaryHoldReleaseInput:
       type: object
       required:
