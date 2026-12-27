@@ -167,6 +167,21 @@ pub async fn summary(
             return Err(access::AccessDenied.into());
         }
     };
+    // A party without the payroll right reads the run's totals and counts only (security review of #594).
+    let found = build(&mut tx, run, !payroll_reader).await?;
+    tx.commit().await?;
+    Ok(found)
+}
+
+/// The summary of `run`, read in the caller's transaction without a permission check (the caller checked its own):
+/// the endpoint above and the run summary PDF ([`crate::summary_pdf`], T-0244 S9). 409 `status` NOT_CALCULATED for
+/// a DRAFT run.
+pub(crate) async fn build(
+    tx: &mut TenantTx,
+    run: PayrollRun,
+    breakdown_withheld: bool,
+) -> Result<RunSummary, AppError> {
+    let run_id = run.id;
     if run.status == RunStatus::Draft {
         return Err(crate::conflict(
             "The run has no payslips yet: calculate it first.",
@@ -174,31 +189,28 @@ pub async fn summary(
             "NOT_CALCULATED",
         ));
     }
-    let payslips = payslips_of(&mut tx, run_id, None).await?;
-    let columns = columns_in(&mut tx, run_id, &payslips).await?;
-    // A party without the payroll right reads the run's totals and counts only (security review of #594).
-    let breakdown_withheld = !payroll_reader;
+    let payslips = payslips_of(tx, run_id, None).await?;
+    let columns = columns_in(tx, run_id, &payslips).await?;
     let groups = if breakdown_withheld {
         Groups::default()
     } else {
-        groups_of(&mut tx, &payslips, run.period_end.as_naive()).await?
+        groups_of(tx, &payslips, run.period_end.as_naive()).await?
     };
     let previous_run = if breakdown_withheld {
         None
     } else {
-        previous_locked(&mut tx, &run).await?
+        previous_locked(tx, &run).await?
     };
     let previous = match previous_run {
         Some(previous) => {
-            let slips = payslips_of(&mut tx, previous.id, None).await?;
-            let totals = totals_in(&mut tx, &slips).await?;
+            let slips = payslips_of(tx, previous.id, None).await?;
+            let totals = totals_in(tx, &slips).await?;
             Some((previous, slips, totals))
         }
         None => None,
     };
-    let joined = crate::name_join::joined_codes(&mut tx).await?;
-    let left_out = crate::exclusions::count_of(&mut tx, run_id).await?;
-    tx.commit().await?;
+    let joined = crate::name_join::joined_codes(tx).await?;
+    let left_out = crate::exclusions::count_of(tx, run_id).await?;
     let included = count(payslips.len());
     let (previous, change) = match previous {
         None => (None, None),
