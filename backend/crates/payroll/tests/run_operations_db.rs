@@ -211,7 +211,7 @@ async fn read(w: &World, who: &Principal, id: Uuid) -> Result<Operation, AppErro
 }
 
 async fn status_of(w: &World, run: Uuid) -> RunStatus {
-    payroll::runs::get(&w.module, &caller(&w.hr), run)
+    payroll::runs::get(&w.module, &caller(&w.owner), run)
         .await
         .unwrap()
         .status
