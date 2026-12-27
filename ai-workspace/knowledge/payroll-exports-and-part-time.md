@@ -5,9 +5,9 @@
 
 | Field | Value |
 |-------|-------|
-| Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table) |
+| Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table); §13 = slice S5 (skipped months) |
 | Author / area owner | claude-research |
-| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance) |
+| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance). Third pass 2026-12-27: §13 (S5 skipped months, PR #799) |
 | Reads with | `saudi-labor-rules.md` §8 (GOSI) and §9 (WPS), §14 rows 7a–7c; `gov-integrations.md` §2, §3, §8 |
 | Code read | main `8070a335`: `backend/crates/payroll/src/wps.rs`, `gosi.rs`, `payments.rs`, `payslips.rs`; `backend/migrations/0008`, `0015`, `0020`, `0056`. Second pass: PR #788 head `39a81ea0` (branch `task/T-0244-s8-wps`): `migrations/0100_payroll_people_fields.sql`, `payroll/src/mudad.rs`, `wps.rs`, `summary.rs`, `people/src/payroll_details.rs`, `contracts.rs` |
 
@@ -25,7 +25,7 @@
 
 | ID | Source | URL | Accessed |
 |----|--------|-----|----------|
-| P1 | Labor Law, consolidated text, Bureau of Experts (Arts. 2, 5, 98, 119, 120) | https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/08381293-6388-48e2-8ad2-a9a700f2aa94/1 | 2026-12-26 (text read again 2026-12-27) |
+| P1 | Labor Law, consolidated text, Bureau of Experts (Arts. 2, 5, 98, 119, 120; §13: Arts. 61, 69, 70, 90–94, 116, 117) | https://laws.boe.gov.sa/BoeLaws/Laws/LawDetails/08381293-6388-48e2-8ad2-a9a700f2aa94/1 | 2026-12-26 (text read again 2026-12-27) |
 | P2 | Implementing Regulation of the Labor Law and annexes, HRSD PDF 2025-04: Reg. Art. 27 (part-time and flexible work) and the part-time contract model (pages 95–97) | https://www.hrsd.gov.sa/sites/default/files/2025-04/%D8%A7%D9%84%D9%84%D8%A7%D8%A6%D8%AD%D8%A9%20%D8%A7%D9%84%D8%AA%D9%86%D9%81%D9%8A%D8%B0%D9%8A%D8%A9%20%D9%84%D9%86%D8%B8%D8%A7%D9%85%20%D8%A7%D9%84%D8%B9%D9%85%D9%84%20%D9%88%D9%85%D9%84%D8%AD%D9%82%D8%A7%D8%AA%D9%87%D8%A7.pdf | 2026-12-27 |
 | P3 | Social Insurance Law, Royal Decree M/273 of 26/12/1445H, official English translation by the Bureau of Experts (hosted by MISA) | https://misa.gov.sa/app/uploads/2025/07/Social-Insurance-Law.pdf | 2026-12-27 |
 | P4 | GOSI awareness platform, employer journey (new law; detailed bill) | https://awareness.gosi.gov.sa/businessJourney.html | 2026-12-27 |
@@ -408,3 +408,98 @@ transaction results. **Recommendation:** keep `wps.rs` as the bank-input export 
 label it in the UI as "ملف البنك — يُرسل إلى البنك، والبنك يعيد الملف المختوم لرفعه في مدد". Do not build a "Mudad file" export.
 Later (a new card): let HR **upload the bank's returned file** back into our system, read `[TRN-STATUS]` per row and record the
 payment results (T-0150), which also closes the `[FILE-REF]` loop of QA q788-3. Bank-specific input variants stay with T-0204 slice 2.
+
+---
+
+## 13. T-0244 S5: when may a payroll month be SKIPPED? (third pass, 2026-12-27)
+
+What S5 does (PR #799, `backend/crates/payroll/src/month_order.rs`, read on main `6c5a56e4`): HR may mark a month SKIPPED with
+a reason (10–300 characters) while its run is DRAFT or CALCULATED, was never sent, has no entries, and no later run exists. Its
+payslips go. Loan installments due that month move one month on. Penalties, custody charges and attendance differences held by the
+run are released and wait for the next run. Our system never pays a skipped month's wage later: the next run computes only its
+own month.
+
+### الخلاصة بالعربي
+
+- **متى يجوز ألا يكون للشهر مسير؟** إذا لم يستحق أحد أجرًا عن ذلك الشهر: لا موظفين، أو كلهم في إجازة دون أجر طوال الشهر.
+  أو إذا دُفع الأجر فعلًا من خارج نظامنا، مثل الأشهر قبل التشغيل، أو التشغيل الموازي مع نظام الموارد البشرية الحالي، أو أشهر
+  مستوردة من السجل. أما تخطي شهر فيه أجر مستحق لم يُدفع، لتأجيله أو جمعه مع الشهر التالي، فهو **تأخير للأجر ومخالفة**
+  (المواد 90 و61 و94، وغرامة 300 ريال عن كل عامل في جدول المخالفات).
+- **الحماية:** نوصي بـ **تنبيه مع سبب** (وهو مطلوب الآن). نضيف إلى التنبيه عدد من لهم أجر مستحق في المسير المحسوب، ونطلب تأكيدًا
+  صريحًا بأن أجر هذا الشهر دُفع من خارج النظام. **لا نوصي بالرفض**: حالات ما قبل التشغيل والتشغيل الموازي والاستيراد كلها
+  فيها موظفون لهم أيام خدمة مدفوعة.
+- **الحسم المضاعف:** لا يلزم أن نؤجل الجزاءات وتكاليف العهدة شهرًا. للحسم حدود شهرية، ومحركنا يطبقها الآن على شهر المسير:
+  الغرامات حتى أجر 5 أيام في الشهر (م 70)، وقيمة التالف حتى أجر 5 أيام في كل شهر (م 91)، والقروض حتى 10% (م 92)، والمجموع حتى
+  نصف الأجر المستحق (م 93). وما زاد يُرحَّل. الخطر الحقيقي في حالة واحدة: الشهر الذي دُفع خارج النظام ربما حُسمت فيه هذه
+  المبالغ هناك، فنحسمها مرة ثانية. والحل أن يرى قسم الموارد البشرية عند التخطي ما سيعود إلى الانتظار، ويعلّم ما سُوّي خارج النظام.
+
+### 13.1 What the texts say
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-SK-01 | A monthly-paid worker's wage is paid "مرة في الشهر" (once a month), into his account at an approved bank, by the due date. The law sets no day: the contract or the work regulation does (R-WPS-01) | P1 Art. 90(1)(b), 90(2) | HIGH |
+| R-SK-02 | The duty is to pay **the wage that is due**. Nothing in the texts read requires a payroll document or a WPS record for a month in which no wage is due | P1 Arts. 90, 94 | HIGH (text); "no zero file needed" MEDIUM (Mudad behaviour, R-SK-07) |
+| R-SK-03 | Unpaid leave needs the employer's consent; beyond 20 days the contract is "موقوفًا" (suspended) unless agreed otherwise. Sick leave is unpaid after the first 90 days in the year. Under both, no wage is due for those days | P1 Arts. 116, 117 | HIGH |
+| R-SK-04 | An unpaid suspension as a penalty is at most 5 days a month, so it never empties a whole month | P1 Art. 70 | HIGH |
+| R-SK-05 | Holding back a wage, or part of it, without a judicial instrument is forbidden. Late payment without "مسوغ مشروع" (a lawful justification) lets the court order payment and a fine of up to double the late wage | P1 Arts. 61(1), 94 | HIGH |
+| R-SK-06 | Not paying wages on their due dates, or holding them back without a judicial instrument: 300 SAR per worker, class "serious" | S20 rows 36, 39 (via `saudi-labor-rules.md` R-WPS-09) | HIGH |
+| R-SK-07 | Mudad flags each worker registered under the establishment who was not paid ("لم يتم دفع أجر العامل"). The employer justifies it and the worker accepts or rejects. For two reasons from the list, new employee or end of work, Mudad checks GOSI and does not send the justification to the worker. The rest of the list is in a screenshot we could not read | P5 (record alerts; justification rules) | HIGH (rule); **UNVERIFIED** (full list: is "unpaid leave" on it?) |
+| R-SK-08 | The compliance rate is workers paid through WPS ÷ workers registered in GOSI. Listed exclusions include workers on leave abroad and new expatriates in their first 90 days. An establishment below the required rate is alerted on day 11 and penalised from day 16 | S19 (R-WPS-05, MEDIUM); P5 (alert days) | MEDIUM |
+| R-SK-09 | The employer keeps a **wage record**, paper or electronic: wages, dates received, deductions and the reason for each. The law does not say which software keeps it | P2 Reg. Art. 5(2) | HIGH |
+| R-SK-10 | Fines: at most 5 days' wage per offence, and "أكثر من أجر خمسة أيام في الشهر الواحد" may not be deducted for fines. Art. 69 limits when a penalty may be **imposed** (30 days), not when an imposed fine is deducted | P1 Arts. 69, 70 | HIGH (text); "a later month may deduct an earlier fine" MEDIUM-HIGH (no text forbids it) |
+| R-SK-11 | Damage to or loss of employer property in the worker's custody: the deduction for it is at most "أجر خمسة أيام في كل شهر"; more needs a claim | P1 Art. 91(1) | HIGH |
+| R-SK-12 | Employer loans without consent: what is deducted is at most 10% of his wage. All deductions together are at most half of the wage due, "في جميع الأحوال" (in all cases), unless the labour court allows more | P1 Arts. 92(1), 93 | HIGH |
+
+### 13.2 Answer 1: when is it lawful to have no payroll for a month?
+
+| Case | Lawful? | Why | What Mudad will show |
+|------|---------|-----|----------------------|
+| (a) Nobody employed that month (before the first hire, or between the last exit and a new hire) | **Yes** | No wage is due (R-SK-02) | Nothing to justify if nobody is registered in GOSI under the establishment (R-SK-08). If a person is still registered after leaving, use the "end of work" reason (R-SK-07) |
+| (b) Every employee on unpaid leave (or unpaid sick leave) for the **whole** month | **Yes** | No wage is due for those days (R-SK-03) | "Not paid" for each registered worker, justified by HR; whether an "unpaid leave" reason exists is UNVERIFIED (R-SK-07, lawyer Q46) |
+| (c) Month paid outside our system: before go-live, or by the HR system the pilot still runs beside ours | **Yes** | The law asks for the payment and the wage record (R-SK-01, R-SK-09), not for a given software. The wage record of that month lives in the other system | The bank file of the other system was uploaded; nothing from us |
+| (d) Import of history (past months entered as records) | **Yes** | Same as (c): the wages were paid. Skipping only says our system will not compute them | Same as (c) |
+| (e) A month in which wages were due and **not paid**, skipped to defer or to pay two months together | **No** | A late wage without a lawful justification (R-SK-05, R-SK-06). Our system never pays a skipped month later, so the wage would stay unpaid unless HR pays it outside | "Not paid" per worker, alerts from day 11, penalties from day 16 (R-SK-08) |
+| (f) Some employees had paid days (for example joiners late in the month) and the company wants to pay their first days with the next month | **Open** | Art. 90 says once a month but sets no day. Whether paying a first part-month with the next month's wage is late is not answered. A skip is the wrong tool anyway: it drops the whole month for everybody | Lawyer Q47 |
+
+### 13.3 Answer 2: should the system guard the skip?
+
+**Recommendation: "warn and require a reason"** (the reason is already required), with two additions. Do **not** refuse.
+
+- **Why not refuse:** cases (c) and (d) are lawful, and in both active employees had paid service days. For a company that starts
+  beside its current HR system, (c) is the normal first months. A refusal would block the pilot.
+- **Why not allow silently:** case (e) is a violation per worker (R-SK-05, R-SK-06), and the skip is the only step in our system
+  that drops a month's wage for good.
+- **Additions (for claude-backend / claude-ux, a hardening item, not a legal blocker):**
+  1. The run is calculated before it can be skipped, so the server knows who has a positive wage due. When that count is above 0,
+     the dialog shows the count and asks HR to confirm "wages of this month were paid outside this system". The skip request
+     carries the confirmation, and the audit event stores it. The 409/400 shape for a missing confirmation follows the module's
+     error format.
+  2. The dialog says in one line that the skipped month's wage will **not** be added to the next run.
+  When the count is 0 (cases a, b), no warning is needed.
+
+### 13.4 Answer 3: double deductions in the next run
+
+**Answer: it is fine within the caps, and the caps are monthly. Penalties and custody charges need not move one month like loans.**
+
+- Each cap is counted on the month of the deduction: fines up to 5 days' wage (R-SK-10), damage up to 5 days' wage (R-SK-11), loans
+  up to 10% (R-SK-12), everything up to half the wage due (R-SK-12). The engine already holds them that way in each run, and what does
+  not fit carries to the next run (`discipline::payroll::hold_for_run`, `custody::payroll`, `payroll::deduction_limit`, read on main
+  `6c5a56e4`). So "two months of penalties in one run" can only mean the next run fills its own monthly room. It never takes two
+  months' caps at once. That is lawful.
+- Loans are different for a reason of design, not law: the installment plan is a schedule agreed with the worker. Moving it keeps
+  that schedule, and the 10% cap would cut a double installment anyway.
+- **The real risk is case (c):** in a month paid outside our system, the same fines, custody charges or attendance differences may
+  already have been deducted there. Taking them again is a deduction without basis, so it must be refunded, and the court may fine
+  up to double (Art. 94). **Recommendation:** when a run with held items is skipped, list those items (count and total per kind) in
+  the skip dialog. Before the next run, HR can mark each one "settled outside this system" or cancel it. This is a money-safety
+  item for claude-orch to card. It belongs beside the confirmation of 13.3.
+- An unpaid **suspension** served in the skipped month belongs to that month. Its days are not wage of the next month. It falls
+  under the same "settled outside" step.
+
+### 13.5 Not verified
+
+- The full list of Mudad's "not paid" justification reasons (screenshot in P5, not readable) → Q46.
+- Whether GOSI contributions continue during a whole month of unpaid leave (not researched here; GOSI site not readable).
+- Paying a late joiner's first part-month with the next month's wage → Q47.
+- The regulation text (P2) was read from a copy downloaded on 2026-12-24 from the same URL. The Labor Law (P1) and the Mudad guide
+  (P5) were downloaded again and read on 2026-12-27.

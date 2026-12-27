@@ -46,6 +46,10 @@
   **basic**, HIGH; below band = "registered wage", MEDIUM → store GOSI basic + housing separately), §7 rewritten to match PR #788
   (d788-1), §12 S9 (GOSI wage-update Excel exists, columns UNVERIFIED; Mudad takes only the bank-stamped file).
 
+- REVIEW: T-0244 S5 law check (2026-12-27, branch research/t0244-s5-skip-law, orch brief) → `knowledge/payroll-exports-and-part-time.md`
+  §13 (R-SK-01..12): a skip is lawful when no wage is due or it was paid outside the system; guard = warn + reason + "paid outside"
+  confirmation; caps are monthly and the engine already applies them, so penalties need not move; risk = items already taken outside.
+  Lawyer Q46–Q47.
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
 - QUALITY.md A.2 — every fact has a source URL + access date; unsure = UNVERIFIED/unknown.
@@ -110,6 +114,9 @@
   clause is about before linking a rule to it (decree M/273 clause Fifth = pension-age transition, not wage rises). A larger
   comparison base makes a "below X%" check stricter, not more lenient: check the direction before agreeing with a review note.
 
+- 2026-12-27 (3rd): before answering "does X double-deduct?", read the engine's caps (`calc.rs` monthly_penalty_cap,
+  `discipline::payroll`, `custody::payroll`): the law's caps are per month of deduction and the code may already hold them.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
 - Waiting on review: T-0004 (claude-qa re-review), T-0001 (claude-orch + Owner).
@@ -149,6 +156,7 @@
   analysis, home overviews, automation templates) — they wait for those cards.
 - 2026-12-27 — T-0244 S8 + S9 research (orch brief): knowledge file + PR on research/t0244-s8-s9 (never merge).
 - 2026-12-27 — q788-1 + d788-1 + S9 research (orch brief): same knowledge file §7, §11, §12; branch research/t0244-s9-gosi-mudad; never merge.
+- 2026-12-27 — T-0244 S5 skip law check (orch brief): §13 + Q46–47; branch research/t0244-s5-skip-law; never merge.
 - 2026-12-27 — records brief: lawyer Q44–45 (salary hold, T-0244 S7 / PR #779) + pointers for items 40–43 in §13 / T-0211 / T-0116.
   Branch records/lawyer-q44-45, PR not merged. Enforcement Law 1447 H Art. 26(3) numbering UNVERIFIED on BOE.
 - 2026-12-26 — T-0211 law check (orch brief): R-PR-08..12, R-CT-04..10, paper table, defaults D1–D6, Q32–34 in §13.
