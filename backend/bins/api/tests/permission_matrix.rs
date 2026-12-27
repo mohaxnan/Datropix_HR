@@ -328,13 +328,19 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
-/// T-0244 S5: skipping a month and taking it back. A skip needs the latest month of the legal entity without entries,
-/// and once skipped every case after it would meet another month order, so the shared fixture has no such run. Every
-/// default role (owner, hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another
-/// company (404) are in crates/payroll tests/month_order_db.rs.
-const MONTH_ORDER_ELSEWHERE: [(&str, &str); 2] = [
+/// T-0244 S5: skipping a month and taking it back, and what the skip gave back (0105). A skip needs the latest month of
+/// the legal entity without entries, and once skipped every case after it would meet another month order, so the
+/// shared fixture has no such run (and so no item to close). Every default role (owner, hr_admin allowed through
+/// `payroll.run.manage`; hr_officer, manager, employee 403) and another company (404) are in crates/payroll
+/// tests/month_order_db.rs and tests/skip_items_db.rs.
+const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
     ("POST", "/v1/payroll/runs/{run_id}/skip"),
     ("POST", "/v1/payroll/runs/{run_id}/unskip"),
+    ("GET", "/v1/payroll/runs/{run_id}/skip-items"),
+    (
+        "POST",
+        "/v1/payroll/runs/{run_id}/skip-items/{item_id}/close",
+    ),
 ];
 
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another

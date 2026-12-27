@@ -30,6 +30,7 @@
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`month_order`] — months close in order: skip a month, an open earlier month blocks a new run (T-0244 S5);
+//! - [`skip_items`] — what a skipped month gives back to waiting, and how HR closes it (T-0244 S5, 0105);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`deduction_limit`] — half of the wage due, court decisions, consent to take money back (T-0229);
 //! - [`sending`] — who stops a run from being sent, why and what to do (T-0229);
@@ -96,6 +97,7 @@ pub mod run_table;
 pub mod runs;
 pub mod sending;
 pub mod sick_review;
+pub mod skip_items;
 pub mod stand_in;
 pub mod summary;
 pub mod summary_pdf;

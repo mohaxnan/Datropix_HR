@@ -3,14 +3,15 @@ import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, callApi } from '@/lib/apiResult';
+import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
-import type { PayrollRun } from '../payrollTypes';
+import type { PayrollRun, PayrollSkipItems } from '../payrollTypes';
 import { usePayrollTranslation } from '../usePayrollTranslation';
+import { SkipItemsList } from './SkipItems';
 import { type UnskipRefusal, refusalClasses, unskipRefusal } from './skipModel';
 
 /**
@@ -30,8 +31,15 @@ export function SkippedRun({
   const { t } = usePayrollTranslation();
   const dates = useDateFormatters();
   const permissions = usePermissions();
+  const client = useApiClient();
   const [undoing, setUndoing] = useState(false);
   const headingId = useId();
+  const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  // The stored list of what the skip gave back (T-0244 S5 safeguards); it needs the same right.
+  const items = useApiLoad<PayrollSkipItems | null>(
+    async () => (mayManage ? await payrollApi.skipItems(client, run.id) : { data: null, response: new Response() }),
+    [client, run.id, mayManage, run.skipped_at],
+  );
 
   return (
     <section aria-labelledby={headingId} className="mb-6 flex flex-col gap-3 rounded-card border border-border bg-card p-4">
@@ -51,7 +59,29 @@ export function SkippedRun({
       </dl>
       <p className="text-sm">{t('skip.notAdded')}</p>
       <p className="text-sm text-muted-foreground">{t('skip.page.next')}</p>
-      {permissions.can(PERMISSION.payrollRunManage) ? (
+      {!mayManage ? null : items.state.status === 'loading' ? (
+        <p className="text-sm text-muted-foreground" role="status">
+          {t('skip.items.loading')}
+        </p>
+      ) : items.state.status === 'failed' ? (
+        <InlineMessage tone="warning">
+          <p>{t('skip.items.failed')}</p>
+          <Button type="button" variant="outline" size="sm" className="mt-2" onClick={items.reload}>
+            {t('skip.items.retry')}
+          </Button>
+        </InlineMessage>
+      ) : items.state.data ? (
+        <SkipItemsList
+          items={items.state.data}
+          mayClose
+          onClosed={(closed) => {
+            const data = items.state.status === 'ready' ? items.state.data : null;
+            if (data) items.setData({ ...data, items: data.items.map((item) => (item.id === closed.id ? closed : item)) });
+          }}
+          onStale={items.reload}
+        />
+      ) : null}
+      {mayManage ? (
         <div>
           <Button type="button" variant="outline" onClick={() => setUndoing(true)}>
             <Undo2Icon aria-hidden="true" />

@@ -435,6 +435,7 @@ mod tests {
             wps_exported_at: None,
             is_trial,
             payment: None,
+            previous_month_skipped: None,
         }
     }
 
