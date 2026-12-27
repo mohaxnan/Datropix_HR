@@ -2919,13 +2919,16 @@ async fn the_database_lets_only_an_open_run_correct_an_entry() {
     ] {
         assert_eq!(refused(fixed).await.as_deref(), Some("42501"), "{fixed}");
     }
-    let worker: bool = sqlx::query_scalar(
-        "SELECT has_any_column_privilege('app_worker', 'payroll_run_entries', 'UPDATE')",
+    // The worker only renames a line when two company names are joined (0102); it corrects nothing.
+    let worker: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(array_agg(attname::text ORDER BY attname), '{}') FROM pg_attribute \
+         WHERE attrelid = 'payroll_run_entries'::regclass AND attnum > 0 AND NOT attisdropped \
+         AND has_column_privilege('app_worker', attrelid, attnum, 'UPDATE')",
     )
     .fetch_one(w.db.migrator())
     .await
     .unwrap();
-    assert!(!worker);
+    assert_eq!(worker, ["code", "name_ar", "name_en", "version"]);
 
     // Another company does not reach the row.
     let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;

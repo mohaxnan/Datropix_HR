@@ -24,6 +24,7 @@ pub mod me;
 pub mod me_devices;
 pub mod me_punch;
 pub mod memberships;
+pub mod operations;
 pub mod payroll;
 pub mod payroll_corrections;
 pub mod payroll_holds;
@@ -639,6 +640,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::lock_payroll_run))
         .routes(routes!(payroll::reopen_payroll_run))
         .routes(routes!(payroll::list_reopened_payslips))
+        // T-0244 S4: the queued form of calculate / review / lock is read here.
+        .routes(routes!(operations::get_async_operation))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(

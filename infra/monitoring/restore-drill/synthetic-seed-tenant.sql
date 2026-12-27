@@ -149,6 +149,16 @@ SELECT j.tenant_id,
        1, j.id
 FROM jobs AS j
 WHERE j.kind = 'sync.pull' AND (j.payload->>'seq')::int % 10 = 0;
+-- T-0244 S4 (migration 0102): a queued operation on every 10th 'report.build' job, asked by the tenant's first member;
+-- keys derived from tenant number + job seq.
+INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, requested_by_membership_id, job_id)
+SELECT j.tenant_id, j.kind,
+       ('00000000-0000-4000-d' || lpad(:'n', 3, '0') || '-' || lpad(j.payload->>'seq', 12, '0'))::uuid,
+       j.id,
+       (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = j.tenant_id ORDER BY m.id LIMIT 1),
+       j.id
+FROM jobs AS j
+WHERE j.kind = 'report.build' AND (j.payload->>'seq')::int % 10 = 1;
 -- Schedules without a queued occurrence (next_job_id NULL): a restore never adds due jobs.
 INSERT INTO job_schedules (tenant_id, name, kind, payload, cron, enabled)
 VALUES (:'tenant'::uuid, 'seed.nightly_report', 'report.build', '{"synthetic": true}', '0 2 * * *', true),

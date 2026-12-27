@@ -137,9 +137,10 @@ export const payrollApi = {
   /**
    * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
    * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).
+   * The synchronous form (200, the run): the queued form (202) is not used yet (T-0244 S4).
    */
   review: (client: ApiClient, runId: string, acceptRepeats?: string) =>
-    client.POST('/v1/payroll/runs/{run_id}/review', {
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/review', {
       params: { path: { run_id: runId }, query: acceptRepeats ? { accept_repeats: acceptRepeats } : {} },
     }),
   /** Where the run takes attendance from, and what its sheet pays by itself (T-0149). */
