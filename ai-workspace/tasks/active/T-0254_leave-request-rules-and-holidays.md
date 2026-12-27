@@ -175,7 +175,7 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   before it (same code but for the last fix) had 2 failures under a machine load above 150: `loans/loanPapers.test.tsx` (not in this
   change; alone: 4 passed) and `leave/leave.test.tsx` "shows who is off this month" (in this change, a real fault: the page title was
   mounted again when the data arrived; fixed, see the Log). CI result: on the PR. Not looked at in a browser: no screenshots.
-- S5 server (claude-backend, 2026-12-28, branch task/T-0254-s5-server with origin/main 582422d3 merged in), local run on the Mac, real
+- S5 server (claude-backend, 2026-12-28, branch task/T-0254-s5-server with origin/main 4fdd2a86 merged in), local run on the Mac, real
   PostgreSQL 17 (throwaway, port 55437), all exit 0: `cargo fmt --all --check`; `cargo clippy -p leave -p api --all-targets --all-features
   --locked -- -D warnings`; `cargo test -p leave --locked` (135 passed, 0 failed: 59 unit + 10 DB suites, incl. the new
   `team_calendar_db` 7/7: `a_reader_sees_the_leave_of_the_people_he_reaches_and_his_own`, `another_company_never_appears`,
@@ -188,7 +188,7 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 - Screenshots / logs:
 
 ## Log
-- 2026-12-28 claude-backend: S5 server, branch task/T-0254-s5-server from origin/main 56a761e5 (then 582422d3 merged in). New read
+- 2026-12-28 claude-backend: S5 server, branch task/T-0254-s5-server from origin/main 56a761e5 (then 4fdd2a86 merged in). New read
   `GET /v1/leave/calendar` (see S5 above). Reach: not a second scope logic: the employees with a leave in the range are read once, their
   `access::Subject`s together (`people::directory::subjects_of`, three statements for all), and kept when `Grants::covers` says so, which
   is the decision `require_on_employee` makes for one employee; a company-wide grant reads no subject; a grant on the holder himself
