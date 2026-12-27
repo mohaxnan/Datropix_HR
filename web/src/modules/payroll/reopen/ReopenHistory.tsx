@@ -121,7 +121,7 @@ function Told({ one }: { one: Reopening }) {
       </div>
       <div className="sm:col-span-2">
         <dt className="text-xs text-muted-foreground">{t('reopen.history.why')}</dt>
-        <dd className="break-words whitespace-pre-line">{one.reason ?? t('reopen.history.noReason')}</dd>
+        <dd dir="auto" className="break-words whitespace-pre-line">{one.reason ?? t('reopen.history.noReason')}</dd>
       </div>
       {one.bankFileAcknowledged ? (
         <div className="sm:col-span-2">

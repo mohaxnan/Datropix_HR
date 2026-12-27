@@ -27,6 +27,7 @@ export function ReasonField({
         <textarea
           {...control}
           name="reason"
+          dir="auto"
           rows={3}
           maxLength={maxLength}
           className={textareaClasses}

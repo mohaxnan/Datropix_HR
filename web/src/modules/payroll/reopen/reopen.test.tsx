@@ -18,7 +18,7 @@ const HR = grantedPermissions([...READ, PERMISSION.payrollRunReopen, PERMISSION.
 const BUTTON = 'إعادة فتح المسير';
 const CONFIRM = 'أعد فتح المسير';
 const REASON = /سبب إعادة الفتح/;
-const ACK = 'أعلم أن ملف البنك صُدِّر من قبل';
+const ACK = 'أعلم أن ملف البنك صُدِّر من قبل وربما وصل إلى البنك';
 const WHY = 'خطأ في بدل السكن لموظفين اثنين';
 const LATER = 2_000;
 
@@ -94,7 +94,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     const api = setup();
     api.locked.wps_exported_at = new Date(Date.parse(api.locked.locked_at!) + 60_000).toISOString();
     const { user, dialog } = await openDialog(api);
-    expect(dialog.getByText('صُدِّر ملف البنك لهذا المسير')).toBeInTheDocument();
+    expect(dialog.getByText('صُدِّر ملف البنك (حماية الأجور) لهذا المسير')).toBeInTheDocument();
     expect(dialog.getByText(/واذكر ما سيحدث لملف البنك الذي صُدِّر/)).toBeInTheDocument();
 
     await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
@@ -119,7 +119,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
 
     expect(await dialog.findByRole('checkbox', { name: ACK })).not.toBeChecked();
-    expect(dialog.getByRole('alert', { name: 'صُدِّر ملف البنك لهذا المسير' })).toBeInTheDocument();
+    expect(dialog.getByRole('alert', { name: 'صُدِّر ملف البنك (حماية الأجور) لهذا المسير' })).toBeInTheDocument();
     expect(api.locked.status).toBe('LOCKED');
     await user.click(dialog.getByRole('checkbox', { name: ACK }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
@@ -166,7 +166,7 @@ describe('reopening a locked run (T-0244 S2)', () => {
     const { user, dialog } = await openDialog(api);
     await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
-    expect(await dialog.findByText(/أقساط سلف أو جزاءات أو تكاليف عهد أو حجزًا على الراتب بأمر محكمة خصمًا نهائيًا/)).toBeInTheDocument();
+    expect(await dialog.findByText(/خُصمت منه خصمًا نهائيًا أقساط سلف أو جزاءات أو استرداد جزاءات أو تكاليف عهد أو حجز على الراتب بأمر محكمة/)).toBeInTheDocument();
     expect(api.locked.status).toBe('LOCKED');
   });
 
