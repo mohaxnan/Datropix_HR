@@ -1802,3 +1802,6 @@
   records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
 - 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
   8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
+- 2026-12-28 PR #902 (T-0250 pay-group correctness) @ 458b6744c: one round **APPROVE** when CI is green, with the claude-security view; q902-1..2 to T-0116;
+  records/claude-qa-pr902. Lesson: since trial runs are judged per pay group, "no trial run beside a locked run" is no longer true for the legal entity:
+  try a trial run of one group beside the live runs of another.
