@@ -1,5 +1,5 @@
 import { BanknoteIcon, FlaskConicalIcon, PlusIcon } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link, navigate, useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
@@ -16,7 +16,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
 import { payGroupsApi } from './payGroups/payGroupsApi';
-import { type PayGroup, groupIsOff, groupsOf, hasGroupChoice, hasOwnGroups, openGroupsOf } from './payGroups/payGroupsModel';
+import { type PayGroup, groupIsOff, groupsOf, hasGroupChoice, hasOwnGroups, openGroupsOf, unrunMonthRefusal } from './payGroups/payGroupsModel';
 import { PayGroupBadge, isNobodyToPay, useGroupName, usePayGroups } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { RunPaymentState } from './payments/paymentsUi';
@@ -329,6 +329,9 @@ function NewRunDialog({
   const chosenGroup = offered.find(({ id }) => id === groupId) ?? offered.find((item) => item.is_default) ?? offered[0] ?? null;
   /** The month is out of order (T-0244 S5): which month is in the way, and its status. */
   const [order, setOrder] = useState<ReturnType<typeof monthOrderRefusal>>(null);
+  /** The group has people from an earlier month it never ran (409 MEMBER_MONTH_UNRUN): that month, to be run first. */
+  const [unrunMonth, setUnrunMonth] = useState<string | null>(null);
+  const monthInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -339,6 +342,7 @@ function NewRunDialog({
     else if (month > monthOf(today)) next.month = 'runs.error.future';
     setErrors(next);
     setOrder(null);
+    setUnrunMonth(null);
     if (Object.keys(next).length > 0) return true;
     setSaving(true);
     setFailure(null);
@@ -364,6 +368,12 @@ function NewRunDialog({
     }
     // Where groups are offered, the month order and the one run per month are the group's, and the sentence says so.
     const ofGroupKey = (key: string) => (chosenGroup ? key.replace('runs.error.', 'groups.run.') : key);
+    const unrun = unrunMonthRefusal(outcome.failure);
+    if (unrun) {
+      setUnrunMonth(unrun.month);
+      setErrors({ month: ofGroupKey(unrun.month ? 'runs.error.memberMonthUnrun' : 'runs.error.memberMonthUnrunNoMonth') });
+      return true;
+    }
     const outOfOrder = monthOrderRefusal(outcome.failure);
     if (outOfOrder) {
       setOrder(outOfOrder);
@@ -443,7 +453,11 @@ function NewRunDialog({
         error={
           errors.month
             ? t(errors.month, {
-                month: order?.month ? monthLabel(order.month) : t(order?.kind === 'earlier' ? 'runs.error.laterMonth' : 'runs.error.earlierMonth'),
+                month: unrunMonth
+                  ? monthLabel(unrunMonth)
+                  : order?.month
+                    ? monthLabel(order.month)
+                    : t(order?.kind === 'earlier' ? 'runs.error.laterMonth' : 'runs.error.earlierMonth'),
                 status: order?.status && isRunStatus(order.status) ? t(`status.${order.status}`) : t('runs.error.notClosed'),
               })
             : undefined
@@ -452,16 +466,36 @@ function NewRunDialog({
         {(control) => (
           <Input
             {...control}
+            ref={monthInput}
             type="month"
             value={month}
             max={monthOf(today)}
             onChange={(event) => {
               setMonth(event.target.value);
+              setUnrunMonth(null);
               setErrors(({ entity }) => (entity ? { entity } : {}));
             }}
           />
         )}
       </Field>
+      {unrunMonth && errors.month ? (
+        // The next step, one press away: the month that must be run first.
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            className="max-md:h-11 max-md:w-full"
+            onClick={() => {
+              setMonth(unrunMonth);
+              setUnrunMonth(null);
+              setErrors({});
+              monthInput.current?.focus();
+            }}
+          >
+            {t('groups.run.pickUnrunMonth', { month: monthLabel(unrunMonth) })}
+          </Button>
+        </div>
+      ) : null}
     </FormDialog>
   );
 }

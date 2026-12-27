@@ -37,7 +37,8 @@ import { type StoredCorrection, correctionLines, correctionsIn, createCorrection
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
-import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, runGroupFields, runPaysEmployee } from './payGroupsMock';
+import { createCalcSettingsHandlers, dayRulesOf } from './calcSettingsMock';
+import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, payGroupsOf, refuseAfterUnrunMonth, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
@@ -148,6 +149,8 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     skipped_at: null,
     // T-0250 S1: the run of a legal entity is the run of its default pay group.
     ...runGroupFields(db, legalEntityId),
+    // T-0251 S1: taken from the calculation settings of its group when it is opened, and kept.
+    day_rules: dayRulesOf(db, defaultGroupOf(db, legalEntityId).id),
   };
 }
 
@@ -870,6 +873,11 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     // First: trial runs refuse before the general routes answer (T-0244 S9).
     ...createTrialHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
     ...createPayGroupHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
+    ...createCalcSettingsHandlers(db, (payGroupId) => {
+      // Every legal entity has its default group before anything asks for it.
+      for (const entity of MOCK_LEGAL_ENTITIES) defaultGroupOf(db, entity.id);
+      return payGroupsOf(db).groups.some((group) => group.id === payGroupId);
+    }),
     ...createCorrectionHandlers(db, calculate),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
@@ -943,6 +951,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (db.runs.some((run) => groupIdOfRun(db, run) === group && run.month === input.month)) {
         return error(409, 'CONFLICT', [{ field: 'month', code: 'DUPLICATE' }]);
       }
+      const unrun = refuseAfterUnrunMonth(db, group, input.month);
+      if (unrun) return unrun;
       const run = newRun(db, input.legal_entity_id, input.month);
       db.runs.push(run);
       return HttpResponse.json(run, { status: 201 });

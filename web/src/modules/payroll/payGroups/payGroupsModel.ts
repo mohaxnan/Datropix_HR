@@ -93,6 +93,22 @@ export function placeRefusal(failure: ApiFailure | null | undefined): { code: Pl
   return has(failure, 'employee_id', 'NOT_IN_LEGAL_ENTITY') ? { code: 'NOT_IN_LEGAL_ENTITY', month: null } : null;
 }
 
+/**
+ * 409 `month` MEMBER_MONTH_UNRUN on a new run: somebody is paid by the group from an earlier month it has no run
+ * for, and a group never adds a run before its latest one. `month` = the oldest such month (detail
+ * `unrun_month:<YYYY-MM>`), to be run or skipped first; null when the answer names none. null = another failure.
+ */
+export function unrunMonthRefusal(failure: ApiFailure | null | undefined): { month: string | null } | null {
+  if (!failure || failure.code !== 'CONFLICT' || !has(failure, 'month', 'MEMBER_MONTH_UNRUN')) return null;
+  return { month: monthIn(failure, 'unrun_month:') };
+}
+
+export type PayGroupUnrunMonth = Schemas['PayGroupUnrunMonth'];
+
+/** The groups with a month they never ran, as the month check and the month state send them; none when left out. */
+export const unrunGroupsOf = (answer: { unrun_pay_group_months?: PayGroupUnrunMonth[] } | null | undefined): PayGroupUnrunMonth[] =>
+  (answer?.unrun_pay_group_months ?? []).filter(({ month }) => isMonth(month));
+
 /** 409 `name_ar` DUPLICATE: the legal entity has a group of this name. */
 export const nameTaken = (failure: ApiFailure | null | undefined): boolean => !!failure && has(failure, 'name_ar', 'DUPLICATE');
 
