@@ -13,6 +13,7 @@ import type {
   PayrollRun,
   PayrollRunInput,
   PayrollRunPage,
+  PayrollSkipItems,
   Payslip,
   PayslipCorrectionCancelReason,
   PayslipCorrectionDraft,
@@ -129,7 +130,12 @@ export const payrollApi = {
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
   /** The month gets no salary run: a DRAFT / CALCULATED run never sent, by `payroll.run.manage` with a reason (T-0244 S5). */
   skip: (client: ApiClient, runId: string, body: Schemas['PayrollRunSkipInput']) =>
-    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/skip', { params: run(runId), body }),
+    draft(client).POST<{ run: PayrollRun; released: PayrollSkipItems }>('/v1/payroll/runs/{run_id}/skip', { params: run(runId), body }),
+  /** What skipping gives back: a preview for an open run (nothing changes), the stored list for a skipped one. */
+  skipItems: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/skip-items', { params: run(runId) }),
+  /** HR closes one item a skip gave back: settled outside this system, or cancelled. */
+  closeSkipItem: (client: ApiClient, runId: string, itemId: string, body: Schemas['PayrollSkipItemCloseInput']) =>
+    client.POST('/v1/payroll/runs/{run_id}/skip-items/{item_id}/close', { params: { path: { run_id: runId, item_id: itemId } }, body }),
   /** The skip taken back: the run is DRAFT again (T-0244 S5). */
   unskip: (client: ApiClient, runId: string) => draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/unskip', { params: run(runId) }),
   /** The payslips of a locked version as they were when reopening number `reopenCount` took it apart. */

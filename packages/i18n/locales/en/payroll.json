@@ -2604,12 +2604,88 @@
     "noRun": "The run becomes Skipped: no payslips, no approval and no bank file for this month. The next month's run can then be created.",
     "payslipsGone": "The payslips of its calculation, if any, are removed.",
     "loansMove": "Loan installments due this month, and every later one, move one month on. Each employee concerned is told.",
-    "heldWait": "Penalties and custody charges this run's calculation had taken are free again, and the next run takes them. Attendance differences added to this month's salary are taken by no other run: they stay in the list of open differences.",
+    "heldWait": "Penalties, custody charges and attendance differences this run's calculation had taken are free again, and the next run takes them.",
     "whenTitle": "When to skip a month",
     "whenText": "Skip a month in two cases only: (1) no wage is due to anyone, for example nobody is employed, or everybody is on unpaid leave the whole month; (2) its wages were already paid outside this system, for example before go-live, by the HR system still used beside this one, or months imported from history. Do not skip a month in which a wage is due and unpaid, even for one employee, to defer it or pay it with the next month: that is a late wage against the Labor Law, and this system never pays a skipped month's wage later.",
     "undoTitle": "Taking it back",
     "undoText": "The skip can be taken back while this legal entity has no run of a later month. Loan installments it moved stay where they are.",
     "notAdded": "The skipped month's wage is not added to the next run.",
+    "note": {
+      "SKIPPED_WAGE_NOT_ADDED": "The skipped month's wage is not added to the next run."
+    },
+    "previousSkipped": "{{month}} was skipped: its wage is not added to this run.",
+    "paid": {
+      "title_one": "1 employee has a wage due in this month's calculation.",
+      "title_other": "{{count}} employees have a wage due in this month's calculation.",
+      "titleUnknown": "Some employees have a wage due in this month's calculation.",
+      "about": "Skip it only if their wages were already paid outside this system (before go-live, by the HR system used beside this one, or months imported from history). This system never pays a skipped month's wage later.",
+      "confirm": "This month's wages were paid outside this system",
+      "tick": "Tick this confirmation first."
+    },
+    "items": {
+      "previewTitle": "What goes back to waiting if the month is skipped",
+      "title": "What the skip gave back to waiting",
+      "empty": "Nothing this month's calculation held goes back to waiting.",
+      "count_one": "{{count}} item",
+      "count_other": "{{count}} items",
+      "kind": {
+        "PENALTY": "Penalty",
+        "SUSPENSION": "Unpaid suspension days",
+        "CUSTODY_CHARGE": "Custody charge",
+        "ATTENDANCE_DIFFERENCE": "Attendance difference",
+        "LOAN_INSTALLMENT": "Loan installment"
+      },
+      "employee": "Employee",
+      "what": "Item",
+      "amount": "Amount (SAR)",
+      "next": "What happens to it",
+      "state": {
+        "waiting": "The next run takes it, unless you close it.",
+        "attendance": "The next run takes it. To settle it outside this system, move it from the open differences.",
+        "loan": "Moved one month on; it is deducted as before.",
+        "settled": "Settled outside this system",
+        "cancelled": "Cancelled"
+      },
+      "openDifferences": "Open differences of this employee",
+      "close": "Close this item",
+      "closeLater": "After the skip, you can mark each penalty, suspension or custody charge as settled outside this system, or cancel it, from the run page.",
+      "loading": "Loading what goes back to waiting…",
+      "failed": "What goes back to waiting could not be loaded.",
+      "retry": "Try again",
+      "closeTitle": "Close: {{what}}, {{who}}",
+      "closeAbout": "Say how it was settled, so the next run does not take it again.",
+      "how": "How was it settled?",
+      "outcome": {
+        "SETTLED_OUTSIDE": "Settled outside this system",
+        "CANCELLED": "Cancel what is left"
+      },
+      "outcomeHint": {
+        "SETTLED_OUTSIDE": "The skipped month's share was already taken outside this system. It counts as deducted and is never taken again.",
+        "CANCELLED": "The company gives up what is left: the penalty is waived, or the custody charge is waived and the employee is told."
+      },
+      "pick": "Choose how it was settled.",
+      "reason": "Reason",
+      "reasonError": {
+        "required": "Write the reason.",
+        "short": "The reason is too short: write at least {{min}} characters.",
+        "long": "The reason is too long: {{max}} characters at most."
+      },
+      "closeConfirm": "Close the item",
+      "closeKeep": "No, leave it",
+      "refusedTitle": "The item was not closed",
+      "laterMonth": "a later month",
+      "refused": {
+        "notWaiting": "A run has deducted it since, or someone else closed it. The list shows it as it is now.",
+        "inRun": "The run of {{month}}, which was sent for approval, holds it, so it cannot be closed now.",
+        "objectionOpen": "The employee's objection to it is still open. Decide the objection first, then mark it settled outside.",
+        "payrollBusy": "A payroll calculation is running. Try again in a moment.",
+        "closedAlready": "This item was already closed. The list shows it as it is now.",
+        "noAction": "This item is not closed here: a moved loan installment is deducted as before, and an attendance difference is settled from the open differences.",
+        "notSkipped": "The month is no longer skipped: someone may have taken the skip back. The page shows the run as it is now.",
+        "gone": "This item was not found. The list shows what is there now.",
+        "denied": "You do not have the right to manage payroll runs."
+      }
+    },
     "reason": "Reason for skipping",
     "reasonHint": "Say which case applies: no wage was due for this month, or its wages were paid outside this system (and where). The reason is shown on the run.",
     "reasonCount": "({{n}} of {{max}} characters)",
@@ -2637,7 +2713,7 @@
       "reason": "Reason for skipping",
       "at": "Skipped on",
       "noReason": "No reason was kept.",
-      "next": "Loan installments due this month moved one month on. The next run takes the penalties and custody charges. Attendance differences added to this month's salary are taken by no other run: they stay in the list of open differences."
+      "next": "Loan installments due this month moved one month on. The next run takes the penalties, custody charges and attendance differences."
     },
     "undo": {
       "button": "Take the skip back",

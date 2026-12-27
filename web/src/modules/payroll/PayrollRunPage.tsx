@@ -334,6 +334,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : (
         <>
           <RunSteps run={run} />
+          {run.previous_month_skipped ? (
+            <InlineMessage tone="info" className="mb-4">
+              {t('skip.previousSkipped', { month: monthLabel(run.previous_month_skipped) })}
+            </InlineMessage>
+          ) : null}
           <Notice text={notice} />
           <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
           <HalfMoves

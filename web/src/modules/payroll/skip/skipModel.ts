@@ -1,5 +1,5 @@
 import type { ApiFailure } from '@/lib/apiResult';
-import type { PayrollRun } from '../payrollTypes';
+import type { PayrollRun, PayrollSkipItem } from '../payrollTypes';
 import { reasonLength } from '../reopen/reopenModel';
 
 /**
@@ -75,3 +75,61 @@ export function monthOrderRefusal(
   const month = detail ? detail.field.slice(prefix.length) : null;
   return { kind, month: month && /^\d{4}-\d{2}$/.test(month) ? month : null, status: detail?.code ?? null };
 }
+
+// --- T-0244 S5 safeguards (0105): paid outside, and what the skip gives back -----------------------------------------
+
+/**
+ * 409 `wages_paid_outside` WAGES_DUE_CONFIRM: people have a wage due in the month, so the skip needs the confirmation that
+ * the wages were paid outside this system. `count` from the detail `wages_due_count:<n>` (null when it is missing).
+ */
+export function wagesDueAsked(failure: ApiFailure | null): { count: number | null } | null {
+  if (!failure || !has(failure, 'wages_paid_outside', 'WAGES_DUE_CONFIRM')) return null;
+  const detail = failure.details.find(({ field }) => field.startsWith('wages_due_count:'));
+  const count = detail ? Number(detail.field.slice('wages_due_count:'.length)) : NaN;
+  return { count: Number.isInteger(count) && count >= 0 ? count : null };
+}
+
+/** How one item stands, for its sentence. */
+export type SkipItemState = 'settled' | 'cancelled' | 'attendance' | 'loan' | 'waiting';
+
+export function skipItemState(item: Pick<PayrollSkipItem, 'kind' | 'outcome'>): SkipItemState {
+  if (item.outcome === 'SETTLED_OUTSIDE') return 'settled';
+  if (item.outcome === 'CANCELLED') return 'cancelled';
+  if (item.kind === 'ATTENDANCE_DIFFERENCE') return 'attendance';
+  return item.kind === 'LOAN_INSTALLMENT' ? 'loan' : 'waiting';
+}
+
+/** Why the server refuses to close an item; `month` = the sent run that holds it (IN_RUN). */
+export type CloseRefusal =
+  | 'notWaiting'
+  | 'inRun'
+  | 'objectionOpen'
+  | 'payrollBusy'
+  | 'closedAlready'
+  | 'noAction'
+  | 'notSkipped'
+  | 'gone'
+  | 'denied';
+
+const CLOSE_CODES: ReadonlyArray<[field: string, code: string, refusal: CloseRefusal]> = [
+  ['item', 'NOT_WAITING', 'notWaiting'],
+  ['item', 'IN_RUN', 'inRun'],
+  ['item', 'OBJECTION_OPEN', 'objectionOpen'],
+  ['item', 'PAYROLL_BUSY', 'payrollBusy'],
+  ['outcome', 'CLOSED_ALREADY', 'closedAlready'],
+  ['kind', 'NO_ACTION', 'noAction'],
+  ['status', 'NOT_SKIPPED', 'notSkipped'],
+];
+
+/** What the refusal of a close means; null = another failure (shown as it is). */
+export function closeRefusal(failure: ApiFailure | null): { refusal: CloseRefusal; month: string | null } | null {
+  if (!failure) return null;
+  if (failure.code === 'NOT_FOUND') return { refusal: 'gone', month: null };
+  if (failure.kind === 'denied') return { refusal: 'denied', month: null };
+  const found = CLOSE_CODES.find(([field, code]) => has(failure, field, code));
+  if (!found) return null;
+  const detail = failure.details.find(({ field }) => field.startsWith('run_month:'));
+  const month = detail ? detail.field.slice('run_month:'.length) : null;
+  return { refusal: found[2], month: month && /^\d{4}-\d{2}$/.test(month) ? month : null };
+}
+
