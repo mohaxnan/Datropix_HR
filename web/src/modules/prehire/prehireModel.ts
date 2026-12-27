@@ -1,7 +1,7 @@
 import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
 import { type Calendar, dateError, toRecordedDate } from '@/modules/people/documentForm';
-import { IQAMA_PATTERN, MOBILE_PATTERN, NAME_MAX, NATIONAL_ID_PATTERN, ibanError, normalizeIban } from '@/modules/people/employeeForm';
+import { IQAMA_PATTERN, MOBILE_PATTERN, NAME_MAX, NATIONAL_ID_PATTERN, ibanError, isMaskedNumber, normalizeIban } from '@/modules/people/employeeForm';
 import {
   type HomeCountryValues,
   NATIONAL_ADDRESS_FIELDS,
@@ -304,11 +304,12 @@ export function validateSpace(values: SpaceValues, codes: readonly string[], tod
   const text = (code: TextCode) => (asked.has(code) ? values.text[code].trim() : '');
   for (const code of NAME_CODES) if (text(code).length > NAME_MAX) errors[code] = 'people:form.error.too_long';
   const id = toLatinDigits(text('national_id'));
-  if (id && !NATIONAL_ID_PATTERN.test(id)) errors.national_id = /^[0-9]{10}$/.test(id) ? 'people:form.error.national_id_prefix' : 'people:form.error.id_length';
+  // HR's review shows the numbers masked (T-0116 q818-1): the mask sent back unchanged keeps the value.
+  if (id && !isMaskedNumber(id) && !NATIONAL_ID_PATTERN.test(id)) errors.national_id = /^[0-9]{10}$/.test(id) ? 'people:form.error.national_id_prefix' : 'people:form.error.id_length';
   const iqama = toLatinDigits(text('iqama_number'));
-  if (iqama && !IQAMA_PATTERN.test(iqama)) errors.iqama_number = /^[0-9]{10}$/.test(iqama) ? 'people:form.error.iqama_prefix' : 'people:form.error.id_length';
+  if (iqama && !isMaskedNumber(iqama) && !IQAMA_PATTERN.test(iqama)) errors.iqama_number = /^[0-9]{10}$/.test(iqama) ? 'people:form.error.iqama_prefix' : 'people:form.error.id_length';
   const passport = compact(text('passport_number'));
-  if (passport && !PASSPORT_PATTERN.test(passport)) errors.passport_number = 'people:form.error.passport';
+  if (passport && !isMaskedNumber(passport) && !PASSPORT_PATTERN.test(passport)) errors.passport_number = 'people:form.error.passport';
   const mobile = compact(text('mobile'));
   if (mobile && !MOBILE_PATTERN.test(mobile)) errors.mobile = 'people:form.error.mobile';
   const email = text('personal_email');

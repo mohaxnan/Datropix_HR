@@ -970,6 +970,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              'Synthetic ' || p.marker, p.membership_id FROM s, p"
         ),
     },
+    // T-0244 S5 safeguards (0105): a penalty a skipped month of its own run gave back, not closed yet.
+    TenantTable {
+        name: "public.payroll_skip_items",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+             SELECT r.tenant_id, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM r, e"
+        ),
+    },
     // T-0244 S7 (0098): a payslip of its own run left out (NET_ZERO), and a salary held on a court order of an
     // employee of its own (one open hold per employee; marker in the reason).
     TenantTable {
@@ -1045,6 +1056,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     // T-0244 S2: the copy of a payslip of a reopened run; its run is created in the same statement.
+    // T-0244 S4 follow-ups (0107): a payslip file needs an operation (with its job), an employee and a file of the
+    // same tenant (composite FKs): the fixture creates them first. The run is not a foreign key.
+    TenantTable {
+        name: "public.payroll_payslip_files",
+        insert: with_params!(
+            employee_cte!(),
+            ", j AS (INSERT INTO jobs (tenant_id, kind, payload) \
+                    SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p RETURNING tenant_id, id), \
+             o AS (INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    SELECT j.tenant_id, 'demo.echo', gen_random_uuid(), gen_random_uuid(), p.membership_id, j.id \
+                    FROM j, p RETURNING tenant_id, id), \
+             f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                    uploaded_by_membership_id) SELECT p.tenant_id, 'qa_record', gen_random_uuid(), p.marker, \
+                    'application/pdf', 10, sha256('synthetic'::bytea), p.membership_id FROM p RETURNING tenant_id, id) \
+             INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, file_id, \
+                    owner_ref, run_calculated_at, made_while_locked) \
+             SELECT o.tenant_id, o.id, gen_random_uuid(), e.id, 'QA1', f.id, gen_random_uuid(), now(), false \
+             FROM o, e, f"
+        ),
+    },
     TenantTable {
         name: "public.payroll_reopened_payslips",
         insert: with_params!(
@@ -1685,6 +1717,8 @@ pub enum FkTarget {
     EmploymentEvent,
     /// T-0244 S7: B's open salary hold.
     SalaryHold,
+    /// T-0244 S4 follow-ups: a queued operation of B.
+    AsyncOperation,
 }
 
 /// I-SQL-7: one probe per foreign key between two tenant tables. Run as a runtime role inside tenant
@@ -2653,6 +2687,30 @@ pub const FK_PROBES: &[FkProbe] = &[
                     WHERE s.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_run_exclusions x \
                     WHERE x.tenant_id = s.tenant_id AND x.run_id = s.run_id AND x.employee_id = s.employee_id) \
                     ORDER BY s.run_id, s.employee_id LIMIT 1",
+    },
+    // T-0244 S5 safeguards (0105): an item of a run, of an employee, or closed by a member of another company. The
+    // closing probe takes the own open PENALTY row of the fixture (a closed row never changes).
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+                    SELECT $2, $1::uuid, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM employees e \
+                    WHERE e.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+                    SELECT $2, r.id, now(), 'PENALTY', gen_random_uuid(), $1::uuid, 100 FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY r.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_skip_items SET outcome = 'CANCELLED', outcome_reason = 'Synthetic probe reason', \
+                    decided_at = now(), decided_by_membership_id = $1::uuid WHERE tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND id = (SELECT id FROM payroll_skip_items WHERE tenant_id = $2 AND outcome IS NULL \
+                    AND kind = 'PENALTY' ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.payroll_salary_holds.payroll_salary_holds_employee_fk",
@@ -3827,6 +3885,39 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE files SET status = 'REMOVED', removed_at = now(), removed_by_membership_id = $1::uuid \
                     WHERE tenant_id = $2 AND status <> 'REMOVED' \
                     AND id = (SELECT id FROM files WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    // T-0244 S4 follow-ups (0107): a payslip file's operation, employee and file.
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_operation_fk",
+        target: FkTarget::AsyncOperation,
+        // A new file for each attempt: the file is unique per row, so only the foreign key can refuse.
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, $1::uuid, gen_random_uuid(), e.id, 'P1', f.id, gen_random_uuid(), now(), false \
+                    FROM employees e, f WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, o.id, gen_random_uuid(), $1::uuid, 'P1', f.id, gen_random_uuid(), now(), false \
+                    FROM async_operations o, f WHERE o.tenant_id = $2 ORDER BY o.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_file_fk",
+        target: FkTarget::File,
+        statement: "INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, o.id, gen_random_uuid(), e.id, 'P1', $1::uuid, gen_random_uuid(), now(), false \
+                    FROM async_operations o, employees e WHERE o.tenant_id = $2 AND e.tenant_id = $2 \
+                    ORDER BY o.id, e.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.file_links.file_links_file_fk",

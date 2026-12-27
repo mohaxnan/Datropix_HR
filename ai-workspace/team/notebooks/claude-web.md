@@ -169,6 +169,9 @@
 - A Radix dialog that is unmounted (not closed) does not return focus: return it from the opener (effect on the dialog state).
 - An eslint `no-unused-vars` fires on `const { q: _x, ...rest }`; delete the key from a copy instead.
 - The harness moves any command over ~180 s to the background: do not `sleep` long in the foreground.
+- Run page tests: the send button shows before the run's items are read (separate `useApiLoad`). Adding an item via the
+  API before that read lands makes the page hide the button mid-click (T-0244 flake, PR #851). Wait for the items
+  section first, then add; wait `toBeEnabled` before clicking an action.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.
@@ -1786,6 +1789,21 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+
+## 2026-12-27 T-0244 S8 web round 2 (#822 UX round, #818 adaptation, branch task/T-0244-s8-web-2)
+- #822 UX (comment 8111940371): «حسب العقد» EOS copy + `eosNotUsed`; FULL_TIME = EOS box ticked + disabled with the
+  Arts. 84 / 8 line (orch decision on u822-21), server code EOS_REQUIRED_FULL_TIME → same sentence.
+- #818 read shape: `*_masked` numbers (`*` + last 4), `iban_masked`, GOSI parts. A missing sealed key keeps the number on its
+  own destination; a masked echo = missing; null clears; another destination drops it. Never send a number as null unless
+  HR ticked "remove".
+- GOSI wage: parts (basic + housing, commission only with both) are the input; the server sums them, the total is never sent
+  with parts. A pre-split row (total only) is kept as `legacy_total` while no part is typed and its date stays.
+- Reveal: `RevealNumber` asks `POST …/payroll-details/reveal` only with `people.payroll_details.reveal`, shows the value in
+  place, «أخفِ الرقم» drops it; the view remounts (key) after a save so nothing whole survives a new read.
+- Legal entity payroll IBAN: own write `PUT …/payroll-iban` after the entity save; `saved` keeps an entity whose IBAN
+  failed so the retry edits instead of adding twice. Local mod-97 check in `legalEntityForm.payrollIbanError`.
+- Generator without npm install: junction `contracts/tools/node_modules` → another worktree's install with the pinned
+  versions, run `npm --prefix contracts/tools run generate`, remove the junction with `[IO.Directory]::Delete` (never rm -rf).
 ## 2026-12-27 — T-0244 S7 web-2: release preview from the server + held_amount (IN REVIEW, PR #838, branch `task/T-0244-s7-web-2` from ca27fdee)
 - `holdsApi.releasePreview(client, employeeId, holdId, mode)` = `previewSalaryHoldRelease`; the dialog loads it with `useApiLoad`
   keyed on the mode and ignores an answer whose `mode` is not the chosen one (`previewOf`). The client-side preview is gone
@@ -1809,6 +1827,15 @@
 - Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
 - u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
 - Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+## 2026-12-27 — T-0244 S5 safeguards web, pushed onto #828 (branch task/T-0244-s5-safeguards, local branch web/T-0244-s5-safeguards)
+- The server branch is checked out in another worktree: push with `git push origin HEAD:task/T-0244-s5-safeguards`.
+- Skip answers `{run, released}`; 409 `wages_paid_outside` WAGES_DUE_CONFIRM + detail `{field: 'wages_due_count:<n>', code: 'WAGES_DUE'}`
+  → checkbox, resend with `wages_paid_outside: true`. `GET skip-items`: preview (id null, closable false, wages_due_count) or
+  stored (SKIPPED, wages_due_count null). Close: outcome SETTLED_OUTSIDE / CANCELLED + reason 10-300; refusals `item` NOT_WAITING /
+  IN_RUN (detail `run_month:`) / OBJECTION_OPEN / PAYROLL_BUSY, `outcome` CLOSED_ALREADY, `kind` NO_ACTION, `status` NOT_SKIPPED.
+- PAYROLL_BUSY keeps the form (one warning line), every other refusal replaces it and takes the focus.
+- Copy: "the next run takes them" back for attendance differences (0105 counts SKIPPED in `locked_months`).
+- Mock: `seedSkipItems(db, runId, items)`; wages due = payslips with gross > 0 (a never-calculated DRAFT has 0).
 
 ## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
 - Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --
@@ -1828,3 +1855,15 @@
 - #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
   a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
   `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
+
+## 2026-12-27 shutdown state
+- #840 (task/T-0244-s8-web-2): u840-1..16 pushed; CI on the review commit not yet confirmed. Resume: `gh pr checks 840`.
+- Lessons from #840 review: never `disabled` on a focused button while busy (use aria-disabled); after a partial save the
+  alert must say what WAS saved (not the general "nothing saved"); masked numbers need an sr-only name, bullets aria-hidden;
+  a live total must be empty while any part is unreadable.
+## 2026-12-27 23:30 — shutdown: PR #846 (task/T-0244-s5-web-fixes), u828w-1..12, CI not yet seen green
+- `CheckboxField` now takes `invalid` / `describedBy`: FormDialog focuses `[aria-invalid="true"]`, so a required box gets the focus.
+- Close copy: SETTLED_OUTSIDE = only this month's amount (the rest is deducted by the next run); CANCELLED = waive all that is left.
+  Closing is final (no reopen; unskip keeps outcomes).
+- Next: check #846 CI, fix if red, report the sha to claude-orch.
+

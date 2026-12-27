@@ -211,8 +211,8 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     let mut input = employee("EMP-0001", a.legal_entity);
     input.org_unit_id = Some(Some(it.id));
     let created = employees::create(&ctx, &meta(), &input).await.unwrap();
-    assert_eq!(created.national_id.as_deref(), Some("1000000001"));
-    // Masked on every read (T-0116 s818-1).
+    // Masked on every read (T-0116 q818-1, s818-1).
+    assert_eq!(created.national_id.as_deref(), Some("******0001"));
     assert_eq!(created.iban.as_deref(), Some("********************0001"));
     assert_eq!(created.full_name_en, "Sarah Ahmed Altajribi");
     assert_eq!(created.status, EmployeeStatus::Active);
@@ -319,8 +319,25 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     let updated = employees::update(&ctx, &meta(), created.id, &moved, &NothingFollows)
         .await
         .unwrap();
-    assert_eq!(updated.national_id.as_deref(), Some("1000000009"));
+    assert_eq!(updated.national_id.as_deref(), Some("******0009"));
     assert_eq!(updated.iban, created.iban);
+    // q818-1: the masked national ID sent back keeps the new whole number (the search still finds it).
+    moved.national_id = updated.national_id.clone();
+    let echoed = employees::update(&ctx, &meta(), created.id, &moved, &NothingFollows)
+        .await
+        .unwrap();
+    assert_eq!(echoed.national_id.as_deref(), Some("******0009"));
+    let found = employees::list(
+        &ctx,
+        &EmployeeFilter {
+            q: Some("1000000009".into()),
+            ..Default::default()
+        },
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.items.len(), 1);
     let mut tx = db
         .app_user()
         .begin_tenant(&a.principal.tenant)
@@ -398,7 +415,8 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     )
     .await
     .unwrap();
-    assert_eq!(document.number, "A1234567");
+    // Masked on every read (T-0116 q818-1).
+    assert_eq!(document.number, "****4567");
     let expiring = documents::expiring(&ctx, None, &page).await.unwrap();
     assert_eq!(expiring.items.len(), 1);
     assert!(expiring.items[0].days_left < 0);

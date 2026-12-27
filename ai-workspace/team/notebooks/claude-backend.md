@@ -1,4 +1,5 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
@@ -1086,6 +1087,10 @@
   new layer-4 crate `reports` (8 reports JSON + xlsx via rust_xlsxwriter 0.105, `xlsx.rs` = only workbook writer),
   `reporting.rs` read modules in people/leave/payroll/loans/eos/discipline, `/v1/reports/*` (17 ops), migration 0028
   (permission catalog only). Scope = intersection of report grant and module read grant (payroll/eos/loans/discipline).
+- 2026-12-27 T-0244 S5 safeguards (branch task/T-0244-s5-safeguards, migration 0105): skip needs `wages_paid_outside`
+  when the month has gross > 0 (409 WAGES_DUE_CONFIRM); `payroll_skip_items` records what the skip gave back; close action
+  SETTLED_OUTSIDE / CANCELLED for penalties and custody; `previous_month_skipped` on the next run. Code in
+  `crates/payroll/src/skip_items.rs`; module helpers in discipline/custody/loans `payroll.rs`.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -1304,6 +1309,11 @@
   `now + 1 day`. Changing a schema doc comment changes the contract: leave it and note it when the yaml is not locked.
   State at shutdown: #766 APPROVED, CI green at b948215a, waits for orch merge. q752-1 lesson: a capped "read new rows"
   query must filter out in SQL the rows it will skip, else skipped rows fill the cap forever.
+
+- 2026-12-27 T-0244 S5 safeguards: to act on an item that an earlier (skipped) run released while a LATER run may hold
+  it, lock in the order month lock -> skipped run -> holder run -> item row (same order as a calculation: run, then
+  items), then mark the holder run for recalculation. Isolation FK probes run as BOTH app_user and app_worker, so a
+  new table needs INSERT/UPDATE grants for both. `bool` decoded from SQL with a possibly-NULL side needs coalesce.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -1688,6 +1698,11 @@
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
   junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
+- 2026-12-27 T-0244 u822-21 (PR #826, migration 0106): a rule on a flag whose kind may be omitted needs two checks: `validate`
+  only for an explicit kind (renewal + draft preview), and a resolved-kind check in create (default kind) and update (kind kept
+  from the row), else a PART_TIME update without the kind is refused by mistake. No migration writes audit entries: a data fix
+  counts its rows with GET DIAGNOSTICS + RAISE NOTICE inside a DO block. Test a data fix with `MIGRATOR.run_to(N-1)`, write
+  the old shape with raw SQL, then `MIGRATOR.run`.
 
 - 2026-12-27 T-0244 S8 follow-ups (PR #818, migration 0103): masking a sealed number on a full-replace PUT needs "omitted =
   keep" (`common::present` + a `Change { Keep, Clear, Set }` + `CASE WHEN $keep THEN col ELSE $new END`), else a masked read
@@ -1696,3 +1711,22 @@
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
 - 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.
+- 2026-12-27 T-0116 q818-1 (branch task/T-0244-identity-mask, no migration): mask at the one reader (`employees::find`) and the list
+  (`matching`), so every answer and the PDF follow; internal callers that need the whole value read their own `*_enc` (bank file)
+  or `stored_numbers`. A masked field must also pass the CLIENT checks (web `isMaskedNumber`) and the contract `pattern` (the
+  normalizer compares patterns, not descriptions). The permission catalog test compares the Rust description with the migrated
+  row: widening what a right does without a migration = change only the i18n role labels. A reveal of a sub-row (document) needs
+  its matrix case BEFORE the DELETE of that row.
+- 2026-12-27 shutdown: PR #845 (q818-1) pushed, CI not finished when stopped. Resume = read its checks first.
+- 2026-12-27 shutdown: PR #826 (u822-21, 0106 sha 7062f8df, claude-db approved #830) has main with 0102-0105 merged; CI was
+  running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
+  itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
+
+
+- 2026-12-27 T-0244 S4 follow-ups (branch task/T-0244-s4-followups, migration 0107): runtime roles may never write an `id`
+  column (catalog test), so a row the worker must point a file at gets its own `owner_ref uuid` chosen by the worker
+  (`Uuid::now_v7()`; the crate has no v4). `files::FileOwner` authorizes per `(owner_type, owner_id)`, so per-employee
+  visibility of generated files needs one owner row per file, not the operation id. A free-text reason in a queued request
+  goes to the audit (once, on `operations::start_new().created`), never to the operation request. Stripped migration hash =
+  sha256 of the LF text without lines whose trimmed start is `--`. The harness can remove an agent worktree mid-task:
+  recreate it with `git worktree add` from the same branch; never fall back to the main checkout (other agents' edits).

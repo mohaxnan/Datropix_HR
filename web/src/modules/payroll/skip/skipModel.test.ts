@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ApiFailure } from '@/lib/apiResult';
-import { SKIP_REASON, maySkip, monthOrderRefusal, skipReasonProblem, skipRefusal, unskipRefusal } from './skipModel';
+import {
+  SKIP_REASON,
+  closeRefusal,
+  maySkip,
+  monthOrderRefusal,
+  skipItemState,
+  skipReasonProblem,
+  skipRefusal,
+  unskipRefusal,
+  wagesDueAsked,
+} from './skipModel';
 
 const conflict = (...details: Array<{ field: string; code: string }>): ApiFailure => ({
   kind: 'error',
@@ -29,6 +39,7 @@ describe('skipModel (T-0244 S5)', () => {
 
   it('reads every refusal of the skip and of taking it back', () => {
     expect(skipRefusal(conflict({ field: 'run', code: 'HAS_ENTRIES' }))).toBe('hasEntries');
+    expect(skipRefusal(conflict({ field: 'status', code: 'TRIAL_RUN' }))).toBe('trialRun');
     expect(skipRefusal(conflict({ field: 'status', code: 'WAS_SENT' }))).toBe('wasSent');
     expect(skipRefusal(conflict({ field: 'status', code: 'RUN_NOT_OPEN' }))).toBe('notOpen');
     expect(skipRefusal(conflict({ field: 'month', code: 'LATER_RUN_EXISTS' }))).toBe('laterRun');
@@ -53,5 +64,31 @@ describe('skipModel (T-0244 S5)', () => {
     });
     expect(monthOrderRefusal(conflict({ field: 'month', code: 'EARLIER_THAN_LATEST' }))).toEqual({ kind: 'earlier', month: null, status: null });
     expect(monthOrderRefusal(conflict({ field: 'month', code: 'DUPLICATE' }))).toBeNull();
+  });
+
+  it('reads the paid-outside question with its count', () => {
+    expect(wagesDueAsked(conflict({ field: 'wages_paid_outside', code: 'WAGES_DUE_CONFIRM' }, { field: 'wages_due_count:7', code: 'WAGES_DUE' }))).toEqual({ count: 7 });
+    expect(wagesDueAsked(conflict({ field: 'wages_paid_outside', code: 'WAGES_DUE_CONFIRM' }))).toEqual({ count: null });
+    expect(wagesDueAsked(conflict({ field: 'run', code: 'HAS_ENTRIES' }))).toBeNull();
+  });
+
+  it('says how each item stands', () => {
+    expect(skipItemState({ kind: 'PENALTY', outcome: null })).toBe('waiting');
+    expect(skipItemState({ kind: 'CUSTODY_CHARGE', outcome: 'SETTLED_OUTSIDE' })).toBe('settled');
+    expect(skipItemState({ kind: 'SUSPENSION', outcome: 'CANCELLED' })).toBe('cancelled');
+    expect(skipItemState({ kind: 'ATTENDANCE_DIFFERENCE', outcome: null })).toBe('attendance');
+    expect(skipItemState({ kind: 'LOAN_INSTALLMENT', outcome: null })).toBe('loan');
+  });
+
+  it('reads every refusal of closing an item', () => {
+    expect(closeRefusal(conflict({ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }))).toEqual({ refusal: 'inRun', month: '2027-01' });
+    expect(closeRefusal(conflict({ field: 'item', code: 'NOT_WAITING' }))?.refusal).toBe('notWaiting');
+    expect(closeRefusal(conflict({ field: 'item', code: 'OBJECTION_OPEN' }))?.refusal).toBe('objectionOpen');
+    expect(closeRefusal(conflict({ field: 'item', code: 'PAYROLL_BUSY' }))?.refusal).toBe('payrollBusy');
+    expect(closeRefusal(conflict({ field: 'outcome', code: 'CLOSED_ALREADY' }))?.refusal).toBe('closedAlready');
+    expect(closeRefusal(conflict({ field: 'kind', code: 'NO_ACTION' }))?.refusal).toBe('noAction');
+    expect(closeRefusal(conflict({ field: 'status', code: 'NOT_SKIPPED' }))?.refusal).toBe('notSkipped');
+    expect(closeRefusal({ kind: 'error', code: 'NOT_FOUND', requestId: null, details: [] })?.refusal).toBe('gone');
+    expect(closeRefusal(conflict({ field: 'x', code: 'OTHER' }))).toBeNull();
   });
 });

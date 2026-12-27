@@ -43,7 +43,7 @@ pub struct Backend {
 impl Backend {
     /// Encrypts with the tenant's own key and commits at once: the key row stays locked until the
     /// commit, so nothing slow may follow in this transaction.
-    async fn seal(
+    pub(crate) async fn seal(
         &self,
         mut tx: TenantTx,
         file_id: Uuid,

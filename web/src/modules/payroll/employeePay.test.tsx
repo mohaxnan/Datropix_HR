@@ -358,11 +358,21 @@ describe('the same guard on the run page', () => {
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     const sendButton = () => screen.findByRole('button', { name: 'Reviewed — send for approval' }, DIALOG_WAIT);
     await sendButton();
+    // The send button shows as soon as the run is read, but the run's items are read on their own. Were that read
+    // still on its way when the item below is added, it would return the new item: the page then counts it as not
+    // calculated and takes the send button away, often between finding the button and clicking it, so no dialog
+    // opens (the CI flake of T-0244). Wait until the items were read, before anything is added.
+    const sections = screen.getByRole('group', { name: 'Run sections' });
+    await user.click(within(sections).getByRole('button', { name: 'Additions, deductions and overtime' }));
+    await screen.findByRole('region', { name: 'Additions, deductions and overtime' }, DIALOG_WAIT);
+    await user.click(within(sections).getByRole('button', { name: 'Employees' }));
     expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull();
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
-    // The button as rendered now (not a node a re-render may have replaced), then the dialog it opens.
-    await user.click(await sendButton());
+    // The button as rendered now (not a node a re-render may have replaced), enabled, then the dialog it opens.
+    const button = await sendButton();
+    await waitFor(() => expect(button).toBeEnabled(), DIALOG_WAIT);
+    await user.click(button);
     const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' }, DIALOG_WAIT);
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     // Said under the button that was pressed, with the focus on it (T-0184).
@@ -378,7 +388,9 @@ describe('the same guard on the run page', () => {
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull(), DIALOG_WAIT);
     expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
-    await user.click(await sendButton());
+    const again = await sendButton();
+    await waitFor(() => expect(again).toBeEnabled(), DIALOG_WAIT);
+    await user.click(again);
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     expect(await screen.findByText('The run was sent for approval.', {}, DIALOG_WAIT)).toBeInTheDocument();
   });

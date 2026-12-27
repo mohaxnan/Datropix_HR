@@ -15,6 +15,8 @@ use crate::{SCAN_JOB, SWEEP_JOB, query_failed};
 
 pub(crate) const REGISTER: Action = Action::new("files.file.register");
 pub(crate) const UPLOAD: Action = Action::new("files.file.upload");
+/// A file the server made itself was kept (T-0244 S4, [`crate::generated`]).
+pub(crate) const GENERATE: Action = Action::new("files.file.generate");
 pub(crate) const SCAN: Action = Action::new("files.file.scan");
 pub(crate) const CHECK_AGAIN: Action = Action::new("files.file.check_again");
 pub(crate) const OPEN: Action = Action::new("files.file.open");

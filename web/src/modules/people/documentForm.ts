@@ -1,6 +1,6 @@
 import { civilDateToHijri, formatHijriParts, hijriToCivilDate, isCivilDate, isExistingHijriDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
-import { idNumberError } from './employeeForm';
+import { idNumberError, isMaskedNumber } from './employeeForm';
 import type { DocumentType, IdentityDocument, IdentityDocumentInput } from './peopleTypes';
 
 /** Identity-document form (T-0117 `IdentityDocumentInput`). Dates are typed in the calendar printed on the document. */
@@ -99,7 +99,7 @@ export function validateDocument(values: DocumentValues): DocumentErrors {
   else if (values.document_type === 'NATIONAL_ID' || values.document_type === 'IQAMA') {
     const problem = idNumberError(values.document_type, number);
     if (problem) errors.number = `people:form.error.${problem}`;
-  } else if (!DOCUMENT_NUMBER.test(number)) errors.number = 'people:docForm.error.number';
+  } else if (!isMaskedNumber(number) && !DOCUMENT_NUMBER.test(number)) errors.number = 'people:docForm.error.number';
 
   const issueProblem = dateError(values.issue_date, values.calendar);
   if (issueProblem) errors.issue_date = issueProblem;

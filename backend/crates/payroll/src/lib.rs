@@ -30,6 +30,7 @@
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
 //! - [`month_order`] — months close in order: skip a month, an open earlier month blocks a new run (T-0244 S5);
+//! - [`skip_items`] — what a skipped month gives back to waiting, and how HR closes it (T-0244 S5, 0105);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`deduction_limit`] — half of the wage due, court decisions, consent to take money back (T-0229);
 //! - [`sending`] — who stops a run from being sent, why and what to do (T-0229);
@@ -45,6 +46,7 @@
 //! - [`exclusions`] — who a calculated run does not pay and why, stored by the calculation (T-0244);
 //! - [`holds`] — a part of a salary held on a court order, given back as a correction on release (T-0244);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
+//! - [`payslip_files`] — the payslip PDFs of a whole run as a queued operation, kept in `files` (T-0244 S4);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -84,6 +86,7 @@ pub mod open_differences;
 pub mod open_payments;
 mod overtime;
 pub mod payments;
+pub mod payslip_files;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod receipts;
@@ -96,6 +99,7 @@ pub mod run_table;
 pub mod runs;
 pub mod sending;
 pub mod sick_review;
+pub mod skip_items;
 pub mod stand_in;
 pub mod summary;
 pub mod summary_pdf;

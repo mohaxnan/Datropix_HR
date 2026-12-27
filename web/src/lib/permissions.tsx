@@ -46,6 +46,8 @@ export const PERMISSION = {
   // People (T-0117 contract).
   employeeRead: 'people.employee.read',
   employeeWrite: 'people.employee.write',
+  /** One whole bank account, payroll card or foreign account number of an employee; each call is audited (#818). */
+  payrollDetailsReveal: 'people.payroll_details.reveal',
   /** Home address, private e-mail, emergency contacts and family (T-0200). Each opening is audited. */
   personalRead: 'people.personal.read',
   personalWrite: 'people.personal.write',

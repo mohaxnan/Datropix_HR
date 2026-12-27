@@ -1234,7 +1234,7 @@ pub(crate) async fn has_open_case(tx: &mut TenantTx, employee: Uuid) -> Result<b
     .map_err(query_failed("check damage cases"))
 }
 
-async fn load(
+pub(crate) async fn load(
     tx: &mut TenantTx,
     id: Uuid,
     today: NaiveDate,

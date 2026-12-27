@@ -52,6 +52,12 @@ contract block in `contracts/openapi.yaml`).
   commission) with their total; a row with only the total leaves the Mudad +20 % band unchecked. The bank file reads the
   whole numbers server side (`payroll::bank_details`). The employee record, its drafts and the pre-hire review show the IBAN
   masked too (s818-1); the masked value sent back unchanged keeps the stored IBAN (echo keep). The new hire's own form shows his own.
+- `identity_numbers` (T-0116 q818-1): the national ID, iqama and passport numbers and every identity document number are MASKED
+  (last 4) on every read: employee record, create / update answers, drafts, pre-hire review, the list and its file, the person
+  summary PDF, the documents. `reveal` / `reveal_document` show one whole with the same right as the account numbers
+  (`people.payroll_details.reveal` + `people.employee.read`), audited as `people.employee.identity_number.reveal`. Every write
+  keeps the stored number when its mask comes back unchanged (`payroll_details::unmask`, before the format check). Search and
+  duplicate checks run on the blind index of the whole number. The new hire's own form keeps his own numbers whole.
 - `papers` (T-0208): the paper of a decision. A move: owner type `employment_change_paper`. A change of pay or contract: its line in
   the history, `employment_event_paper` (`Contract.history_event_id` names the line a save wrote). `people.employee.read` opens,
   `people.employee.write` adds and removes, never on one's own record; closed with a CANCELLED or FAILED move.

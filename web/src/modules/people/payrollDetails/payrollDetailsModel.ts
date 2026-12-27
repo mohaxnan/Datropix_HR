@@ -11,6 +11,8 @@ import { ibanChecksumOk, normalizeIban } from '../employeeForm';
 export type PayrollDetails = Schemas['PayrollDetails'];
 export type PayrollDetailsInput = Schemas['PayrollDetailsInput'];
 export type SalaryDestination = Schemas['SalaryDestination'];
+/** Which whole number a reveal asks for. */
+export type RevealField = Schemas['PayrollNumberField'];
 
 export const SALARY_DESTINATIONS: readonly SalaryDestination[] = ['BANK_ACCOUNT_KSA', 'PAYROLL_CARD', 'FOREIGN_BANK_ACCOUNT', 'CASH'];
 
@@ -21,6 +23,9 @@ export type DetailsField =
   | 'foreign_bank_bic'
   | 'foreign_bank_name'
   | 'gosi_prior_periods'
+  | 'gosi_registered_basic'
+  | 'gosi_registered_housing'
+  | 'gosi_registered_commission'
   | 'gosi_registered_wage'
   | 'gosi_registered_wage_on';
 
@@ -42,11 +47,19 @@ export interface DetailsValues {
   foreign_bank_bic: string;
   foreign_bank_name: string;
   gosi_prior_periods: PriorPeriods;
-  /** Riyals as typed. */
-  gosi_registered_wage: string;
+  /** The parts registered at GOSI, riyals as typed: the main input; the whole wage is their sum. */
+  gosi_registered_basic: string;
+  gosi_registered_housing: string;
+  gosi_registered_commission: string;
+  /** A whole wage on file from before the split (no parts), halalas: kept while HR enters no parts and keeps its date. */
+  legacy_total: number | null;
   gosi_registered_wage_on: string;
+  /** HR asked to remove the sealed number of the chosen destination (sent as null). */
+  clear_number: boolean;
 }
 export type DetailsErrors = Partial<Record<DetailsField, string>>;
+/** The fields the form types into (the whole wage is worked out from the parts, never typed). */
+export type ValueField = Exclude<DetailsField, 'gosi_registered_wage'>;
 
 const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
 
@@ -73,6 +86,25 @@ export function droppedNumber(details: PayrollDetails, next: SalaryDestination):
   return null;
 }
 
+const riyals = (halalas: number | null) => (halalas === null ? '' : halalasToRiyals(halalas));
+
+const PARTS = ['gosi_registered_basic', 'gosi_registered_housing', 'gosi_registered_commission'] as const;
+
+/** The parts as halalas (null = empty or not a sum of money), and the whole wage worked out from them. */
+export function gosiParts(values: DetailsValues) {
+  const read = (field: (typeof PARTS)[number]) => {
+    const text = values[field].trim();
+    return text ? parseRiyals(text) : null;
+  };
+  const basic = read('gosi_registered_basic');
+  const housing = read('gosi_registered_housing');
+  const commission = read('gosi_registered_commission');
+  // No total while any typed part does not read as money (u840-15): the line never shows a sum HR did not type.
+  const unreadable = PARTS.some((field) => values[field].trim() !== '' && parseRiyals(values[field].trim()) === null);
+  const total = !unreadable && basic !== null && housing !== null ? basic + housing + (commission ?? 0) : null;
+  return { basic, housing, commission, total };
+}
+
 export function detailsValues(details: PayrollDetails): DetailsValues {
   return {
     salary_destination: details.salary_destination,
@@ -82,8 +114,12 @@ export function detailsValues(details: PayrollDetails): DetailsValues {
     foreign_bank_bic: details.foreign_bank_bic ?? '',
     foreign_bank_name: details.foreign_bank_name ?? '',
     gosi_prior_periods: priorOf(details.gosi_prior_periods),
-    gosi_registered_wage: details.gosi_registered_wage === null ? '' : halalasToRiyals(details.gosi_registered_wage),
+    gosi_registered_basic: riyals(details.gosi_registered_basic),
+    gosi_registered_housing: riyals(details.gosi_registered_housing),
+    gosi_registered_commission: riyals(details.gosi_registered_commission),
+    legacy_total: details.gosi_registered_basic === null ? details.gosi_registered_wage : null,
     gosi_registered_wage_on: details.gosi_registered_wage_on ?? '',
+    clear_number: false,
   };
 }
 
@@ -92,6 +128,8 @@ export const compact = (value: string) => normalizeIban(value);
 
 /** Two letters then two digits, at least 15 long: the shape of an IBAN (the server's `looks_like_iban`). */
 const looksLikeIban = (value: string) => value.length >= 15 && /^[A-Z]{2}[0-9]{2}/.test(value);
+
+const PART_OF = { gosi_registered_basic: 'basic', gosi_registered_housing: 'housing', gosi_registered_commission: 'commission' } as const;
 
 const CARD = /^[0-9]{20}$/;
 const FOREIGN_ACCOUNT = /^[0-9A-Z]{1,34}$/;
@@ -119,47 +157,54 @@ export function validateDetails(values: DetailsValues): DetailsErrors {
     if (bic && !BIC.test(bic)) errors.foreign_bank_bic = 'people:payrollDetails.error.bic';
     if (values.foreign_bank_name.trim().length > BANK_NAME_MAX) errors.foreign_bank_name = 'people:payrollDetails.error.bankName';
   }
-  const wageText = values.gosi_registered_wage.trim();
-  const wage = wageText ? parseRiyals(wageText) : null;
-  if (wageText && wage === null) errors.gosi_registered_wage = 'people:contractForm.error.money';
+  // The parts, as the server checks them (`gosi_wage`): basic and housing together, commission only with both.
+  const typed = (field: (typeof PARTS)[number]) => values[field].trim() !== '';
+  const parts = gosiParts(values);
+  for (const field of PARTS) {
+    if (typed(field) && parts[PART_OF[field]] === null) errors[field] = 'people:contractForm.error.money';
+  }
+  if (!errors.gosi_registered_basic && !errors.gosi_registered_housing) {
+    if (typed('gosi_registered_basic') && !typed('gosi_registered_housing')) errors.gosi_registered_housing = 'people:payrollDetails.error.partsPair';
+    if (!typed('gosi_registered_basic') && typed('gosi_registered_housing')) errors.gosi_registered_basic = 'people:payrollDetails.error.partsPair';
+  }
+  if (!errors.gosi_registered_commission && typed('gosi_registered_commission') && !(typed('gosi_registered_basic') && typed('gosi_registered_housing'))) {
+    errors.gosi_registered_commission = 'people:payrollDetails.error.WITHOUT_BASIC';
+  }
+  const anyPart = PARTS.some(typed);
   const on = toLatinDigits(values.gosi_registered_wage_on.trim());
   if (on && !isCivilDate(on)) errors.gosi_registered_wage_on = 'people:form.error.date';
-  else if (!errors.gosi_registered_wage && Boolean(wageText) !== Boolean(on)) {
-    errors[wageText ? 'gosi_registered_wage_on' : 'gosi_registered_wage'] = 'people:payrollDetails.error.BOTH_OR_NONE';
-  }
+  else if (anyPart && !on) errors.gosi_registered_wage_on = 'people:payrollDetails.error.BOTH_OR_NONE';
+  else if (on && !anyPart && values.legacy_total === null) errors.gosi_registered_basic = 'people:payrollDetails.error.BOTH_OR_NONE';
   return errors;
 }
 
 /**
- * The request body: only the account fields of the chosen destination. A sealed number is sent only when HR typed one:
- * a missing key keeps the number on file while the destination stays its own (#818); moving to another destination
- * drops it on the server. Never null.
+ * The request body: only the account fields of the chosen destination. A sealed number is sent only when HR typed one,
+ * or as null when HR asked to remove it; else the key is left out and the server keeps the number on file while the
+ * destination stays its own (moving to another destination drops it on the server).
  *
- * `stored` carries the GOSI wage parts this form does not edit yet: they go back unchanged while the total HR leaves is
- * their sum; a changed total is sent alone (the server then keeps the total without parts).
+ * GOSI: the parts are sent and the server works out the whole wage; without parts, a whole wage on file from before the
+ * split is sent back while its date stays; with no parts and no date, everything is cleared.
  */
-export function toDetailsInput(values: DetailsValues, stored?: PayrollDetails): PayrollDetailsInput {
+export function toDetailsInput(values: DetailsValues): PayrollDetailsInput {
   const destination = values.salary_destination;
-  const wageText = values.gosi_registered_wage.trim();
-  const wage = wageText ? parseRiyals(wageText) : null;
   const on = toLatinDigits(values.gosi_registered_wage_on.trim());
+  const parts = gosiParts(values);
   const input: PayrollDetailsInput = {
     salary_destination: destination,
     gosi_prior_periods: values.gosi_prior_periods === 'DERIVE' ? null : values.gosi_prior_periods === 'YES',
-    gosi_registered_wage: wage,
+    gosi_registered_basic: parts.basic,
+    gosi_registered_housing: parts.housing,
+    gosi_registered_commission: parts.commission,
+    gosi_registered_wage: parts.total === null && on ? values.legacy_total : null,
     gosi_registered_wage_on: on || null,
   };
-  const basic = stored?.gosi_registered_basic ?? null;
-  const housing = stored?.gosi_registered_housing ?? null;
-  if (stored && wage !== null && basic !== null && housing !== null && wage === stored.gosi_registered_wage) {
-    input.gosi_registered_basic = basic;
-    input.gosi_registered_housing = housing;
-    if (stored.gosi_registered_commission !== null) input.gosi_registered_commission = stored.gosi_registered_commission;
-  }
+  if (parts.total !== null) delete input.gosi_registered_wage;
   for (const field of SEALED_FIELDS) {
     if (!DESTINATION_FIELDS[destination].includes(field)) continue;
     const typed = compact(values[field]);
     if (typed) input[field] = typed;
+    else if (values.clear_number) input[field] = null;
   }
   if (destination === 'FOREIGN_BANK_ACCOUNT') {
     const bic = compact(values.foreign_bank_bic);
@@ -177,6 +222,9 @@ const FIELDS: ReadonlySet<string> = new Set<DetailsField>([
   'foreign_bank_bic',
   'foreign_bank_name',
   'gosi_prior_periods',
+  'gosi_registered_basic',
+  'gosi_registered_housing',
+  'gosi_registered_commission',
   'gosi_registered_wage',
   'gosi_registered_wage_on',
 ]);
@@ -186,6 +234,9 @@ const SERVER_CODES: Record<string, string> = {
   NOT_FOR_DESTINATION: 'people:payrollDetails.error.NOT_FOR_DESTINATION',
   SAUDI_IBAN: 'people:payrollDetails.error.SAUDI_IBAN',
   BOTH_OR_NONE: 'people:payrollDetails.error.BOTH_OR_NONE',
+  WITHOUT_BASIC: 'people:payrollDetails.error.WITHOUT_BASIC',
+  TOTAL_MISMATCH: 'people:payrollDetails.error.TOTAL_MISMATCH',
+  OUT_OF_RANGE: 'people:contractForm.error.money',
   NEGATIVE: 'people:contractForm.error.money',
   TOO_LONG: 'people:payrollDetails.error.bankName',
 };
@@ -203,8 +254,10 @@ export function detailsServerErrors(details: ReadonlyArray<{ field: string; code
   const errors: DetailsErrors = {};
   for (const { field, code } of details) {
     if (!FIELDS.has(field)) continue;
-    const name = field as DetailsField;
-    errors[name] = SERVER_CODES[code] ?? FORMAT_KEYS[name] ?? 'people:form.error.invalid';
+    // The whole wage is worked out from the parts: its refusals belong to the basic, which the form shows.
+    const name = (field === 'gosi_registered_wage' ? 'gosi_registered_basic' : field) as DetailsField;
+    const key = code === 'BOTH_OR_NONE' && PARTS.some((part) => part === name) ? 'people:payrollDetails.error.partsPair' : undefined;
+    errors[name] = key ?? SERVER_CODES[code] ?? FORMAT_KEYS[name] ?? 'people:form.error.invalid';
   }
   return errors;
 }

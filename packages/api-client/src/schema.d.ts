@@ -3342,6 +3342,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAsyncOperationFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -4352,8 +4368,58 @@ export interface paths {
          *     version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
          *     again never moves a schedule twice.
          *     The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+         *     T-0244 S5 safeguards (0105): the month is calculated first. When people have a wage due, the skip needs
+         *     `wages_paid_outside: true`: this system never pays a skipped month later. `released` lists what the
+         *     calculation held (penalties, unpaid suspension days, custody charges, attendance differences, the loan
+         *     installments that moved), which HR may close with `closePayrollSkipItem` before the next run, and says that
+         *     the skipped month's wage is not added to the next run. The audit row keeps the confirmation and the counts,
+         *     no amount.
          */
         post: operations["skipPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/skip-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description T-0244 S5 safeguards: what skipping this month gives back to waiting. An open run is calculated and rolled
+         *     back, so nothing changes: `wages_due_count` says how many people have a wage due, and the items have no `id`
+         *     yet. A SKIPPED run lists what its skip stored, with how HR closed each. Needs payroll.run.manage.
+         */
+        get: operations["getPayrollRunSkipItems"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/skip-items/{item_id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0244 S5 safeguards: HR closes a PENALTY, SUSPENSION or CUSTODY_CHARGE that the skip in force gave back,
+         *     once: SETTLED_OUTSIDE (the skipped month's share was taken outside this system; it counts as deducted and
+         *     is never taken again) or CANCELLED (the company gives up what is left: a penalty is waived, a custody
+         *     charge WAIVED and the employee told). A calculated run that held it gives it up and asks for a new
+         *     calculation. Needs payroll.run.manage. Audited, no amount.
+         */
+        post: operations["closePayrollSkipItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5115,6 +5181,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/documents/{document_id}/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealIdentityDocumentNumber"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/emergency-contacts": {
         parameters: {
             query?: never;
@@ -5238,6 +5320,22 @@ export interface paths {
         get: operations["getEmployeeHome"];
         put: operations["updateEmployeeHome"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/identity-numbers/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealEmployeeIdentityNumber"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8855,7 +8953,7 @@ export interface components {
             /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
             error_details: components["schemas"]["FieldError"][];
             finished_at: null | components["schemas"]["Timestamp"];
-            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review`, `payroll.run.lock`, `payroll.run.reopen` or `payroll.run.payslip_files` (its files: listAsyncOperationFiles). */
             kind: string;
             /** Format: uuid */
             operation_id: string;
@@ -9679,6 +9777,7 @@ export interface components {
             contract_type: components["schemas"]["ContractType"];
             employment_kind?: null | components["schemas"]["EmploymentKind"];
             end_date?: components["schemas"]["CivilDate"] | null;
+            /** @description The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create and whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8): false is 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME kind). */
             eos_applies?: boolean | null;
             /** @description Monthly housing allowance in halalas, ≥ 0. */
             housing_allowance: components["schemas"]["Money"];
@@ -10703,6 +10802,15 @@ export interface components {
          * @enum {string}
          */
         DocumentExpiry: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+        /** @description The whole number of one identity document (personal data: never cached, never logged). */
+        DocumentNumberRevealed: {
+            /** Format: uuid */
+            document_id: string;
+            document_type: components["schemas"]["DocumentType"];
+            /** Format: uuid */
+            employee_id: string;
+            number: string;
+        };
         DocumentRow: {
             /**
              * Format: int32
@@ -11090,7 +11198,7 @@ export interface components {
         };
         /** @enum {string} */
         EmergencyRelationship: "SPOUSE" | "PARENT" | "SIBLING" | "CHILD" | "RELATIVE" | "FRIEND" | "OTHER";
-        /** @description An employee with every field (identity numbers and IBAN decrypted for the reader). */
+        /** @description An employee with every field (identity numbers and IBAN masked to their last 4, T-0116 s818-1 / q818-1). */
         Employee: {
             birth_date: components["schemas"]["RecordedDate"] | null;
             /**
@@ -11118,16 +11226,19 @@ export interface components {
             iban: string | null;
             /** Format: uuid */
             id: string;
+            /** @description Masked like `national_id`. */
             iqama_number: string | null;
             /** Format: uuid */
             legal_entity_id: string;
             /** Format: uuid */
             manager_id: string | null;
             mobile: string | null;
+            /** @description Masked: `*` for every character but the last 4 (T-0116 q818-1). The whole number: POST /v1/people/employees/{id}/identity-numbers/reveal (own right, audited). */
             national_id: string | null;
             nationality: string;
             /** Format: uuid */
             org_unit_id: string | null;
+            /** @description Masked like `national_id`. */
             passport_number: string | null;
             /** Format: uuid */
             position_id: string | null;
@@ -11463,7 +11574,7 @@ export interface components {
             hire_date: components["schemas"]["CivilDate"];
             /** @description Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. */
             iban?: string | null;
-            /** @description Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. */
+            /** @description Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it. */
             iqama_number?: string | null;
             /**
              * Format: uuid
@@ -11477,13 +11588,13 @@ export interface components {
             manager_id?: string | null;
             /** @description 8–15 digits, optional leading `+`. */
             mobile?: string | null;
-            /** @description Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. */
+            /** @description Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it. */
             national_id?: string | null;
             /** @description ISO 3166-1 alpha-3 code, e.g. `SAU`. */
             nationality: string;
             /** Format: uuid */
             org_unit_id?: string | null;
-            /** @description Passport number, 5–20 letters/digits (stored upper case, encrypted). */
+            /** @description Passport number, 5–20 letters/digits (stored upper case, encrypted). On update, the masked value of a read sent back unchanged keeps the stored number; null clears it. */
             passport_number?: string | null;
             /** Format: uuid */
             position_id?: string | null;
@@ -11696,7 +11807,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             id_expiry_date?: components["schemas"]["CivilDate"] | null;
-            /** @description On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama. */
+            /** @description On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama, masked to its last 4 (T-0116 q818-1). */
             id_number?: string | null;
             /**
              * @description On request (`LEAVING_REASON`, company-wide `people.employee.read`): of the latest end of
@@ -11717,7 +11828,7 @@ export interface components {
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
             passport_expiry_date?: components["schemas"]["CivilDate"] | null;
-            /** @description On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`). */
+            /** @description On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`), masked to its last 4 (T-0116 q818-1). */
             passport_number?: string | null;
             /** @description On request (`PERSONAL_EMAIL`, `people.personal.read`). */
             personal_email?: string | null;
@@ -13330,7 +13441,7 @@ export interface components {
             list_count: number | null;
             section: components["schemas"]["SettingsSection"];
         };
-        /** @description An identity document (number decrypted for the reader). */
+        /** @description An identity document (number masked to its last 4 for the reader, T-0116 q818-1). */
         IdentityDocument: {
             created_at: components["schemas"]["Timestamp"];
             document_type: components["schemas"]["DocumentType"];
@@ -13341,6 +13452,7 @@ export interface components {
             id: string;
             issue_date: components["schemas"]["RecordedDate"] | null;
             issue_place: string | null;
+            /** @description Masked: `*` for every character but the last 4. The whole number: POST …/documents/{document_id}/reveal (own right, audited). */
             number: string;
             updated_at: components["schemas"]["Timestamp"];
         };
@@ -13351,12 +13463,29 @@ export interface components {
             issue_date?: components["schemas"]["RecordedDate"] | null;
             /** @description 1–100 characters. */
             issue_place?: string | null;
-            /** @description 1–30 letters, digits or `-` (stored upper case, encrypted). */
+            /** @description 1–30 letters, digits or `-` (stored upper case, encrypted). On update, the masked number of a read sent back unchanged keeps the stored one (T-0116 q818-1). */
             number: string;
         };
         /** @description An employee's documents, by expiry (soonest first, no expiry last). */
         IdentityDocumentList: {
             items: components["schemas"]["IdentityDocument"][];
+        };
+        /**
+         * @description An identity number of the employee record that the reveal shows whole.
+         * @enum {string}
+         */
+        IdentityNumberField: "NATIONAL_ID" | "IQAMA_NUMBER" | "PASSPORT_NUMBER";
+        /** @description One whole identity number of an employee (personal data: never cached, never logged). */
+        IdentityNumberRevealed: {
+            /** Format: uuid */
+            employee_id: string;
+            field: components["schemas"]["IdentityNumberField"];
+            /** @description The whole number; null when none is recorded. */
+            value: string | null;
+        };
+        /** @description Which number to show. */
+        IdentityNumberRevealInput: {
+            field: components["schemas"]["IdentityNumberField"];
         };
         /**
          * @description What happens when a step has no approver (T-0147).
@@ -15707,7 +15836,7 @@ export interface components {
             sum: components["schemas"]["OpenDifferenceSum"];
         };
         /**
-         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+         * @description What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
          * @enum {string}
          */
         OpenDifferenceState: "UNDECIDED" | "NO_RUN" | "NOT_IN_RUN" | "PASSED" | "CONSENT_MISSING" | "OVER_LIMIT" | "FINAL_SETTLEMENT" | "IN_RUN" | "NOT_PRICED";
@@ -16842,6 +16971,11 @@ export interface components {
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
             /**
+             * @description `YYYY-MM` of the month right before this one when its legal entity skipped it (T-0244 S5): that month's wage
+             *     is not added to this run. Sent only then.
+             */
+            previous_month_skipped?: string | null;
+            /**
              * Format: int32
              * @description How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
              *     Always sent.
@@ -16976,6 +17110,17 @@ export interface components {
         PayrollRunSkipInput: {
             /** @description 10-300 characters; shown on the run, stays under RLS, never logged. */
             reason: string;
+            /**
+             * @description The wages of this month were paid outside this system (before go-live, by the HR system run beside it, or
+             *     history entered as records). Needed when the month's calculation has people with a wage due: this system never
+             *     pays a skipped month later. Kept in the audit row.
+             */
+            wages_paid_outside?: boolean;
+        };
+        /** @description The skipped run and what it gave back. */
+        PayrollRunSkipResult: {
+            released: components["schemas"]["PayrollSkipItems"];
+            run: components["schemas"]["PayrollRun"];
         };
         /** @description One reason why the run cannot be sent. */
         PayrollSendingStop: {
@@ -17004,6 +17149,82 @@ export interface components {
              *     it, before the first calculation and when the run was sent.
              */
             items: components["schemas"]["PayrollSendingStop"][];
+        };
+        /** @description One item a skipped month gave back. */
+        PayrollSkipItem: {
+            /** @description What the month's calculation held. An attendance difference below zero is taken from the employee. */
+            amount: components["schemas"]["Money"];
+            /**
+             * @description HR may close it with `.../close` now: a stored PENALTY, SUSPENSION or CUSTODY_CHARGE of the skip in force,
+             *     not closed yet. Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+             */
+            closable: boolean;
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /**
+             * @description ATTENDANCE_DIFFERENCE: the differences (`/v1/time/sheet-differences/{id}`), each settled outside with `.../move`.
+             *     Empty for the other kinds.
+             */
+            difference_ids: string[];
+            employee: components["schemas"]["EmployeeRef"];
+            /**
+             * Format: uuid
+             * @description The stored row (`/v1/payroll/runs/{run_id}/skip-items/{item_id}/close`); null in the list before a skip.
+             */
+            id: string | null;
+            /**
+             * Format: uuid
+             * @description The row in its own module: the violation, the damage case or the installment; for an attendance difference the
+             *     first of `difference_ids`.
+             */
+            item_id: string;
+            kind: components["schemas"]["PayrollSkipItemKind"];
+            /** @description Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on). */
+            outcome: null | components["schemas"]["PayrollSkipItemOutcome"];
+            /** @description Why HR closed it; stays under RLS, never logged. */
+            outcome_reason: string | null;
+        };
+        /** @description How HR closes an item. */
+        PayrollSkipItemCloseInput: {
+            outcome: components["schemas"]["PayrollSkipItemOutcome"];
+            /** @description 10-300 characters; stays under RLS, never logged. */
+            reason: string;
+        };
+        /**
+         * @description What kind of item a skipped month gave back.
+         * @enum {string}
+         */
+        PayrollSkipItemKind: "PENALTY" | "SUSPENSION" | "CUSTODY_CHARGE" | "ATTENDANCE_DIFFERENCE" | "LOAN_INSTALLMENT";
+        /**
+         * @description How HR closed an item.
+         * @enum {string}
+         */
+        PayrollSkipItemOutcome: "SETTLED_OUTSIDE" | "CANCELLED";
+        /** @description What skipping a month gives back to waiting. */
+        PayrollSkipItems: {
+            /** @description By kind, employee code and item. */
+            items: components["schemas"]["PayrollSkipItem"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description Always SKIPPED_WAGE_NOT_ADDED: the skipped month's wage is not added to the next run. */
+            next_run_note: string;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /** @description One per kind that has items, in the order of `PayrollSkipItemKind`. */
+            totals: components["schemas"]["PayrollSkipTotal"][];
+            /**
+             * Format: int64
+             * @description People whose month has a wage due (gross above zero) in the calculation. Above zero, the skip needs
+             *     `wages_paid_outside: true`. Null for a SKIPPED run (its payslips are gone; the audit row of the skip keeps it).
+             */
+            wages_due_count: number | null;
+        };
+        /** @description Count and sum of one kind. */
+        PayrollSkipTotal: {
+            amount: components["schemas"]["Money"];
+            /** Format: int64 */
+            count: number;
+            kind: components["schemas"]["PayrollSkipItemKind"];
         };
         /** @description An entry typed by hand that HR can change. The system never does it by itself. */
         PayrollStopEntry: {
@@ -17424,6 +17645,29 @@ export interface components {
              * @description Approved unpaid leave days in the month (leave).
              */
             unpaid_leave_days: number;
+        };
+        /** @description One file of an operation that made the payslip PDFs of a run (T-0244 S4). */
+        PayslipFile: {
+            created_at: components["schemas"]["Timestamp"];
+            /** @description True while the run is as it was calculated when the file was made; false = calculated again (or deleted) since: the file no longer opens, ask for new files. */
+            current: boolean;
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description Open it with createFileLink (a link for the caller only, for a few minutes).
+             */
+            file_id: string;
+            /** @description The run was locked when the file was made (else every page says DRAFT). */
+            made_while_locked: boolean;
+        };
+        PayslipFilePage: {
+            /** @description When the files of this operation are removed. */
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description By employee code. */
+            items: components["schemas"]["PayslipFile"][];
+            page: components["schemas"]["PageInfo"];
         };
         /**
          * @description The language of a payslip PDF (same codes as the letters).
@@ -31172,6 +31416,42 @@ export interface operations {
             };
         };
     };
+    listAsyncOperationFiles: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files an operation made, by employee code (T-0244 S4: the payslip PDFs of a run, `payroll.run.payslip_files`), also while it is still RUNNING (the files made so far). Open one with createFileLink: a link for the caller only, valid a few minutes, checked again when it is opened. A file whose run was calculated again since (`current` false) no longer opens (409 `status` RECALCULATED); every file is removed at `expires_at` (7 days after the operation was asked for). Needs `payroll.run.read` company-wide, as one payslip's PDF; 404 otherwise, also for an unknown id, another kind of operation or another company's. 400 `cursor` INVALID_VALUE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipFilePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -33308,7 +33588,12 @@ export interface operations {
     createPayslipsPdf: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never makes the files twice; with another run, another language or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): one PDF per payslip of the whole run is made in the background as the caller (`employee_ids` must be omitted: 400 `employee_ids` NOT_ALLOWED), whose right is checked again when it runs; the answer is 202 at once. Without it one PDF of at most 200 payslips is made inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33329,6 +33614,24 @@ export interface operations {
                     "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. SUCCEEDED (`outcome` FILES_READY): one PDF per employee, listed by listAsyncOperationFiles and opened with createFileLink, kept 7 days; FAILED: the same error code and details as here, or `run` RECALCULATED when the run was calculated again meanwhile. Needs payroll.run.read (403 before it is queued, checked again when it runs); 409 `status` NOT_CALCULATED at once. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, another language or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Any error, in the standard error format. */
             default: {
                 headers: {
@@ -33343,7 +33646,12 @@ export interface operations {
     reopenPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never reopens twice; with another run, another `expected_reopen_count` / `acknowledge_bank_file` or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. The reason is not compared: the same key with another reason answers the first operation, whose reason is the one audited. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the reopening is queued and runs in the background as the caller, whose right is checked again when it runs; the answer is 202 at once. `payroll.run.reopen` (403) and the reason (400 `reason` LENGTH) are checked before it is queued; the reason is kept in the audit entry of the request, never in the operation. Without it the reopening runs inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33362,6 +33670,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33519,13 +33845,80 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month). */
+            /** @description The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month); 409 `wages_paid_outside` WAGES_DUE_CONFIRM (detail `wages_due_count:<n>`: confirm that the wages were paid outside this system). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PayrollRun"];
+                    "application/json": components["schemas"]["PayrollRunSkipResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollRunSkipItems: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What the month gives back. 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved or locked). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollSkipItems"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    closePayrollSkipItem: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                item_id: string;
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollSkipItemCloseInput"];
+            };
+        };
+        responses: {
+            /** @description The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status` NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`), OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollSkipItem"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -35836,6 +36229,38 @@ export interface operations {
             };
         };
     };
+    revealIdentityDocumentNumber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                document_id: string;
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The whole number of one identity document of the employee (T-0116 q818-1); every other read shows it masked (last 4). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 when the document is not one of his. Every call is audited (`people.employee.identity_number.reveal`, field DOCUMENT_NUMBER: who, whom, which document, never the number). Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentNumberRevealed"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEmergencyContacts: {
         parameters: {
             query?: never;
@@ -36212,6 +36637,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeHome"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revealEmployeeIdentityNumber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IdentityNumberRevealInput"];
+            };
+        };
+        responses: {
+            /** @description One whole identity number of the employee record (T-0116 q818-1): the national ID, the iqama or the passport number; `value` null when none is recorded. Every other read shows them masked (last 4). Needs people.payroll_details.reveal (HR admin by default, the right of the account numbers) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.identity_number.reveal`: who, whom, which number and whether one was recorded, never the number). Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IdentityNumberRevealed"];
                 };
             };
             /** @description Any error, in the standard error format. */
