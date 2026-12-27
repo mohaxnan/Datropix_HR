@@ -59,7 +59,7 @@ digits) decides when two spellings are one name; the first spelling stays. Every
 - Codes and names of lines the calculation writes itself (`SYSTEM_LABELS` + everyday names such as "absence") are refused for
   entries and company components: such a code would count as pay not earned and escape the Art. 93 limit. Exception:
   `ADVANCE_RECOVERY` as a manual deduction (a listed type). Rows saved before the rule stay readable and calculate as before.
-- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.manage`) offers names; `other_kind` = the name exists in the other kind.
+- `GET /v1/payroll/entry-names?kind=&q=` (`payroll.run.edit_amounts`) offers names; `other_kind` = the name exists in the other kind.
 - The note is for HR only. Names and notes are in no audit row, log or notification (the audit row has the code).
 
 **A save that is sent again (q406-1).** `POST …/entries` takes an optional `idempotency_key` (UUID, one per opened form). The same
@@ -197,16 +197,24 @@ daily wage (monthly wage / 30). Taken-off days are a deduction like any other ma
 `DEDUCTED_DAYS_MAY_REPEAT` = days taken off by hand in a month that also has absence, unpaid leave or wholly unpaid sick days;
 `UNPAID_DAYS_OVER_EMPLOYMENT` = all those days together exceed `employed_days`. The counts per reason are in `work_days.unpaid`.
 
-**Changing an entry (T-0198).** `PATCH …/entries/{entry_id}` (`payroll.run.manage`): type or name, amount, days, minutes, note; employee and
+**Changing an entry (T-0198).** `PATCH …/entries/{entry_id}` (`payroll.run.edit_amounts`): type or name, amount, days, minutes, note; employee and
 kind stay. The result is checked like a new entry. `expected_version` = the `version` the person saw, else 409 `STALE_VERSION`; the
 same change sent again changes nothing. A change of the note alone needs no new calculation. The audit row has both contents
 without names and note text. A late repeat of the original save finds other content: `KEY_REUSED`, never a second entry.
 `DELETE …/entries/{entry_id}?expected_version=` takes the same version (T-0116 q552-2): an entry changed since is not deleted
 (409 `STALE_VERSION`), one already gone is 404.
 
-**One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.manage`, 1–500 people) stores the same entry for each or
+**One entry for several employees (T-0198).** `POST …/entries/bulk` (`payroll.run.edit_amounts`, 1–500 people) stores the same entry for each or
 for none; `employee_ids[n]: NOT_IN_RUN` names every refused person. One key covers the call without a column of its own: the
 first employee (smallest id) gets the key itself, each other `key XOR employee id` (`bulk_keys`). A repeat must find all of them.
+
+**The right to change amounts (T-0244 S3, migration 0099).** Every entry write (one entry, `…/entries/bulk`, PATCH, DELETE, the
+Excel file, the files of an entry) and the names offered while typing need `payroll.run.edit_amounts`; creating, calculating, sending and
+deleting the run stay with `payroll.run.manage`. A company can give one without the other: who prepares the run is not always who may
+change money. 0099 gave the new right to every role that held `payroll.run.manage`, with the same reach. Each entry audit row has
+`source`: `TABLE_CELL` / `ENTRY_LIST` from the optional query `?source=` of POST / PATCH / DELETE (left out = ENTRY_LIST), `BULK`
+for `…/entries/bulk`, `EXCEL` for the file (in `after`; for a delete `after` holds only it). `source` is informational only, never used to
+decide who may do it. Payslip corrections (store, cancel), difference consents and court decisions need both rights (s775-1).
 
 ## Deleting a run (src/run_delete.rs, T-0226, migration 0058)
 `DELETE /v1/payroll/runs/{id}` (`payroll.run.manage`): only DRAFT or CALCULATED and never sent for approval, else 409 `status`
@@ -228,7 +236,7 @@ back). It holds every later run of the legal entity (in month order) before it l
 - **Copies** (d776-2): before anything changes, each locked payslip is copied to `payroll_reopened_payslips` with the new `reopen_count`; never changed or deleted. `GET /v1/payroll/runs/{id}/reopened-payslips?reopen_count=n` (`payroll.run.read`) lists them by employee code.
 
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
-Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.
+Only for an open run, all with `payroll.run.edit_amounts`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
 2. `POST …/entries-excel/check` (raw bytes): every filled row as READY, REFUSED (with `problems`) or ALREADY_SAVED, and `check`.
 3. `POST …/entries-excel?check=…` with the same bytes: saves all READY rows in one transaction under the run's row lock. When the

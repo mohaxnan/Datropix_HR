@@ -1077,3 +1077,7 @@
 ## 7x. 2026-12-27 — PR #776 T-0244 S2 re-check (my findings only)
 - APPROVE @ 0aa5ada1 (comment 8109304373). s776-1: later runs of the entity row-locked FOR UPDATE before `in_the_way`; the two-transaction test tells the old and new order apart. s776-2: export stamps `wps_exported_at` under the run lock, reopen needs `acknowledge_bank_file`, trigger sets `reopened_at`. s776-3/5 closed with tests. s776-4 stays in T-0116.
 - Lesson: a race fix is proved only by a test that would pass with the old order failing. Hold the other row in an open tx and wait on `pg_stat_activity` lock waits before committing.
+## 2026-12-27 — PR #775 T-0244 S3 edit_amounts @ 793744a8
+- APPROVE, no blocker. Method that worked: `git grep -iE "(insert into|update|delete from) +payroll_run_entr"` on the PR ref
+  lists every write path; then check each one's `caller.require`. Other money tables (payslip corrections, consents,
+  court decisions) are NOT run entries — flagged as orch decision (s775-1), not a blocker.
