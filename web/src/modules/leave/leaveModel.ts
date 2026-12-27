@@ -14,7 +14,6 @@ import {
   type BalanceRule,
   type DayCount,
   type EventRule,
-  type HolidayInput,
   type LeaveRequest,
   type LeaveRequestInput,
   type LeaveType,
@@ -517,37 +516,6 @@ export function cancelRefusal(details: ReadonlyArray<{ field: string; code: stri
 export function wholeMonth(start: string, end: string): string | null {
   const range = monthRange(monthOf(start));
   return range.from === start && range.to === end ? monthOf(start) : null;
-}
-
-// --- holidays ------------------------------------------------------------------------------------
-
-export interface HolidayValues {
-  holiday_date: string;
-  code: string;
-  name_ar: string;
-  name_en: string;
-}
-
-export const HOLIDAY_CODE = /^[A-Z][A-Z0-9_]{0,40}$/;
-
-export function validateHoliday(values: HolidayValues): Errors<keyof HolidayValues> {
-  const errors: Errors<keyof HolidayValues> = {};
-  if (!values.holiday_date) errors.holiday_date = REQUIRED;
-  else if (!isCivilDate(values.holiday_date)) errors.holiday_date = 'leave:form.dateInvalid';
-  if (!values.code.trim()) errors.code = REQUIRED;
-  else if (!HOLIDAY_CODE.test(values.code.trim())) errors.code = 'leave:holidays.codeInvalid';
-  if (!values.name_ar.trim()) errors.name_ar = REQUIRED;
-  if (!values.name_en.trim()) errors.name_en = REQUIRED;
-  return errors;
-}
-
-export function toHolidayInput(values: HolidayValues): HolidayInput {
-  return {
-    holiday_date: values.holiday_date,
-    code: values.code.trim(),
-    name_ar: values.name_ar.trim(),
-    name_en: values.name_en.trim(),
-  };
 }
 
 // --- leave type version --------------------------------------------------------------------------

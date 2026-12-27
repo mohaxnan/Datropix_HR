@@ -300,7 +300,7 @@ describe('Leave types and holidays', () => {
 
     await user.click(screen.getByRole('button', { name: 'إضافة عطلة' }));
     const dialog = await screen.findByRole('dialog', { name: 'إضافة عطلة رسمية' });
-    await user.type(within(dialog).getByLabelText(/^التاريخ/), '2027-03-10');
+    await user.type(within(dialog).getByLabelText(/^من/), '2027-03-10');
     await user.type(within(dialog).getByLabelText(/^الاسم بالعربية/), 'عيد الفطر');
     await user.type(within(dialog).getByLabelText(/^الاسم بالإنجليزية/), 'Eid al-Fitr');
     await user.type(within(dialog).getByLabelText(/^الرمز/), 'eid_al_fitr');

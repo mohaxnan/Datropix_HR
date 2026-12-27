@@ -180,6 +180,61 @@ async fn attach_one(
     .await
 }
 
+/// The files of one record go to another record of the owning module, which has decided that the
+/// papers change hands (T-0264: a new hire's paper becomes a paper of his employee file). Files
+/// that can be opened or are still being checked move; harmful, unchecked or removed ones stay
+/// behind. Download links already given out for a moved file end. Returns how many moved.
+pub async fn move_of_record(
+    tx: &mut TenantTx,
+    actor: &Actor,
+    meta: &RequestMeta,
+    from: (&str, Uuid),
+    to: (&str, Uuid),
+) -> Result<usize, AppError> {
+    let tenant = store::tenant_of(tx);
+    let mut moved = 0;
+    for found in store::of_record(tx, from.0, from.1).await? {
+        let Some(row) = store::lock(tx, found.id).await? else {
+            continue;
+        };
+        let still_here = row.owner_type == from.0 && row.owner_id == from.1;
+        if !still_here || !matches!(row.status(), FileStatus::Quarantined | FileStatus::Clean) {
+            continue;
+        }
+        sqlx::query(
+            "UPDATE files SET owner_type = $3, owner_id = $4 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant)
+        .bind(row.id)
+        .bind(to.0)
+        .bind(to.1)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("move file to another record"))?;
+        sqlx::query("DELETE FROM file_links WHERE tenant_id = $1 AND file_id = $2")
+            .bind(tenant)
+            .bind(row.id)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("end links of a moved file"))?;
+        let mut arrived = row.clone();
+        arrived.owner_type = to.0.to_owned();
+        arrived.owner_id = to.1;
+        store::record_event(
+            tx,
+            actor,
+            meta,
+            store::ATTACH,
+            row.id,
+            Some(row.facts(row.status())),
+            Some(arrived.facts(arrived.status())),
+        )
+        .await?;
+        moved += 1;
+    }
+    Ok(moved)
+}
+
 /// The record is being deleted: its files go with it. Bytes under retention or a legal hold stay
 /// in storage, unreachable, until they may go. Returns how many files were removed.
 pub async fn remove_of_record(

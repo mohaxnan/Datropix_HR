@@ -31,6 +31,7 @@ export const KNOWN_RESULTS = [
   'RENDER_FAILED',
   'SECRET_UNAVAILABLE',
   'SENDER_INVALID',
+  'UNKNOWN_PURPOSE',
 ] as const;
 
 const KNOWN = new Set<string>(KNOWN_RESULTS);

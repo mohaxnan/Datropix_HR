@@ -306,7 +306,8 @@
     "holidaysFailed": "Could not load the public holidays.",
     "noHolidays": "No public holidays this month.",
     "legend": "Legend",
-    "offDay": "Weekend or public holiday"
+    "offDay": "Weekend or public holiday",
+    "somePlaces": "(some employees only)"
   },
   "admin": {
     "title": "Leave types and holidays",
@@ -482,24 +483,116 @@
     "col": {
       "date": "Date",
       "name": "Holiday",
-      "code": "Code"
+      "scope": "Applies to",
+      "status": "Status"
     },
+    "range": "{{from}} to {{to}} ({{days}})",
+    "status": {
+      "PROPOSED": "Proposed, not confirmed",
+      "CONFIRMED": "Confirmed"
+    },
+    "extendsProbation": "Extends the probation period",
+    "edit": "Edit",
+    "editRow": "Edit: {{name}} ({{date}})",
+    "confirm": "Confirm dates",
+    "confirmRow": "Confirm dates: {{name}} ({{date}})",
     "delete": "Delete",
     "deleteRow": "Delete: {{name}} ({{date}})",
     "added": "The holiday {{name}} was added.",
+    "updated": "The changes to {{name}} were saved.",
+    "confirmed": "The dates of {{name}} are confirmed; it applies from now on.",
     "deleted": "The holiday {{name}} was deleted.",
     "field": {
-      "holiday_date": "Date",
+      "holiday_date": "From",
+      "end_date": "To",
       "code": "Code",
       "name_ar": "Arabic name",
-      "name_en": "English name"
+      "name_en": "English name",
+      "description": "Description",
+      "extends_probation": "Extends the probation period of the people it applies to"
     },
+    "endHint": "Leave empty for a one-day holiday. At most {{n}} days.",
+    "descriptionHint": "Optional, up to {{n}} characters.",
+    "extendsProbationHint": "Saved with the holiday; it does not move any probation end yet. It takes effect once the probation end is counted with holidays.",
     "codeHint": "Capital letters and digits, e.g. EID_AL_FITR.",
     "codeInvalid": "Starts with a capital letter; capitals, digits and _ only.",
     "dialogTitle": "Add a public holiday",
-    "dialogDescription": "The holiday is not counted in leave that counts working days.",
+    "dialogDescription": "The holiday is confirmed when saved: its days are not counted in leave that counts working days, and pending requests on them are counted again.",
+    "editTitle": "Edit holiday",
+    "editDescription": "Pending leave requests on the old and the new days are counted again. Approved requests do not change; they are listed after saving for you to review.",
+    "stillProposed": "This holiday is proposed: saving keeps its dates but does not confirm it. Confirm it with «Confirm dates» in the table.",
+    "confirmTitle": "Confirm the holiday's dates",
+    "confirmDescription": "{{name}}: {{date}}. Once confirmed, the holiday applies to the people it covers and pending leave requests on its days are counted again. If the dates are wrong, edit them first.",
     "deleteTitle": "Delete holiday",
-    "deleteDescription": "{{name}} ({{date}}) will be deleted. Requests already sent are not recounted."
+    "deleteDescription": "{{name}} ({{date}}) will be deleted. Pending leave requests on its days are counted again; approved ones do not change.",
+    "deleteProposedDescription": "{{name}} ({{date}}) will be deleted. It is only proposed and was never applied, so no request changes.",
+    "scope": {
+      "label": "Applies to",
+      "COMPANY": "The whole company",
+      "CHOSEN": "Work locations, areas or departments I choose",
+      "orNote": "It applies to every employee in any of the places you choose.",
+      "kind": {
+        "work_location_ids": "Work locations",
+        "area_ids": "Areas",
+        "org_unit_ids": "Departments"
+      },
+      "subUnits": "A department includes its sub-units.",
+      "company": "The whole company",
+      "gone": "A place that no longer exists",
+      "closed": "{{name}} (closed)",
+      "separator": ", ",
+      "loading": "Loading…",
+      "failed": "Could not load this list, or you may not view it.",
+      "none": "Nothing in this list yet.",
+      "count": {
+        "work_location_ids_one": "1 work location",
+        "work_location_ids_other": "{{count}} work locations",
+        "area_ids_one": "1 area",
+        "area_ids_other": "{{count}} areas",
+        "org_unit_ids_one": "1 department",
+        "org_unit_ids_other": "{{count}} departments"
+      }
+    },
+    "error": {
+      "BEFORE_START_DATE": "The last day is before the first day.",
+      "SPAN_TOO_LONG": "A holiday lasts at most 60 days. Split it in two.",
+      "NAME_LENGTH": "Write a name of 1 to 100 characters.",
+      "DESCRIPTION_TOO_LONG": "The description is longer than 500 characters.",
+      "NOTHING_CHOSEN": "Choose at least one work location, area or department, or make it for the whole company.",
+      "PLACES_WITH_COMPANY": "A whole-company holiday names no places.",
+      "TOO_MANY": "Choose at most 200 from this list.",
+      "PLACE_NOT_FOUND": "Something you chose no longer exists. Remove it and save again.",
+      "DUPLICATE": "A holiday with this code already starts on this day."
+    },
+    "effects": {
+      "title": "What the change did to leave requests",
+      "dismiss": "Hide",
+      "none": "The change touched no leave request.",
+      "employee": "Employee",
+      "dates": "{{from}} to {{to}}",
+      "caption": {
+        "recounted": "Pending requests counted again",
+        "pending_without_days": "Pending requests left as they were because they would count no day",
+        "approved": "Approved requests the change touches"
+      },
+      "col": {
+        "employee": "Employee",
+        "type": "Type",
+        "dates": "Dates",
+        "before": "Days before",
+        "after": "Days after"
+      },
+      "recounted_one": "1 pending request was counted again; its days now follow the holidays after the change.",
+      "recounted_other": "{{count}} pending requests were counted again; their days now follow the holidays after the change.",
+      "pending_without_days_one": "1 pending request would count no day after the change, so it was left as it was. Review it with the employee.",
+      "pending_without_days_other": "{{count}} pending requests would count no day after the change, so they were left as they were. Review them with the employees.",
+      "approved_one": "1 approved request is touched by the change; its days and the balance taken for it did not change. Review it with the employee.",
+      "approved_other": "{{count}} approved requests are touched by the change; their days and the balance taken for them did not change. Review them with the employees."
+    },
+    "proposedNote_one": "1 holiday is proposed and not confirmed yet: it does not apply until you check its dates and confirm it.",
+    "proposedNote_other": "{{count}} holidays are proposed and not confirmed yet: they do not apply until you check their dates and confirm them.",
+    "proposedNoteRead_one": "1 holiday is proposed and HR has not confirmed it yet; it does not apply until confirmed.",
+    "proposedNoteRead_other": "{{count}} holidays are proposed and HR has not confirmed them yet; they do not apply until confirmed."
   },
   "approval": {
     "title": "Leave details",

@@ -422,6 +422,7 @@
       "RENDER_FAILED": "The message text could not be prepared. Tell technical support.",
       "SECRET_UNAVAILABLE": "The saved server password could not be read. Save the password again in the e-mail settings.",
       "SENDER_INVALID": "The saved sender address is not valid. Correct it in the e-mail settings.",
+      "UNKNOWN_PURPOSE": "The system does not know this kind of message, so it was not sent. Tell technical support.",
       "unknown": "Sending failed for an unknown reason."
     },
     "suppress": {

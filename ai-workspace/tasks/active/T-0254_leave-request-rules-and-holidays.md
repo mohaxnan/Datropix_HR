@@ -84,6 +84,11 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   counts a CONFIRMED one); `backend/bins/api/src/routes/leave.rs` + `routes.rs` (PUT route); `backend/bins/api/tests/permission_matrix.rs`
   (PUT row + `HolidayInput::one_day`); `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (regenerated).
 
+- S4 screen (claude-web, 2026-12-26, branch task/T-0254-s4-web from main 536e5af8): `web/src/modules/leave/**` (new `holidaysModel.ts`,
+  `HolidaysPanel.tsx`, `HolidayPlaces.tsx`, `HolidayEditResult.tsx`, `useHolidayDates.ts`, tests; `LeaveAdminPage`, `TeamCalendarPage`,
+  `leaveApi`, `leaveTypes`, holiday part of `leaveModel` moved out), `web/src/mocks/leaveHandlers.ts`, `packages/i18n/locales/*/{leave,approvals}.json`;
+  beyond the card's web list: `web/src/modules/approvals/standIn.ts` (one refusal line: 409 `request_id` INSUFFICIENT_BALANCE).
+
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
 - [ ] S2: an employee on a Sunday–Thursday roster and one on a six-day roster get different counts for the same dates; a roster change after approval does not alter the stored count.
@@ -119,6 +124,10 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   (workflow_dispatch on temporary branch verify/T-0254-s4 = this PR merged with #727 head ed13daee, deleted after):
   conclusion success, rust and ci-gate green, incl. `holiday_ranges_db` (4 tests), `holidays::tests::*`, `law::tests::*`,
   leave_db `the_attendance_calendar_sees_holidays_and_approved_leave_only`, api `every_default_role_against_every_endpoint`.
+- S4 screen (claude-web): no local run (no node_modules, 7.8 GB RAM rule): tests `leave/holidaysModel.test.ts` (6) and
+  `leave/holidays.test.tsx` (5: proposed range + Hijri + confirm with the full body q736-7; name-only edit keeps range and
+  places q736-7; recounted / approved lists; chosen departments + form refusals in English; reader without manage sees no
+  action) and the updated `leave.test.tsx` run in CI on the PR; results on the PR.
 - Screenshots / logs:
 
 ## Log
@@ -164,3 +173,8 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `leave::window` too. Board add-on: `work_location_id` filter.
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-08). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S3 reads the probation policy of T-0249 S6 (deep read of 2026-12-25). Docs only; nothing built or run.
+- 2026-12-26 claude-web: S4 screen. Holidays tab = ranges (Hijri + Gregorian, days), scope (company / chosen work locations, areas,
+  departments by name), status (proposed / confirmed; proposed note), description, extends probation. `leave.type.manage` adds, edits,
+  confirms, deletes; every PUT sends the whole holiday (q736-7). An edit / confirmation shows `HolidayEdit` (recounted, pending with no
+  day, approved). Team calendar reads ranges (confirmed only; only whole-company ones grey a day; chosen ones listed "some places only").
+  Approval refusal 409 INSUFFICIENT_BALANCE has its sentence. Mock answers like the server (validation, 409 DUPLICATE, PUT, recount).

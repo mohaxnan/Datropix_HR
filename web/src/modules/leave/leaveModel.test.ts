@@ -18,7 +18,6 @@ import {
   toTypeVersionInput,
   typeToVersionValues,
   validateAdjust,
-  validateHoliday,
   validateLeaveForm,
   validateTypeVersion,
   weekday,
@@ -186,15 +185,6 @@ describe('leave types and holidays', () => {
     const sick = typeToVersionValues(defaultLeaveTypes()[1]!, '2027-01-01');
     expect(toTypeVersionInput(sick).pay_tiers).toHaveLength(3);
     expect(toTypeVersionInput(sick).annual_days).toBeNull();
-  });
-
-  it('validates a holiday', () => {
-    expect(validateHoliday({ holiday_date: '', code: 'eid', name_ar: '', name_en: 'Eid' })).toEqual({
-      holiday_date: 'leave:form.required',
-      code: 'leave:holidays.codeInvalid',
-      name_ar: 'leave:form.required',
-    });
-    expect(validateHoliday({ holiday_date: '2027-03-10', code: 'EID_AL_FITR', name_ar: 'عيد الفطر', name_en: 'Eid' })).toEqual({});
   });
 });
 

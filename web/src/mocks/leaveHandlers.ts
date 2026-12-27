@@ -4,7 +4,10 @@ import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type {
   BalanceAdjustmentInput,
   Holiday,
+  HolidayEdit,
   HolidayInput,
+  HolidayStatus,
+  HolidayTouchedLeave,
   LeaveBalance,
   LeaveCancellationPreview,
   LeavePayRun,
@@ -39,6 +42,8 @@ export interface LeaveDb {
   me: string | null;
   types: LeaveType[];
   holidays: Holiday[];
+  /** T-0254 S4: every PUT body, as sent (a PUT replaces the whole holiday). */
+  holidayPuts?: HolidayInput[];
   requests: LeaveRequest[];
   adjustments: Array<{ employee_id: string; leave_type_code: string; days_x100: number }>;
   approvals?: ApprovalsDb;
@@ -210,8 +215,23 @@ function narrowAudience(audience: LeaveType['audience']): LeaveType['audience'] 
   return lists.some((list) => (list?.length ?? 0) > 0) || audience.min_service_months ? audience : null;
 }
 
-function holiday(n: number, date: string, code: string, ar: string, en: string): Holiday {
-  return { id: uuid('60000000', n), holiday_date: date, code, name_ar: ar, name_en: en };
+function holiday(n: number, date: string, code: string, ar: string, en: string, extra: Partial<Holiday> = {}): Holiday {
+  return {
+    id: uuid('60000000', n),
+    holiday_date: date,
+    end_date: date,
+    code,
+    name_ar: ar,
+    name_en: en,
+    description: null,
+    status: 'CONFIRMED',
+    applies_to: 'COMPANY',
+    work_location_ids: [],
+    area_ids: [],
+    org_unit_ids: [],
+    extends_probation: false,
+    ...extra,
+  };
 }
 
 export function createLeaveDb({
@@ -245,6 +265,8 @@ export function createLeaveDb({
       holiday(4, '2026-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day'),
       holiday(5, '2027-02-22', 'FOUNDING_DAY', 'يوم التأسيس', 'Founding Day'),
       holiday(6, '2027-09-23', 'NATIONAL_DAY', 'اليوم الوطني', 'National Day'),
+      // T-0254 S4: a seeded range HR has not confirmed yet (shown, never applied).
+      holiday(7, '2027-03-09', 'EID_AL_FITR', 'عيد الفطر', 'Eid al-Fitr', { end_date: '2027-03-12', status: 'PROPOSED' }),
     ],
     requests: [],
     adjustments: [],
@@ -337,12 +359,28 @@ function dayOfWeek(date: string): number {
   return new Date(`${date}T00:00:00Z`).getUTCDay();
 }
 
-export function countDays(db: LeaveDb, leaveType: LeaveType, start: string, end: string) {
+/**
+ * T-0254 S4: a CONFIRMED holiday covers its range for whom it applies. In this mock an employee has a department only
+ * (no work location or area), so a CHOSEN holiday applies through `org_unit_ids` (sub-units not followed); with no
+ * employee named, only whole-company holidays count.
+ */
+export function holidayOn(db: LeaveDb, date: string, employee?: string): boolean {
+  const person = employee ? db.employees.find((e) => e.id === employee) : undefined;
+  return db.holidays.some(
+    (h) =>
+      (h.status ?? 'CONFIRMED') === 'CONFIRMED' &&
+      h.holiday_date <= date &&
+      (h.end_date ?? h.holiday_date) >= date &&
+      ((h.applies_to ?? 'COMPANY') === 'COMPANY' || (!!person?.org_unit_id && (h.org_unit_ids ?? []).includes(person.org_unit_id))),
+  );
+}
+
+export function countDays(db: LeaveDb, leaveType: LeaveType, start: string, end: string, employee?: string) {
   const calendar = daysBetween(start, end) + 1;
   let working = 0;
   for (let i = 0; i < calendar; i += 1) {
     const date = addDays(start, i);
-    if (!WEEKEND.includes(dayOfWeek(date)) && !db.holidays.some((h) => h.holiday_date === date)) working += 1;
+    if (!WEEKEND.includes(dayOfWeek(date)) && !holidayOn(db, date, employee)) working += 1;
   }
   return { calendar_days: calendar, working_days: working, days: leaveType.day_count === 'WORKING' ? working : calendar };
 }
@@ -628,7 +666,7 @@ function checkYearlyLimit(db: LeaveDb, employee: string, leaveType: LeaveType, s
     const first = `${year}-01-01`;
     const last = `${year}-12-31`;
     const inYear = (from: string, to: string) =>
-      from > last || to < first ? 0 : countDays(db, leaveType, from < first ? first : from, to > last ? last : to).days;
+      from > last || to < first ? 0 : countDays(db, leaveType, from < first ? first : from, to > last ? last : to, employee).days;
     const taken = held.reduce((n, r) => n + inYear(r.start_date, r.end_date), 0);
     if (taken + inYear(start, end) > limit) throw invalid('end_date', 'ABOVE_YEARLY_LIMIT');
   }
@@ -639,7 +677,7 @@ function create(db: LeaveDb, employee: string, input: LeaveRequestInput, request
   if (!person) throw new MockError(404, 'NOT_FOUND');
   const leaveType = findType(db, input.leave_type_code);
   if (input.end_date < input.start_date) throw invalid('end_date', 'BEFORE_START_DATE');
-  const count = countDays(db, leaveType, input.start_date, input.end_date);
+  const count = countDays(db, leaveType, input.start_date, input.end_date, employee);
   const reason = input.outside_window_reason?.trim();
   if (reason && [...reason].length > 500) throw invalid('outside_window_reason', 'TOO_LONG');
   let windowReason: string | null = null;
@@ -743,6 +781,79 @@ function windowProblems(body: { request_max_past_days?: number | null; request_m
 }
 
 // --- handlers ------------------------------------------------------------------------------------
+
+/** A holiday input checked like the server's `Clean::of` (places are not looked up in this mock). */
+function holidayFrom(id: string, body: HolidayInput, status: HolidayStatus): Holiday {
+  const problems: Array<{ field: string; code: string }> = [];
+  if (!/^[A-Z][A-Z0-9_]{0,40}$/.test(body.code)) problems.push({ field: 'code', code: 'INVALID_FORMAT' });
+  for (const field of ['name_ar', 'name_en'] as const) {
+    const length = [...body[field].trim()].length;
+    if (length < 1 || length > 100) problems.push({ field, code: 'INVALID_VALUE' });
+  }
+  const end = body.end_date ?? body.holiday_date;
+  if (end < body.holiday_date) problems.push({ field: 'end_date', code: 'BEFORE_START_DATE' });
+  else if (daysBetween(body.holiday_date, end) >= 60) problems.push({ field: 'end_date', code: 'SPAN_TOO_LONG' });
+  const description = body.description?.trim() || null;
+  if (description && [...description].length > 500) problems.push({ field: 'description', code: 'TOO_LONG' });
+  const lists = { work_location_ids: body.work_location_ids ?? [], area_ids: body.area_ids ?? [], org_unit_ids: body.org_unit_ids ?? [] };
+  for (const [field, ids] of Object.entries(lists)) if (ids.length > 200) problems.push({ field, code: 'TOO_MANY' });
+  const named = Object.values(lists).some((ids) => ids.length > 0);
+  if (body.applies_to === 'COMPANY' && named) problems.push({ field: 'applies_to', code: 'PLACES_WITH_COMPANY' });
+  if (body.applies_to === 'CHOSEN' && !named) problems.push({ field: 'applies_to', code: 'NOTHING_CHOSEN' });
+  if (problems.length > 0) throw new MockError(400, 'VALIDATION_FAILED', problems);
+  return {
+    id,
+    holiday_date: body.holiday_date,
+    end_date: end,
+    code: body.code,
+    name_ar: body.name_ar.trim(),
+    name_en: body.name_en.trim(),
+    description,
+    status,
+    applies_to: body.applies_to ?? (named ? 'CHOSEN' : 'COMPANY'),
+    ...lists,
+    extends_probation: body.extends_probation ?? false,
+  };
+}
+
+/** The days every PENDING / APPROVED request counts now, before a holiday write. */
+function snapshotDays(db: LeaveDb): Map<string, number> {
+  const days = new Map<string, number>();
+  for (const r of db.requests) {
+    if (r.status !== 'PENDING' && r.status !== 'APPROVED') continue;
+    const leaveType = db.types.find((t) => t.code === r.leave_type_code);
+    if (leaveType?.day_count === 'WORKING') days.set(r.id, r.days);
+  }
+  return days;
+}
+
+/** Like the server's `recount`: PENDING working-day requests follow the holidays after the change (0 days = left and told); APPROVED ones are only listed. */
+function recount(db: LeaveDb, before: Map<string, number>): Omit<HolidayEdit, 'holiday'> {
+  const effects: Omit<HolidayEdit, 'holiday'> = { recounted: [], approved: [], pending_without_days: [] };
+  for (const r of db.requests) {
+    const was = before.get(r.id);
+    if (was === undefined) continue;
+    const now = countDays(db, findType(db, r.leave_type_code), r.start_date, r.end_date, r.employee_id).days;
+    if (now === was) continue;
+    const touched: HolidayTouchedLeave = {
+      request_id: r.id,
+      employee_id: r.employee_id,
+      leave_type_code: r.leave_type_code,
+      status: r.status,
+      start_date: r.start_date,
+      end_date: r.end_date,
+      days_before: was,
+      days_after: now,
+    };
+    if (r.status === 'APPROVED') effects.approved.push(touched);
+    else if (now === 0) effects.pending_without_days.push(touched);
+    else {
+      r.days = now;
+      effects.recounted.push(touched);
+    }
+  }
+  return effects;
+}
 
 function errorBody(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
   return HttpResponse.json({ error: { code, message: code, request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
@@ -856,7 +967,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         const start = url.searchParams.get('start_date') ?? '';
         const end = url.searchParams.get('end_date') ?? '';
         if (end < start) throw invalid('end_date', 'BEFORE_START_DATE');
-        const counted = countDays(db, leaveType, start, end);
+        const counted = countDays(db, leaveType, start, end, url.searchParams.get('employee_id') ?? db.me ?? undefined);
         const after = leaveType.paper_after_days;
         // T-0252 (u666-6): an ACCRUAL type also gives the balance a request for these dates is checked against, by the
         // same rule as the submit check (pending requests already taken off); the employee is the caller's own if omitted.
@@ -947,24 +1058,46 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
     ),
     http.get('*/v1/leave/holidays', ({ request }) => {
       const year = new URL(request.url).searchParams.get('year') ?? '';
+      const touchesYear = (h: Holiday) => h.holiday_date <= `${year}-12-31` && (h.end_date ?? h.holiday_date) >= `${year}-01-01`;
       return HttpResponse.json({
-        items: db.holidays.filter((h) => h.holiday_date.startsWith(`${year}-`)).sort((a, b) => (a.holiday_date < b.holiday_date ? -1 : 1)),
+        items: db.holidays.filter(touchesYear).sort((a, b) => (a.holiday_date < b.holiday_date ? -1 : 1)),
       });
     }),
     http.post('*/v1/leave/holidays', ({ request }) =>
       guard(async () => {
-        const body = (await request.json()) as HolidayInput;
-        if (db.holidays.some((h) => h.holiday_date === body.holiday_date && h.code === body.code)) throw invalid('code', 'DUPLICATE');
+        const created = holidayFrom(uuid('60000000', 100 + db.seq + 1), (await request.json()) as HolidayInput, 'CONFIRMED');
+        if (db.holidays.some((h) => h.holiday_date === created.holiday_date && h.code === created.code)) throw conflict('holiday_date', 'DUPLICATE');
         db.seq += 1;
-        const created: Holiday = { id: uuid('60000000', 100 + db.seq), ...body };
+        const before = snapshotDays(db);
         db.holidays.push(created);
+        recount(db, before);
         return HttpResponse.json(created, { status: 201 });
       }),
     ),
+    http.put('*/v1/leave/holidays/:id', ({ request, params }) =>
+      guard(async () => {
+        const index = db.holidays.findIndex((h) => h.id === params.id);
+        if (index < 0) throw new MockError(404, 'NOT_FOUND');
+        const old = db.holidays[index]!;
+        const body = (await request.json()) as HolidayInput;
+        // PUT replaces every field: one left out takes its default (status excepted).
+        const edited = holidayFrom(old.id, body, body.status ?? old.status ?? 'CONFIRMED');
+        if (db.holidays.some((h) => h.id !== old.id && h.holiday_date === edited.holiday_date && h.code === edited.code)) {
+          throw conflict('holiday_date', 'DUPLICATE');
+        }
+        const before = snapshotDays(db);
+        db.holidays[index] = edited;
+        db.holidayPuts = [...(db.holidayPuts ?? []), body];
+        return HttpResponse.json({ holiday: edited, ...recount(db, before) } satisfies HolidayEdit);
+      }),
+    ),
     http.delete('*/v1/leave/holidays/:id', ({ params }) => {
-      const before = db.holidays.length;
+      const before = snapshotDays(db);
+      const count = db.holidays.length;
       db.holidays = db.holidays.filter((h) => h.id !== params.id);
-      return db.holidays.length < before ? new HttpResponse(null, { status: 204 }) : errorBody(404, 'NOT_FOUND');
+      if (db.holidays.length === count) return errorBody(404, 'NOT_FOUND');
+      recount(db, before);
+      return new HttpResponse(null, { status: 204 });
     }),
   ];
 }

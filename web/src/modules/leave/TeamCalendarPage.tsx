@@ -16,6 +16,8 @@ import { leaveApi } from './leaveApi';
 import type { Holiday, LeaveRequest } from './leaveTypes';
 import { useEmployeeNames } from './LeaveBalancesPage';
 import { LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import { holidayScope, holidayStatus, holidaysByDay, touches } from './holidaysModel';
+import { useHolidayDates } from './useHolidayDates';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
 /** The calendar reads the newest leave requests (by start date) of each status, one page each. */
@@ -48,6 +50,7 @@ export function TeamCalendarPage() {
   const client = useApiClient();
   const pick = usePick();
   const dates = useDateFormatters();
+  const holidayDates = useHolidayDates();
   const today = useTodayCivilDate();
   const leaveTypes = useLeaveTypes();
   const names = useEmployeeNames();
@@ -113,8 +116,10 @@ export function TeamCalendarPage() {
   const rows = calendarRows(all, month, nameOf);
   const days = monthDays(month);
   const holidayList: Holiday[] = holidays.state.status === 'ready' ? holidays.state.data.items : [];
-  const holidayOn = new Map(holidayList.map((holiday) => [holiday.holiday_date, holiday]));
-  const monthHolidays = holidayList.filter((holiday) => monthOf(holiday.holiday_date) === month);
+  // T-0254 S4: ranges; only CONFIRMED ones apply, and only a whole-company one greys a day for everybody.
+  const monthSpan = monthRange(month);
+  const holidayOn = holidaysByDay(holidayList, monthSpan.from, monthSpan.to).everyone;
+  const monthHolidays = holidayList.filter((holiday) => holidayStatus(holiday) === 'CONFIRMED' && touches(holiday, monthSpan.from, monthSpan.to));
 
   return (
     <>
@@ -246,7 +251,8 @@ export function TeamCalendarPage() {
           <ul className="flex flex-col gap-1 text-sm">
             {monthHolidays.map((holiday) => (
               <li key={holiday.id}>
-                <span className="font-medium">{pick(holiday.name_ar, holiday.name_en)}</span> — {dates.civil(holiday.holiday_date)}
+                <span className="font-medium">{pick(holiday.name_ar, holiday.name_en)}</span> — {holidayDates(holiday)}
+                {holidayScope(holiday) === 'CHOSEN' ? <span className="text-muted-foreground"> {t('calendar.somePlaces')}</span> : null}
               </li>
             ))}
           </ul>
