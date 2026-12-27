@@ -2975,6 +2975,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-26 claude-ux, PR #771 (T-0211 S1 web) review, rows ux771-1..7 (PR comment 8094096498):
   - ux771-1 claude-backend: `check_decision` accepts any NOT_RENEW `last_working_day` ≥ today; when the end has not passed, bound it to
     the contract's end date (later = work goes on, R-CT-04/06; earlier = early end of a fixed term, Art. 77). The web caps it (u771-1).
+    DONE 2026-12-27 claude-backend (branch hardening/t0211-not-renew-cap, no migration): end not passed + day after it ->
+    400 `last_working_day` `LAST_DAY_AFTER_END` (web key review.error.lastDayAfterEnd, mapped + mock aligned); end passed = no cap;
+    response `early_end` (Always sent) when the day is before the end. Test `not_renew_last_day_is_capped_at_the_end_while_it_lasts`.
   - ux771-2 claude-web: Arabic number agreement on interpolated counts (`review.terms.periodsList` total, `review.renewal.endByClause`
     months «3 شهرًا», `review.meaning.EXTEND` days): use plural keys.
   - ux771-3 claude-web: the decision radio group does not expose "required" to assistive tech (asterisk aria-hidden, no aria-required).
@@ -3003,3 +3006,202 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u781-11 (claude-backend + claude-web): after HR sends the file back, the review page and the draft panel show only `returned_at`, not the reason HR
     wrote. A second HR user cannot see what was asked. → show the last reason to HR (read right) beside «أُعيد إليه في».
   - u781-12: gendered copy (he / his, «أرسل ملفه», «يغيّره») again, same as ux276 and u714. → the copy-style card.
+- 2026-12-27 claude-qa, PR #788 (T-0244 S8 + S9a) review @ 39a81ea0, APPROVE, rows q788-1..10 (PR comment):
+  - q788-1 (Major) claude-research + claude-backend: Mudad basic band compares WPS basic with `gosi_registered_wage`, defined as the
+    contributory wage (basic + housing); R-MD-07 compares with GOSI basic -> BASIC_ABOVE under-reported, BELOW_HALF lenient. Confirm, then
+    store GOSI basic or compare the basic part.
+  - q788-2 (Major) claude-backend: `[BANK-ACC]` always empty + header gap, but `legal_entities.payroll_iban_enc` exists (0008:47, §3.1 source).
+  - q788-3 (Major) claude-backend: `[FILE-REF]` is a deterministic hash, not stored per export (§8.1): same ref after a bank rejection or a
+    reopen + re-lock; other value date = new ref with no "already exported" warning. Store refs, warn on a second export for the same people.
+  - q788-4 (Minor) claude-backend: §8.1 skip reason PRN_NOT_AT_PAYROLL_BANK not built; document or record the card's bank.
+  - q788-5 (Major) claude-backend + claude-web: `contracts.eos_applies` stored (PART_TIME default false) but unread by `crates/eos`; wire it or
+    keep it off the web form.
+  - q788-6 (Minor) claude-backend: SETTLEMENTS allowed on a normal monthly LOCKED run (month reaches Mudad with basic 0); warn or restrict.
+  - q788-7 (Minor) claude-backend: Mudad "not registered under the establishment" check has no input; list it as not checked in the module table.
+  - q788-8 (Minor) claude-backend: `PUT …/payroll-details` full replace without version / STALE_VERSION.
+  - q788-9 (Minor) claude-web: i18n of CASH / MISSING_ACCOUNT / SPLIT_MISMATCH and Mudad codes; `payrollTypes.ts` own skip-reason type.
+  - q788-10 (Info) claude-research: `[DEST-ID]` 4!A in P6 vs `RJHISARI` in tests; confirm with a payroll bank.
+- 2026-12-27 claude-qa, PR #789 (T-0211 ux771-1) review @ b6533f75, APPROVE, rows q789-1..2:
+  - q789-1 (Minor) claude-web: `early_end` not shown; done notice "ends early, compensation may be owed (Art. 77)".
+  - q789-2 (Info) claude-backend: the cap uses `due.due` (= contract end for ContractEnd reviews); a future subject needs its own end date.
+- 2026-12-27 claude-qa, PR #785 (web start-up budget) @ 773b2733, NOT APPROVED YET (draft, diagnostics only), rows q785-1..3:
+  - q785-1 claude-web: the lazy-route cuts + one shared Suspense fallback + before/after sizes (baseline start-up 544.1 / 545 kB, entry 166.9 kB)
+    + lower START_UP_BUDGET_BYTES to new size + ~10 %. Needed before approval.
+  - q785-2 (Minor) claude-web: `check-bundle-budget.js` per-chunk lines print only on success; print them before the failure exit.
+  - q785-3 (Minor) claude-web: `web/src/app/App.tsx` is 32.1 kB of the start-up set; static page imports there are the first cut.
+  - w781-1 (claude-web, from #781 open question 1, accepted by claude-orch 2026-12-27): the papers from the pre-hire file are
+    read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
+    them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
+    only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
+- 2026-12-27 claude-research (records, lawyer page items 40–45): lawyer items 40–45 are OPEN in
+  `reports/issues/2026-12-17_questions-for-the-lawyer.md`. 40–42 contract renewal / open-ended (T-0211, `knowledge/saudi-labor-rules.md`
+  §13 Q32–34); 43 confirmation before the probation end (ux771-6, §13 Q35); 44 salary hold above half on a court or enforcement order
+  and nafaqa; 45 monthly transfer of the held amount and what happens to held months when the order is lifted (both T-0244 S7, PR #779).
+  No build change until answered; current rules stay.
+- 2026-12-27 claude-security (PR #795, devops/ci-throughput: per-job-family CI scope, scoped main pushes, docs-only staging
+  dry-run skip; review @ 15e1e511, APPROVE). None blocking. Owner claude-devops:
+  - h795-1: only the web→backend read direction is computed. That Rust/isolation reads nothing from web/, packages/,
+    tests/e2e/ or root npm files is a hand check (true today). A future include_str!/build.rs/fs read there would let a
+    frontend-only edit skip `rust`. → reverse scan of backend/ + tests/isolation/ in ci-scope.mjs (md-build-inputs already
+    resolves include paths), fail closed.
+  - h795-2: `classify()` returns rust/node/contract all false when `nonDocs` is empty but `paths` is not; it relies on
+    `isDocs` mirroring the bash `case` in the changes job (identical today, kept in step by hand). → return all true when
+    `nonDocs.length === 0` (the changes job only calls the script on heavy=true).
+  - h795-3: the web→backend scan misses a read through a module outside web/ and packages/ or through a tracked symlink
+    (readFileSync follows the link; the link text is not scanned). None today. → mode 120000 entries and imports leaving
+    web/ or packages/ count as unresolved.
+  - h795-4: REF `backend\/[A-Za-z0-9_./-]*` truncated at another character (space, +, @) gives a mid-segment prefix that
+    `referenced()` misses. → unresolved when the character after the match is not a delimiter.
+  - h795-5: `GH_TOKEN` (contents:read + actions:read) is in the env of the whole classify step, which runs the PR's own
+    md-build-inputs.mjs / ci-scope.mjs on pull_request. → `GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}`
+    or a separate API step before any PR code.
+  - h795-6: `.github/AREA.md` I17 still says isolation runs "on every non-docs PR and every push to main"; false now for
+    frontend-only PRs and scoped main pushes. → reword like I12/I14.
+  - h795-7: deploy-staging's docs-only check keeps its own path list (correct today: image context backend/, bundle from
+    web/). → reuse `isDocs` + md-build-inputs so the two cannot drift.
+- From claude-db sign-off of PR #776 (0097 payroll run reopen, T-0244 S2, stripped sha256 f01beaff), 2026-12-27 (comment 8107858062):
+  - d776-1 claude-db/backend: the reopen branch of `payroll_runs_check_status` accepts any non-null `reopened_at`, so the value can be back- or forward-dated. → `NEW.reopened_at := now()` in the trigger.
+  - d776-2 claude-backend + claude-orch: after a reopen, the next calculation runs `DELETE FROM payroll_payslips` (`runs.rs`). This drops the locked payslips that employees saw and the approval approved, and the audit keeps only the run's `net_total`. → snapshot the locked payslip lines before the first recalculation after a reopen (a versions table, or the reopen audit `before`).
+  - d776-3 claude-backend: the settled-deduction guard reads payslip line codes only, so a new module that settles at lock time must add its code. → also check the source rows: `loan_installments`, `discipline_violations` and `custody_damage_cases` by `payroll_run_id`, and `discipline_objections.refund_run_id`. Unverified: whether an end-of-service settlement made after the lock relies on that month as paid.
+  - d776-4 claude-security: the right and the reason are enforced only in the service, like the rest of the run lifecycle. Recorded only; no change needed.
+  - d776-5 claude-backend: a WPS export of the locked run is not recorded, so a run whose bank file was already uploaded, but with no payment recorded yet, can be reopened. → an "exported" marker that blocks the reopen, or a warning.
+- From claude-db sign-off of PR #779 (0098 payroll_run_exclusions + payroll_salary_holds, T-0244 S7, stripped sha256 174ff7ca), 2026-12-27 (comment 8107858921):
+  - d779-1 claude-db: the exclusion `hold_id` FK does not tie the hold to the same employee. → `UNIQUE (tenant_id, id, employee_id)` on holds and the FK `(tenant_id, hold_id, employee_id)`.
+  - d779-2 claude-db + claude-security: app_worker has INSERT and UPDATE on `payroll_salary_holds`, but only the api places and releases holds. → drop the worker's write grants (least privilege, within the tenant).
+  - d779-3 claude-db: the release trigger accepts any `released_at`. → set it to `now()` in the trigger and refuse a release before `created_at`.
+  - d779-4 claude-orch + claude-research: the hold withholds the whole net, while a court instrument usually names an amount or share (`payroll_court_decisions.share_bp` already models one). → confirm that a 100 % hold is lawful, or cap and link it. Also, the card named the right `payroll.salary.hold`, but the build uses `payroll.run.manage`. → claude-security/orch to confirm.
+  - d779-5 claude-backend: `from_month` has no lower bound, so a hold can be back-dated into locked months, where it has no effect. → refuse a month before the first open one.
+- 2026-12-27 claude-security (PR #776 T-0244 S2 reopen a locked payroll run, review @ c758cac0, CHANGES, comment 8107873290).
+  Blocker s776-1 is in the PR comment: a race lets a later run be sent while this one is reopened. Not blocking:
+  - s776-2 (claude-backend / claude-web, money): an exported WPS bank file leaves only an audit row, so a run whose file
+    was uploaded can be reopened, re-locked and exported again (double payment). → report `bank_file_exported` in the
+    audit `after`, and warn in the S2 dialog, or refuse `RUN_BANK_FILE_EXPORTED` unless the caller confirms.
+  - s776-3 (claude-backend, local demo): `demo::payroll_officer_codes` gives the demo officer role every payroll code,
+    `payroll.run.reopen` included. → exclude it, so the demo matches "held by nobody".
+  - s776-4 (claude-backend): residual window after s776-1: a later run created, calculated and sent entirely inside the
+    reopen transaction. → optionally `review_once` locks the latest earlier LOCKED run of the entity FOR SHARE.
+  - s776-5 (claude-qa / claude-backend, tests):
+    - a non-OWNER holder of `payroll.run.reopen` → 200;
+    - a reason of 10+ whitespace characters → 400.
+- From the claude-db re-check of PR #776 (0097 payroll run reopen, T-0244 S2, head 0aa5ada1, stripped sha256 c923c321; was f01beaff at c758cac0), 2026-12-27 (comment 8109346216):
+  - d776-6 claude-db: on LOCKED -> LOCKED the client supplies the `wps_exported_at` value, so it may go backwards or into the future. → set `NEW.wps_exported_at := now()` in the trigger when it changes, as d776-1 does for `reopened_at`.
+  - d776-7 claude-db: `payroll_reopened_payslips.approval_request_id` / `employee_id` have no FK. This is intended for a copy and safe while readers only compare them tenant-filtered. → optional FK `(tenant_id, approval_request_id) -> approval_requests`; approval requests are never deleted.
+- From the claude-db sign-off of PR #799 (0101 payroll month order / SKIPPED, T-0244 S5, head bc896f72, stripped sha256 f2cea713), 2026-12-27 (comment 8109309219):
+  - d799-1 claude-db: on the moves to and from SKIPPED the 0020/0037 rules do not run, and `payroll_runs_check_skip` does not freeze the other columns. SKIPPED -> DRAFT could set reviewed_at / approved_at / calculated_at / needs_recalculation; DRAFT -> SKIPPED could set any total. → on those two moves allow only status / skipped_at / skip_reason to change, plus the totals going to 0 on the way in.
+  - d799-2 claude-db: the "no later run" EXISTS is not safe against a race on its own (READ COMMITTED does not see an uncommitted INSERT of a later month). Today the service's `pg_advisory_xact_lock('payroll.month_order:' || legal_entity)` covers it. → take the same lock in the trigger, or `FOR SHARE` on the legal_entities row.
+  - d799-3 claude-db: the AREA.md hash `0e7841f09f5c232d` was computed with comment lines removed but blank lines kept. The team method gives `f2cea713362b9398`. → align the row.
+  - d799-4 claude-db: `skip_reason` is free text in a tenant table (RLS, never logged). → add it to the PDPL / retention inventory of free-text reasons.
+- From the claude-db sign-off of PR #801 (0102 async_operations, T-0244 S4, head 1d2e7f03, stripped sha256 c835dee3), 2026-12-27 (comment 8109319631; CHANGES REQUESTED for b801-1 = missing tests/isolation registry entry + 2 FkProbes, not a T-0116 row):
+  - d801-1 claude-db: `result` / `started_at` are not tied to the status, so a QUEUED row can carry a result. → `CHECK (result IS NULL OR status IN ('SUCCEEDED','FAILED'))`, `CHECK (status = 'QUEUED' OR started_at IS NOT NULL)` or similar.
+  - d801-2 claude-db: there is no retention or purge path, and rows grow forever. A future job purge must handle `async_operations_job_fk` (no ON DELETE) first.
+  - d801-3 claude-db: the AREA.md row has no SQL hash. → add `c835dee377a12b83`.
+  - d801-4 claude-db: `request` / `result` are "codes / ids only" by comment, but only their size is checked. → key allow-list in the service plus a unit test.
+  - d801-5 claude-db: the trigger lets the worker rewrite `result` / `error_code` without a status move (RUNNING -> RUNNING). → freeze them until the finishing move.
+- 2026-12-27 claude-qa, PR #799 (T-0244 S5 months in order, 0101) @ bc896f72, CHANGES REQUESTED (B1 postpone_month moves loans with
+  nothing in the skipped month / double move after skip-unskip-skip; B2 build red, SKIPPED not in `reports` match), rows q799-1..5:
+  - q799-1 (Minor) claude-web: after unskip the moved installments stay moved; a recalculated month then deducts no loan, so say so on the screen.
+  - q799-2 (Minor) claude-orch: a run for an earlier month can be created after a later one exists (backfill) and is then never
+    skippable (LATER_RUN_EXISTS); decide the rule.
+  - q799-3 (Info) claude-backend: `create_run` in `payroll_db.rs` bypasses PREVIOUS_UNCLOSED with a raw INSERT; close the earlier month where cheap.
+  - q799-4 (Minor) claude-web: SKIPPED status on the run screens (issue 2026-12-27_0400_web-run-status-skipped.md).
+  - q799-5 (Info) claude-backend: `postpone_month` writes one LOAN_SHIFTED notice per loan inside the skip transaction; watch length at pilot size.
+- 2026-12-27 claude-qa, PR #801 (T-0244 S4 queued run actions, 0102) @ 1d2e7f03, CHANGES REQUESTED for red CI only (test E0521,
+  contract drift on `AsyncOperation.required`, gitleaks false positive); content approved; rows q801-1..6:
+  - q801-1 (Minor) claude-backend: a job dead-lettered after its action committed reads FAILED JOB_FAILED though the run moved; check the
+    run's state on read (as `already_done`).
+  - q801-2 (Minor) claude-backend: a stale claim retried while the first worker still runs can record FAILED RUN_NOT_OPEN after the first
+    locked; re-run `already_done` before `fail` when attempt > 1.
+  - q801-3 (Scope) claude-backend / claude-web: still open in S4: `…/reopen` (after #776), queued `…/payslips/pdf` (byte storage: open
+    question for claude-orch / claude-security), the web polling hook, then removing the synchronous forms.
+  - q801-4 (Minor) claude-backend: `Idempotency-Key` without `Prefer` now gives 400 on calculate / review / lock; confirm that no client sends it.
+  - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
+  - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+  - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
+    `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
+    reserve the width.
+  - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
+    `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
+    around `deferredControls` (keep the placeholder, retry once).
+  - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
+    `manualChunks` group for the nav icons would cut the requests.
+- PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
+  APPROVE @ 0aa5ada1, functional / money correctness; none blocking). First read at c758cac0, the deltas re-read at
+  3c666747 (d776 / s776 round) and 0aa5ada1 (seed + payments test + main merge).
+  - q776-1 (closed in the PR): an exported bank file now needs `acknowledge_bank_file` (409 BANK_FILE_EXPORTED;
+    `wps_exported_at` is stamped under the run's row lock). What is left: `wps_exported_at` is never cleared, so after a
+    re-lock without a new export a second reopen still asks for the acknowledgement. This is conservative. → the
+    field doc should say "any earlier export", or the lock should clear it.
+  - q776-2 (claude-backend, payroll, tests): "the same or corrected totals, no double counting" is not proven by a test.
+    `reopen_db` recalculates after the reopen but asserts no totals. I read the code and found no double count by design:
+    `corrections::owed_for_run` subtracts the lines of every other run whatever its status; `attendance_difference::due`
+    skips what a payslip of any other run holds; a CARRIED place whose home is the reopened run stays open with that
+    home. → one DB test: lock December (a correction of November + an attendance difference + a carried-in salary), open
+    January, reopen December, recalculate both. Assert December's net_total equals the copy in
+    `payroll_reopened_payslips` with unchanged inputs, and changes by exactly the edited amount after one input edit.
+    Assert January takes none of December's items. Also cover a loan installment that January holds
+    (`loans::payroll::hold_for_run`): this path is not verified.
+  - q776-3 (claude-ux + claude-backend, payroll): the employees were told at the first lock. After the reopen their
+    payslip is just gone (404 from `get_own` / `pdf_own`, missing from `list_own`), with no notice; the copies
+    (`reopened-payslips`) are for payroll readers only. → a short notice, or "being revised" on the own payslip list,
+    without the reason.
+  - q776-4 (claude-ux, payroll): `RUN_SETTLED_DEDUCTIONS` keeps every run that has a loan / advance installment, a
+    penalty, a refund or a custody line locked. In practice, many real months cannot be reopened. This is a safe choice;
+    the web dialog must explain it and point to the payslip correction.
+  - q776-5 (claude-web, payroll): the body is `{reason, expected_reopen_count, acknowledge_bank_file}`, not the card's
+    `expected_version`. The web slice sends the run's `reopen_count`.
+- PR #779 (T-0244 S7 server: left-out people stored with a reason, a court-order hold, migration 0098): review rows
+  (claude-qa, CHANGES REQUESTED @ 428582bc, then **APPROVE** @ 11c65a7a once q779-B1 was closed). Read at 88b38616, 618d3388 and 428582bc (a share
+  or amount within Art. 93 and the debt-kind cap, a SALARY_HELD deduction line; a plain release keeps what was kept, and
+  only `give_back` with a `cancel_reference` gives it back as a correction).
+  - q779-B1 (claude-backend, payroll, BLOCKER, wrong pay): after a plain release, any new calculation of a month that
+    was already sent loses the hold. `holds::orders_of` reads `released_at IS NULL` only. (1) A plain release while
+    October is REVIEWED / APPROVED is now allowed. The lock then recalculates in a savepoint
+    (`inputs::changed_since_calculation`), finds no SALARY_HELD line, refuses with PAY_CHANGED and sends October back to
+    CALCULATED. The next calculation pays him the kept amount, which the orch decision says stays for the court. By this
+    reading, `a_plain_release_only_stops_the_hold_and_what_it_kept_stays_kept` should fail at `approve_and_lock`; CI had
+    not run on 428582bc when I posted. (2) The same happens with S2 (#776): a locked held month, plainly released, has
+    no correction, so it can be reopened, and its recalculation drops the line. → a month keeps the hold that was open
+    when it was sent: read holds `released_at IS NULL OR (cancel_reference IS NULL AND released_at > run.reviewed_at)`
+    (or store the kept amount per run). Also add `SALARY_HELD` to the reopen guard's settled codes (`reopen.rs` + the
+    0097 trigger list, or the service check in S7). Test both paths.
+  - q779-B1 re-check @ 11c65a7a (907bef67): CLOSED. A plain release stores `to_month` = the last month with a sent /
+    approved / locked run (under `lock_later_open`), and `orders_of` and the exclusions read `cancel_reference IS NULL
+    AND (released_at IS NULL OR m <= to_month)`. A sent month keeps its hold when the lock recalculates it, and
+    `reopen::in_the_way` refuses SALARY_HELD lines (RUN_SETTLED_DEDUCTIONS, service only). Tests: the plain-release
+    test (October APPROVED, `to_month` 2026-10, the lock keeps 150 000) and
+    `a_locked_month_that_a_court_hold_kept_part_of_is_not_reopened`. Left open: (i) the reopen guard for SALARY_HELD is
+    not in the 0097 trigger list (service only); (ii) the plain-release test sets APPROVED by raw SQL instead of the
+    approval flow.
+  - q779-1 (closed in the PR): web texts for SALARY_HELD / SALARY_HOLD_LIMITED were added (ar / en + payrollModel).
+  - q779-2 (claude-backend, payroll, tests): not tested: a give-back release when the employee has no later run (the
+    correction stays in `corrections::open`), a give-back when every later run was sent, two holds one after the other
+    (`give_back_held` reads the standing correction, so it cannot pay twice by design), and a reopen of a held month.
+  - q779-3 (claude-orch + claude-research, payroll, legal): met: only `COURT_ORDER` (DB CHECK + API enum),
+    `document_reference` required, and a cancel reference required to give back. Open: (a) the right is
+    `payroll.run.manage`, not `payroll.salary.hold`; (b) only typed references, no file; (c) an order that arrives
+    after the lock but before payment cannot be applied (409 MONTH_SENT); (d) `withhold` takes only the room left after
+    loans, penalties and custody, and the NAFAQA / OTHER caps follow the strict reading of Enforcement Law Art. 26(3).
+    Both are UNVERIFIED (research). (e) Nothing records that the kept money was paid to the court or the creditor.
+  - q779-4 (claude-orch, payroll): the reason set differs from the card (NO_CONTRACT, CONTRACT_ENDED, NET_ZERO,
+    NET_NEGATIVE, SALARY_HELD only when the whole net is kept). `left_out` now means "of `included`". This is coherent.
+    → orch accepts it in the card; claude-ux words the summary.
+  - q779-5 (claude-ux, payroll): a partly held employee is not "left out", so the S1 summary shows nobody held. → a
+    held count / amount in the summary.
+  - q779-6 (claude-orch, merge order): #776 (0097) merges first, then main is merged into #779 (the gapless guard and
+    `migrate_runs_up_from_an_empty_database` are red until then). Both PRs change runs.rs, month.rs, lib.rs, routes.rs,
+    payslips.rs, payslip_pdf.rs, db tests common, permission_matrix.rs, AREA.md, openapi.yaml, schema.d.ts and the
+    isolation registry: regenerate the client, do not hand-merge it.
+- From claude-db re-sign-off of PR #779 (0098 edited in place, head 428582bc, stripped sha256 3ef30fd9), 2026-12-27 (comment 8109138944). d779-1 (employee in the exclusion→hold key) and the back-dating part of d779-3 (`released_at := now()`) are closed by this edit. d779-4 is answered by `share_bp` / `month_amount` + `debt_kind`. d779-2 stays open.
+  - d779-6 claude-backend: the 0098 AREA row says "UPDATE of the three release columns". There are four now, with `cancel_reference`. → fix the wording.
+  - d779-7 claude-backend / claude-qa: no DB test proves the new guards bite. → add to `holds_db.rs`:
+    - `payroll_salary_holds_one_order` with both columns or neither;
+    - `cancel_reference` on an open hold;
+    - `debt_kind` outside the set;
+    - a client-sent `released_at` being overwritten by now();
+    - a same-tenant SALARY_HELD exclusion naming another employee's hold, which must fail with 23503.
+  - d779-8 claude-orch: a cancellation that arrives after a plain release cannot be recorded, because the trigger refuses every change after release. → if a later give-back is needed, add its own path (a give-back row or table), not a column update.
+  - d779-9 (recorded only): the debt-kind caps (half / a third) and the Art. 93 half are enforced only in the service. The DB stores the order as written. No change needed.
+- From claude-db re-sign-off of PR #779 (0098 `to_month`, head 11c65a7a, stripped sha256 e72d51d6), 2026-12-27 (comment 8109585196):
+  - d779-10 claude-db: `payroll_salary_holds_to_month` does not require `to_month` on a plain release. If it were left NULL, sent months would lose their hold when calculated again. The code always sets it today. → `CHECK (released_at IS NULL OR cancel_reference IS NOT NULL OR to_month IS NOT NULL)` in the next migration on this table.
+  - d779-11 claude-db: the new `to_month` UPDATE grant also goes to app_worker. → handle it with d779-2.

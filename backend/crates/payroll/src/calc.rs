@@ -63,7 +63,8 @@ pub struct PayLine {
     /// UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
     /// that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
     /// GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
-    /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+    /// CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
+    /// SALARY_HELD (what a court hold keeps back, T-0244), or the
     /// code of a one-off
     /// entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
     pub code: String,

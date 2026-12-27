@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -20,6 +21,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
+  reopen in parallel, gapless red until it merges; stripped hash now `e72d51d6a6215939...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind → e72d51d6 to_month, q779-B1); main merged (0097), head 11c65a7a all green; claude-db re-sign of the diff + claude-qa asked).
+  d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
+  release gives locked months back as payslip corrections (`corrections::give_back_held`); carry/payments/wps back to main.
+  Orch legal: plain release keeps what was held (court/creditor money); `give_back` + `cancel_reference` only on a
+  cancelled order. Enforcement Law Art. 26(3): `debt_kind` caps a hold at 1/2 (NAFAQA) or 1/3 (OTHER) of the wage.
+  `payroll::exclusions` (calculation stores one row per unpaid payslip, typed reason from month.rs `ended_before` / `net_code`
+  + wps `skip_reasons`; FK to payslip ON DELETE CASCADE so recalculation / delete need no code), `payroll::holds` (COURT_ORDER
+  only + document reference = orch legal decision 2026-12-27 / claude-research D15; release carries locked held months via
+  `carry::carry_released`; held runs sent but not locked block release). runs.rs touched by ONE line (store call).
+  LESSONS: legal check before building any "withhold pay" feature (orch stopped a free hold mid-build); the matrix needs 2xx
+  for allowed roles: a POST that creates must not collide with a fixture row (other employee, month no run covers).
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
@@ -1576,3 +1589,19 @@
   the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
   A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
   publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.
+- 2026-12-27 T-0244 S2 (PR #776, migration 0097): reopening a LOCKED run must undo what the lock did in other modules, and
+  loans / discipline / custody `confirm_run` keep no per-run record (custody and partial penalties clear `payroll_run_id`),
+  so a run whose payslips carry those line codes stays locked (RUN_SETTLED_DEDUCTIONS); the trigger lists the same codes and
+  a unit test reads the migration with `include_str!` to keep the lists equal. `payments_tracked` (CHECK = LOCKED, no
+  runtime grant) is reset inside the status trigger. A matrix row for a "reopenable" run needs its own legal entity: every
+  fixture month of the main entity has later sent runs. OWNER implicitly holds every new right ("no default role" = roles: &[]).
+  Another agent once committed and switched branches in my worktree: run `git branch --show-current` before every commit.
+- 2026-12-27 #776 review round: a check that reads other rows ("a later run was sent") races with their writers unless the
+  rows are locked FOR UPDATE first, in a fixed order; test it with a second connection holding the write and pg_stat_activity
+  showing the wait. A copy-before-change table is the cheap answer to "reopen loses data". Node generator: some worktrees'
+  contracts/tools/node_modules are broken links; check `ls` of the target before the junction.
+- 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
+  web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
+  generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
+  junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
+

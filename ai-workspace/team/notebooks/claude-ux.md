@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #781 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (spec 19, T-0264 S3 new-hire steps)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -54,6 +54,11 @@
   for the personal right). u781-5..12 → T-0116. Record `reports/reviews/2026-12-27_claude-ux_PR781_T-0264-s2-web.md` on
   `records/ux-pr781`. Lesson: a choice that changes someone's access must say what the person can still do (sign in? see?),
   not only what the record becomes; read the access-side function (`prehire_to_member` / `end_prehire_access`) to know.
+- 2026-12-27: spec `specs/ux/19-prehire-steps.md` v1.0 (T-0264 S3, the new hire's `/prehire` as steps, phone first) on branch
+  `ux/t0264-s3-prehire-steps`, PR open, not merged. Core ideas: required checked only at send; only "save and continue" /
+  "save and finish later" save; Back / step links never save or block; step in `?step=`; review lists missing items as links
+  (send never disabled); the return reason has no section, so it points at the review. Next: review the claude-web build.
+  Tip: `prehire/own.rs` save replaces the whole submission and bumps `version`; uploads do not.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
