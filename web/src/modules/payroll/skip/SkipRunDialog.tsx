@@ -50,6 +50,7 @@ export function SkipRunDialog({
   const [paidMissing, setPaidMissing] = useState(false);
   const paidRef = useRef<HTMLDivElement>(null);
   const paidId = useId();
+  const tickId = useId();
 
   useEffect(() => {
     if (refusal) refusalRef.current?.focus();
@@ -156,12 +157,12 @@ export function SkipRunDialog({
             <div
               ref={paidRef}
               tabIndex={-1}
-              role={askedCount !== undefined ? 'alert' : 'group'}
+              role="group"
               aria-labelledby={paidId}
               className={`flex flex-col gap-2 ${refusalClasses}`}
             >
               <InlineMessage tone="warning">
-                <p id={paidId} className="font-semibold">
+                <p id={paidId} className="font-semibold" role={askedCount !== undefined ? 'alert' : undefined}>
                   {dueCount === null ? t('skip.paid.titleUnknown') : t('skip.paid.title', { count: dueCount })}
                 </p>
                 <p className="mt-1">{t('skip.paid.about')}</p>
@@ -170,15 +171,17 @@ export function SkipRunDialog({
                 name="wages_paid_outside"
                 label={t('skip.paid.confirm')}
                 checked={paidOutside}
+                invalid={paidMissing}
+                describedBy={paidMissing ? tickId : undefined}
                 onChange={(next) => {
                   setPaidOutside(next);
                   setPaidMissing(false);
                 }}
               />
               {paidMissing ? (
-                <InlineMessage tone="danger" role="alert">
+                <p id={tickId} role="alert" className="text-sm font-medium text-danger-fg">
                   {t('skip.paid.tick')}
-                </InlineMessage>
+                </p>
               ) : null}
             </div>
           ) : null}

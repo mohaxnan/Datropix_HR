@@ -234,7 +234,7 @@ describe('a new run out of month order (T-0244 S5)', () => {
 });
 
 describe('the skip safeguards (T-0244 S5, 0105)', () => {
-  const PAID = 'دُفعت أجور هذا الشهر خارج هذا النظام';
+  const PAID = 'أُقرّ بأن الأجر المستحق لكل واحد منهم عن هذا الشهر دُفع فعلًا خارج هذا النظام، وأعلم أن هذا النظام لن يدفعه.';
 
   function seed(api: ReturnType<typeof setup>) {
     const [first, second] = api.people.employees;
@@ -264,9 +264,9 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const { dialog } = await openDialog(api);
     const list = within(await dialog.findByRole('region', { name: 'ما يعود إلى الانتظار عند تخطّي الشهر' }, { timeout: LATER }));
     expect(list.getByText(/جزاء: بند واحد/)).toBeInTheDocument();
-    expect(list.getByText(/يأخذه المسير التالي. لتسويته خارج هذا النظام/)).toBeInTheDocument();
-    expect(list.getByText('تأخر شهرًا واحدًا، ويُخصم كما كان.')).toBeInTheDocument();
-    expect(list.getByText(/بعد التخطّي يمكنك من صفحة المسير/)).toBeInTheDocument();
+    expect(list.getByText(/إن صُرف أو خُصم خارج هذا النظام، فافتح الفروقات المفتوحة/)).toBeInTheDocument();
+    expect(list.getByText(/فعدّل جدول السلفة يدويًا، وإلا خُصم مرة ثانية/)).toBeInTheDocument();
+    expect(list.getByText(/بعد التخطّي، وقبل إرسال المسير التالي/)).toBeInTheDocument();
     expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
     // The next run takes the differences again (0105 counts a skipped month).
     expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
@@ -282,6 +282,8 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(dialog.getByText('ضع علامة على هذا الإقرار أولًا.')).toBeInTheDocument();
+    await waitFor(() => expect(dialog.getByRole('checkbox', { name: PAID })).toHaveFocus());
+    expect(dialog.getByRole('checkbox', { name: PAID })).toHaveAccessibleDescription('ضع علامة على هذا الإقرار أولًا.');
     expect(skipMockOf(api.payroll).sent).toHaveLength(0);
 
     await user.click(dialog.getByRole('checkbox', { name: PAID }));
@@ -299,7 +301,9 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     await user.type(dialog.getByRole('textbox', { name: REASON }), WHY);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByRole('checkbox', { name: PAID })).not.toBeChecked();
-    expect(dialog.getByRole('alert', { name: /أجر مستحق في حساب هذا الشهر/ })).toBeInTheDocument();
+    // Only the title is announced: the box is not inside a live region (u828w-12).
+    expect(dialog.getAllByRole('alert').some((alert) => /أجر مستحق في حساب هذا الشهر/.test(alert.textContent ?? ''))).toBe(true);
+    expect(dialog.getByRole('checkbox', { name: PAID }).closest('[role="alert"]')).toBeNull();
     expect(api.draft.status).toBe('CALCULATED');
     await user.click(dialog.getByRole('checkbox', { name: PAID }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
@@ -318,15 +322,16 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     await user.click(list.getByRole('button', { name: /^أغلق هذا البند/ }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
-    expect(dialog.getByText('اختر كيف سُوّي.')).toBeInTheDocument();
-    await user.click(dialog.getByRole('radio', { name: /^سُوّي خارج هذا النظام/ }));
+    expect(dialog.getByText('اختر كيف يُغلق البند.')).toBeInTheDocument();
+    expect(dialog.getByText('الإغلاق نهائي: لا يمكن فتح البند بعده، ولا يعيده التراجع عن التخطّي.')).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: /^خُصم مبلغ هذا الشهر خارج هذا النظام/ }));
     await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'حُسم في النظام السابق');
     await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'حُسم في النظام السابق' }]);
     expect(list.getByText('حُسم في النظام السابق')).toBeInTheDocument();
-    expect(list.getByText('سُوّي خارج هذا النظام')).toBeInTheDocument();
+    expect(list.getByText('خُصم مبلغ هذا الشهر خارج هذا النظام. ما بقي منه، إن بقي، يخصمه المسير التالي.')).toBeInTheDocument();
     expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
     expect(first.id).toBeTruthy();
   });
@@ -349,7 +354,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const { user } = await openPage(api);
     await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByRole('radio', { name: /^إلغاء ما بقي/ }));
+    await user.click(dialog.getByRole('radio', { name: /^إسقاط كل ما بقي منه/ }));
     await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');
     await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
     const alert = await dialog.findByRole('alert');
@@ -370,10 +375,10 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const { user } = await openPage(api);
     await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByRole('radio', { name: /^إلغاء ما بقي/ }));
+    await user.click(dialog.getByRole('radio', { name: /^إسقاط كل ما بقي منه/ }));
     await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');
     await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
-    expect(await dialog.findByText('يجري حساب مسير الآن. حاول مرة أخرى بعد قليل.')).toBeInTheDocument();
+    expect(await dialog.findByText(/أخذ مسيرٌ هذا البند أو تركه للتو، فلم يُغلق/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'أغلق البند' })).toBeInTheDocument();
   });
 
@@ -381,6 +386,6 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const api = setup();
     api.draft.previous_month_skipped = api.locked.month;
     await openPage(api);
-    expect(await screen.findByText(/متخطّى: أجره لا يُضاف إلى هذا المسير\./)).toBeInTheDocument();
+    expect(await screen.findByText(/متخطًّى: هذا المسير لا يضيف أجره\. لكنه يأخذ ما أعاده التخطّي/)).toBeInTheDocument();
   });
 });

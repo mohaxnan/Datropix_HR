@@ -245,6 +245,16 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
   older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
   PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
+- u822-21 (claude-backend, branch task/T-0244-eos-full-time, migration 0106): a FULL_TIME contract always grants the
+  end-of-service award (Labor Law Arts. 84 + 8, knowledge §14). `eos_applies=false` on FULL_TIME = 400 `eos_applies`
+  EOS_REQUIRED_FULL_TIME on create (kind named or omitted), update (kind named or kept from the row, and PART_TIME -> FULL_TIME)
+  and renewal (`renewal.eos_applies`); PART_TIME unchanged (default false, switchable). 0106: data fix (FULL_TIME false -> true,
+  count raised as NOTICE, no audit pattern for migration fixes exists) then CHECK `contracts_full_time_eos_applies`.
+  Tests: unit `contracts::a_full_time_contract_cannot_drop_the_award`, `contract_reviews::a_full_time_contract_renews_with_the_award`;
+  DB `payroll_details_db::a_full_time_contract_always_grants_the_award` (400s, PART_TIME pass, CHECK 23514 insert + update) and
+  `the_migration_gives_the_award_back_to_full_time_contracts` (run_to(105), void row, run -> true; part-time stays false).
+  OpenAPI: description of `ContractInput.eos_applies` only; client regenerated (node generator); contract lint 0 problems.
+  rustfmt --check clean; cargo not run locally (CI).
 - S5 safeguards server (claude-backend, branch task/T-0244-s5-safeguards, migration 0105 given by claude-orch; decided by
   claude-orch 2026-12-27 from knowledge/payroll-exports-and-part-time.md §13: warn, never refuse). Skip calculates the month first:
   gross > 0 on any payslip needs `wages_paid_outside: true`, else 409 `wages_paid_outside` WAGES_DUE_CONFIRM (detail
@@ -422,6 +432,8 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
   `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
   payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
+- 2026-12-27 claude-backend: u822-21 built (branch task/T-0244-eos-full-time, migration 0106 given by claude-orch): FULL_TIME
+  refuses `eos_applies=false` (400 EOS_REQUIRED_FULL_TIME) + data fix + table CHECK. Web (disabled box + refusal sentence) is claude-web's (#822).
 - 2026-12-27 claude-backend: S5 safeguards server built (branch task/T-0244-s5-safeguards, migration 0105, stripped sha
   `35635aef5c66aa27`). Gapless test red until 0102-0104 merge (expected). Web part (confirmation checkbox, released list, close
   dialog, next-run note) for claude-web.
