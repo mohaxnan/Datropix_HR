@@ -1,0 +1,514 @@
+//! T-0244 S8: where a salary goes, the GOSI facts of a person and part-time contracts, against a real PostgreSQL
+//! (`app_user` + RLS) and a real keyring (synthetic test KEK). Synthetic data only.
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::sync::Arc;
+
+use access::{AccessControl, Caller, DataScope, Grants, GrantsFuture, Permission, Principal};
+use audit::RequestMeta;
+use db::TenantTx;
+use db::testing::TestDb;
+use kernel::{CivilDate, ErrorCode, Money, TenantContext, TenantId};
+use people::Ctx;
+use people::contracts::{self, ContractInput, ContractType, EmploymentKind, HoursWarning};
+use people::employees::{self, EmployeeInput, Gender};
+use people::payroll::PayAccount;
+use people::payroll_details::{self, PayrollDetailsInput, SalaryDestination};
+use secrets::{Keyring, LocalKek};
+use uuid::Uuid;
+
+struct AllowAll;
+
+impl AccessControl for AllowAll {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        _permission: Permission,
+    ) -> GrantsFuture<'a> {
+        Box::pin(async { Ok(Grants::new([DataScope::All])) })
+    }
+}
+
+/// Grants only `people.employee.read`.
+struct ReadOnly;
+
+impl AccessControl for ReadOnly {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission == people::EMPLOYEE_READ;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+
+struct Company {
+    tenant: TenantContext,
+    principal: Principal,
+    legal_entity: Uuid,
+}
+
+async fn company(db: &TestDb, name: &str, usual_daily_hours: i16) -> Company {
+    let tenant_id = TenantId::generate();
+    sqlx::query("INSERT INTO tenants (id, name_ar, name_en) VALUES ($1, $2, $2)")
+        .bind(tenant_id.as_uuid())
+        .bind(name)
+        .execute(db.migrator())
+        .await
+        .unwrap();
+    let tenant = TenantContext { tenant_id };
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let legal_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, usual_daily_hours) \
+         VALUES ($1, 'منشأة', 'Synthetic entity', $2) RETURNING id",
+    )
+    .bind(tenant_id.as_uuid())
+    .bind(usual_daily_hours)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    Company {
+        tenant,
+        principal: access::testing::member(db.migrator(), db.app_user(), tenant, &[]).await,
+        legal_entity,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta {
+        request_id: Some(Uuid::now_v7()),
+        ip: None,
+    }
+}
+
+fn date(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_ymd(y, m, d).unwrap()
+}
+
+fn employee(code: &str, legal_entity: Uuid) -> EmployeeInput {
+    EmployeeInput {
+        employee_code: code.to_owned(),
+        first_name_ar: "سارة".to_owned(),
+        second_name_ar: None,
+        third_name_ar: None,
+        family_name_ar: "التجريبي".to_owned(),
+        first_name_en: "Sarah".to_owned(),
+        second_name_en: None,
+        third_name_en: None,
+        family_name_en: "Altajribi".to_owned(),
+        national_id: Some("1000000001".to_owned()),
+        iqama_number: None,
+        passport_number: None,
+        iban: Some("SA0380000000608010167519".to_owned()),
+        nationality: "SAU".to_owned(),
+        gender: Gender::Female,
+        birth_date: None,
+        mobile: None,
+        hire_date: date(2025, 3, 1),
+        legal_entity_id: legal_entity,
+        org_unit_id: None,
+        position_id: None,
+        manager_id: None,
+        work_location_id: None,
+        business_unit_id: None,
+        grade_id: None,
+    }
+}
+
+fn details(destination: SalaryDestination) -> PayrollDetailsInput {
+    PayrollDetailsInput {
+        salary_destination: destination,
+        payroll_card_number: None,
+        foreign_account: None,
+        foreign_bank_bic: None,
+        foreign_bank_name: None,
+        gosi_prior_periods: None,
+        gosi_registered_wage: None,
+        gosi_registered_wage_on: None,
+    }
+}
+
+fn field_code(error: &kernel::AppError) -> (String, String) {
+    let detail = &error.details[0];
+    (detail.field.clone(), detail.code.clone())
+}
+
+#[tokio::test]
+async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &caller,
+    };
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+
+    // A new employee is paid into his IBAN, his GOSI history unknown.
+    let start = payroll_details::get(&ctx, person.id).await.unwrap();
+    assert_eq!(start.salary_destination, SalaryDestination::BankAccountKsa);
+    assert!(start.has_iban && start.account_complete);
+    assert_eq!(start.gosi_prior_periods, None);
+
+    // A payroll card: sealed, read back, never in clear in the row.
+    let card = PayrollDetailsInput {
+        payroll_card_number: Some("1234 5678 9012 3456 7890".into()),
+        gosi_prior_periods: Some(true),
+        gosi_registered_wage: Some(Money::from_halalas(700_000)),
+        gosi_registered_wage_on: Some(date(2026, 1, 1)),
+        ..details(SalaryDestination::PayrollCard)
+    };
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &card)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved.payroll_card_number.as_deref(),
+        Some("12345678901234567890")
+    );
+    assert!(saved.account_complete);
+    assert_eq!(
+        saved.gosi_registered_wage,
+        Some(Money::from_halalas(700_000))
+    );
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let sealed: Vec<u8> =
+        sqlx::query_scalar("SELECT payroll_card_number_enc FROM employees WHERE id = $1")
+            .bind(person.id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    assert!(
+        !sealed
+            .windows(20)
+            .any(|part| part == b"12345678901234567890")
+    );
+    // The audit names the changed fields, never a number.
+    let audit: serde_json::Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE entity_id = $1 AND action = 'people.employee.payroll_details.update'",
+    )
+    .bind(person.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(!audit.to_string().contains("1234567890"));
+    assert_eq!(
+        audit["changed_fields"],
+        serde_json::json!([
+            "salary_destination",
+            "payroll_card_number",
+            "gosi_prior_periods",
+            "gosi_registered_wage"
+        ])
+    );
+    // Payroll reads the card for the bank file, the facts without numbers, the GOSI history for the regime.
+    let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[person.id])
+        .await
+        .unwrap();
+    assert!(matches!(
+        &bank[&person.id].account,
+        Some(PayAccount::PayrollCard(number)) if number == "12345678901234567890"
+    ));
+    let facts = people::payroll::bank_facts(&mut tx, &[person.id])
+        .await
+        .unwrap();
+    assert_eq!(
+        facts[&person.id].destination,
+        SalaryDestination::PayrollCard
+    );
+    assert!(facts[&person.id].account_complete);
+    let month = people::payroll::employees_for_period(
+        &mut tx,
+        a.legal_entity,
+        date(2026, 11, 1).as_naive(),
+        date(2026, 11, 30).as_naive(),
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(month[0].gosi_prior_periods, Some(true));
+    tx.rollback().await.unwrap();
+
+    // Fields of another destination, a Saudi IBAN as a foreign account: refused.
+    let mixed = PayrollDetailsInput {
+        payroll_card_number: Some("12345678901234567890".into()),
+        ..details(SalaryDestination::ForeignBankAccount)
+    };
+    let error = payroll_details::update(&ctx, &meta(), person.id, &mixed)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&error),
+        ("payroll_card_number".into(), "NOT_FOR_DESTINATION".into())
+    );
+
+    // A foreign account without its bank is incomplete: the bank file has no account for him.
+    let foreign = PayrollDetailsInput {
+        foreign_account: Some("GB82WEST12345698765432".into()),
+        ..details(SalaryDestination::ForeignBankAccount)
+    };
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &foreign)
+        .await
+        .unwrap();
+    assert!(!saved.account_complete);
+    assert_eq!(saved.payroll_card_number, None);
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[person.id])
+        .await
+        .unwrap();
+    assert!(bank[&person.id].account.is_none());
+    tx.rollback().await.unwrap();
+    let with_bank = PayrollDetailsInput {
+        foreign_bank_bic: Some("WESTGB2L".into()),
+        ..foreign.clone()
+    };
+    assert!(
+        payroll_details::update(&ctx, &meta(), person.id, &with_bank)
+            .await
+            .unwrap()
+            .account_complete
+    );
+
+    // Cash only with the company's recorded exemption (Art. 90).
+    let cash = details(SalaryDestination::Cash);
+    let error = payroll_details::update(&ctx, &meta(), person.id, &cash)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(
+        field_code(&error),
+        ("salary_destination".into(), "CASH_NOT_EXEMPT".into())
+    );
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    for (key, value) in [
+        ("payroll.cash_exemption_reference", "\"SYN-1\""),
+        ("payroll.cash_exemption_date", "\"2026-01-01\""),
+    ] {
+        sqlx::query(
+            "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, 'string', $3::jsonb)",
+        )
+        .bind(a.tenant.tenant_id.as_uuid())
+        .bind(key)
+        .bind(value)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &cash)
+        .await
+        .unwrap();
+    assert_eq!(saved.salary_destination, SalaryDestination::Cash);
+    assert!(!saved.account_complete);
+    assert_eq!(saved.foreign_account, None);
+
+    // A reader may read and not change.
+    let reader = Caller {
+        principal: a.principal,
+        access: &ReadOnly,
+    };
+    let read_ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &reader,
+    };
+    payroll_details::get(&read_ctx, person.id).await.unwrap();
+    let error = payroll_details::update(&read_ctx, &meta(), person.id, &cash)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+
+    // Another company never sees him.
+    let b = company(&db, "B", 8).await;
+    let other = Caller {
+        principal: b.principal,
+        access: &AllowAll,
+    };
+    let other_ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &other,
+    };
+    let error = payroll_details::get(&other_ctx, person.id)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = payroll_details::update(&other_ctx, &meta(), person.id, &cash)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+}
+
+fn contract(kind: Option<EmploymentKind>, weekly_hours: i32, days: Option<i16>) -> ContractInput {
+    ContractInput {
+        contract_type: ContractType::Fixed,
+        start_date: date(2026, 1, 1),
+        end_date: Some(date(2026, 12, 31)),
+        probation_end_date: None,
+        weekly_hours,
+        basic_salary: Money::from_halalas(300_000),
+        housing_allowance: Money::ZERO,
+        other_allowances: Money::ZERO,
+        employment_kind: kind,
+        work_days_per_week: Some(days),
+        eos_applies: None,
+    }
+}
+
+#[tokio::test]
+async fn a_part_time_contract_is_fixed_term_without_the_award_and_its_hours_only_warn() {
+    let db = TestDb::create().await;
+    // A 6-hour usual day: part time = fewer than 3 hours a day.
+    let a = company(&db, "A", 6).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &caller,
+    };
+    let person = employees::create(&ctx, &meta(), &employee("P1", a.legal_entity))
+        .await
+        .unwrap();
+
+    // Part time is a fixed term (Implementing Regulation Art. 27 first (1)).
+    let open_ended = ContractInput {
+        contract_type: ContractType::Indefinite,
+        end_date: None,
+        ..contract(Some(EmploymentKind::PartTime), 10, Some(5))
+    };
+    let error = contracts::create(&ctx, &meta(), person.id, &open_ended)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        field_code(&error),
+        ("contract_type".into(), "PART_TIME_FIXED_ONLY".into())
+    );
+    // And the table refuses it by SQL too.
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let refused = sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         employment_kind) VALUES ($1, $2, 'INDEFINITE', '2026-01-01', 10, 100000, 'PART_TIME')",
+    )
+    .bind(a.tenant.tenant_id.as_uuid())
+    .bind(person.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
+
+    // 5 days x 2 hours: part time, no award by default, no warning.
+    let made = contracts::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &contract(Some(EmploymentKind::PartTime), 10, Some(5)),
+    )
+    .await
+    .unwrap();
+    assert_eq!(made.employment_kind, EmploymentKind::PartTime);
+    assert!(!made.eos_applies);
+    assert_eq!(made.work_days_per_week, Some(5));
+    assert_eq!(made.hours_warning, None);
+    // 5 days x 3 hours is half of the usual day: a warning, never a refusal; the kind stays when not sent.
+    let longer = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        made.id,
+        &ContractInput {
+            work_days_per_week: None,
+            ..contract(None, 15, None)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(longer.employment_kind, EmploymentKind::PartTime);
+    assert_eq!(longer.work_days_per_week, Some(5));
+    assert!(!longer.eos_applies);
+    assert_eq!(
+        longer.hours_warning,
+        Some(HoursWarning::PartTimeHoursNotBelowHalf)
+    );
+    // A part-time contract left part time cannot become open-ended.
+    let error = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        made.id,
+        &ContractInput {
+            contract_type: ContractType::Indefinite,
+            end_date: None,
+            ..contract(None, 10, Some(5))
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        field_code(&error),
+        ("contract_type".into(), "PART_TIME_FIXED_ONLY".into())
+    );
+    // Back to full time: the award follows the kind unless HR says otherwise.
+    let full = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        made.id,
+        &contract(Some(EmploymentKind::FullTime), 40, Some(5)),
+    )
+    .await
+    .unwrap();
+    assert!(full.eos_applies);
+    assert_eq!(full.hours_warning, None);
+    let granted = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        made.id,
+        &ContractInput {
+            eos_applies: Some(false),
+            ..contract(Some(EmploymentKind::PartTime), 10, Some(5))
+        },
+    )
+    .await
+    .unwrap();
+    assert!(!granted.eos_applies);
+
+    // Payroll reads the kind of the contract on a day.
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let facts = people::payroll::pay_facts(&mut tx, &[person.id], date(2026, 6, 30).as_naive())
+        .await
+        .unwrap();
+    assert_eq!(facts[&person.id].employment_kind, EmploymentKind::PartTime);
+    let after = people::payroll::pay_facts(&mut tx, &[person.id], date(2027, 6, 30).as_naive())
+        .await
+        .unwrap();
+    assert_eq!(after[&person.id].employment_kind, EmploymentKind::FullTime);
+    tx.rollback().await.unwrap();
+}

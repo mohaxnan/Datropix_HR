@@ -243,7 +243,7 @@ describe('a run that cannot be changed', () => {
   it.each([
     ['REVIEWED', /إذا أعاده المعتمِد للتعديل أو رفضه/],
     ['APPROVED', /ولا يوجد إجراء يعيد فتحه/],
-    ['LOCKED', /ولا أحد يستطيع فتحه/],
+    ['LOCKED', /لا يُعيد فتحَه إلا من لديه صلاحية إعادة فتح المسيرات/],
   ] as const)('%s: says why and who can open it, and offers nothing to change', async (status, words) => {
     const api = setup();
     await api.calculate();

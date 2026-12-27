@@ -1,5 +1,6 @@
 import type { ApiFailure } from '@/lib/apiResult';
 import type { EmailLogEntry, EmailLogQuery, EmailPurpose, EmailSettings, EmailStatus, EmailSuppression, SuppressionReason } from './emailApi';
+import { readEmailLogStatus } from './paths';
 
 /** Every delivery state of the contract, in the order of the filter list. */
 export const EMAIL_STATUSES: readonly EmailStatus[] = ['QUEUED', 'SENDING', 'SENT', 'FAILED', 'OUTCOME_UNKNOWN', 'SKIPPED', 'SUPPRESSED'];
@@ -45,6 +46,16 @@ export interface EmailLogFilters {
 }
 
 export const NO_LOG_FILTERS: EmailLogFilters = { status: '', purpose: '', from: '', to: '' };
+
+/**
+ * The filters the page opens with: the URL's `?status=` when it is a status of the contract (the E10 notice opens the
+ * log on FAILED), else none. Anything else in the URL is ignored, never sent to the server.
+ */
+export function logFiltersFromSearch(search: string): EmailLogFilters {
+  const status = readEmailLogStatus(search);
+  const known = EMAIL_STATUSES.find((one) => one === status);
+  return known ? { ...NO_LOG_FILTERS, status: known } : NO_LOG_FILTERS;
+}
 
 export function isLogFiltered(filters: EmailLogFilters): boolean {
   return filters.status !== '' || filters.purpose !== '' || filters.from !== '' || filters.to !== '';

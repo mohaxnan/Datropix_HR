@@ -1,7 +1,7 @@
 # 19 — The new hire's own file, step by step (`/prehire`, phone first)
 
 > Card T-0264 slice S3 (the new hire's part; HR's invite dialog, progress and review screens are already on main) ·
-> Status: **v1.0 for build** (claude-ux, 2026-12-27) · Conventions, states, terms: [README.md](README.md)
+> Status: **v1.1 for build** (claude-ux, 2026-12-27; v1.1 = copy fixes u800-1..5 from the PR #800 review) · Conventions, states, terms: [README.md](README.md)
 > Sources: main 6afd7b49 — `web/src/modules/prehire/PrehireSpacePage.tsx`, `SpaceParts.tsx`, `prehireModel.ts`,
 > `prehireApi.ts`; contract `PrehireOwn` / `PrehireSpace` / `PrehireReturned`; server `backend/crates/people/src/prehire/own.rs`
 > (`save` replaces his entries and adds 1 to `version`; `submit` checks required fields and papers; uploads do not change
@@ -284,28 +284,30 @@ i18next form; no count needs a plural here (the "still missing" box lists items,
 | `state.OPTIONAL` | اختيارية، لم تُعبّأ | Optional, not filled |
 | `state.EMPTY` | لم تُعبّأ بعد | Not filled yet |
 | `next` | حفظ ومتابعة | Save and continue |
-| `backToReview` | حفظ والعودة إلى المراجعة | Save and back to review |
+| `backToReview` | حفظ والعودة إلى المراجعة | Save and return to review |
 | `previous` | السابق | Previous |
 | `saveLater` | حفظ والإكمال لاحقًا | Save and finish later |
 | `savedLater` | حُفظ ما أدخلته. للعودة لاحقًا سجّل الدخول بالطريقة نفسها التي دخلت بها الآن. | Saved. To come back later, sign in the same way you did now. |
 | `problemElsewhere` | لم يُحفظ شيء: في خطوة «{{step}}» قيمة غير مقبولة. | Nothing was saved: the step “{{step}}” has a value that is not accepted. |
 | `openStep` | فتح خطوة «{{step}}» | Open “{{step}}” |
 | `start.title` | ما تطلبه الشركة منك | What the company asks of you |
-| `start.text` | تطلب الشركة منك هذه البيانات قبل مباشرة العمل. يُحفظ ما تدخله عند الانتقال من خطوة إلى التي بعدها، ولا يصل إلى ملفك الوظيفي قبل أن تراجعه الموارد البشرية. | The company asks you for these details before you start work. What you enter is saved when you move on to the next step, and it reaches your employee file only after HR has reviewed it. |
+| `start.text` | تطلب الشركة منك هذه البيانات قبل مباشرة العمل. يُحفظ ما تدخله حين تضغط «حفظ ومتابعة» أو «حفظ والإكمال لاحقًا»، ولا يصل إلى ملفك الوظيفي قبل أن تراجعه الموارد البشرية. | The company asks you for these details before you start work. What you enter is saved when you press Save and continue or Save and finish later, and it reaches your employee file only after HR has reviewed it. |
 | `start.begin` | ابدأ | Start |
 | `start.review` | مراجعة ملفي | Review my file |
 | `returnedNote` | ملاحظة الموارد البشرية عند إعادة الملف | HR's note when the file was sent back |
 | `review.edit` | تعديل | Edit |
 | `review.editStep` (sr-only after «تعديل») | : {{step}} | : {{step}} |
 | `review.requiredEmpty` | مطلوب، لم يُعبّأ | Required, empty |
-| `review.missingTitle` | قبل الإرسال، أكمل ما يلي: | Before sending, complete the following: |
+| `review.missingTitle` | قبل الإرسال، أكمل ما يلي أو صحّحه: | Before sending, complete or correct the following: |
 | `review.missingItem` | {{step}}: {{item}} | {{step}}: {{item}} |
+| `review.checkingItem` (a paper still being checked) | {{step}}: {{item}} — قيد الفحص، انتظر قليلًا ثم اضغط «تحديث حالة المستندات». | {{step}}: {{item}} — still being checked; wait a little, then press Refresh document status. |
 | `review.nothing` | لا شيء مُدخل في هذه الخطوة. | Nothing entered in this step. |
 | `paper.CLEAN` | مرفوع وتم فحصه | Uploaded and checked |
 | `paper.CHECKING` | قيد الفحص | Being checked |
 | `paper.NONE` | لم يُرفع ملف مقبول بعد | No accepted file yet |
 | `paper.requiredTag` | (مطلوب) | (required) |
 | `refreshPapers` | تحديث حالة المستندات | Refresh document status |
+| `papersSaved` (under the buttons of the papers step) | تُرفع المستندات فور اختيارها، ولا تحتاج إلى حفظ. | Documents upload as soon as you choose them; there is nothing to save. |
 
 Changed existing keys (the page now saves on moving, so these two sentences were no longer true):
 | Key | ar | en |
@@ -314,4 +316,5 @@ Changed existing keys (the page now saves on moving, so these two sentences were
 | `space.howSaved` | يُحفظ ما تكتبه حين تضغط «حفظ ومتابعة» أو «حفظ والإكمال لاحقًا». | What you type is kept when you press Save and continue or Save and finish later. |
 | `space.howSavedPapers` | يُحفظ ما تكتبه حين تضغط «حفظ ومتابعة» أو «حفظ والإكمال لاحقًا». تُرفع المستندات فور اختيارها. | What you type is kept when you press Save and continue or Save and finish later. Documents upload as soon as you choose them. |
 
-Unused after this PR: `space.save` («حفظ») — remove it with the old single-page editor.
+Unused after this PR: `space.save` («حفظ») — remove it with the old single-page editor; and `space.howSavedPapers`
+(the papers step uses `steps.papersSaved`, v1.1).

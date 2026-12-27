@@ -28,6 +28,7 @@ import type {
   RunTableInput,
   WpsFile,
 } from './payrollTypes';
+import { REOPEN_ACTION, RUN_ENTITY } from './reopen/reopenModel';
 import type { OpenDifferencesQuery, OpenSalariesQuery } from './waiting/waitingModel';
 
 type Init = { params?: { path?: Record<string, string>; query?: Record<string, unknown> }; body?: unknown };
@@ -120,6 +121,19 @@ export const payrollApi = {
   deleteRun: (client: ApiClient, runId: string) => client.DELETE('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   calculate: (client: ApiClient, runId: string) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/calculate', { params: run(runId) }),
+  /** A LOCKED run back to CALCULATED, by `payroll.run.reopen` with a reason (T-0244 S2). */
+  reopen: (client: ApiClient, runId: string, body: Schemas['PayrollRunReopenInput']) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
+  /** The payslips of a locked version as they were when reopening number `reopenCount` took it apart. */
+  reopenedPayslips: (client: ApiClient, runId: string, reopenCount: number, cursor?: string) =>
+    client.GET('/v1/payroll/runs/{run_id}/reopened-payslips', {
+      params: { path: { run_id: runId }, query: { reopen_count: reopenCount, limit: PAYROLL_MAX_PAGE, ...(cursor ? { cursor } : {}) } },
+    }),
+  /** The audit entries of the reopenings of a run (`platform.audit.read`): who did it, when, and the reason. */
+  reopenEvents: (client: ApiClient, runId: string, cursor?: string) =>
+    client.GET('/v1/audit/events', {
+      params: { query: { entity_type: RUN_ENTITY, entity_id: runId, action: REOPEN_ACTION, limit: PAYROLL_MAX_PAGE, ...(cursor ? { cursor } : {}) } },
+    }),
   /**
    * Marks the run reviewed AND sends it to the approvals engine (one step on the server). `acceptRepeats` = the
    * mark (`repeats_check`) of the list of people that was on the screen and found right (T-0149, q529-3).

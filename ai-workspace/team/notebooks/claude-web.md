@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (hardening: start-up JS budget headroom, PR #785)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0264 S3 web: new-hire stepper, PR #800)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S2 web: reopen a locked run, PR #810)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1630,7 +1631,7 @@
   (demo in mockApiClient). Cursor = offset string; day filter = Saudi day of `created_at`.
 - i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
   `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
-- Open: EMAIL_DELIVERY_FAILING in-app notice (needs a server kind).
+- EMAIL_DELIVERY_FAILING in-app notice: built 2026-12-27 (E10 web, see the section at the end).
 - 2026-12-27 CI pass: merged main 8070a335 (only notebook + T-0173 card conflicted; union). Contracts not touched by this
   branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
   `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
@@ -1682,6 +1683,23 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+
+## 2026-12-27 — T-0264 S3 web: the new hire's file step by step (IN REVIEW, PR #800, branch `task/T-0264-s3-web` from 6afd7b49)
+- Spec ux/19 (PR #797). `prehire/stepsModel.ts` (pure): `stepsOf` (PERSONAL → `names` + `identity` when both groups asked,
+  else `personal`; a section without a field skipped; `papers` only with papers; `review` last), `stepState` (EMPTY, MISSING,
+  CHECKING, DONE, OPTIONAL in that order; a paper counts with `files.usable > 0`), `nothingSaved` (A2), `resumeStep` (D6),
+  `stepOfPath`, `orderedPaths`. `prehireModel` now exports `NAME_CODES` and `filled`.
+- `prehire/SpaceSteps.tsx`: `ProgressLine` (text + aria-hidden bar + `<details>` list, `aria-current="step"`), `StartScreen`,
+  `ReturnedNote` (moved here) / `FoldedReturnedNote`, `ReviewBlocks` (uses `ReviewParts.FieldValue` on `toPrehireData`),
+  `ProblemLinks`, `ProblemElsewhere`. Imported only by `PrehireSpacePage` (lazy).
+- `SpaceEditor`: one values set; `?step=` via `useLocationSearch` + `navigate` (push; redirects replace). Save = format check of
+  the whole form, PUT only when changed, then next / back to review (`returnTo`, D3) / stay (`savedLater`). Enter = the ghost
+  "save later" is the only submit button. `onSubmit` ignores bubbled submits from portal dialogs (`event.target !== currentTarget`).
+  Papers re-read (`GET /v1/prehire/me`, papers only) on leaving `papers` and on opening `review`; review send uses the real papers.
+- `ListPart` returns focus to the opener button after its dialog (u731 item).
+- Trap: the focus effect skips the very first screen when the browser already has focus (page load), else focuses the h2.
+- Removed keys `prehire.space.save`, `space.howSavedPapers` (u800-4 → `steps.papersSaved`); reworded `formSubtitle`, `howSaved`.
+- claude-ux u800-1..6 applied; u800-6 = `prehire/unsavedEntries.ts` flag (page sets, `PrehireShell` asks before sign-out).
 - 2026-12-27 head dfeb732e (main 6afd7b49 merged): all green except `node` Build `check-bundle-budget`: start-up JS
   545.2 kB > 545.0 kB. The mail log page is already `lazy()`; the branch only adds a route entry, a path and a hub link to
   start-up. Never raise the budget: wait for #785 (shell overlays lazy, −96 kB), then merge main → green.
@@ -1689,6 +1707,39 @@
 - 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
   there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
   (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
+
+## 2026-12-27 — T-0173 E10 web: EMAIL_DELIVERY_FAILING notice (IN REVIEW, branch `task/T-0173-e10-web` from 2bc100cd)
+- Server (#790): kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (`entity_id` = company), `params.state` AUTH_FAILED / FAILING,
+  to company-wide `alerts.email.manage` holders, in-app only. Copy = spec 17 §5.7 (`kind.EMAIL_DELIVERY_FAILING[_AUTH]`);
+  an unknown state reads the general line. Test pins "no now" (q790-4) in both languages.
+- Link rule: `notificationHref(n, { managesEmail })` → `/admin/email/log?status=FAILED` only with `alerts.email.manage`
+  (EMAIL_MANAGE from emailApi, a constants-only module, so the bell chunk stays small); else null (bell opens the list).
+- The mail log reads `?status=` now (`paths.ts` `EMAIL_LOG_STATUS_PARAM`, `emailLogModel.logFiltersFromSearch`, page keyed
+  by it). Any value not in EMAIL_STATUSES is dropped. Tests that set the URL in emailLog.test reset it in `finally`
+  (that file has no beforeEach URL reset).
+- Trap: on /notifications the page has a "/me/email" link, so "no e-mail link" must be checked by href, not by name.
+- Orch decision (#813): AUTH_FAILED → `NOTIFICATIONS_PATHS.email` (`/admin/email`), other states → log `?status=FAILED`.
+- Machine rule (orch reminder): NO local npm / tsc / vitest / build (7.8 GB RAM); prove with CI only. I broke it in the first
+  #813 push (npm ci + full suite in the worktree); do not repeat.
+## 2026-12-27 — T-0244 S2 screen: reopen a locked payroll run (IN REVIEW, PR #810, branch `task/T-0244-s2-web` from 1112848f)
+- Folder `payroll/reopen/`, both components lazy from `PayrollRunPage` (`lazy(() => import(...).then(...))` + own `Suspense`):
+  `ReopenRunDialog` (button only on LOCKED + `PERMISSION.payrollRunReopen`), `ReopenHistory` (shown when `reopen_count > 0`),
+  `LockedVersionDialog` (read only, reads every page of `reopened-payslips?reopen_count=n`), pure `reopenModel.ts`.
+- Server facts: the reason lives ONLY in the audit entry (`after.written_reason`, action `payroll.run.reopen` with
+  `after.reason === 'REOPENED_BY_HAND'`; the same action is used by refused locks / returned approvals). Who + why therefore
+  need `platform.audit.read`; `actor_employee` also needs `platform.role.read`, else «مستخدم لا يظهر اسمه لك».
+- Body = `{reason, expected_reopen_count: run.reopen_count, acknowledge_bank_file?}` (not `expected_version`, q776-5).
+  Bank file: `wps_exported_at` after `reopened_at` → checkbox shown at once; a 409 `acknowledge_bank_file` BANK_FILE_EXPORTED
+  (exported in another tab) shows it too and the same reason is sent again.
+- A reopened run keeps the OLD `approval_request_id` and `reviewed_at` until sent again → `reopenedSinceSent` hides
+  `ApprovalProgress` (it would show the old request fully approved).
+- `PayrollRun` type now REQUIRES `reopen_count`, `reopened_at`, `wps_exported_at` (contract: always sent); `newRun` in the mock sets them.
+- Mock `mocks/payrollReopenHandlers.ts` on `db.reopen` (`allowed`, `copies`, `audit`, `sent`); `keptLocked` mirrors `in_the_way`
+  (payments: place.open or a RECORDED event, or a carried salary paid with this run; corrections `db.fixes`; later run of the
+  entity with `reviewed_at`; settled line codes); `reopenRun(db, run, reason)` for seeds/tests; its `/v1/audit/events` answers
+  only `entity_type=payroll_run`, everything else falls through.
+- RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
+  #779 (q779-B1), not on main yet.
 
 ## 2026-12-27 — T-0244 S3 web: the amounts right in the run table (IN REVIEW, branch `task/T-0244-s3-web` from 7155b39f)
 - Server (#775, 0099): `payroll.run.edit_amounts` for entry POST / PATCH / DELETE, bulk, Excel, entry files, `GET entry-names`;

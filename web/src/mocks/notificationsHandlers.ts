@@ -72,6 +72,17 @@ export function sampleNotifications(): Notification[] {
   ];
 }
 
+/**
+ * T-0173 E10: the company's notice mails are not getting out, to who manages e-mail. No employee; `entity_id` = the
+ * company; `state` AUTH_FAILED (sending paused) or FAILING.
+ */
+export function emailFailingNotifications(): Notification[] {
+  return (['FAILING', 'AUTH_FAILED'] as const).map((state, index) => ({
+    ...make(30 + index, 'EMAIL_DELIVERY_FAILING', 'EMAIL_SENDING', { state }),
+    employee: null,
+  }));
+}
+
 /** T-0228: I am asked about a loan, and a colleague answered about the one I requested for him. */
 export function consentNotifications(loans: { mine: { id: string }; refused: { id: string } }, colleague: typeof EMPLOYEE): Notification[] {
   const { id, employee_code, full_name_ar, full_name_en } = colleague;
