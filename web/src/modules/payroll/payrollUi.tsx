@@ -34,6 +34,7 @@ const STATUS_LOOK: Record<RunStatus, { tone: 'muted' | 'info' | 'warning' | 'suc
   REVIEWED: { tone: 'warning', icon: SendIcon },
   APPROVED: { tone: 'success', icon: CircleCheckIcon },
   LOCKED: { tone: 'muted', icon: LockIcon },
+  SKIPPED: { tone: 'muted', icon: LockIcon },
 };
 
 /** Run status = icon shape + text (never colour alone). */

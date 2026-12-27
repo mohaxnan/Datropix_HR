@@ -29,6 +29,7 @@ pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_limits;
 pub mod payroll_month;
+pub mod payroll_month_order;
 pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
@@ -617,6 +618,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::delete_payroll_run
         ))
         .routes(routes!(payroll::preview_payroll_run_deletion))
+        .routes(routes!(payroll_month_order::skip_payroll_run))
+        .routes(routes!(payroll_month_order::unskip_payroll_run))
         .routes(routes!(
             payroll::list_payroll_entries,
             payroll::create_payroll_entry

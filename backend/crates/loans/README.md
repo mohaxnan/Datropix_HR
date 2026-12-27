@@ -11,6 +11,9 @@ Loans and salary advances of employees.
 - **Payroll** (`loans::payroll`, called by the payroll crate): a calculated run HOLDS the due SCHEDULED
   installments (due month ≤ the run's month) and adds `LOAN_INSTALLMENT` / `ADVANCE_RECOVERY` deduction
   lines; locking the run marks them DEDUCTED; a loan with nothing left is COMPLETED (PAYROLL).
+  A skipped payroll month (T-0244 S5) calls `loans::postpone_month`: each PENDING / ACTIVE loan of the month's
+  people with a free SCHEDULED installment due IN that month moves it and every later one one month on (others untouched); per loan a new schedule
+  version, a SHIFTED event of one month and a LOAN_SHIFTED notice. No postpone limit or consent check applies.
 - **Early settlement** (`POST /v1/loans/{id}/settle`, `loans.loan.manage`): settles every SCHEDULED
   installment no payroll run holds (held ones stay with their run).
   While an approved early-payment request of the loan waits, only a payment naming it (`change_request_id`) is

@@ -7,7 +7,8 @@ import type { Schemas } from '@datropix/api-client';
  * (card T-0121w decision W1). Money is ALWAYS an integer number of halalas (1 SAR = 100).
  */
 
-export type RunStatus = 'DRAFT' | 'CALCULATED' | 'REVIEWED' | 'APPROVED' | 'LOCKED';
+/** SKIPPED: the month gets no salary run (T-0244 S5); not a step of the run, so not in RUN_STATUSES. */
+export type RunStatus = 'DRAFT' | 'CALCULATED' | 'REVIEWED' | 'APPROVED' | 'LOCKED' | 'SKIPPED';
 export const RUN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED'];
 
 /** A locked payslip that took too much for a sick leave (T-0228). */

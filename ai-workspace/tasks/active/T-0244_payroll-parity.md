@@ -233,6 +233,18 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   Tests `reopen/reopen.test.tsx` (12 incl. a 4-row refusal table), `reopen/reopenModel.test.ts` (6). No local npm; CI.
   Locks used (claude-web zone): `PayrollRunPage.tsx`, `payrollApi.ts`, `payrollTypes.ts`, `lib/permissions.tsx`,
   `mocks/payrollHandlers.ts`, `packages/i18n/locales/{ar,en}/payroll.json`, `web/AREA.md`.
+- S5 server (claude-backend, branch task/T-0244-s5-month-order, PR #799, migration 0101): status SKIPPED (+ `skipped_at`,
+  `skip_reason` 10-300); `POST /v1/payroll/runs/{run_id}/skip {reason}` / `.../unskip` (`payroll.run.manage`, audited
+  `payroll.run.skip` / `payroll.run.unskip`); `POST /v1/payroll/runs` 409 `month` PREVIOUS_UNCLOSED (detail
+  `previous_month:<YYYY-MM>` = its status), checked after the insert so a duplicate month still answers DUPLICATE; one advisory
+  lock per legal entity for create / skip / unskip. Skip frees what a calculation held, deletes its payslips and calls the new
+  public `loans::postpone_month` (after QA B1: each PENDING / ACTIVE loan of the month's people with a free installment due IN that
+  month moves it and every later one + 1 month, others untouched; SHIFTED event of one month, schedule version + 1, LOAN_SHIFTED notice; no postpone limit / consent check).
+  Unskip leaves installments moved (0036 forbids earlier moves). Trigger `payroll_runs_check_skip` (0101) + the 0020 trigger narrowed
+  by a WHEN clause (function body untouched, so #776's 0097 body survives either merge order). SKIPPED months take no loan change
+  (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
+  older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
+  PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
 
 ## Log
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
@@ -296,3 +308,14 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: review adds on PR #788 (security #791, db #792 approved): s788-2 `Cache-Control: no-store` on payroll-details GET/PUT, WPS export and Mudad pre-check; s788-5 bank-name field documented as clear text (no numbers); d788-4 PART_TIME + INDEFINITE answers 400 `contract_type` PART_TIME_FIXED_ONLY on create, update and renewal (`renewal.contract_type`), with tests; d788-3 CASH without the recorded exemption = Mudad finding CASH_NOT_EXEMPT (ERROR) and month-check stop CASH_NOT_EXEMPT. 0100 SQL unchanged.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
 - 2026-12-27 claude-backend: S9 server (without the GOSI file: knowledge/payroll-exports-and-part-time.md §12, no upload file exists) on branch task/T-0244-s9-summary-trial, migration 0104 (reserved by claude-orch; 0101-0103 open PRs, gapless red until they merge; stripped sha256 `2475329ab7f2ac8da4dc4c3307fef2df08b3d7de9199936b5e953b84f4fc552c`). **Summary PDF** `GET /v1/payroll/runs/{run_id}/summary/pdf` (right `payroll.run.export` reused, catalog description widened in 0104), Typst `summary.typ` via `documents`, AR / EN; content = `summary::build` (S1 + S8 groups) + left out per reason; audited `payroll.run.export_summary` {format PDF, language, status, is_trial}. **Trial run** `POST /v1/payroll/trial-runs` (`payroll.run.manage`; a separate route so the 43 `PayrollRunInput` literals in tests and the open S4 / S5 PRs stay untouched): `payroll_runs.is_trial`; never sent (409 `status` TRIAL_RUN), so never locked or paid; deletable (0058); only while no run of the legal entity was ever locked (LOCKED or reopened: 409 `legal_entity_id` LIVE_RUN_LOCKED at create and calculate); employees' own payslip reads exclude it; DB trigger `payroll_runs_check_trial`. **S5 rule (to build after #799 merges):** a trial run never counts for PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST (neither as the earlier open run nor as the latest run), and creating a trial run is itself not blocked by them; test with a trial month before and after a live month. Web part (summary PDF button, trial run create + TRIAL badge) is for claude-web.
+- 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
+  PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).
+- 2026-12-27 claude-backend: #799 QA round (comment 8109373033): B1 `postpone_month` moves only loans with a free installment due IN
+  the skipped month (that one and every later one), so a later loan is untouched and skip / undo / skip never moves twice (DB tests);
+  B2 reports `status_label` arm for SKIPPED; q799-2 409 `month` EARLIER_THAN_LATEST (detail `latest_month:<YYYY-MM>`) before the
+  latest run, first run any month (DB test); q799-1 unskip keeps installments moved, the screen must say so (web issue);
+  q799-3 not done: going through the service would need every older test to close its earlier months, which changes what they
+  test; the raw-insert fallback stays, only on the two order codes. 0101 unchanged (sha `0e7841f09f5c232d`).
+- 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
+  `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
+  payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
