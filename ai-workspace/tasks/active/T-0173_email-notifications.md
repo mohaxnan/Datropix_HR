@@ -439,3 +439,10 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   adds the §5.7 lines and the link to the mail log of #772. Tests: unit (Saudi day boundary, state order, never an
   e-mail kind, params closed) + DB `failing_mail_tells_the_managers_once_a_day_and_only_in_app`,
   `a_paused_company_tells_auth_failed_once_per_saudi_day`.
+- 2026-12-27 claude-backend: #790 orch decisions applied (no migration): (1) one notice per state and Saudi day (dedupe
+  `<date>.<state>`, at most 2 a day; FAILING in the morning + AUTH_FAILED later both told); (2) 5 failed in 24 h on
+  `created_at` kept, the 24 h now an upper bound; q790-1: only failures created after the company's last SENT mail count
+  (one sent mail clears); q790-3: FAILING also on ONE failure at the server (`last_result` CONNECT_FAILED, TLS_FAILED,
+  PLAINTEXT_NOT_ALLOWED, UNRESOLVABLE, FORBIDDEN_ADDRESS, or a final TEMPORARY_REFUSAL = retries used up), recipient
+  refusals still need 5. Tests: per-state case, q790-3/q790-1, 24 h window (q790-7), A-fails / B-checks isolation (q790-8).
+  q790-5 / q790-6 stay on T-0116. Web lines + link: claude-web after #772.

@@ -5,19 +5,26 @@
 //!   ends `FAILED`. It looks at the company's state, not at the one mail:
 //!   - the server is paused after a refused sign-in (`transport_state` AUTH_FAILED) -> `state`
 //!     AUTH_FAILED ("sending is paused");
-//!   - otherwise, at least [`FAILED_THRESHOLD`] mails created in the last [`WINDOW_HOURS`] hours ended
-//!     `FAILED` -> `state` FAILING ("some mails could not be sent"). The window is counted on
-//!     `created_at` (the outbox has no "ended at" column): it covers the whole retry chain of
-//!     [`super::outbox::RETRY_DELAYS`] (about 8.6 hours), so a mail that failed after its last wait
-//!     still counts, and a single bad address does not raise it.
+//!   - otherwise `state` FAILING ("some mails could not be sent") when, among the FAILED mails
+//!     created since the company's last SENT mail and within the last [`WINDOW_HOURS`] hours
+//!     ([`recent_failures`]):
+//!     - at least ONE failed at the server ([`SERVER_FAILURES`]: connection, timeout, TLS, the
+//!       server's name or address, or every retry used up on a temporary refusal; q790-3, so a
+//!       small company is told after its first lost mail), or
+//!     - at least [`FAILED_THRESHOLD`] failed for any reason (a refusal of one recipient counts only
+//!       here: one bad address never raises it).
+//!
+//!     One SENT mail resets the count (q790-1): the server works again. The window is counted on
+//!     `created_at` (the outbox has no "ended at" column) and is only an upper bound: it covers the
+//!     whole retry chain of [`super::outbox::RETRY_DELAYS`] (about 8.6 hours).
 //! - **Who.** Every ACTIVE member holding [`EMAIL_MANAGE`](crate::EMAIL_MANAGE) company-wide (the
 //!   grant the settings and the log pages require), whatever his role: the right decides, never a
 //!   fixed role. Mandatory: the kind is not one of the company's switchable alert kinds, nor an
 //!   e-mail kind a person could mute.
-//! - **How often.** At most once per Saudi day (Asia/Riyadh) per company: the dedupe key is
-//!   `EMAIL_DELIVERY_FAILING:<company>:<Saudi date>`, so retries, a second worker or a second failure
-//!   the same day add nothing (`UNIQUE (tenant, recipient, dedupe_key)`). The first state of the day is
-//!   the one told.
+//! - **How often.** At most once per state and Saudi day (Asia/Riyadh) per company, so at most two a
+//!   day: the dedupe key is `EMAIL_DELIVERY_FAILING:<company>:<Saudi date>.<state>`, so retries, a
+//!   second worker or a second failure the same day add nothing (`UNIQUE (tenant, recipient,
+//!   dedupe_key)`), while a pause after a morning of failures is still told (orch decision 2026-12-27).
 //! - **No loop.** The kind is not in [`super::EMAIL_KINDS`], so the collector and the digest never
 //!   select it: the notice about failing mail is never itself mailed.
 //! - **What it holds.** The `state` code only: no address, no count of persons, no server reply.
@@ -36,7 +43,18 @@ use crate::{
 /// FAILED mails (test mails left out) within [`WINDOW_HOURS`] that raise the FAILING notice.
 pub const FAILED_THRESHOLD: i64 = 5;
 
-/// How far back the FAILED mails are counted, on their `created_at`.
+/// The `last_result` codes of a FAILED mail that the server, not one recipient, caused (q790-3). A
+/// final `TEMPORARY_REFUSAL` means every retry was used up; a timeout ends as `CONNECT_FAILED`.
+pub const SERVER_FAILURES: [&str; 6] = [
+    "CONNECT_FAILED",
+    "TLS_FAILED",
+    "PLAINTEXT_NOT_ALLOWED",
+    "UNRESOLVABLE",
+    "FORBIDDEN_ADDRESS",
+    "TEMPORARY_REFUSAL",
+];
+
+/// The upper bound of how far back the FAILED mails are counted, on their `created_at`.
 pub const WINDOW_HOURS: i32 = 24;
 
 /// The day of the notice is the Saudi calendar day.
@@ -69,18 +87,50 @@ pub fn saudi_day(now: DateTime<Utc>) -> String {
         .unwrap_or_else(|_| now.date_naive().to_string())
 }
 
-/// The state to tell, if any: the pause first, else the threshold.
-pub fn state_of(paused: bool, failed_recently: i64) -> Option<FailingState> {
+/// The FAILED mails (test mails left out) created since the company's last SENT mail, within the
+/// window before `now`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, sqlx::FromRow)]
+pub struct RecentFailures {
+    /// For any reason.
+    pub failed: i64,
+    /// Of those, at the server ([`SERVER_FAILURES`]).
+    pub at_server: i64,
+}
+
+/// Counts [`RecentFailures`] of the transaction's company.
+pub async fn recent_failures(
+    tx: &mut TenantTx,
+    now: DateTime<Utc>,
+) -> Result<RecentFailures, AppError> {
+    sqlx::query_as(
+        "SELECT count(*) AS failed, count(*) FILTER (WHERE o.last_result = ANY($4)) AS at_server \
+         FROM email_outbox AS o \
+         WHERE o.tenant_id = $1 AND o.status = 'FAILED' AND o.purpose <> 'TEST' \
+           AND o.created_at > $2::timestamptz - make_interval(hours => $3) \
+           AND o.created_at > COALESCE((SELECT max(s.sent_at) FROM email_outbox AS s \
+                                        WHERE s.tenant_id = $1 AND s.status = 'SENT'), '-infinity')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(now)
+    .bind(WINDOW_HOURS)
+    .bind(&SERVER_FAILURES[..])
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("count failed e-mails"))
+}
+
+/// The state to tell, if any: the pause first, else one failure at the server or the threshold.
+pub fn state_of(paused: bool, recent: RecentFailures) -> Option<FailingState> {
     if paused {
         Some(FailingState::AuthFailed)
-    } else if failed_recently >= FAILED_THRESHOLD {
+    } else if recent.at_server >= 1 || recent.failed >= FAILED_THRESHOLD {
         Some(FailingState::Failing)
     } else {
         None
     }
 }
 
-/// The notice of `day` for the transaction's company.
+/// The notice of `state` on `day` for the transaction's company (one per state and day).
 pub fn notice_for(tx: &TenantTx, state: FailingState, day: &str) -> Notice {
     Notice::new(
         NotificationKind::EmailDeliveryFailing,
@@ -91,32 +141,22 @@ pub fn notice_for(tx: &TenantTx, state: FailingState, day: &str) -> Notice {
         state: Some(state.code().to_owned()),
         ..NotificationParams::default()
     })
-    .once_per(day)
+    .once_per(format!("{day}.{}", state.code()))
 }
 
-/// After a mail ended `FAILED`: tells the managers of the company's e-mail, once a Saudi day, when its
+/// After a mail ended `FAILED`: tells the managers of the company's e-mail, once per state and Saudi day, when its
 /// sending is paused or failing. Returns the number of new notifications (0 = nothing to tell, or told
 /// already today).
 pub async fn after_failure(tx: &mut TenantTx, now: DateTime<Utc>) -> Result<u64, AppError> {
     let paused = transport(tx)
         .await?
         .is_some_and(|server| server.transport_state == TransportState::AuthFailed.db_value());
-    let failed_recently: i64 = if paused {
-        0
+    let recent = if paused {
+        RecentFailures::default()
     } else {
-        sqlx::query_scalar(
-            "SELECT count(*) FROM email_outbox \
-             WHERE tenant_id = $1 AND status = 'FAILED' AND purpose <> 'TEST' \
-               AND created_at > $2::timestamptz - make_interval(hours => $3)",
-        )
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(now)
-        .bind(WINDOW_HOURS)
-        .fetch_one(&mut **tx)
-        .await
-        .map_err(query_failed("count failed e-mails"))?
+        recent_failures(tx, now).await?
     };
-    let Some(state) = state_of(paused, failed_recently) else {
+    let Some(state) = state_of(paused, recent) else {
         return Ok(0);
     };
     // Who can open the e-mail settings and log: a company-wide grant (`require` = the whole company).
@@ -151,13 +191,21 @@ mod tests {
 
     #[test]
     fn the_pause_comes_first_then_the_threshold() {
-        assert_eq!(state_of(true, 0), Some(FailingState::AuthFailed));
-        assert_eq!(state_of(true, 99), Some(FailingState::AuthFailed));
-        assert_eq!(state_of(false, FAILED_THRESHOLD - 1), None);
+        let recent = |failed, at_server| RecentFailures { failed, at_server };
+        assert_eq!(state_of(true, recent(0, 0)), Some(FailingState::AuthFailed));
         assert_eq!(
-            state_of(false, FAILED_THRESHOLD),
+            state_of(true, recent(99, 9)),
+            Some(FailingState::AuthFailed)
+        );
+        assert_eq!(state_of(false, recent(0, 0)), None);
+        // Refusals of single recipients: only from the threshold on.
+        assert_eq!(state_of(false, recent(FAILED_THRESHOLD - 1, 0)), None);
+        assert_eq!(
+            state_of(false, recent(FAILED_THRESHOLD, 0)),
             Some(FailingState::Failing)
         );
+        // One failure at the server is enough (q790-3).
+        assert_eq!(state_of(false, recent(1, 1)), Some(FailingState::Failing));
         assert_eq!(FailingState::AuthFailed.code(), "AUTH_FAILED");
         assert_eq!(FailingState::Failing.code(), "FAILING");
     }

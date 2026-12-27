@@ -1585,7 +1585,8 @@ async fn fail_mails(w: &World, count: usize, outcome: SendOutcome) {
 }
 
 /// E10: from the fifth FAILED mail of the last 24 hours (test mails left out), every member holding
-/// `alerts.email.manage` company-wide gets ONE in-app notice `state` FAILING a Saudi day: the HR admin and a
+/// `alerts.email.manage` company-wide gets ONE in-app notice `state` FAILING a Saudi day (and one
+/// AUTH_FAILED more when the company is paused later that day): the HR admin and a
 /// custom role with only that right, never an HR officer or the employee. The notice holds the state code
 /// only, is never itself mailed, and another company sees nothing.
 #[tokio::test]
@@ -1672,6 +1673,26 @@ async fn failing_mail_tells_the_managers_once_a_day_and_only_in_app() {
                     && row.membership_id != keeper.membership_id))
     );
 
+    // The same day the server refuses the sign-in: the pause is a new state, told once more.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE email_transports SET transport_state = 'AUTH_FAILED' WHERE tenant_id = $1")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let now = Utc::now();
+    assert_eq!(after_failure(&w, &w.tenant, now).await, 2);
+    assert_eq!(after_failure(&w, &w.tenant, now).await, 0);
+    let told = failing_notices(&w, &w.tenant).await;
+    assert_eq!(told.len(), 4);
+    let states = |state: &str| {
+        told.iter()
+            .filter(|notice| notice.1 == serde_json::json!({ "state": state }))
+            .count()
+    };
+    assert_eq!((states("FAILING"), states("AUTH_FAILED")), (2, 2));
+
     // The other company: nothing failed there, nothing told, and our notices are not visible to it.
     assert_eq!(after_failure(&w, &other, Utc::now()).await, 0);
     assert!(failing_notices(&w, &other).await.is_empty());
@@ -1715,4 +1736,127 @@ async fn a_paused_company_tells_auth_failed_once_per_saudi_day() {
         failing::saudi_day(now + Duration::hours(24))
     );
     assert_ne!(failing::saudi_day(tomorrow), failing::saudi_day(now));
+}
+
+/// One NOTICE mail of `tenant` for `who`, ended in `status` with `result` (written as the roles do).
+async fn ended_mail(
+    w: &World,
+    tenant: &TenantContext,
+    who: &Principal,
+    status: &str,
+    result: Option<&str>,
+) {
+    let mut tx = w.db.app_user().begin_tenant(tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO email_outbox (tenant_id, membership_id, purpose) VALUES ($1, $2, 'NOTICE') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(who.membership_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let mut tx = w.db.app_worker().begin_tenant(tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE email_outbox SET status = $3, last_result = $4, \
+           sent_at = CASE WHEN $3 = 'SENT' THEN now() END WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(id)
+    .bind(status)
+    .bind(result)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn recent(w: &World, tenant: &TenantContext, now: DateTime<Utc>) -> (i64, i64) {
+    let mut tx = w.db.app_worker().begin_tenant(tenant).await.unwrap();
+    let found = failing::recent_failures(&mut tx, now).await.unwrap();
+    tx.commit().await.unwrap();
+    (found.failed, found.at_server)
+}
+
+/// q790-3: a small company is told after ONE failure at the server (connection, timeout, TLS, every retry
+/// used up); one refused recipient is not enough. q790-1: one SENT mail clears the count.
+#[tokio::test]
+async fn one_failure_at_the_server_tells_and_a_sent_mail_clears_the_count() {
+    let w = world().await;
+    let (tenant, staff) = (w.tenant, w.staff);
+    ended_mail(&w, &tenant, &staff, "FAILED", Some("RECIPIENT_REFUSED")).await;
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (1, 0));
+    assert_eq!(after_failure(&w, &tenant, Utc::now()).await, 0);
+
+    ended_mail(&w, &tenant, &staff, "FAILED", Some("CONNECT_FAILED")).await;
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (2, 1));
+    assert_eq!(after_failure(&w, &tenant, Utc::now()).await, 1);
+    let told = failing_notices(&w, &tenant).await;
+    assert_eq!(told.len(), 1);
+    assert_eq!(told[0].0, w.hr.membership_id);
+    assert_eq!(told[0].1, serde_json::json!({ "state": "FAILING" }));
+
+    // The server works again: the earlier failures no longer count.
+    ended_mail(&w, &tenant, &staff, "SENT", None).await;
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (0, 0));
+    for _ in 0..4 {
+        ended_mail(&w, &tenant, &staff, "FAILED", Some("MESSAGE_REFUSED")).await;
+    }
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (4, 0));
+    // Every retry used up on a temporary refusal is a failure at the server.
+    ended_mail(&w, &tenant, &staff, "FAILED", Some("TEMPORARY_REFUSAL")).await;
+    assert_eq!(recent(&w, &tenant, Utc::now()).await, (5, 1));
+    for code in ["TLS_FAILED", "UNRESOLVABLE"] {
+        ended_mail(&w, &tenant, &staff, "SENT", None).await;
+        ended_mail(&w, &tenant, &staff, "FAILED", Some(code)).await;
+        assert_eq!(recent(&w, &tenant, Utc::now()).await, (1, 1), "{code}");
+    }
+}
+
+/// q790-7: failures count for 24 hours (on `created_at`), not longer.
+#[tokio::test]
+async fn failures_count_for_24_hours_only() {
+    let w = world().await;
+    for _ in 0..5 {
+        ended_mail(&w, &w.tenant, &w.staff, "FAILED", Some("RECIPIENT_REFUSED")).await;
+    }
+    let now = Utc::now();
+    assert_eq!(
+        recent(&w, &w.tenant, now + Duration::hours(23)).await,
+        (5, 0)
+    );
+    assert_eq!(
+        recent(&w, &w.tenant, now + Duration::hours(25)).await,
+        (0, 0)
+    );
+    assert_eq!(
+        after_failure(&w, &w.tenant, now + Duration::hours(25)).await,
+        0
+    );
+    assert!(failing_notices(&w, &w.tenant).await.is_empty());
+    assert_eq!(after_failure(&w, &w.tenant, now).await, 1);
+}
+
+/// q790-8: five failures in company A tell A's managers; checked as company B they count nothing and tell
+/// nobody, and B's manager never gets A's notice.
+#[tokio::test]
+async fn the_failures_of_one_company_never_tell_another() {
+    let w = world().await;
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let other_hr = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        other,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    enable(&w, &other_hr, true).await;
+    fail_mails(&w, 5, refused(SmtpPhase::Rcpt, 550)).await;
+    let ours = failing_notices(&w, &w.tenant).await;
+    assert_eq!(ours.len(), 1);
+    assert!(ours.iter().all(|notice| notice.0 != other_hr.membership_id));
+
+    assert_eq!(recent(&w, &other, Utc::now()).await, (0, 0));
+    assert_eq!(after_failure(&w, &other, Utc::now()).await, 0);
+    assert!(failing_notices(&w, &other).await.is_empty());
 }

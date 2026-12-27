@@ -139,7 +139,7 @@ pub enum NotificationKind {
     /// due in its own month again. To everybody who can record payments (T-0150).
     SalaryCarryFailed,
     /// The company's notice e-mails are not getting out (T-0173 E10), to the holders of
-    /// `alerts.email.manage`, at most once a Saudi day: `state` = AUTH_FAILED (the server refused the
+    /// `alerts.email.manage`, at most once per state and Saudi day: `state` = AUTH_FAILED (the server refused the
     /// sign-in, sending is paused) or FAILING (recent mails failed). In-app only, never mailed.
     EmailDeliveryFailing,
 }

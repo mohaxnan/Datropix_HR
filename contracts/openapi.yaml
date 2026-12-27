@@ -33746,9 +33746,9 @@ components:
         that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn),
         SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the
         employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING
-        (to who holds `alerts.email.manage` company-wide, at most once a Saudi day, in-app only: the company's notice
+        (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice
         e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or
-        FAILING (5 or more mails of the last 24 hours failed); `entity_type` EMAIL_SENDING, `entity_id` = the
+        FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the
         company).
       enum:
         - APPROVAL_WAITING
