@@ -265,7 +265,8 @@ async fn payslips_now(
     let mut stored = run_of_month(tx, legal_entity_id, days.0).await?;
     if stored.is_none() {
         let by = caller.principal.membership_id;
-        if let Some(id) = insert_run(tx, legal_entity_id, days, by).await? {
+        let group = crate::pay_groups::default_group(tx, legal_entity_id).await?;
+        if let Some(id) = insert_run(tx, legal_entity_id, group, days, by).await? {
             // Boxed: the calculation is a large future.
             Box::pin(calculate_in(module, tx, id)).await?;
             return Ok((None, payslips_of(tx, id, None).await?));
@@ -798,6 +799,9 @@ mod tests {
             is_trial: false,
             payment: None,
             previous_month_skipped: None,
+            pay_group_id: uuid::Uuid::nil(),
+            pay_group: None,
+            nobody_to_pay: false,
         }
     }
 

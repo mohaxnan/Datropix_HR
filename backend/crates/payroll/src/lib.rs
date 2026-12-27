@@ -84,6 +84,7 @@ pub mod name_join;
 pub mod open_differences;
 pub mod open_payments;
 mod overtime;
+pub mod pay_groups;
 pub mod payments;
 pub mod payslip_pdf;
 pub mod payslips;

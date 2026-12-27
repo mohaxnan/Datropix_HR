@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | A legal entity can run payroll for several groups of employees, each with its own cut-off, pay day and monthly run |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1, with the claude-db part) |
+| Status | ACTIVE: S1 server in PR (branch task/T-0250-s1-pay-groups, migration 0110) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0244 S5 (period order), T-0240 (groups), T-0149 (attendance month), T-0150 (pay month); S3 after T-0236 (approval conditions) |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · Owner sign-off (payroll change, PROTOCOL §7) |
 | Branch | task/T-0250-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 

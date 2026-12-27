@@ -3645,6 +3645,70 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/pay-groups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayGroups"];
+        put?: never;
+        post: operations["createPayGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch: operations["updatePayGroup"];
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/members": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["placePayGroupMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["createPayGroupRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/payslip-corrections": {
         parameters: {
             query?: never;
@@ -16437,6 +16501,71 @@ export interface components {
             name_ar: string;
             name_en: string;
         };
+        /** @description A pay group of a legal entity. */
+        PayGroup: {
+            /** @description Off: no new run, nobody placed in it. */
+            active: boolean;
+            created_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            id: string;
+            /** @description The group of everybody not placed elsewhere; exactly one per legal entity, always on. */
+            is_default: boolean;
+            /** Format: uuid */
+            legal_entity_id: string;
+            name_ar: string;
+            name_en: string | null;
+        };
+        /** @description A new pay group. */
+        PayGroupInput: {
+            /** Format: uuid */
+            legal_entity_id: string;
+            /** @description 1-100 characters, unique in the legal entity (409 `name_ar` DUPLICATE). */
+            name_ar: string;
+            /** @description 1-100 characters. */
+            name_en?: string | null;
+        };
+        PayGroupList: {
+            /** @description By legal entity, the default group first, then by Arabic name. */
+            items: components["schemas"]["PayGroup"][];
+        };
+        /** @description The placement as stored. */
+        PayGroupMember: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description `YYYY-MM`. */
+            from_month: string;
+            /** Format: uuid */
+            pay_group_id: string;
+            /**
+             * Format: uuid
+             * @description The group that paid him in the month before the move took effect.
+             */
+            previous_pay_group_id: string;
+        };
+        /** @description Where an employee is paid from a month on. */
+        PayGroupMemberInput: {
+            /**
+             * Format: uuid
+             * @description An employee of the group's legal entity employed in that month or later.
+             */
+            employee_id: string;
+            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet. */
+            from_month: string;
+        };
+        /** @description A change of a pay group; a field left out stays. */
+        PayGroupPatch: {
+            /** @description false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN). */
+            active?: boolean | null;
+            name_ar?: string | null;
+            name_en?: string | null;
+        };
+        /** @description A new run of a pay group. */
+        PayGroupRunInput: {
+            /** @description A trial run (T-0244 S9) of this group instead of a live one. */
+            is_trial?: boolean;
+            /** @description `YYYY-MM`. */
+            month: string;
+        };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
             /** Format: uuid */
@@ -16886,6 +17015,19 @@ export interface components {
              */
             needs_recalculation: boolean;
             net_total: components["schemas"]["Money"];
+            /**
+             * @description Calculated, and every person of the run is left out (`exclusions`) or it has nobody (T-0250 S1): there is no
+             *     payment step; it is sent and locked like any run, so the next month of its group can open. Always sent.
+             */
+            nobody_to_pay?: boolean;
+            /** @description The names of that group. Always sent. */
+            pay_group?: null | components["schemas"]["RunPayGroup"];
+            /**
+             * Format: uuid
+             * @description The pay group the run pays (T-0250 S1, `/v1/payroll/pay-groups`); the default group of its legal entity unless
+             *     the run was made for another group. Always sent.
+             */
+            pay_group_id?: string;
             /** @description Who was paid and who is still due (T-0150). Sent for a LOCKED run only. */
             payment?: null | components["schemas"]["RunPaymentSummary"];
             period_end: components["schemas"]["CivilDate"];
@@ -19603,6 +19745,12 @@ export interface components {
             gross: components["schemas"]["Money"];
             /** @description The payslip's `net_amount` (may be negative). */
             net: components["schemas"]["Money"];
+        };
+        /** @description The group a run belongs to, as shown on the run. */
+        RunPayGroup: {
+            is_default: boolean;
+            name_ar: string;
+            name_en: string | null;
         };
         /** @description The salaries of earlier months that are paid with a run. Always `to_pay` = `due` + `paid` + `not_received`. */
         RunPaymentEarlier: {
@@ -32045,6 +32193,176 @@ export interface operations {
             };
         };
     };
+    listPayGroups: {
+        parameters: {
+            query?: {
+                /** @description Only the groups of this legal entity. */
+                legal_entity_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The pay groups of every legal entity (or of one): each legal entity has exactly one default group (made on first use). Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupInput"];
+            };
+        };
+        responses: {
+            /** @description The new pay group (on, not the default). 400 `legal_entity_id` NOT_FOUND, LENGTH; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updatePayGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupPatch"];
+            };
+        };
+        responses: {
+            /** @description The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroup"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    placePayGroupMember: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupMemberInput"];
+            };
+        };
+        responses: {
+            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayGroupMember"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createPayGroupRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayGroupRunInput"];
+            };
+        };
+        responses: {
+            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listOpenPayslipCorrections: {
         parameters: {
             query?: never;
@@ -32182,6 +32500,8 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
+                /** @description Only the runs of this pay group (T-0250 S1). */
+                pay_group_id?: string;
                 status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";
             };
             header?: never;

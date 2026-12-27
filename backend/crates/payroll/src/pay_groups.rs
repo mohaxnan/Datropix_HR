@@ -1,0 +1,816 @@
+//! Pay groups (card T-0250 S1, migration 0110): a legal entity pays its people in one or more groups, each with its
+//! own monthly run (the run key is legal entity + pay group + month).
+//!
+//! - Every legal entity has exactly one default group, made on first use; it is always on. An employee without a
+//!   membership row of the run's legal entity is in the default group, so a company that never opens the setting has
+//!   one run per month as before.
+//! - Membership is dated ([`place`]): from a month on, the employee is paid by a group, until his next row. A row is
+//!   written only for a month that no run of the old or the new group has opened yet, so the group of a month never
+//!   changes once a run of it exists: an employee moved during a month is paid once, by the group that held him when
+//!   the month was opened, and the new group pays him from the next month.
+//! - The month order of T-0244 S5 (PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST, skip) and the trial run of S9 hold per
+//!   group ([`crate::month_order`], [`crate::trial`]); the database checks the same (0110 triggers).
+//! - A run in which every member is left out ([`crate::exclusions`]) reads `nobody_to_pay`: nobody waits for a
+//!   payment, and it is locked like any run, so the next month of its group can open.
+//!
+//! Rights: the payroll rights apply (`payroll.run.read` to list, `payroll.run.manage` to make, change and place).
+//! Reach limited to chosen groups is NOT built: payroll rights are company-wide checks (scope ALL) and the access
+//! model has no pay-group scope; it needs a scope kind of its own (noted on the card).
+
+use std::collections::{HashMap, HashSet};
+
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::{Datelike, NaiveDate};
+use db::TenantTx;
+use kernel::{AppError, Timestamp};
+use people::payroll::PayrollEmployee;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::Row;
+use uuid::Uuid;
+
+use crate::runs::{PayrollRun, RunStatus};
+use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
+
+pub const PAY_GROUP_CREATED: Action = Action::new("payroll.pay_group.create");
+pub const PAY_GROUP_UPDATED: Action = Action::new("payroll.pay_group.update");
+pub const PAY_GROUP_MEMBER_PLACED: Action = Action::new("payroll.pay_group.place_member");
+
+/// 409 detail code (field `from_month`): a run of the old or the new group covers that month or a later one up to the
+/// employee's next move. Detail `opened_month:<YYYY-MM>` = that run's status.
+pub const MONTH_OPENED: &str = "MONTH_OPENED";
+/// 409 detail code (field `pay_group_id`): the group is turned off.
+pub const GROUP_OFF: &str = "GROUP_OFF";
+
+/// The names the default group is made with (as migration 0110 makes it).
+const DEFAULT_NAME_AR: &str = "المجموعة الأساسية";
+const DEFAULT_NAME_EN: &str = "Main group";
+/// Characters of a group name (migration 0110 CHECK).
+const NAME: std::ops::RangeInclusive<usize> = 1..=100;
+
+/// A pay group of a legal entity.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroup {
+    pub id: Uuid,
+    pub legal_entity_id: Uuid,
+    pub name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    /// The group of everybody not placed elsewhere; exactly one per legal entity, always on.
+    pub is_default: bool,
+    /// Off: no new run, nobody placed in it.
+    pub active: bool,
+    pub created_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupList {
+    /// By legal entity, the default group first, then by Arabic name.
+    pub items: Vec<PayGroup>,
+}
+
+/// A new pay group.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupInput {
+    pub legal_entity_id: Uuid,
+    /// 1-100 characters, unique in the legal entity (409 `name_ar` DUPLICATE).
+    pub name_ar: String,
+    /// 1-100 characters.
+    pub name_en: Option<String>,
+}
+
+/// A change of a pay group; a field left out stays.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupPatch {
+    pub name_ar: Option<String>,
+    pub name_en: Option<String>,
+    /// false: turned off. Refused for the default group (409 `active` DEFAULT_GROUP), while somebody is placed in it
+    /// from this month on (HAS_MEMBERS) or while a run of it is open (OPEN_RUN).
+    pub active: Option<bool>,
+}
+
+/// Where an employee is paid from a month on.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupMemberInput {
+    /// An employee of the group's legal entity employed in that month or later.
+    pub employee_id: Uuid,
+    /// `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub from_month: String,
+}
+
+/// The placement as stored.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayGroupMember {
+    pub employee_id: Uuid,
+    pub pay_group_id: Uuid,
+    /// `YYYY-MM`.
+    pub from_month: String,
+    /// The group that paid him in the month before the move took effect.
+    pub previous_pay_group_id: Uuid,
+}
+
+/// A new run of a pay group.
+#[derive(Debug, Clone, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayGroupRunInput {
+    /// `YYYY-MM`.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
+    pub month: String,
+    /// A trial run (T-0244 S9) of this group instead of a live one.
+    #[serde(default)]
+    pub is_trial: bool,
+}
+
+/// The group a run belongs to, as shown on the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunPayGroup {
+    pub name_ar: String,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name_en: Option<String>,
+    pub is_default: bool,
+}
+
+fn month_of(start: NaiveDate) -> String {
+    format!("{:04}-{:02}", start.year(), start.month())
+}
+
+fn name(field: &str, value: &str) -> Result<String, AppError> {
+    let trimmed = value.trim();
+    if !NAME.contains(&trimmed.chars().count()) {
+        return Err(invalid(field, "LENGTH"));
+    }
+    Ok(trimmed.to_owned())
+}
+
+fn to_group(row: &sqlx::postgres::PgRow) -> Result<PayGroup, sqlx::Error> {
+    let created: chrono::DateTime<chrono::Utc> = row.try_get("created_at")?;
+    Ok(PayGroup {
+        id: row.try_get("id")?,
+        legal_entity_id: row.try_get("legal_entity_id")?,
+        name_ar: row.try_get("name_ar")?,
+        name_en: row.try_get("name_en")?,
+        is_default: row.try_get("is_default")?,
+        active: row.try_get("active")?,
+        created_at: Timestamp::from_datetime(created),
+    })
+}
+
+macro_rules! group_columns {
+    () => {
+        "id, legal_entity_id, name_ar, name_en, is_default, active, created_at"
+    };
+}
+
+/// The default group of `legal_entity_id`, made when it has none yet (concurrent first uses are safe: the partial
+/// unique index + ON CONFLICT). The caller checked that the legal entity exists.
+pub(crate) async fn default_group(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+) -> Result<Uuid, AppError> {
+    sqlx::query(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en, is_default) \
+         VALUES ($1, $2, $3, $4, true) ON CONFLICT (tenant_id, legal_entity_id) WHERE is_default DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(DEFAULT_NAME_AR)
+    .bind(DEFAULT_NAME_EN)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("make the default pay group"))?;
+    sqlx::query_scalar(
+        "SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND legal_entity_id = $2 AND is_default",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the default pay group"))
+}
+
+/// Every legal entity of the company gets its default group.
+async fn ensure_defaults(tx: &mut TenantTx) -> Result<(), AppError> {
+    sqlx::query(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en, is_default) \
+         SELECT l.tenant_id, l.id, $2, $3, true FROM legal_entities l WHERE l.tenant_id = $1 \
+         ON CONFLICT (tenant_id, legal_entity_id) WHERE is_default DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(DEFAULT_NAME_AR)
+    .bind(DEFAULT_NAME_EN)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("make the default pay groups"))?;
+    Ok(())
+}
+
+async fn find(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayGroup>, AppError> {
+    let row = sqlx::query(concat!(
+        "SELECT ",
+        group_columns!(),
+        " FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find pay group"))?;
+    row.as_ref()
+        .map(to_group)
+        .transpose()
+        .map_err(query_failed("decode pay group"))
+}
+
+/// Needs `payroll.run.read`. The groups of every legal entity (or of one), each legal entity with its default group.
+pub async fn list(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    legal_entity_id: Option<Uuid>,
+) -> Result<PayGroupList, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    ensure_defaults(&mut tx).await?;
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        group_columns!(),
+        " FROM payroll_pay_groups WHERE tenant_id = $1 \
+           AND ($2::uuid IS NULL OR legal_entity_id = $2) \
+         ORDER BY legal_entity_id, is_default DESC, name_ar, id"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list pay groups"))?;
+    let items = rows
+        .iter()
+        .map(to_group)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode pay group"))?;
+    tx.commit().await?;
+    Ok(PayGroupList { items })
+}
+
+async fn name_taken(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    name_ar: &str,
+    other_than: Option<Uuid>,
+) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_pay_groups WHERE tenant_id = $1 AND legal_entity_id = $2 \
+           AND name_ar = $3 AND ($4::uuid IS NULL OR id <> $4))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(name_ar)
+    .bind(other_than)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check a pay group name"))
+}
+
+fn duplicate_name() -> AppError {
+    conflict(
+        "This legal entity already has a pay group with that name.",
+        "name_ar",
+        "DUPLICATE",
+    )
+}
+
+/// Needs `payroll.run.manage`. 400 `legal_entity_id` NOT_FOUND, `name_ar` / `name_en` LENGTH; 409 `name_ar`
+/// DUPLICATE. A new group is on and not the default. Audited.
+pub async fn create(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &PayGroupInput,
+) -> Result<PayGroup, AppError> {
+    let name_ar = name("name_ar", &input.name_ar)?;
+    let name_en = input
+        .name_en
+        .as_deref()
+        .map(|value| name("name_en", value))
+        .transpose()?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    if tenancy::legal_entities::payroll_header(&mut tx, input.legal_entity_id)
+        .await?
+        .is_none()
+    {
+        return Err(invalid("legal_entity_id", "NOT_FOUND"));
+    }
+    default_group(&mut tx, input.legal_entity_id).await?;
+    if name_taken(&mut tx, input.legal_entity_id, &name_ar, None).await? {
+        return Err(duplicate_name());
+    }
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en) VALUES ($1, $2, $3, $4) \
+         RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.legal_entity_id)
+    .bind(&name_ar)
+    .bind(&name_en)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("insert pay group"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAY_GROUP_CREATED,
+            entity_type: "payroll_pay_group",
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({
+                "legal_entity_id": input.legal_entity_id, "name_ar": name_ar, "name_en": name_en,
+            })),
+        },
+    )
+    .await?;
+    let created = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    tx.commit().await?;
+    Ok(created)
+}
+
+/// Needs `payroll.run.manage`. 404 unknown group; 400 LENGTH; 409 `name_ar` DUPLICATE; turning a group off: 409
+/// `active` DEFAULT_GROUP, HAS_MEMBERS (somebody is placed in it from this month on), OPEN_RUN (a run of it is
+/// neither LOCKED nor SKIPPED). Audited.
+pub async fn update(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    patch: &PayGroupPatch,
+) -> Result<PayGroup, AppError> {
+    let name_ar = patch
+        .name_ar
+        .as_deref()
+        .map(|value| name("name_ar", value))
+        .transpose()?;
+    let name_en = patch
+        .name_en
+        .as_deref()
+        .map(|value| name("name_en", value))
+        .transpose()?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    sqlx::query("SELECT id FROM payroll_pay_groups WHERE tenant_id = $1 AND id = $2 FOR UPDATE")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock pay group"))?;
+    let before = find(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    if let Some(name_ar) = &name_ar
+        && name_taken(&mut tx, before.legal_entity_id, name_ar, Some(id)).await?
+    {
+        return Err(duplicate_name());
+    }
+    if patch.active == Some(false) && before.active {
+        refuse_off(&mut tx, module.today(), &before).await?;
+    }
+    sqlx::query(
+        "UPDATE payroll_pay_groups SET name_ar = COALESCE($3, name_ar), name_en = COALESCE($4, name_en), \
+         active = COALESCE($5, active) WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(&name_ar)
+    .bind(&name_en)
+    .bind(patch.active)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("update pay group"))?;
+    let after = find(&mut tx, id).await?.ok_or_else(AppError::internal)?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAY_GROUP_UPDATED,
+            entity_type: "payroll_pay_group",
+            entity_id: Some(id),
+            before: Some(json!({
+                "name_ar": before.name_ar, "name_en": before.name_en, "active": before.active,
+            })),
+            after: Some(json!({
+                "name_ar": after.name_ar, "name_en": after.name_en, "active": after.active,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+async fn refuse_off(tx: &mut TenantTx, today: NaiveDate, group: &PayGroup) -> Result<(), AppError> {
+    if group.is_default {
+        return Err(conflict(
+            "The default pay group of a legal entity is never turned off.",
+            "active",
+            "DEFAULT_GROUP",
+        ));
+    }
+    let this_month = today.with_day(1).unwrap_or(today);
+    // Somebody whose latest row up to this month, or any later row, names the group.
+    let members: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_pay_group_members m WHERE m.tenant_id = $1 AND m.pay_group_id = $2 \
+           AND (m.from_month > $3 OR m.from_month = (SELECT max(n.from_month) FROM payroll_pay_group_members n \
+                WHERE n.tenant_id = m.tenant_id AND n.employee_id = m.employee_id AND n.from_month <= $3)))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group.id)
+    .bind(this_month)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the members of a pay group"))?;
+    if members {
+        return Err(conflict(
+            "People are paid by this pay group; place them in another group first.",
+            "active",
+            "HAS_MEMBERS",
+        ));
+    }
+    let open: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND pay_group_id = $2 \
+           AND status NOT IN ('LOCKED', 'SKIPPED'))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group.id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the open runs of a pay group"))?;
+    if open {
+        return Err(conflict(
+            "A payroll run of this pay group is still open.",
+            "active",
+            "OPEN_RUN",
+        ));
+    }
+    Ok(())
+}
+
+/// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
+/// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
+/// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `from_month` [`MONTH_OPENED`] when a run
+/// of his old or new group covers that month, or a later one before his next move (detail `opened_month:<YYYY-MM>`).
+/// A row of the same month is replaced. Audited.
+pub async fn place(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    group_id: Uuid,
+    input: &PayGroupMemberInput,
+) -> Result<PayGroupMember, AppError> {
+    let (from, _) = attendance::report::parse_month(&input.from_month)
+        .ok_or_else(|| invalid("from_month", "INVALID_FORMAT"))?;
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_MANAGE).await?;
+    let group = find(&mut tx, group_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    crate::month_order::hold_month_order(&mut tx, group.legal_entity_id).await?;
+    if !group.active {
+        return Err(group_off());
+    }
+    let far = NaiveDate::from_ymd_opt(9999, 12, 31).ok_or_else(AppError::internal)?;
+    let employed = people::payroll::employees_for_period(
+        &mut tx,
+        group.legal_entity_id,
+        from,
+        far,
+        Some(input.employee_id),
+    )
+    .await?;
+    if employed.is_empty() {
+        return Err(invalid("employee_id", "NOT_IN_LEGAL_ENTITY"));
+    }
+    let default = default_group(&mut tx, group.legal_entity_id).await?;
+    let old = group_at(
+        &mut tx,
+        input.employee_id,
+        group.legal_entity_id,
+        from,
+        default,
+    )
+    .await?;
+    if old == group_id {
+        return Err(conflict(
+            "The employee is already paid by this pay group from that month.",
+            "pay_group_id",
+            "ALREADY_IN_GROUP",
+        ));
+    }
+    let next: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT min(from_month) FROM payroll_pay_group_members WHERE tenant_id = $1 AND employee_id = $2 \
+           AND from_month > $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.employee_id)
+    .bind(from)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(query_failed("find the next move of an employee"))?;
+    let opened: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+           AND pay_group_id IN ($3, $4) AND period_start >= $5 AND ($6::date IS NULL OR period_start < $6) \
+         ORDER BY period_start LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group.legal_entity_id)
+    .bind(old)
+    .bind(group_id)
+    .bind(from)
+    .bind(next)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("find an opened month of a pay group"))?;
+    if let Some((start, status)) = opened {
+        let mut error = conflict(
+            "A payroll run of the old or the new pay group covers that month already; move him from a later month.",
+            "from_month",
+            MONTH_OPENED,
+        );
+        error.details.push(field_error(
+            format!("opened_month:{}", month_of(start)),
+            &status,
+        ));
+        return Err(error);
+    }
+    sqlx::query(
+        "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, employee_id, from_month) \
+         DO UPDATE SET legal_entity_id = EXCLUDED.legal_entity_id, pay_group_id = EXCLUDED.pay_group_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(input.employee_id)
+    .bind(group.legal_entity_id)
+    .bind(group_id)
+    .bind(from)
+    .execute(&mut *tx)
+    .await
+    .map_err(query_failed("place an employee in a pay group"))?;
+    let placed = PayGroupMember {
+        employee_id: input.employee_id,
+        pay_group_id: group_id,
+        from_month: month_of(from),
+        previous_pay_group_id: old,
+    };
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: PAY_GROUP_MEMBER_PLACED,
+            entity_type: "payroll_pay_group",
+            entity_id: Some(group_id),
+            before: Some(json!({ "employee_id": input.employee_id, "pay_group_id": old })),
+            after: Some(json!({
+                "employee_id": input.employee_id, "pay_group_id": group_id, "from_month": placed.from_month,
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(placed)
+}
+
+fn group_off() -> AppError {
+    conflict("This pay group is turned off.", "pay_group_id", GROUP_OFF)
+}
+
+/// The group that pays `employee_id` in the month starting `month` for `legal_entity_id`: his latest row up to that
+/// month when it is of that legal entity, else `default`.
+async fn group_at(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    legal_entity_id: Uuid,
+    month: NaiveDate,
+    default: Uuid,
+) -> Result<Uuid, AppError> {
+    Ok(
+        groups_at(tx, legal_entity_id, month, &[employee_id], default)
+            .await?
+            .remove(&employee_id)
+            .unwrap_or(default),
+    )
+}
+
+/// [`group_at`] for several employees.
+async fn groups_at(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+    month: NaiveDate,
+    employees: &[Uuid],
+    default: Uuid,
+) -> Result<HashMap<Uuid, Uuid>, AppError> {
+    let rows: Vec<(Uuid, Uuid, Uuid)> = sqlx::query_as(
+        "SELECT DISTINCT ON (employee_id) employee_id, legal_entity_id, pay_group_id FROM payroll_pay_group_members \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND from_month <= $3 \
+         ORDER BY employee_id, from_month DESC",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the pay groups of employees"))?;
+    let mut found: HashMap<Uuid, Uuid> = employees.iter().map(|id| (*id, default)).collect();
+    for (employee, entity, group) in rows {
+        if entity == legal_entity_id {
+            found.insert(employee, group);
+        }
+    }
+    Ok(found)
+}
+
+/// Who a run makes a payslip for: the employees of its legal entity employed in its month (only `only` when given)
+/// whose group in that month is the run's group.
+pub(crate) async fn crew(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    only: Option<Uuid>,
+) -> Result<Vec<PayrollEmployee>, AppError> {
+    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
+    let mut employees =
+        people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, only).await?;
+    if employees.is_empty() {
+        return Ok(employees);
+    }
+    let default = default_group(tx, run.legal_entity_id).await?;
+    let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
+    let groups = groups_at(tx, run.legal_entity_id, from, &ids, default).await?;
+    employees.retain(|employee| groups.get(&employee.id) == Some(&run.pay_group_id));
+    Ok(employees)
+}
+
+/// Where a new run goes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum RunTarget {
+    /// The default group of a legal entity (`POST /v1/payroll/runs`, `/v1/payroll/trial-runs`).
+    Entity(Uuid),
+    /// A chosen group (`POST /v1/payroll/pay-groups/{id}/runs`).
+    Group(Uuid),
+}
+
+/// (legal entity, group) of a new run: 400 `legal_entity_id` NOT_FOUND for an unknown legal entity, 404 for an
+/// unknown group, 409 `pay_group_id` [`GROUP_OFF`].
+pub(crate) async fn resolve(
+    tx: &mut TenantTx,
+    target: RunTarget,
+) -> Result<(Uuid, Uuid), AppError> {
+    match target {
+        RunTarget::Entity(entity) => {
+            if tenancy::legal_entities::payroll_header(tx, entity)
+                .await?
+                .is_none()
+            {
+                return Err(invalid("legal_entity_id", "NOT_FOUND"));
+            }
+            Ok((entity, default_group(tx, entity).await?))
+        }
+        RunTarget::Group(id) => {
+            let group = find(tx, id).await?.ok_or_else(AppError::not_found)?;
+            if !group.active {
+                return Err(group_off());
+            }
+            Ok((group.legal_entity_id, group.id))
+        }
+    }
+}
+
+/// Needs `payroll.run.manage`. A new DRAFT run (or trial run) of the group: the rules of
+/// [`crate::runs::create`] / [`crate::trial::create`] for the group's months; 404 unknown group; 409 `pay_group_id`
+/// [`GROUP_OFF`]. Audited.
+pub async fn create_run(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    group_id: Uuid,
+    input: &PayGroupRunInput,
+) -> Result<PayrollRun, AppError> {
+    let target = RunTarget::Group(group_id);
+    if input.is_trial {
+        crate::trial::create_for(module, caller, meta, target, &input.month).await
+    } else {
+        crate::runs::create_for(module, caller, meta, target, &input.month).await
+    }
+}
+
+/// Fills [`PayrollRun::pay_group`] and [`PayrollRun::nobody_to_pay`].
+pub(crate) async fn fill(tx: &mut TenantTx, runs: &mut [PayrollRun]) -> Result<(), AppError> {
+    if runs.is_empty() {
+        return Ok(());
+    }
+    let groups: Vec<Uuid> = runs
+        .iter()
+        .map(|run| run.pay_group_id)
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect();
+    let named: Vec<(Uuid, String, Option<String>, bool)> = sqlx::query_as(
+        "SELECT id, name_ar, name_en, is_default FROM payroll_pay_groups WHERE tenant_id = $1 AND id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(&groups)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("name the pay groups of runs"))?;
+    let named: HashMap<Uuid, RunPayGroup> = named
+        .into_iter()
+        .map(|(id, name_ar, name_en, is_default)| {
+            (
+                id,
+                RunPayGroup {
+                    name_ar,
+                    name_en,
+                    is_default,
+                },
+            )
+        })
+        .collect();
+    let calculated: Vec<Uuid> = runs
+        .iter()
+        .filter(|run| {
+            matches!(
+                run.status,
+                RunStatus::Calculated
+                    | RunStatus::Reviewed
+                    | RunStatus::Approved
+                    | RunStatus::Locked
+            )
+        })
+        .map(|run| run.id)
+        .collect();
+    let nobody: HashSet<Uuid> = if calculated.is_empty() {
+        HashSet::new()
+    } else {
+        sqlx::query_scalar::<_, Uuid>(
+            "SELECT r FROM unnest($2::uuid[]) AS r WHERE NOT EXISTS ( \
+               SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = $1 AND p.run_id = r \
+                 AND NOT EXISTS (SELECT 1 FROM payroll_run_exclusions x WHERE x.tenant_id = p.tenant_id \
+                                 AND x.run_id = p.run_id AND x.employee_id = p.employee_id))",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(&calculated)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("find runs with nobody to pay"))?
+        .into_iter()
+        .collect()
+    };
+    for run in runs {
+        run.pay_group = named.get(&run.pay_group_id).cloned();
+        run.nobody_to_pay = nobody.contains(&run.id);
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_trimmed_and_limited() {
+        assert_eq!(name("name_ar", "  رواتب  ").unwrap(), "رواتب");
+        assert!(name("name_ar", "   ").is_err());
+        assert!(name("name_ar", &"ا".repeat(100)).is_ok());
+        assert!(name("name_ar", &"ا".repeat(101)).is_err());
+    }
+
+    #[test]
+    fn months_print_as_year_and_month() {
+        assert_eq!(
+            month_of(NaiveDate::from_ymd_opt(2027, 2, 1).unwrap()),
+            "2027-02"
+        );
+    }
+}

@@ -1052,17 +1052,19 @@ pub async fn comparison(
     Ok(result)
 }
 
-/// The run of the same legal entity in the month before `run`.
+/// The run of the same legal entity and pay group (T-0250 S1) in the month before `run`.
 pub(crate) async fn previous_run_id(
     tx: &mut TenantTx,
     run: &PayrollRun,
 ) -> Result<Option<Uuid>, AppError> {
     sqlx::query_scalar(
-        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3",
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start = $3 \
+           AND pay_group_id = $4",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.legal_entity_id)
     .bind(previous_month(run.period_start.as_naive()))
+    .bind(run.pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find previous run"))
@@ -1193,6 +1195,9 @@ mod tests {
             is_trial: false,
             payment: None,
             previous_month_skipped: None,
+            pay_group_id: uuid::Uuid::nil(),
+            pay_group: None,
+            nobody_to_pay: false,
         }
     }
 

@@ -551,16 +551,13 @@ async fn of_found(
     shown(module, tx, run, Some(found.wages_due), items).await
 }
 
-/// The people of the run's month (their installments due in it move).
+/// The people of the run's month in its pay group (their installments due in it move).
 pub(crate) async fn people_of(tx: &mut TenantTx, run: &PayrollRun) -> Result<Vec<Uuid>, AppError> {
-    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
-    Ok(
-        people::payroll::employees_for_period(tx, run.legal_entity_id, from, to, None)
-            .await?
-            .into_iter()
-            .map(|person| person.id)
-            .collect(),
-    )
+    Ok(crate::pay_groups::crew(tx, run, None)
+        .await?
+        .into_iter()
+        .map(|person| person.id)
+        .collect())
 }
 
 /// What skipping the month of `run_id` gives back. Needs `payroll.run.manage`. An open run is calculated and rolled
@@ -801,6 +798,7 @@ pub(crate) async fn fill_previous_skipped(
     let found: Vec<(Uuid, chrono::NaiveDate)> = sqlx::query_as(
         "SELECT r.id, p.period_start FROM payroll_runs r \
          JOIN payroll_runs p ON p.tenant_id = r.tenant_id AND p.legal_entity_id = r.legal_entity_id \
+          AND p.pay_group_id = r.pay_group_id \
           AND p.status = 'SKIPPED' AND p.period_start = (r.period_start - interval '1 month')::date \
          WHERE r.tenant_id = $1 AND r.id = ANY($2)",
     )

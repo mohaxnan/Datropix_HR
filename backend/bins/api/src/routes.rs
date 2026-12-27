@@ -32,6 +32,7 @@ pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_month_order;
 pub mod payroll_open;
+pub mod payroll_pay_groups;
 pub mod payroll_payments;
 pub mod people;
 pub mod people_catalogues;
@@ -606,6 +607,13 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::create_payroll_run
         ))
         .routes(routes!(payroll::create_trial_payroll_run))
+        .routes(routes!(
+            payroll_pay_groups::list_pay_groups,
+            payroll_pay_groups::create_pay_group
+        ))
+        .routes(routes!(payroll_pay_groups::update_pay_group))
+        .routes(routes!(payroll_pay_groups::place_pay_group_member))
+        .routes(routes!(payroll_pay_groups::create_pay_group_run))
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
