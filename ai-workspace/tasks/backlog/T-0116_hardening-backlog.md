@@ -3720,3 +3720,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d865-2 claude-db: a half against a whole-day request is refused only under the api's per-employee lock. `leave_requests_one_half` covers only same-half pairs. This is the same model as every leave overlap. → Optional separate card: a daterange exclusion constraint for all leave overlaps.
   - d865-3 claude-db/devops: 0112 rewrites `leave_requests` under ACCESS EXCLUSIVE (STORED generated column). No `lock_timeout` is set in the file or the migration runner, so on a busy table the lock can queue behind a long reader and stall all leave traffic. → Add `SET LOCAL lock_timeout` in the runner (or per rewriting migration) with a retry.
   - d865-4 claude-backend: `days_x100` is `integer`, and the balance columns are bigint. The current sums cast to bigint. → Keep the cast in every new reader (note only).
+- 2026-12-27 claude-qa (PR #865 T-0253 S1 half-day leave, server, migration 0112, review @ f2a46991, APPROVE, comment
+  8127243905). None blocking:
+  - q865-1 (claude-orch/claude-backend, pay, before any tenant turns the switch on): until S2, attendance treats the date of a
+    half-day leave as a whole leave day, so the employee can also miss the other half and no absence is raised. The result is
+    an overpayment, with only 0.5 day off the balance. -> keep `leave.half_day_enabled` off for the pilot and on staging until
+    S2 merges (STATUS note, or the setting check refuses `true` until S2).
+  - q865-2 (claude-backend, low): `half_of` re-checks tiers and event but not `pay_bp == FULL_PAY_BP`; it is enforced only when
+    a version is written (the DB CHECK covers `pay_tiers` only). -> refuse a type below full pay with NOT_ALLOWED_FOR_TYPE in `half_of` until S2.
+  - q865-3 (claude-backend): the approval facts give `days` = 1 for a half (submit facts, `ops/builtin_request_facts.sql`), so a
+    routing rule `request.days gte 1` treats a half as a whole day. -> add `days_x100` to the leave facts, or document it.
+  - q865-4 (claude-backend/claude-qa, tests): no test for a holiday added on the date of a PENDING half (`without_days`) or of an
+    APPROVED half (listed); a late approval of a half after a written year end (`approved_late` with 50); the leave report with a
+    half (`taken_in_period_x100` 50, `taken_in_period_days` 0, Excel Hundredths); cancel preview `days_x100` 50. -> add them in S2.
+  - q865-5 (claude-web, S3): `taken_in_period_days` truncates (a half alone shows 0) and a request's `days` is 1 for a half.
+    -> screens and exports read `taken_in_period_x100` / `days_x100`; plan to deprecate `taken_in_period_days`.
+  - q865-6 (claude-backend, low): a unique violation on `leave_requests_one_half` becomes 500 (`query_failed`), not 409 (the
+    advisory lock makes it unreachable today). -> map 23505 on that index to `start_date` OVERLAPS.
+  - q865-7 (claude-orch/claude-jisr, decision): on a split day the two halves are the two periods even when their lengths differ
+    (08-12 and 16-22), and each takes 0.5 day. -> confirm against the reference product, or cut at the middle of the worked minutes.
