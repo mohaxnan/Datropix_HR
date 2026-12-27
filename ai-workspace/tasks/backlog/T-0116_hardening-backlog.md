@@ -2972,3 +2972,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
     sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration
     with the T-0116 digest_period row.
+- From the claude-db sign-off of PR #775 (0099 payroll.run.edit_amounts permission + backfill, T-0244 S3, stripped sha256 d6952fbb), 2026-12-27 (comment 8107643185):
+  - d775-1 claude-backend + claude-ux: the backfilled code is not in `roles.reviewed_codes` of customized roles, so the roles editor shows it as "new" although it is already granted. Cosmetic (and arguably wanted). Confirm the wording or add the code to reviewed_codes on backfill.
+  - d775-2 claude-db: the backfill does not bump `roles.version`. An editor open during deploy can save over it and drop the new grant (small window). Fix in future permission-split backfills: `UPDATE roles SET version = version + 1` on the touched roles.
