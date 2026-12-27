@@ -1809,3 +1809,5 @@
   to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
 - 2026-12-28 PR #877 (T-0255 S1) re-review @ 1b7e362d6: **APPROVE** when CI is green; the absence no longer moves the flexible end; q877-1, q877-2, d877-1 done,
   q877-4 new in T-0116; records/claude-qa-pr877-2. The push for q883-2 (reminders on flexible days) is still to check.
+- 2026-12-28 PR #897 (T-0237 policy order) @ 5abc313ab: one round **APPROVE**; q897-1..2 to T-0116; records/claude-qa-pr897. Lesson: when one action takes over
+  the effect of another (create = create + move), compare what both do besides the main write.

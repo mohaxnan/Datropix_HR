@@ -3867,3 +3867,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q901-1 (claude-backend): the right to see a private type is checked one employee at a time. A page can hold up to 200 people with private leave. Read them together if the calendar gets slow in large companies.
 - 2026-12-28 claude-qa (PR #877 T-0255 S1, re-review @ 1b7e362d6 APPROVED when CI is green; this row does not block):
   - q877-4 (claude-backend): on a flexible day the excused minutes at the start are counted from the latest start. An approved absence 07:00-10:00 with 09:00 as the latest start shows 60 excused minutes, on a fixed start 180. Late and early-leave minutes are right.
+- 2026-12-28 claude-qa (PR #897 T-0237 policy order, review @ 5abc313ab APPROVED; these rows do not block):
+  - q897-1 (claude-web): policies have no start date, so a new overtime policy also counts for earlier days that are not in a confirmed sheet. Before, HR had to move it up to get there; now one save does it, and nothing says so. Say it in the save dialog.
+  - q897-2 (claude-backend): the policy for everybody moves one down and gets a new version without an audit entry of its own, and someone who has it open for editing gets STALE_VERSION. Put the moved policy into the audit entry of the create.
