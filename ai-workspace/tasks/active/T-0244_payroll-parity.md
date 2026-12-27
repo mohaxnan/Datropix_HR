@@ -265,8 +265,46 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `api/src/routes/operations.rs`, worker wiring test; db `TENANT_TABLES` (140) + platform seed; restore-drill seed.
   Local compile / test: not run (no local cargo, machine limit); rustfmt run on every changed Rust file; contract lint +
   client generation run (node). CI: see the PR.
+- S5 web (claude-web, branch task/T-0244-s5-web, PR #831): `web/src/modules/payroll/skip/` (skip dialog with reason 10-300 and
+  the hint that the skipped month's wage is not added to the next run, skipped block with taking the skip back, refusal sentences),
+  the reason in the run list, the new-run EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED sentences, mock `mocks/payrollSkipHandlers.ts`,
+  tests `skip/skip.test.tsx` + `skip/skipModel.test.ts`; plus u810-8 (reopen refusal focus). CI green on 14cbbbc2 (node, e2e, guards). Not built: the
+  "paid outside" confirmation and the released-items list (they wait for the server PR).
+
+- S9 web (claude-web, branch task/T-0244-s9-web from main 00ec4225, contract + client taken from #821 @0c2685fa):
+  `web/src/modules/payroll/trial/` — `trialModel.ts` (refusal of each code read from its own field, `trial_month:` detail,
+  entities that ever locked), `TrialUi.tsx` (TRIAL badge on the run + list, run page note, refusal sentences with the way to
+  the entity's runs), lazy `SummaryPdfButton.tsx` (AR / EN menu, `payroll.run.export`, calculated runs only, 403 / 409
+  NOT_CALCULATED sentences). Runs list: «إنشاء مسير تجريبي» only for entities without a known locked run, 409
+  LIVE_RUN_LOCKED → field sentence + entity hidden for the visit; DUPLICATE → «takes the month's place». Run page: no send /
+  lock (no skip button exists yet) for a trial run + one line why; lock 409 TRIAL_RUN_EXISTS → sentence + trial month + link,
+  confirm hidden; calculate 409 LIVE_RUN_LOCKED sentence; delete dialog trial wording. Mock `mocks/payrollTrialHandlers.ts`
+  (first in the payroll handlers: create / calculate / review / skip / lock / summary PDF refusals as `trial.rs`).
+  Tests `trial/trial.test.tsx` (model, list, run page, lock, calculate, send, mock, PDF). NOT run locally (machine rule).
+  CI PR #829 @59581336 (run 52060440050): node green (trial.test 17/17, web 203 files / 3074 tests, budget entry 93.3 kB
+  ≤ 101, start-up 449.7 kB ≤ 495); e2e, isolation, guards green; `contract` red = drift only (the two #821 routes are not on
+  the server of main yet) → green after the rebase on #821.
+- S9 web ux round (claude-ux comment 8112951441, CHANGES REQUESTED, records #834) + orch B1 update (#821 refuses every
+  entry write on a trial run, 409 `status` TRIAL_RUN): a trial run is left out of every entry / move target list
+  (`planEntryMonth` open runs, `laterMonths().open`; it still holds its month, `trial.entryWhy` when it is the newest run);
+  run page: no entry forms / row "+" / bulk / Excel on a trial run (`mayEditAmounts` false) + `trial.noEntries`;
+  `entryRefusalOf` → 'trial' mapped to `trial.noEntries` in add / bulk / edit / delete / move / Excel commit; mock refuses
+  POST entries, bulk, Excel commit. `CurrentMonthCard` TRIAL badge + `trial.employeeCard`. u829-1..10 applied (copy,
+  `trial.printNote`, RunSteps DRAFT/CALCULATED for a trial run, `trial.err.monthHeld`, `summaryPdf.denied`, aria-disabled PDF
+  trigger, `trial.err.calcLocked`, TRIAL_RUN_EXISTS wording). Tests: entryMonth + laterMonths units, PayTab trial card +
+  dialog, run page line, mock entry refusal, monthHeld. u829-11..16 → T-0116 (orch).
+- S9 web after #821 merged (main 14d4f7b3): origin/main merged into #829 (conflicts with S5 web resolved: skip hidden on a
+  trial run, `whyNoSend` names skip again, list keeps the skip reason beside the TRIAL badge); contract + client now equal
+  to main (out of the diff, no regeneration needed). CI @9a6ba270 (run 52069054885): ci-gate green, node green
+  (trial.test 19/19, web 3140 tests), e2e green; `contract` not triggered (no contract change left).
 
 ## Log
+- 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
+  `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /
+  `stops_from` / `kept` / `recalculate`; GIVE_BACK `given_back` + total, `paid_in` (null = next run once it exists), `recalculate`,
+  `blocked_by` one line + confirm disabled (`FormDialog submitDisabled`). `held_amount` on the exclusions row and under the payslip
+  net. MSW: preview + release share `fateOf`; `held_amount` on mock payslips / exclusions. Tests in holds.test.tsx,
+  runExclusions.test.tsx, holdsModel.test.ts (ar keys hold Arabic letters). Nothing run locally; CI on the PR.
 - 2026-12-27 claude-backend: S7 follow-ups on branch task/T-0244-s7-preview, PR #827, no migration (T-0116 u811-16, u811-17).
   `GET /v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview?mode=STOP|GIVE_BACK` (read only, right
   payroll.run.manage, 404 / 403 OWN_PAYSLIP / 409 ALREADY_RELEASED as the release). The release loop and the preview share
@@ -358,6 +396,7 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   existing companies get it at the next `sync_system_roles`); identity numbers masking -> T-0116 q818-1.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
 - 2026-12-27 claude-web: built S8 + S9a web (branch task/T-0244-s8-web): payroll details form in the Pay tab (destination fields, GOSI wage, CASH_NOT_EXEMPT), contract employment kind / work days / EOS flag + hours warning + PART_TIME_FIXED_ONLY, legal entity `usual_daily_hours` + `bank_establishment_id`, bank file (WPS) dialog with options, header gaps and skipped people, Mudad pre-check by level, run summary by destination and kind; `WpsSkipReason` now the generated type; MSW mocks mirror the server rules. Nothing run locally (CI only).
+- 2026-12-27 claude-backend: S9 server (without the GOSI file: knowledge/payroll-exports-and-part-time.md §12, no upload file exists) on branch task/T-0244-s9-summary-trial, migration 0104 (reserved by claude-orch; 0101-0103 open PRs, gapless red until they merge; stripped sha256 `2475329ab7f2ac8da4dc4c3307fef2df08b3d7de9199936b5e953b84f4fc552c`). **Summary PDF** `GET /v1/payroll/runs/{run_id}/summary/pdf` (right `payroll.run.export` reused, catalog description widened in 0104), Typst `summary.typ` via `documents`, AR / EN; content = `summary::build` (S1 + S8 groups) + left out per reason; audited `payroll.run.export_summary` {format PDF, language, status, is_trial}. **Trial run** `POST /v1/payroll/trial-runs` (`payroll.run.manage`; a separate route so the 43 `PayrollRunInput` literals in tests and the open S4 / S5 PRs stay untouched): `payroll_runs.is_trial`; never sent (409 `status` TRIAL_RUN), so never locked or paid; deletable (0058); only while no run of the legal entity was ever locked (LOCKED or reopened: 409 `legal_entity_id` LIVE_RUN_LOCKED at create and calculate); employees' own payslip reads exclude it; DB trigger `payroll_runs_check_trial`. **S5 rule (to build after #799 merges):** a trial run never counts for PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST (neither as the earlier open run nor as the latest run), and creating a trial run is itself not blocked by them; test with a trial month before and after a live month. Web part (summary PDF button, trial run create + TRIAL badge) is for claude-web.
 - 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
   PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).
 - 2026-12-27 claude-backend: #799 QA round (comment 8109373033): B1 `postpone_month` moves only loans with a free installment due IN
@@ -393,3 +432,5 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: S4 CI rounds on #801: secret-scan (a uuid string literal in a test, now built at runtime;
   history squashed), E0521, contract required fields, isolation registry b801-1, payroll_db worker-grant assertion,
   merge main (0097/0098). Reopen queued form not done: it needs worker grants and a decision on storing the reason.
+- 2026-12-27 claude-backend (claude-qa review of #821, claude-orch decisions): B1 test fix (`&'static str`); merged main with S5 (#799). q821-1: `month_order::refuse_unclosed` ignores trial runs (`AND NOT is_trial` in the EARLIER_THAN_LATEST and PREVIOUS_UNCLOSED queries) and a trial run is never skipped (409 `status` TRIAL_RUN; the 0101 skip trigger still counts a later trial run as a later run, so a skip waits for its deletion). q821-2: no run is locked while a trial run of its legal entity exists, 409 `run` TRIAL_RUN_EXISTS (detail `trial_month:<YYYY-MM>`), in the service and in the 0104 trigger. q821-3: trial payslip PDFs and the Excel table say TRIAL. q821-6: Guards + Rollback in the AREA row. 0104 edited in place (not merged): stripped sha256 `e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448` (was 2475329a...).
+- 2026-12-27 claude-backend (#829 B1, question from the S9 web review): entries (`payroll_run_entries.run_id`) belong to the run and `run_delete` removes them with a trial run, so typed entries would be lost; everything a calculation holds (installments, penalties, custody charges, corrections) is released and paid by the next run. Guard added to #821: `runs::insert_entry` refuses entries on a trial run, 409 `status` TRIAL_RUN (one entry, bulk, Excel import), test in `trial_db`. No move endpoint targets an open run; carries come from LOCKED runs only, and no lock is possible while a trial run exists. 0104 unchanged (stripped sha256 e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448).

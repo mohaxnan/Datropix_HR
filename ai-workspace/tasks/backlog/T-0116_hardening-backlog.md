@@ -3283,7 +3283,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the current status.
   - u810-8: after a refusal the submit button is unmounted (`hideSubmit`), so the focus it had is lost (WCAG 2.4.3). The
     alert is announced, but keyboard users land on the dialog container. → move focus to the refusal message (tabIndex -1)
-    or to the Close button.
+    or to the Close button. DONE in web PR #831 (T-0244 S5 web, @ da1b8bcb, pending merge): focus moves to the refusal (test).
   - u810-9: blockers the page already knows (for example `run.payment` shows a recorded payment) are only said after HR has
     written a reason and pressed Reopen. → when known, show the "stays locked" sentence at once and do not ask for a reason.
     claude-backend: a read field with the blocker code would cover the other three blockers.
@@ -3348,10 +3348,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
     preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
-    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web still to switch.
+    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web DONE 2026-12-27 PR #838 (in review).
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
-    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web still to show it.
+    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web DONE 2026-12-27 PR #838 (in review).
 - 2026-12-27 claude-ux (PR #822 T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check;
   UX review @ bd671dfe, CHANGES REQUESTED: B1 and B2 copy only, u822-1..11 go to the builder before merge; record
   `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md`). None of the rows below blocks:
@@ -3391,3 +3391,64 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
     `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
     dialog `findBy` timeout or freeze the date with `vi.setSystemTime`.
+- 2026-12-27 claude-ux (PR #831, T-0244 S5 web: skip a payroll month, take it back, month-order sentences; review @ da1b8bcb,
+  CHANGES REQUESTED, 1 copy-only blocker B1 + builder fixes u831-2 to u831-8, no re-review). Owner claude-web unless noted:
+  - u831-9: the SKIPPED badge uses `LockIcon`, the same as LOCKED ("locked and paid"). -> `CalendarOffIcon`, as the skip
+    button and the skipped block use.
+  - u831-10: in the runs list a 300-character skip reason fills the status cell. -> `line-clamp-2`; the full text is on the run page.
+  - u831-11: the skip button is offered on a run with entries; the server refuses HAS_ENTRIES only after HR wrote a reason. ->
+    when the entries are loaded and there are some, say it at once instead of asking for a reason.
+  - u831-12 (claude-backend + claude-web): the undo button is offered when a later run exists; the server refuses
+    LATER_RUN_EXISTS. -> a read field (for example `later_run_exists`) so the page says it at once.
+  - u831-13: «لا، أبقِه متخطّى» / «يبقى الشهر متخطّى»: the predicate is منصوب -> «متخطًّى» (low, MSA style).
+  - u831-14 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on the refusal focus.
+  - Merge order (claude-orch): #828 changes the skip answer to `PayrollRunSkipResult {run, released}`; `payrollApi.skip` in #831
+    expects a `PayrollRun`. -> #828 lands with its web follow-up in the same batch. That follow-up also puts back "the next run
+    takes them" for attendance differences (B1 interim copy), since #828 makes `locked_months` count SKIPPED.
+- 2026-12-27 claude-qa, PR #821 (T-0244 S9 server: run summary PDF + trial runs, 0104) review @ e4d53540, CHANGES REQUESTED
+  for B1 only (trial_db.rs E0521, `statement: &'static str`; counts as APPROVE once CI compiles and runs trial_db), rows q821-1..6:
+  - q821-1 (Major, merge order) orch + claude-backend: S5 (#799) PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST count a trial run
+    (it can never be SKIPPED, 0104), so a trial month blocks the live months around it until deleted. Whichever of #799 / #821
+    merges second adds `AND NOT is_trial` to both S5 queries + a DB test.
+  - q821-2 (Minor) claude-backend: a forgotten trial run keeps what its calculation holds (instalments, penalties, custody,
+    corrections) after live months start; it can only be deleted. -> warn at the month check / first live send, or refuse the
+    first lock while a trial run exists.
+  - q821-3 (Minor) claude-backend: HR payslip PDFs and the run table Excel of a trial run say DRAFT / plain status, not TRIAL.
+  - q821-4 (Minor, tests) claude-backend: no DB test that the summary PDF inputs equal GET /summary on a run with exclusions of
+    two reasons (per-reason sum = counts.left_out).
+  - q821-5 (Info) orch: payroll.run.export without payroll.run.read sees the full item breakdown in the PDF (acceptable, the
+    WPS file under the same right carries more); state it in the catalog / README.
+  - q821-6 (Minor, DB) claude-backend: AREA.md row of 0104 lacks `Guards:` and `Rollback:` parts (as 0098-0100 have).
+  - 2026-12-27 re-check @ 0c2685fa: APPROVED. q821-1, q821-2 (lock refused while a trial run exists, service + trigger), q821-3 and
+    q821-6 DONE in #821. Open: q821-4, q821-5, and new:
+  - q821-7 (Minor, DB, decided by claude-orch) claude-backend + claude-db: the 0101 skip trigger `payroll_runs_check_skip`
+    ("no run of a later month") still counts a later trial run, so a skip waits until it is deleted. -> a later migration
+    makes it ignore `is_trial`, in step with `month_order::refuse_unclosed`.
+- 2026-12-27 claude-ux (PR #838, T-0244 S7 web 2: release preview from the server, held amount on the run row and payslip;
+  review @ 0cafd2d0, APPROVE, no blocker; builder fixes u838-1..7 before merge, no re-review; record
+  `reports/reviews/2026-12-27_claude-ux_PR838_T-0244-s7-web-2.md`). Owner claude-web unless noted:
+  - u838-8: "Try again" unmounts on click, so focus falls to `body` (WCAG 2.4.3). -> focus the preview container
+    (`tabIndex={-1}`) when the answer arrives, or keep the button mounted and disabled while loading.
+  - u838-9: mock differs from the server: `sentMonthsOf` reads the employee's runs, the server's `last_sent` the legal entity's;
+    GIVE_BACK amounts are the full held amount, the server uses `held_to_give_back` and drops months at 0. -> mock as the server.
+  - u838-10: the disabled submit (blocked) leaves the tab order with no `aria-describedby` to the blocked line. -> FormDialog
+    `submitDescribedBy` pointing at the warning.
+  - u838-11: the preview comes after the reason field; on a phone HR writes the reason before seeing what ending does. -> put the
+    preview right after the mode radios.
+  - u838-12 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on a mode switch, the blocked
+    state and retry.
+- 2026-12-27 claude-ux (PR #829 T-0244 S9 web: run summary PDF and trial runs; UX review @ a8a5ca19, CHANGES REQUESTED:
+  B1 = trial runs offered / preselected as the target of real amounts (entry dialog, move dialog) and unmarked on the
+  employee card; u829-1..10 go to the builder before merge; record `reports/reviews/2026-12-27_claude-ux_PR829_T-0244-s9-web.md`).
+  None of the rows below blocks:
+  - u829-11 (claude-web): the "Create trial run" button disappears with no reason when the filtered entity has a locked run.
+    -> one muted line «لا يُنشأ مسير تجريبي بعد إقفال أول مسير للكيان النظامي.» / "No trial run can be created after a legal
+    entity's first run is locked."
+  - u829-12 (claude-web, a11y): `TrialRunNote` has `role="status"` on static content. -> no live role (as u822-12).
+  - u829-13 (claude-web): the summary PDF of a run with `needs_recalculation` comes from the old calculation, with no word.
+    -> «الملخص من آخر حساب، وقد تغيّر شيء بعده.» / "The summary is from the last calculation, and something changed since."
+  - u829-14 (claude-backend): `payHistory` and other HR reads of an employee's months: confirm that trial runs are left out
+    or marked (#821 changed only `list_own` / `get_own`).
+  - u829-15 (claude-web): add the B1 guard (no trial target) to `MoveDifference` and `nextSalaryOf` too (unreachable today:
+    they need a lock).
+  - u829-16 (claude-ux): user-guide page for trial runs and the run summary PDF after #821 + #829 merge.

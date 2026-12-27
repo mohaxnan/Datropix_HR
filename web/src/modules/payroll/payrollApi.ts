@@ -116,6 +116,11 @@ export const payrollApi = {
       params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) },
     }),
   createRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/runs', { body }),
+  /** A DRAFT trial run (T-0244 S9): only before the legal entity's first lock (409 LIVE_RUN_LOCKED). */
+  createTrialRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/trial-runs', { body }),
+  /** The run summary as a PDF, without names (T-0244 S9, payroll.run.export); audited by the server. */
+  summaryPdf: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/summary/pdf', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
   getRun: (client: ApiClient, runId: string) => draft(client).GET<PayrollRun>('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   /** What {@link payrollApi.deleteRun} would do now; nothing is changed. */
   previewRunDeletion: (client: ApiClient, runId: string) =>
@@ -127,6 +132,11 @@ export const payrollApi = {
   /** A LOCKED run back to CALCULATED, by `payroll.run.reopen` with a reason (T-0244 S2). */
   reopen: (client: ApiClient, runId: string, body: Schemas['PayrollRunReopenInput']) =>
     draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/reopen', { params: run(runId), body }),
+  /** The month gets no salary run: a DRAFT / CALCULATED run never sent, by `payroll.run.manage` with a reason (T-0244 S5). */
+  skip: (client: ApiClient, runId: string, body: Schemas['PayrollRunSkipInput']) =>
+    draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/skip', { params: run(runId), body }),
+  /** The skip taken back: the run is DRAFT again (T-0244 S5). */
+  unskip: (client: ApiClient, runId: string) => draft(client).POST<PayrollRun>('/v1/payroll/runs/{run_id}/unskip', { params: run(runId) }),
   /** The payslips of a locked version as they were when reopening number `reopenCount` took it apart. */
   reopenedPayslips: (client: ApiClient, runId: string, reopenCount: number, cursor?: string) =>
     client.GET('/v1/payroll/runs/{run_id}/reopened-payslips', {

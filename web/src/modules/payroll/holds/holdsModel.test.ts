@@ -4,15 +4,13 @@ import { createI18n } from '@/app/i18n';
 import { registerPayrollStrings } from '../usePayrollTranslation';
 import {
   EXCLUSION_REASONS,
-  type HeldMonth,
   emptyHold,
   exclusionFixOf,
   exclusionsProblemOf,
-  heldIn,
   holdServerErrors,
   parseHoldShare,
-  previewRelease,
   releaseServerErrors,
+  totalOf,
   validateHold,
   validateRelease,
 } from './holdsModel';
@@ -107,45 +105,25 @@ describe('the release (as holds.rs checks it)', () => {
       'holds.error.share', 'holds.error.oneOfTwo', 'holds.error.amountRange', 'holds.error.reasonLength', 'holds.error.debtKind',
       'holds.error.holdNotFound', 'holds.error.ownRelease', 'holds.error.alreadyReleased', 'holds.error.heldRunSent',
       'holds.error.tooManyCorrections', 'holds.error.cancelNotAllowed', 'holds.error.referenceTooLong', 'warning.SALARY_HOLD_LIMITED',
+      'holds.release.reading', 'holds.release.unread', 'holds.release.retry', 'holds.release.asNow', 'holds.release.toMonth',
+      'holds.release.noneSent', 'holds.release.stopsFrom', 'holds.release.paidIn', 'holds.release.paidInNext', 'holds.release.blocked',
+      'holds.release.staysHeld', 'holds.release.willGiveBack', 'holds.release.noneToGiveBack', 'holds.release.willRecalculate',
+      'holds.release.nothingHeld', 'holds.onPayslip', 'exclusions.held',
       ...EXCLUSION_REASONS.flatMap((reason) => [`exclusions.reason.${reason}`, `exclusions.explain.${reason}`]),
     ];
     for (const locale of ['ar', 'en'] as const) {
       for (const key of keys) expect(i18n.exists(`payroll:${key}`, { lng: locale }), `${locale} ${key}`).toBe(true);
     }
+    // The Arabic copy is Arabic, not an English fallback.
+    for (const key of keys) expect(i18n.t(`payroll:${key}`, { lng: 'ar' }), key).toMatch(/[\u0600-\u06FF]/);
   });
 });
 
 describe('what a release would do', () => {
-  const months: HeldMonth[] = [
-    { run_id: 'r1', month: '2027-01', status: 'LOCKED', amount: 100 },
-    { run_id: 'r2', month: '2027-02', status: 'APPROVED', amount: 200 },
-    { run_id: 'r3', month: '2027-03', status: 'CALCULATED', amount: 300 },
-  ];
-
-  it('stopping keeps what sent months held and calculates the open ones again', () => {
-    const preview = previewRelease(months, 'STOP');
-    expect(preview.staysHeld.map((one) => one.month)).toEqual(['2027-01', '2027-02']);
-    expect(preview.recalculated.map((one) => one.month)).toEqual(['2027-03']);
-    expect(preview.givenBack).toEqual([]);
-    expect(preview.blockedBy).toBeNull();
-  });
-
-  it('giving back returns the locked months, and a sent month that is not locked stops it', () => {
-    const preview = previewRelease(months, 'GIVE_BACK');
-    expect(preview.givenBack.map((one) => one.month)).toEqual(['2027-01']);
-    expect(preview.recalculated.map((one) => one.month)).toEqual(['2027-03']);
-    expect(preview.blockedBy?.month).toBe('2027-02');
-    expect(previewRelease([months[0]!], 'GIVE_BACK').blockedBy).toBeNull();
-  });
-
-  it('reads what a payslip held from its SALARY_HELD deduction lines only', () => {
-    expect(
-      heldIn([
-        { code: 'SALARY_HELD', kind: 'DEDUCTION', amount: 500 },
-        { code: 'GOSI_EMPLOYEE', kind: 'DEDUCTION', amount: 50 },
-        { code: 'SALARY_HELD', kind: 'EARNING', amount: 7 },
-      ]),
-    ).toBe(500);
+  // The months and what happens to each come from the server's preview (u811-16); the screen only adds them up.
+  it('adds up the months of a list', () => {
+    expect(totalOf([])).toBe(0);
+    expect(totalOf([{ amount: 100 }, { amount: 250 }])).toBe(350);
   });
 });
 

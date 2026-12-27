@@ -246,6 +246,7 @@ export function FormDialog({
   savingLabel,
   hideCancel = false,
   hideSubmit = false,
+  submitDisabled = false,
   denied,
   children,
 }: {
@@ -272,6 +273,8 @@ export function FormDialog({
   hideCancel?: boolean;
   /** Nothing can be sent yet, or at all: the dialog only tells. */
   hideSubmit?: boolean;
+  /** The action is refused as things stand; the form says why in one line. */
+  submitDisabled?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
@@ -331,7 +334,7 @@ export function FormDialog({
                 </Button>
               )}
               {hideSubmit ? null : (
-                <Button type="submit" variant={submitVariant} disabled={saving}>
+                <Button type="submit" variant={submitVariant} disabled={saving || submitDisabled}>
                   {saving ? (savingLabel ?? t('common.saving')) : (submitLabel ?? t('common.save'))}
                 </Button>
               )}

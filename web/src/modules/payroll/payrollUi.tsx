@@ -187,14 +187,16 @@ export function useLegalEntities() {
 }
 
 /** The run's progress: DRAFT → CALCULATED → REVIEWED → APPROVED → LOCKED, the current step marked. */
-export function RunSteps({ run }: { run: Pick<PayrollRun, 'status' | 'payment'> }) {
+export function RunSteps({ run }: { run: Pick<PayrollRun, 'status' | 'payment' | 'is_trial'> }) {
   const { t } = usePayrollTranslation();
-  const current = RUN_STEPS.indexOf(run.status);
+  // A trial run is never sent, approved or locked (T-0244 S9): only the steps it can reach.
+  const steps = run.is_trial ? RUN_STEPS.filter((step) => step === 'DRAFT' || step === 'CALCULATED') : RUN_STEPS;
+  const current = steps.indexOf(run.status);
   // After the lock the salaries are paid: a step that the server counts, not a status of the run (T-0150).
   const payment = run.status === 'LOCKED' && run.payment && run.payment.state !== 'NOT_TRACKED' ? run.payment.state : null;
   return (
     <ol aria-label={t('run.steps')} className="mb-6 flex flex-wrap items-center gap-2 text-xs">
-      {RUN_STEPS.map((step, index) => {
+      {steps.map((step, index) => {
         const done = index < current || (index === current && payment !== null);
         const here = index === current && payment === null;
         return (
