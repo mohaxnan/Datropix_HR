@@ -3366,3 +3366,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u822-21 (claude-research + claude-backend, legal): `eos_applies = false` on FULL_TIME vs Art. 84 / Art. 8. -> confirm,
     and decide whether the server refuses it. Remove the web `eosNotUsed` line when the EOS calculation reads the flag (q788-5).
   - u822-22 (with s818-1): «أضف الآيبان» / «غيّر الآيبان» / NO_IBAN fix links open the employee edit form, which fills in the full IBAN.
+- 2026-12-27 claude-qa, PR #827 (T-0244 S7 salary-hold release preview + held_amount, u811-16/17 server) review @ 28a70fa0,
+  APPROVE, rows q827-1..8 (review reviews/2026-12-27_0830_claude-qa_PR827_T-0244-s7-preview.md):
+  - q827-1 (Minor) claude-backend: `held_to_give_back` re-implements the base selection of `give_back_held` (last standing
+    correction's right_lines, else payslip lines). -> one shared helper that `give_back_held` calls, so preview and give-back cannot part.
+  - q827-2 (Minor) claude-backend: the GIVE_BACK preview does not see TOO_MANY_CORRECTIONS (`seq > MAX_CORRECTIONS`); it shows a
+    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description.
+  - q827-3 (Minor) claude-backend: `paid_in` = first open run of his current legal entity after the last given-back month; not
+    checked to cover him, and owed corrections are taken by any later run calculated first (`period_start < run`). `held_months`
+    is not filtered by legal entity, `next_open_run` is. -> word it as "expected", or pick the run the calculation will use.
+  - q827-4 (Minor) claude-backend + claude-web: `PayrollExcludedPerson.held_amount` is always sent but `required = false`
+    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated).
+  - q827-5 (Minor) claude-backend, decide with claude-web: `held_amount` (payslip + exclusions row) reads the payslip's own lines;
+    after a GIVE_BACK the locked month still shows the full held amount. -> read the standing lines, or keep "what the run kept"
+    and show the given-back state beside it; state the choice in the field description.
+  - q827-6 (Minor) claude-backend tests: no assertion that the preview writes no audit row; STOP with a sent-not-locked month
+    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`.
+  - q827-7 (Minor) claude-backend: the preview's hold SELECT copies release's minus `FOR UPDATE`. -> one helper with a lock flag,
+    so the 404 / ALREADY_RELEASED rule is shared too.
+  - q827-8 (Info) claude-web: flaky `employeePay.test.tsx` not seen in CI on this branch (run 52059111648: 19/19, 5804 ms).
+    Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
+    `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
+    dialog `findBy` timeout or freeze the date with `vi.setSystemTime`.
