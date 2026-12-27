@@ -19,7 +19,7 @@ import { PayTab } from './PayTab';
 // The page of the company's own names, and the entry form that uses them (T-0170).
 vi.setConfig({ testTimeout: 30_000 });
 
-const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const TILL = 'عجز الصندوق';
 const CASHIER = 'نقص الكاشير';
 const UNIFORM = 'زي العمل';

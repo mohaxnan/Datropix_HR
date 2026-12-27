@@ -21,7 +21,7 @@ const THIS = monthOf(todayCivilDate());
 const NEXT = shiftMonth(THIS, 1);
 const PREVIOUS = shiftMonth(THIS, -1);
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead];
-const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const en = (month: string) =>
   new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
 const itemsOf = (month: string) => ({ name: new RegExp(`entered by hand · ${en(month)}`) });

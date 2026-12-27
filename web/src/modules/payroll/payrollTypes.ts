@@ -126,6 +126,9 @@ export interface RunEntryUpdate extends Omit<RunEntryInput, 'employee_id' | 'kin
   expected_version: number;
 }
 
+/** Where a single entry was written, for its audit row only (`?source=`, T-0244 S3); bulk and Excel have their own. */
+export type EntrySource = 'TABLE_CELL' | 'ENTRY_LIST';
+
 /** The same entry for several employees: all or nothing, one key for the whole call (T-0198 item 2). */
 export type RunEntriesInput = Schemas['RunEntriesInput'] & {
   /** As in `RunEntryInput` (PR #447). */

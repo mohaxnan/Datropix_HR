@@ -19,7 +19,7 @@ import type { Payslip } from './payrollTypes';
 vi.setConfig({ testTimeout: 30_000 });
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunLock];
-const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
 async function setup(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 8 });
