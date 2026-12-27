@@ -1,5 +1,5 @@
 import { LandmarkIcon, PencilIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type ReactNode, useId, useState } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -120,30 +120,36 @@ function RevealNumber({ employeeId, field, value, mayReveal }: { employeeId: str
   const [whole, setWhole] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+  // The server answers null when the number was removed since this read (u840-7).
+  const [gone, setGone] = useState(false);
   if (!value) return null;
 
   async function reveal() {
+    if (busy) return;
     setBusy(true);
     setFailure(null);
+    setGone(false);
     const outcome = await callApi(() =>
       client.POST('/v1/people/employees/{employee_id}/payroll-details/reveal', { params: { path: { employee_id: employeeId } }, body: { field } }),
     );
     setBusy(false);
-    if (outcome.ok) setWhole(outcome.data.value);
-    else setFailure(outcome.failure);
+    if (!outcome.ok) setFailure(outcome.failure);
+    else if (outcome.data.value === null) setGone(true);
+    else setWhole(outcome.data.value);
   }
 
   return (
     <span className="inline-flex flex-wrap items-center gap-2" data-reveal={field}>
       {whole ? <Ltr>{whole}</Ltr> : masked(value)}
       {mayReveal ? (
-        <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={() => (whole ? setWhole(null) : void reveal())}>
+        // Never `disabled` while busy: the focused button would drop focus to the page (u840-5).
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" aria-disabled={busy} onClick={() => (whole ? setWhole(null) : void reveal())}>
           {whole ? t('payrollDetails.hideNumber') : t('payrollDetails.showNumber')}
         </Button>
       ) : null}
-      {failure ? (
+      {failure || gone ? (
         <span className="text-xs font-medium text-danger-fg" role="alert">
-          {t(failure.kind === 'denied' ? 'payrollDetails.revealDenied' : 'payrollDetails.revealFailed')}
+          {t(gone ? 'payrollDetails.revealNone' : failure?.kind === 'denied' ? 'payrollDetails.revealDenied' : 'payrollDetails.revealFailed')}
         </span>
       ) : null}
     </span>
@@ -272,6 +278,10 @@ function DetailsDialog({
   const onFile = sealedHere && details.salary_destination === destination ? lastFour(details, sealedHere) : null;
   const parts = gosiParts(values);
   const anyPart = Boolean(values.gosi_registered_basic.trim() || values.gosi_registered_housing.trim() || values.gosi_registered_commission.trim());
+  const wageHint = useId();
+  const clearing = Boolean(onFile && sealedHere && values.clear_number && !values[sealedHere].trim());
+  // A total from before the split goes on save when its date is emptied (u840-1).
+  const legacyDropped = values.legacy_total !== null && !anyPart && !values.gosi_registered_wage_on.trim();
 
   function set(field: ValueField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -365,16 +375,17 @@ function DetailsDialog({
             type="checkbox"
             name="clear_number"
             className="size-4 accent-primary"
-            checked={values.clear_number && !values[sealedHere].trim()}
+            checked={clearing}
             disabled={Boolean(values[sealedHere].trim())}
             onChange={(event) => {
               const checked = event.target.checked;
               setValues((prev) => ({ ...prev, clear_number: checked }));
             }}
           />
-          {t('payrollDetails.clearNumber', { last4: onFile })}
+          {t(sealedHere === 'payroll_card_number' ? 'payrollDetails.clearCard' : 'payrollDetails.clearForeign', { last4: onFile })}
         </label>
       ) : null}
+      {clearing ? <p className="text-sm text-muted-foreground">{t('payrollDetails.clearNumberEffect')}</p> : null}
       {shown.includes('foreign_bank_bic') ? text('foreign_bank_bic', { hint: t('payrollDetails.hint.bic') }) : null}
       {shown.includes('foreign_bank_name') ? text('foreign_bank_name', { hint: t('payrollDetails.hint.bankName'), ltr: false }) : null}
       <fieldset className="flex flex-col gap-4">
@@ -395,17 +406,28 @@ function DetailsDialog({
             </Select>
           )}
         </Field>
-        <p className="text-sm text-muted-foreground">{t('payrollDetails.hint.wage')}</p>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          {text('gosi_registered_basic', { inputMode: 'decimal' })}
-          {text('gosi_registered_housing', { inputMode: 'decimal' })}
-          {text('gosi_registered_commission', { hint: t('payrollDetails.hint.commission'), inputMode: 'decimal' })}
-        </div>
-        <p className="text-sm" aria-live="polite" data-gosi-total>
-          {parts.total !== null ? t('payrollDetails.total', { total: money(parts.total) }) : null}
-        </p>
+        <fieldset className="flex flex-col gap-4" aria-describedby={wageHint}>
+          <legend className="mb-1 text-sm font-medium">{t('payrollDetails.gosiWage')}</legend>
+          <p id={wageHint} className="text-sm text-muted-foreground">
+            {t('payrollDetails.hint.wage')}
+          </p>
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            {text('gosi_registered_basic', { inputMode: 'decimal' })}
+            {text('gosi_registered_housing', { inputMode: 'decimal' })}
+            {text('gosi_registered_commission', { hint: t('payrollDetails.hint.commission'), inputMode: 'decimal' })}
+          </div>
+          <p className="text-sm" aria-live="polite" data-gosi-total>
+            {parts.total !== null ? t('payrollDetails.total', { total: money(parts.total) }) : null}
+          </p>
+        </fieldset>
         {values.legacy_total !== null && !anyPart ? (
-          <InlineMessage tone="info">{t('payrollDetails.legacyTotal', { total: money(values.legacy_total) })}</InlineMessage>
+          legacyDropped ? (
+            <div data-legacy-drop>
+              <InlineMessage tone="warning">{t('payrollDetails.legacyDrop', { total: money(values.legacy_total) })}</InlineMessage>
+            </div>
+          ) : (
+            <InlineMessage tone="info">{t('payrollDetails.legacyTotal', { total: money(values.legacy_total) })}</InlineMessage>
+          )
         ) : null}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{text('gosi_registered_wage_on', { type: 'date' })}</div>
       </fieldset>

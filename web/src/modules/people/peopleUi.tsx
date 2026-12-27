@@ -140,7 +140,18 @@ export function Ltr({ children }: { children: ReactNode }) {
 
 /** Shows only the last 4 characters of a sensitive number (the full value never reaches the screen). */
 export function masked(value: string | null | undefined) {
-  return value ? <Ltr>{`••••••${value.slice(-4)}`}</Ltr> : null;
+  return value ? <MaskedNumber last4={value.slice(-4)} /> : null;
+}
+
+/** The bullets are not read aloud: a screen reader hears «رقم مخفي ينتهي بـ 1234» instead (u840-6). */
+function MaskedNumber({ last4 }: { last4: string }) {
+  const { t } = usePeopleTranslation();
+  return (
+    <Ltr>
+      <span aria-hidden="true">{`••••••${last4}`}</span>
+      <span className="sr-only">{t('maskedNumber', { last4 })}</span>
+    </Ltr>
+  );
 }
 
 /** A label/value grid for read-only record details. */

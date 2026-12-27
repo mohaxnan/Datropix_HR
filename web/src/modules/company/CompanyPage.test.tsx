@@ -331,9 +331,15 @@ describe('the payroll IBAN of a legal entity (#818, the bank file header [BANK-A
   it('refuses a wrong IBAN before sending anything', async () => {
     const { client, requests } = api();
     const { user, drawer } = await openEdit(client);
-    await user.type(drawer.getByLabelText(/^Payroll account IBAN/), 'SA03 8000 0000 6080 1016 7518');
+    const field = drawer.getByLabelText(/^Payroll account IBAN/);
+    await user.type(field, 'SA03 8000 0000 6080 1016 7518');
     await user.click(drawer.getByRole('button', { name: 'Save' }));
-    expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/Enter a valid Saudi IBAN/);
+    // Right shape, wrong check digits.
+    expect(field).toHaveAccessibleDescription(/This IBAN fails its check/);
+    await user.clear(field);
+    await user.type(field, 'SA03 8000');
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(field).toHaveAccessibleDescription(/A Saudi IBAN is SA then 22 digits/);
     expect(requests.some((r) => r.method === 'PUT')).toBe(false);
   });
 
@@ -347,9 +353,24 @@ describe('the payroll IBAN of a legal entity (#818, the bank file header [BANK-A
     const { user, drawer } = await openEdit(client);
     expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/ends in 7519/);
     await user.click(drawer.getByRole('checkbox', { name: 'Remove the IBAN on file (ends in 7519) when saving' }));
+    expect(drawer.getByText(/this entity's bank file has no account to debit/)).toBeInTheDocument();
     await user.click(drawer.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(requests.find((r) => r.path.endsWith('/payroll-iban'))?.body).toEqual({ payroll_iban: null });
+  });
+
+  it('a failure other than the number: save again or enter it later; closing still lists the saved entity', async () => {
+    const { client } = api({
+      [`PUT /v1/tenancy/legal-entities/${ID}`]: () => jsonResponse(200, legalEntity({ name_en: 'Renamed Co.' })),
+      [`PUT /v1/tenancy/legal-entities/${ID}/payroll-iban`]: () => errorResponse(500, 'INTERNAL'),
+    });
+    const { user, drawer } = await openEdit(client);
+    await user.type(drawer.getByLabelText(/^Payroll account IBAN/), IBAN);
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByRole('alert')).toHaveTextContent("The legal entity's details were saved, but the IBAN was not. Save again, or close and enter it later.");
+    await user.click(drawer.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('row', { name: /Renamed Co\./ })).toBeInTheDocument();
   });
 
   it('says when the entity was saved but the server refused the IBAN', async () => {
@@ -360,7 +381,12 @@ describe('the payroll IBAN of a legal entity (#818, the bank file header [BANK-A
     const { user, drawer } = await openEdit(client);
     await user.type(drawer.getByLabelText(/^Payroll account IBAN/), IBAN);
     await user.click(drawer.getByRole('button', { name: 'Save' }));
-    expect(await drawer.findByText('The legal entity was saved, but the IBAN was not. Correct it and save again.')).toBeInTheDocument();
-    expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/Enter a valid Saudi IBAN/);
+    // One true sentence (the entity WAS saved), never the general "nothing was saved"; focus on the IBAN.
+    const alert = await drawer.findByRole('alert');
+    expect(alert).toHaveTextContent("The legal entity's details were saved, but the IBAN was not: the number isn't valid. Correct it and save again.");
+    expect(drawer.getAllByRole('alert')).toHaveLength(1);
+    const field = drawer.getByLabelText(/^Payroll account IBAN/);
+    expect(field).toHaveAccessibleDescription(/This IBAN fails its check/);
+    await waitFor(() => expect(field).toHaveFocus());
   });
 });

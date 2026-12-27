@@ -208,9 +208,10 @@ export function payrollIbanError(value: string): string | null {
   const iban = compactIban(value);
   if (iban === '') return null;
   if (!/^SA[0-9]{22}$/.test(iban)) return 'admin:entities.error.payroll_iban';
+  // The right shape but the check digits fail: most likely one digit typed wrong (u840-12).
   const moved = iban.slice(4) + iban.slice(0, 4);
   const digits = moved.replace(/[A-Z]/g, (letter) => String(letter.charCodeAt(0) - 55));
   let remainder = 0;
   for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
-  return remainder === 1 ? null : 'admin:entities.error.payroll_iban';
+  return remainder === 1 ? null : 'admin:entities.error.payroll_iban_check';
 }

@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -104,6 +104,11 @@ describe('payroll details form rules (as people::payroll_details)', () => {
     expect(Object.values(abroad)).not.toContain(undefined);
   });
 
+  it('no total while a typed part does not read as money', () => {
+    expect(gosiParts(values({ gosi_registered_basic: '5000', gosi_registered_housing: '1250', gosi_registered_commission: 'abc' })).total).toBeNull();
+    expect(gosiParts(values({ gosi_registered_basic: '5000', gosi_registered_housing: '1250', gosi_registered_commission: '' })).total).toBe(625000);
+  });
+
   it('the GOSI parts are the input: the server works out the whole wage, never sent with them', () => {
     const input = toDetailsInput(
       values({ gosi_prior_periods: 'NO', gosi_registered_basic: '5,000', gosi_registered_housing: '1250', gosi_registered_commission: '250.50', gosi_registered_wage_on: '2026-11-01' }),
@@ -192,7 +197,9 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     expect(await screen.findByText('حساب بنكي في المملكة')).toBeInTheDocument();
     expect(screen.getByText(`••••••${iban.slice(-4)}`)).toBeInTheDocument();
     expect(screen.queryByText(iban)).toBeNull();
-    expect(screen.queryByRole('button', { name: 'اعرض الرقم' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'اعرض الرقم كاملًا' })).toBeNull();
+    // The bullets are not read aloud: the hidden number is named with its last 4.
+    expect(screen.getByText(`رقم مخفي ينتهي بـ ${iban.slice(-4)}`)).toHaveClass('sr-only');
     expect(screen.queryByRole('button', { name: 'تعديل جهة الصرف' })).toBeNull();
   });
 
@@ -209,7 +216,7 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
       client,
       permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollDetailsReveal]),
     });
-    await user.click(await screen.findByRole('button', { name: 'اعرض الرقم' }));
+    await user.click(await screen.findByRole('button', { name: 'اعرض الرقم كاملًا' }));
     expect(await screen.findByText('12345678901234567890')).toBeInTheDocument();
     expect(reveals).toEqual([{ field: 'PAYROLL_CARD_NUMBER' }]);
     const stored = [...Object.values(localStorage), ...Object.values(sessionStorage)].join('|');
@@ -225,10 +232,15 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
     await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
-    await user.click(dialog.getByRole('checkbox', { name: 'احذف الرقم المسجّل (ينتهي بـ 7890) عند الحفظ' }));
+    await user.click(dialog.getByRole('checkbox', { name: 'احذف رقم بطاقة الراتب المسجّل (ينتهي بـ 7890) عند الحفظ' }));
+    expect(dialog.getByText('بلا رقم لا يدخل الموظف ملف البنك حتى يُسجَّل رقم جديد.')).toBeInTheDocument();
     await user.type(dialog.getByLabelText(/^الأجر الأساسي المسجل في التأمينات/), '5000');
     await user.type(dialog.getByLabelText(/^بدل السكن المسجل في التأمينات/), '1250');
-    expect(document.querySelector('[data-gosi-total]')).toHaveTextContent(/^المجموع: /);
+    expect(document.querySelector('[data-gosi-total]')).toHaveTextContent(/^مجموع الأجر المسجل في التأمينات: /);
+    // A part that is not a sum of money: no total until it is fixed.
+    await user.type(dialog.getByLabelText(/^العمولة المسجلة في التأمينات/), 'x');
+    expect(document.querySelector('[data-gosi-total]')).toHaveTextContent(/^$/);
+    await user.clear(dialog.getByLabelText(/^العمولة المسجلة في التأمينات/));
     await user.type(dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/), '2026-11-01');
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
@@ -308,6 +320,13 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     const dialog = within(await screen.findByRole('dialog'));
     // Only the whole wage is on file (before the split): said, and kept while no part is entered.
     expect(dialog.getByText(/^المسجل هنا مجموع الأجر فقط/)).toBeInTheDocument();
+    // Emptying its date would remove it on save: said in place of the note, then the date is put back.
+    const date = dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/);
+    await user.clear(date);
+    expect(document.querySelector('[data-legacy-drop]')).toHaveTextContent(/^عند الحفظ يُحذف مجموع الأجر المسجل/);
+    expect(dialog.queryByText(/^المسجل هنا مجموع الأجر فقط/)).toBeNull();
+    await user.type(date, '2026-10-01');
+    expect(document.querySelector('[data-legacy-drop]')).toBeNull();
     await user.type(dialog.getByLabelText(/^رقم بطاقة الراتب/), CARD);
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
@@ -363,5 +382,22 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     const api = setup();
     renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
     expect(await screen.findByRole('link', { name: 'غيّر الآيبان' })).toBeInTheDocument();
+  });
+
+  it('says so when the number was removed since the read (reveal answers null)', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const gone: RequestHandler = http.post('*/v1/people/employees/:id/payroll-details/reveal', () =>
+      HttpResponse.json({ employee_id: ID, field: 'PAYROLL_CARD_NUMBER', value: null }),
+    );
+    const client = createMockApiClient([gone, ...createPeopleHandlers(api.db)]);
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, {
+      client,
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollDetailsReveal]),
+    });
+    const button = await screen.findByRole('button', { name: 'اعرض الرقم كاملًا' });
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('لم يعد هذا الرقم مسجّلًا. حدّث الصفحة.');
+    expect(button).not.toBeDisabled();
   });
 });

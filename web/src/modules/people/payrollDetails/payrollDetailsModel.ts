@@ -99,7 +99,9 @@ export function gosiParts(values: DetailsValues) {
   const basic = read('gosi_registered_basic');
   const housing = read('gosi_registered_housing');
   const commission = read('gosi_registered_commission');
-  const total = basic !== null && housing !== null ? basic + housing + (commission ?? 0) : null;
+  // No total while any typed part does not read as money (u840-15): the line never shows a sum HR did not type.
+  const unreadable = PARTS.some((field) => values[field].trim() !== '' && parseRiyals(values[field].trim()) === null);
+  const total = !unreadable && basic !== null && housing !== null ? basic + housing + (commission ?? 0) : null;
   return { basic, housing, commission, total };
 }
 

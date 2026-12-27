@@ -72,6 +72,8 @@ export function LegalEntityDrawer({
   const [removeIban, setRemoveIban] = useState(false);
   const [ibanError, setIbanError] = useState<string | null>(null);
   const [saved, setSaved] = useState<LegalEntity | null>(null);
+  // Whether the refused IBAN was a field refusal (the number) or anything else (save again or enter it later).
+  const [ibanRefused, setIbanRefused] = useState(false);
   const current = saved ?? entity;
   const last4 = current?.payroll_iban_last4 ?? null;
   const formRef = useRef<HTMLFormElement>(null);
@@ -121,8 +123,12 @@ export function LegalEntityDrawer({
         return;
       }
       setSaved(outcome.data);
-      setIbanError(ibanOutcome.failure.details.some((one) => one.field === 'payroll_iban') ? 'admin:entities.error.payroll_iban' : null);
+      const refused = ibanOutcome.failure.details.some((one) => one.field === 'payroll_iban');
+      setIbanRefused(refused);
+      // The server's INVALID_FORMAT on a number that passed the local shape check is its check digits.
+      setIbanError(refused ? 'admin:entities.error.payroll_iban_check' : null);
       setFailure(ibanOutcome.failure);
+      if (refused) focusFirstError();
       return;
     }
     setSaving(false);
@@ -130,6 +136,12 @@ export function LegalEntityDrawer({
     setErrors(fieldErrors);
     setFailure(outcome.failure);
     if (Object.keys(fieldErrors).length > 0) focusFirstError();
+  }
+
+  // Closing after a partial save (entity saved, IBAN not) still puts the saved entity in the list (u840-3).
+  function close() {
+    if (saved) onSaved(saved, !entity);
+    else onClose();
   }
 
   function set(field: FormField, value: string) {
@@ -166,7 +178,7 @@ export function LegalEntityDrawer({
   }
 
   return (
-    <Dialog open onOpenChange={(open) => (!open && !saving ? onClose() : undefined)}>
+    <Dialog open onOpenChange={(open) => (!open && !saving ? close() : undefined)}>
       <DrawerContent closeLabel={t('common.close')} aria-describedby={undefined}>
         <form ref={formRef} noValidate onSubmit={submit} className="flex min-h-0 flex-1 flex-col" aria-busy={saving}>
           <div className="border-b border-border p-6">
@@ -174,8 +186,22 @@ export function LegalEntityDrawer({
             <DialogDescription className="sr-only">{t('entities.status_hint')}</DialogDescription>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
-            {saved ? <InlineMessage tone="warning">{t('entities.ibanNotSaved')}</InlineMessage> : null}
-            {failure ? <SaveFailureMessage failure={failure} /> : null}
+            {saved ? (
+              // The entity WAS saved: one true sentence, never the general "nothing was saved" (u840-2).
+              <InlineMessage tone="warning" role="alert">
+                <p>{t(ibanRefused ? 'entities.ibanNotSaved' : 'entities.ibanNotSavedRetry')}</p>
+                {failure?.requestId ? (
+                  <p className="mt-1 text-xs">
+                    {t('common:state.error.reference')}{' '}
+                    <bdi dir="ltr" className="font-mono select-all">
+                      {failure.requestId}
+                    </bdi>
+                  </p>
+                ) : null}
+              </InlineMessage>
+            ) : failure ? (
+              <SaveFailureMessage failure={failure} />
+            ) : null}
 
             <fieldset className="flex flex-col gap-4">
               <legend className="mb-2 text-base font-semibold">{t('entities.section.names')}</legend>
@@ -236,6 +262,9 @@ export function LegalEntityDrawer({
                         {t('entities.field.payroll_iban_remove', { last4 })}
                       </label>
                     ) : null}
+                    {last4 && removeIban && !iban.trim() ? (
+                      <p className="text-sm text-muted-foreground">{t('entities.hint.payroll_iban_removed')}</p>
+                    ) : null}
                   </>
                 ) : null}
               </fieldset>
@@ -245,7 +274,7 @@ export function LegalEntityDrawer({
             <Button type="submit" disabled={saving}>
               {saving ? t('common.saving') : t('common.save')}
             </Button>
-            <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+            <Button type="button" variant="outline" onClick={close} disabled={saving}>
               {t('common.cancel')}
             </Button>
           </div>

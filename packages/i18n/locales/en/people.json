@@ -2582,7 +2582,7 @@
       "foreign_bank_bic": "SWIFT code of the bank abroad",
       "foreign_bank_name": "Bank and branch abroad",
       "gosi_prior_periods": "GOSI periods before 3 July 2024",
-      "gosi_registered_wage": "Whole wage registered at GOSI",
+      "gosi_registered_wage": "Total wage registered at GOSI",
       "gosi_registered_wage_on": "Registered wage confirmed on",
       "gosi_registered_basic": "Basic wage registered at GOSI (SAR)",
       "gosi_registered_housing": "Housing registered at GOSI (SAR)",
@@ -2606,7 +2606,7 @@
       "bic": "8 or 11 characters, e.g. ABCDGB2L.",
       "bankName": "Name and branch only. Never put an account or ID number here: this field is shown as written.",
       "prior": "Decides which GOSI scheme applies to a Saudi employee. Leave it to the hire date when unknown.",
-      "wage": "As GOSI shows them for him: basic and housing together, commission if any, with the date they were confirmed. The total is worked out from them.",
+      "wage": "Enter them as GOSI shows them for him: basic and housing together, commission if any, then the date they were confirmed. The total is worked out from them.",
       "keepNumber": "Leave empty to keep the number on file (ends in {{last4}}).",
       "commission": "Leave empty if he has none."
     },
@@ -2635,18 +2635,24 @@
       "NOT_FOR_DESTINATION": "This field doesn't belong to the chosen way of payment.",
       "CASH_NOT_EXEMPT": "Cash needs the company's recorded exemption from paying through a bank. Record it in the payroll settings first.",
       "partsPair": "Enter the basic wage and housing together, or neither.",
-      "WITHOUT_BASIC": "Commission goes only with the basic wage and housing.",
-      "TOTAL_MISMATCH": "The total doesn't match the parts."
+      "WITHOUT_BASIC": "Enter the commission only together with the basic wage and housing.",
+      "TOTAL_MISMATCH": "The total wage doesn't equal basic + housing + commission. Enter the parts again."
     },
     "dropCard": "Saving removes the payroll card number on file.",
     "dropForeign": "Saving removes the account abroad on file, with its SWIFT code and bank name.",
     "ibanWhere": "The IBAN is changed in the employee details, after you save or close this window.",
-    "total": "Total: {{total}}",
-    "legacyTotal": "Only the whole wage is on file ({{total}}). Enter the basic and housing so the Mudad pre-check can check the basic.",
-    "clearNumber": "Remove the number on file (ends in {{last4}}) when saving",
-    "showNumber": "Show number",
+    "total": "Total wage registered at GOSI: {{total}}",
+    "legacyTotal": "Only the total wage is on file ({{total}}), without its parts; it stays as it is while its date is kept. Enter the basic and housing to replace it, so the Mudad pre-check can check the basic pay.",
+    "showNumber": "Show full number",
     "hideNumber": "Hide number",
-    "revealDenied": "You may not see the whole number.",
-    "revealFailed": "The number could not be shown. Try again."
-  }
+    "revealDenied": "You don't have the company-wide right to see whole account numbers. Ask the account owner.",
+    "revealFailed": "The number could not be shown. Try again.",
+    "legacyDrop": "Saving removes the total wage on file ({{total}}) because its confirmation date is empty. Enter the date to keep it.",
+    "revealNone": "This number is no longer on file. Reload the page.",
+    "clearCard": "Remove the payroll card number on file (ends in {{last4}}) when saving",
+    "clearForeign": "Remove the account abroad on file (ends in {{last4}}) when saving",
+    "clearNumberEffect": "With no number he is left out of the bank file until a new one is recorded.",
+    "gosiWage": "Wage registered at GOSI"
+  },
+  "maskedNumber": "Hidden number ending in {{last4}}"
 }
