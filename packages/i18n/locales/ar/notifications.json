@@ -386,7 +386,7 @@
       "no_employee": "عضو بلا ملف موظف",
       "content": "المحتوى",
       "content_item": "{{kind}} ({{n}})",
-      "kind_other": "إشعار",
+      "unknown_kind": "إشعار",
       "explain": {
         "queued": "تنتظر دورها، وتخرج عادةً خلال دقيقة.",
         "retry_at": "ستُعاد المحاولة تلقائياً {{time}}.",

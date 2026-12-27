@@ -374,7 +374,7 @@
       "no_employee": "A member without an employee record",
       "content": "Content",
       "content_item": "{{kind}} ({{n}})",
-      "kind_other": "Notification",
+      "unknown_kind": "Notification",
       "explain": {
         "queued": "Waiting its turn; it usually goes out within a minute.",
         "retry_at": "It will be tried again automatically {{time}}.",

@@ -98,7 +98,7 @@ export function LogRow({
         <p>
           <span className="text-muted-foreground">{t('email.log.content')}: </span>
           {entry.kind_counts
-            .map(({ kind, count }) => t('email.log.content_item', { kind: t(`email.kind.${kind}`, { defaultValue: t('email.log.kind_other') }), n: count }))
+            .map(({ kind, count }) => t('email.log.content_item', { kind: t(`email.kind.${kind}`, { defaultValue: t('email.log.unknown_kind') }), n: count }))
             .join(' · ')}
         </p>
       ) : null}

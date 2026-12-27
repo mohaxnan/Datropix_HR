@@ -1612,3 +1612,5 @@
   branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
   `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
   already had `purpose_DIGEST`). Trap: `t(key, cond ? {...} : undefined)` fails tsc (options may not be undefined) — pass `{}`.
+  Second trap: a key ending `_other` (`email.log.kind_other`) is read as a plural form by the i18n test → renamed
+  `email.log.unknown_kind`. Never end a plain key in `_zero|_one|_two|_few|_many|_other`.
