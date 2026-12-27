@@ -3,7 +3,8 @@
 //! - [`refuse_unclosed`] — a new run comes after the latest run of its legal entity (409 `month`
 //!   EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`, q799-2) and waits until every earlier run is LOCKED
 //!   or SKIPPED: 409 `month` PREVIOUS_UNCLOSED, with the oldest such month as the detail
-//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month.
+//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month. A trial run
+//!   (T-0244 S9, [`crate::trial`]) never counts here, neither as the latest nor as an earlier open month.
 //! - [`skip`] — a month gets no salary run: a DRAFT or CALCULATED run that was never sent and has no
 //!   entry becomes SKIPPED with a reason, while the entity has no run of a later month. What a
 //!   calculation held for it (loan installments, penalties, refunds, custody charges) is free again and
@@ -97,7 +98,7 @@ pub(crate) async fn refuse_unclosed(
     hold_month_order(tx, legal_entity_id).await?;
     let latest: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
-         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 AND NOT is_trial \
          ORDER BY period_start DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -121,7 +122,7 @@ pub(crate) async fn refuse_unclosed(
     let open: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status NOT IN ('LOCKED', 'SKIPPED') \
+           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial \
          ORDER BY period_start LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -207,6 +208,14 @@ pub async fn skip(
     let (mut tx, run) = held(module, caller, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
+    }
+    // T-0244 S9: a trial run is no month of the payroll; it is deleted, never skipped.
+    if run.is_trial {
+        return Err(conflict(
+            "A trial payroll run is never skipped: delete it instead.",
+            "status",
+            crate::trial::TRIAL_RUN,
+        ));
     }
     if run.reviewed_at.is_some() || run.approval_request_id.is_some() {
         return Err(conflict(

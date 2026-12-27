@@ -605,6 +605,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::list_payroll_runs,
             payroll::create_payroll_run
         ))
+        .routes(routes!(payroll::create_trial_payroll_run))
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
@@ -665,6 +666,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_run_columns))
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::get_payroll_run_summary))
+        .routes(routes!(payroll::download_payroll_run_summary_pdf))
         .routes(routes!(payroll::export_wps_file))
         .routes(routes!(payroll::get_payroll_mudad_check))
         .routes(routes!(payroll_payments::list_run_payments))
