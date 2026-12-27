@@ -307,20 +307,24 @@ struct Leaver<'a> {
 /// Does `audience` (of a plan that is the default or not) give this leaver the plan, and why. A person
 /// the default plan leaves out by name does not get it as the default either.
 fn fit(audience: &Audience, is_default: bool, leaver: &Leaver<'_>) -> Option<ExitPlanMatchedBy> {
-    let admitted = audience.admits(
-        leaver.employee,
-        leaver.candidate,
-        leaver.roles,
-        leaver.groups,
-        leaver.today,
-    );
+    let no_rules = audience.legal_entity_ids.is_empty()
+        && audience.org_unit_ids.is_empty()
+        && audience.min_service_months.is_none()
+        && audience.role_codes.is_empty()
+        && audience.group_ids.is_empty();
+    let named = audience.include.contains(&leaver.employee);
+    // A plan that only names people is for them alone, not for everyone plus them.
+    let only_named = no_rules && !audience.include.is_empty();
+    let admitted = (named || !only_named)
+        && audience.admits(
+            leaver.employee,
+            leaver.candidate,
+            leaver.roles,
+            leaver.groups,
+            leaver.today,
+        );
     if admitted {
-        let no_rules = audience.legal_entity_ids.is_empty()
-            && audience.org_unit_ids.is_empty()
-            && audience.min_service_months.is_none()
-            && audience.role_codes.is_empty()
-            && audience.group_ids.is_empty();
-        Some(if audience.include.contains(&leaver.employee) {
+        Some(if named {
             ExitPlanMatchedBy::Named
         } else if no_rules {
             ExitPlanMatchedBy::Everyone
@@ -1123,6 +1127,8 @@ mod tests {
             fit_of(&named, false, leaver, &nobody),
             Some(ExitPlanMatchedBy::Named)
         );
+        // Only names: for them alone, not for everyone else.
+        assert_eq!(fit_of(&named, false, Uuid::now_v7(), &nobody), None);
         let by_group = Audience {
             group_ids: vec![group],
             ..Audience::default()

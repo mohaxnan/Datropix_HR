@@ -12871,7 +12871,7 @@ export interface components {
             plan: null | components["schemas"]["ExitPlan"];
         };
         /**
-         * @description Why a plan is the one a leaver gets, most specific first: NAMED = the plan names him; AUDIENCE = its rules (entity, unit, role, group, months of service) admit him; EVERYONE = the plan is for everyone; DEFAULT = no published plan fits him, so the company's default is used.
+         * @description Why a plan is the one a leaver gets, most specific first: NAMED = the plan names him; AUDIENCE = its rules (entity, unit, role, group, months of service) admit him; EVERYONE = the plan is for everyone; DEFAULT = no published plan fits him, so the company's default is used. A plan that only names people (no rule) is for them alone.
          * @enum {string}
          */
         ExitPlanMatchedBy: "NAMED" | "AUDIENCE" | "EVERYONE" | "DEFAULT";

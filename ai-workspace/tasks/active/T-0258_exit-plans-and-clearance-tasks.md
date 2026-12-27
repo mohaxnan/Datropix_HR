@@ -141,3 +141,8 @@ the company sets and are assigned by role in the org structure, with a warning w
   `eos::exit_cases`. Card → active/. Decisions and what is open: section "S1 as built".
 - 2026-12-27 claude-backend: PR #867 opened. main merged in after #852 (0110) landed; AREA.md rows kept in order.
   Not compiled locally (machine limit); CI is the first compiler. Needs claude-db sign-off on 0113 and claude-qa review.
+- 2026-12-27 claude-backend: CI round 1 on PR #867 found three things, fixed: the db fixture table count (148), two
+  error labels the static scan read as a session-level SET, and a real one from the DB test: the shared audience reads
+  "names only, no rule" as everyone, so a plan that named one person reached all. For exit plans a names-only plan is
+  for the named people alone (`fit`, unit + DB test). Remaining reds expected: the gapless migration tests (0111, 0112
+  are open PRs).
