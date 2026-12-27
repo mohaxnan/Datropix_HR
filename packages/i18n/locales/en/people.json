@@ -2092,7 +2092,7 @@
     "space": {
       "title": "My file before I start",
       "subtitle": "Read the notice first, then fill what the company asked.",
-      "formSubtitle": "Fill what you know and save; you can come back later. When you are done, send your file to HR.",
+      "formSubtitle": "Fill what you know step by step; you can come back later. In the last step you review your file and send it to HR.",
       "birthCalendar": "Calendar of the date of birth",
       "nationalHint": "The short address is enough if you know it.",
       "abroadHint": "If you have an address outside Saudi Arabia.",
@@ -2108,11 +2108,10 @@
         "notOnForm": "This field is no longer on your form. Load the page again."
       },
       "problems": "Check the marked fields.",
-      "save": "Save",
       "send": "Send my file to HR",
       "sending": "Sending…",
-      "howSaved": "What you type is kept when you press Save.",
-      "howSavedPapers": "What you type is kept when you press Save. Documents upload as soon as you choose them.",
+      "howSaved": "What you type is kept when you press Save and continue or Save and finish later.",
+      "howSavedPapers": "What you type is kept when you press Save and continue or Save and finish later. Documents upload as soon as you choose them.",
       "dirty": "You have unsaved changes.",
       "saved": "Saved. You can come back later.",
       "savedAt": "Last updated: {{date}}",
@@ -2285,6 +2284,57 @@
       "title": "Papers from his pre-hire file",
       "text": "The papers he uploaded himself before he joined, moved here when his file was published.",
       "failed": "Could not read the papers from his pre-hire file."
+    },
+    "steps": {
+      "progress": "Step {{n}} of {{total}}",
+      "allSteps": "All steps",
+      "current": "(current step)",
+      "title": {
+        "names": "Name",
+        "identity": "ID and contact",
+        "review": "Review and send"
+      },
+      "hint": {
+        "names": "As written on your ID or passport.",
+        "identity": "Nationality, date of birth, ID numbers, mobile and personal e-mail.",
+        "review": "Check what you entered before sending; you can open any step to change it."
+      },
+      "state": {
+        "DONE": "Complete",
+        "MISSING": "Something required is still empty",
+        "CHECKING": "A file is being checked",
+        "OPTIONAL": "Optional, not filled",
+        "EMPTY": "Not filled yet"
+      },
+      "next": "Save and continue",
+      "backToReview": "Save and back to review",
+      "previous": "Previous",
+      "saveLater": "Save and finish later",
+      "savedLater": "Saved. To come back later, sign in the same way you did now.",
+      "problemElsewhere": "Nothing was saved: the step “{{step}}” has a value that is not accepted.",
+      "openStep": "Open “{{step}}”",
+      "start": {
+        "title": "What the company asks of you",
+        "text": "The company asks you for these details before you start work. What you enter is saved when you move on to the next step, and it reaches your employee file only after HR has reviewed it.",
+        "begin": "Start",
+        "review": "Review my file"
+      },
+      "returnedNote": "HR's note when the file was sent back",
+      "review": {
+        "edit": "Edit",
+        "editStep": ": {{step}}",
+        "requiredEmpty": "Required, empty",
+        "missingTitle": "Before sending, complete the following:",
+        "missingItem": "{{step}}: {{item}}",
+        "nothing": "Nothing entered in this step."
+      },
+      "paper": {
+        "CLEAN": "Uploaded and checked",
+        "CHECKING": "Being checked",
+        "NONE": "No accepted file yet",
+        "requiredTag": "(required)"
+      },
+      "refreshPapers": "Refresh document status"
     }
   },
   "review": {
