@@ -265,12 +265,12 @@ describe('mail log page (S4)', () => {
     expect(db.suppressions.some((one) => one.membership_id === MOCK_MEMBER_IDS.sara)).toBe(false);
   });
 
-  it('explains that a permanent refusal holds for the current address and warns before clearing it', async () => {
+  it('explains that a permanent refusal holds for the refused address only and warns before clearing it', async () => {
     const { client, db } = mockApi(configuredEmailDb(demoEmailLog()));
     const { user } = renderScreen(<EmailLogPage />, { client, permissions: HR });
     const stopped = await screen.findByRole('region', { name: 'أشخاص لا يصلهم البريد' });
     const card = (await within(stopped).findByRole('heading', { level: 3, name: 'منى سالم' })).closest('li')!;
-    expect(within(card).getByText(/يخص عنوانه الحالي فقط: إذا تغيّر بريد تسجيل دخوله يُستأنف البريد تلقائياً/)).toBeInTheDocument();
+    expect(within(card).getByText(/يخص العنوان المرفوض فقط: إذا تغيّر بريد تسجيل الدخول تصل الرسائل إلى العنوان الجديد/)).toBeInTheDocument();
     await user.click(within(card).getByRole('button', { name: /^استئناف البريد/ }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText(/تأكد أن عنوانه صحيح الآن/)).toBeInTheDocument();
