@@ -7,7 +7,6 @@ import { SessionProvider, useSession } from '@/modules/auth/session';
 import { MyPermissionsProvider } from '@/lib/myPermissions';
 import { isPublicPath } from '@/modules/letters/paths';
 import { PREHIRE_PATHS, isSpacePath } from '@/modules/prehire/paths';
-import { PrehireShell } from '@/modules/prehire/PrehireShell';
 import { TIME_PATHS, readSheetQuery } from '@/modules/time/paths';
 import { AppShell } from './layout/AppShell';
 import { navigate, usePathname } from './router';
@@ -72,12 +71,17 @@ const GradesPage = lazy(() => import('@/modules/people/catalogues/GradesPage').t
 const PrehireFormPage = lazy(() =>
   import('@/modules/prehire/PrehireFormPage').then((module) => ({ default: module.PrehireFormPage })),
 );
+// Only a pre-hire session uses this frame: kept out of the start-up JS (bundle budget, T-0134).
+const PrehireShell = lazy(() => import('@/modules/prehire/PrehireShell').then((module) => ({ default: module.PrehireShell })));
 const PrehireSpacePage = lazy(() =>
   import('@/modules/prehire/PrehireSpacePage').then((module) => ({ default: module.PrehireSpacePage })),
 );
 const AreasPage = lazy(() => import('@/modules/people/catalogues/AreasPage').then((module) => ({ default: module.AreasPage })));
 const ExpiringDocumentsPage = lazy(() =>
   import('@/modules/people/ExpiringDocumentsPage').then((module) => ({ default: module.ExpiringDocumentsPage })),
+);
+const ContractReviewsPage = lazy(() =>
+  import('@/modules/people/reviews/ContractReviewsPage').then((module) => ({ default: module.ContractReviewsPage })),
 );
 const JisrImportPage = lazy(() =>
   import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
@@ -305,6 +309,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   [PREHIRE_PATHS.form]: PrehireFormPage,
   '/people/groups': GroupsPage,
   '/people/expiring-documents': ExpiringDocumentsPage,
+  '/people/contract-reviews': ContractReviewsPage,
   '/people/import': JisrImportPage,
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,
@@ -462,9 +467,11 @@ function PrehireRoutes({ pathname }: { pathname: string }) {
     if (!here) navigate(PREHIRE_PATHS.space, { replace: true });
   }, [here]);
   return (
-    <PrehireShell>
-      <Suspense fallback={<LoadingState />}>{here ? <PrehireSpacePage /> : <LoadingState />}</Suspense>
-    </PrehireShell>
+    <Suspense fallback={<LoadingState />}>
+      <PrehireShell>
+        <Suspense fallback={<LoadingState />}>{here ? <PrehireSpacePage /> : <LoadingState />}</Suspense>
+      </PrehireShell>
+    </Suspense>
   );
 }
 

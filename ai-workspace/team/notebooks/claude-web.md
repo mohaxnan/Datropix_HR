@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S4/S5 web: e-mail settings, my e-mail choices)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0211 S1 web: u771-1..6 + red node fixed)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1563,6 +1563,29 @@
   (PK + `[Content_Types].xml` + `xl/workbook.xml`, macro part names, 2 MiB), server aliases, `match_key`, REST_WORDS.
 - FilePicker is a copy of payroll's private one → follow-up: shared `components/common/FilePicker`.
 
+## 2026-12-26 — T-0211 S1 screen: contract and probation decisions (IN REVIEW, PR #771, branch `task/T-0211-s1-web` from 2fd351b5)
+- Folder `people/reviews/`: `reviewsApi.ts`, `reviewsModel.ts` (pure: `decisionsFor` hides END / NOT_RENEW without
+  `eos.exit.manage`, `nextPeriodPreview` = start + named periods - 1 + days already moved = "at the earliest",
+  `defaultRenewalEnd` clause months via `addMonthsClamped` (chrono clamp) else same length, `defaultLastDay`,
+  `toDecisionInput` sends only changed renewal terms, `decisionRefusal` / `endTermsRefusal` one key per refusal),
+  `ContractReviewsPage` (`/people/contract-reviews`, People menu), `DecideDialog` (reads the contract + end terms first),
+  `OpinionDialog`, `EndTermsBlock` (on each contract in the file's contract tab), `reviewsUi.tsx` (`DueBadge`,
+  `useSubjectLabel`), `ReasonField`. Strings `people:review.*`; `contractForm.hint.nonSaudi`, `error.nonSaudiFixed`.
+- `PERMISSION.eosExitManage = 'eos.exit.manage'` (the api opens the exit case with it before recording END / NOT_RENEW).
+- Mock `mocks/contractReviewHandlers.ts` (`createReviewDb`, `seedContractReviews`: 7 people, everything older marked
+  decided; employees 3, 9, 10 get a new hire date = their new contract). `db.reviews ??=` in `createPeopleHandlers`;
+  contract PUT clears named periods when start / probation end change (server `contracts::update`); non-Saudi INDEFINITE
+  → 400 NON_SAUDI_FIXED_ONLY on create / update.
+- Server facts: late probation rows never leave the list (q747-4) → a migrated company sees every old probation as late
+  (issue 2026-12-26_T-0211-s1-web_review-row-gaps.md, item 3). The row has no next period end (item 1). No exit-case screen (item 2).
+- 2026-12-27 fixes on #771: red node = the paper button's accessible name is "Add the paper of the decision" + its
+  description text (the shared AttachmentControl puts both in the name) → match with `/^Add .../` as decisionPapers.test
+  does. claude-ux u771-1..6 in: `lastDayCap` (END = due date; NOT_RENEW = due date while not passed) + `notRenewEarly`
+  (warning line NOT_RENEW_early, Art. 77), `review.error.lastDayAfterEnd`, `opinion.changeFor`, copy keys. Server still
+  does not cap NOT_RENEW (ux771-1 → T-0116, claude-backend).
+- Trap: start-up JS budget (545 kB, `web/scripts/check-bundle-budget.js`) was full on main 2026-12-27; #771 tipped it
+  by 0.3 kB → `PrehireShell` made lazy in App.tsx. Any new eager import in the shell needs a lazy cut elsewhere.
+
 ## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
 - `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only
   `group_by`. RosterPage `scopeFilters` (entity, unit, pattern, location, unassigned; never `q`) go to preview / publish / discard.
@@ -1591,3 +1614,23 @@
 - Approvals `standIn.refusalOf`: 409 `request_id` INSUFFICIENT_BALANCE → `approvals:decide.insufficientBalance`.
 - Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
   employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.
+
+## 2026-12-27 — T-0264 S2 screens: HR review and publish of a pre-hire file (IN REVIEW, branch `task/T-0264-s2-web` from 8070a335)
+- Route `/people/employee-drafts/<id>/review` (`PREHIRE_PATHS.review`, `parseReviewRoute`) served by `DraftRoutePage` (no App.tsx change:
+  the drafts prefix route). Page `prehire/PrehireReviewPage.tsx`; parts `ReviewParts.tsx` (`FieldValue`, `SectionValues`,
+  `SectionEditor` = the S1 `SpaceParts` controls on `reviewed`), dialogs `ReviewDialogs.tsx` (`SendBackDialog`, `PublishDialog`),
+  rules `reviewModel.ts` (PRIVATE_CODES / DRAFT_CODES = backend lists, `publishNeedsPersonalWrite`, `compareWithDraft`
+  NONE/SAME/DIFFERENT/KEPT, `readProblem`, `reviewRefusal`, `needsReload`, `publishDraftProblems` = `draftServerErrors`).
+- Server 403 has no reason: the review page reads `getPrehireStatus` after a 403; a form with a private field → «needs personal read».
+- Accept / take back on an EDITED section sends HR's values again (`onlyCodes(reviewed, codes)`): `data: null` would drop them.
+- Stale refusals (CHANGED, DRAFT_CHANGED, NOT_SUBMITTED) close the dialog; the page says it and disables actions until «تحميل من جديد».
+- Publish: sign-in LINK / DROP with nothing preselected; success → employee page; 400/409 like finish → draft fields listed + link.
+  Without `people.personal.write` and an accepted private part → publish disabled with the sentence (server would 403).
+- Draft page: `PrehirePanel onProgress`; FILLING / SUBMITTED (joined) → finish button becomes the review link + note; plain finish
+  409 `space` JOINED (`isJoined`) → same. Panel SUBMITTED → «مراجعة ملفه ونشره»; `returned_at` line while FILLING.
+- New hire page: `own.returned` (only while OPEN) shown as a warning box with HR's reason as written.
+- Employee documents tab: `HirePapers` (`listEmployeeHirePapers`, owner `employee_hire_paper`, read only; nothing when none / 403 / 404).
+- Mock: `prehireHandlers` review / section / return / publish / hire-papers + finish 409 JOINED (falls through otherwise);
+  `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
+  accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
+  `db.published` for tests. Demo: the second draft has a joined + sent file.

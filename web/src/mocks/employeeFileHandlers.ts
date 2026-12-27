@@ -102,7 +102,26 @@ export function errorBody(status: number, code: string, details: Array<{ field: 
 }
 
 let sequence = 0;
-const newId = () => `0e200000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
+/** A new record id (also for the records a published pre-hire file adds, T-0264 S2). */
+export const newRecordId = () => `0e200000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`;
+const newId = newRecordId;
+
+export const emergencyRecord = (recordId: string, input: EmergencyContactInput): EmergencyContact => ({ second_phone: null, ...input, id: recordId });
+export const dependantRecord = (recordId: string, input: DependantInput): Dependant => ({
+  ...input,
+  birth_date: input.birth_date ?? null,
+  identity_number: input.identity_number ?? null,
+  id: recordId,
+});
+export const qualificationRecord = (recordId: string, input: QualificationInput): Qualification => ({
+  country: input.country ?? null,
+  expires_on: input.expires_on ?? null,
+  id: recordId,
+  institution: input.institution ?? null,
+  level: input.level,
+  obtained_on: input.obtained_on ?? null,
+  subject: input.subject,
+});
 
 type Section = 'emergency-contacts' | 'dependants' | 'qualifications';
 
@@ -149,7 +168,7 @@ function recordHandlers<T extends { id: string }, I extends object>(
 }
 
 const NO_CONTACT: EmployeeContact = { work_email: null, work_phone: null, work_phone_extension: null };
-const NO_HOME: EmployeeHome = { personal_email: null, national_address: null, home_country_address: null };
+export const NO_HOME: EmployeeHome = { personal_email: null, national_address: null, home_country_address: null };
 
 export function createEmployeeFileHandlers(people: PeopleDb): RequestHandler[] {
   const db = people.file;
@@ -182,7 +201,7 @@ export function createEmployeeFileHandlers(people: PeopleDb): RequestHandler[] {
     }),
     ...recordHandlers<EmergencyContact, EmergencyContactInput>(people, 'emergency-contacts', db.emergency, {
       limit: 5,
-      make: (recordId, input) => ({ second_phone: null, ...input, id: recordId }),
+      make: emergencyRecord,
       onList: (employee) => db.openings.push({ employee, part: 'emergency' }),
     }),
     ...recordHandlers<Dependant, DependantInput>(people, 'dependants', db.dependants, {
@@ -190,7 +209,7 @@ export function createEmployeeFileHandlers(people: PeopleDb): RequestHandler[] {
       make: (recordId, input) =>
         input.purposes.length === 0
           ? errorBody(400, 'VALIDATION_FAILED', [{ field: 'purposes', code: 'REQUIRED' }])
-          : { ...input, birth_date: input.birth_date ?? null, identity_number: input.identity_number ?? null, id: recordId },
+          : dependantRecord(recordId, input),
       onList: (employee) => db.openings.push({ employee, part: 'family' }),
     }),
     ...recordHandlers<Qualification, QualificationInput>(people, 'qualifications', db.qualifications, {
@@ -198,15 +217,7 @@ export function createEmployeeFileHandlers(people: PeopleDb): RequestHandler[] {
       make: (recordId, input) =>
         input.obtained_on && input.expires_on && input.expires_on < input.obtained_on
           ? errorBody(400, 'VALIDATION_FAILED', [{ field: 'expires_on', code: 'BEFORE_OBTAINED_ON' }])
-          : {
-              country: input.country ?? null,
-              expires_on: input.expires_on ?? null,
-              id: recordId,
-              institution: input.institution ?? null,
-              level: input.level,
-              obtained_on: input.obtained_on ?? null,
-              subject: input.subject,
-            },
+          : qualificationRecord(recordId, input),
     }),
   ];
 }

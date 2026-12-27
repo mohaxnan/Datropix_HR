@@ -1,5 +1,6 @@
-import { CircleCheckIcon, CircleMinusIcon, ClockIcon, type LucideIcon, MailIcon, PencilLineIcon, SendIcon, UserCheckIcon, CircleXIcon } from 'lucide-react';
-import { useState } from 'react';
+import { CircleCheckIcon, CircleMinusIcon, ClipboardCheckIcon, ClockIcon, type LucideIcon, MailIcon, PencilLineIcon, SendIcon, UserCheckIcon, CircleXIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from '@/app/router';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -9,6 +10,7 @@ import { useDateFormatters } from '@/lib/date';
 import { Badge, Ltr, useBilingual } from '@/modules/people/peopleUi';
 import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
 import { CancelDialog, InviteDialog, ResendDialog } from './InviteDialogs';
+import { PREHIRE_PATHS } from './paths';
 import { type PrehireStatusResponse, prehireApi } from './prehireApi';
 import { type Progress, actionsOf, progressOf } from './prehireModel';
 
@@ -37,15 +39,18 @@ type Open = 'invite' | 'resend' | 'cancel' | null;
 /**
  * On a saved draft (T-0264 S1): send it to the new hire to fill the chosen parts himself, and where that stands.
  * Read with `getPrehireStatus` (`people.employee.write` over the whole company): a writer of only some employees
- * gets 403, and the panel says who can send it instead of failing the draft page.
+ * gets 403, and the panel says who can send it instead of failing the draft page. Once he sent his file the panel
+ * leads to HR's review (S2); `onProgress` tells the draft page where it stands (a joined draft is not finished there).
  */
-export function PrehirePanel({ draftId }: { draftId: string }) {
+export function PrehirePanel({ draftId, onProgress }: { draftId: string; onProgress?: (progress: Progress | null) => void }) {
   const { t } = usePeopleTranslation();
   const client = useApiClient();
   const dates = useDateFormatters();
   const { state, reload, setData } = useApiLoad(() => prehireApi.status(client, draftId), [client, draftId]);
   const [open, setOpen] = useState<Open>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const progress = state.status === 'ready' ? progressOf(state.data) : null;
+  useEffect(() => onProgress?.(progress), [onProgress, progress]);
 
   function done(next: PrehireStatusResponse, message: string) {
     setOpen(null);
@@ -75,7 +80,7 @@ export function PrehirePanel({ draftId }: { draftId: string }) {
           </InlineMessage>
         )
       ) : (
-        <PanelBody status={state.data} formatInstant={dates.instant} onOpen={setOpen} />
+        <PanelBody draftId={draftId} status={state.data} formatInstant={dates.instant} onOpen={setOpen} />
       )}
 
       {state.status === 'ready' && open === 'invite' ? (
@@ -102,10 +107,12 @@ export function PrehirePanel({ draftId }: { draftId: string }) {
 }
 
 function PanelBody({
+  draftId,
   status,
   formatInstant,
   onOpen,
 }: {
+  draftId: string;
   status: PrehireStatusResponse;
   formatInstant: (instant: string) => string;
   onOpen: (open: Open) => void;
@@ -152,10 +159,24 @@ function PanelBody({
               <dd>{formatInstant(space.submitted_at)}</dd>
             </>
           ) : null}
+          {space.returned_at && progress === 'FILLING' ? (
+            <>
+              <dt className="text-muted-foreground">{t('prehire.panel.returnedAt')}</dt>
+              <dd>{formatInstant(space.returned_at)}</dd>
+            </>
+          ) : null}
         </dl>
       ) : null}
       {progress === 'NOT_SENT' ? <p className="text-sm text-muted-foreground">{t('prehire.panel.how')}</p> : null}
       <div className="flex flex-wrap gap-2">
+        {progress === 'SUBMITTED' ? (
+          <Button asChild>
+            <Link href={PREHIRE_PATHS.review(draftId)}>
+              <ClipboardCheckIcon aria-hidden="true" />
+              {t('prehire.panel.review')}
+            </Link>
+          </Button>
+        ) : null}
         {actions.invite ? (
           <Button type="button" onClick={() => onOpen('invite')}>
             <SendIcon aria-hidden="true" />

@@ -27,6 +27,8 @@ export const PEOPLE_PATHS = {
   chartPerson: (id: string) => `/people/chart?person=${encodeURIComponent(id)}`,
   positions: '/people/positions',
   expiring: '/people/expiring-documents',
+  /** Probation ends and contract ends to decide (T-0211 S1). */
+  contractReviews: '/people/contract-reviews',
   /** Dated changes of everybody: what is coming, what could not be done (T-0200). */
   jobChanges: '/people/job-changes',
   workLocations: '/people/work-locations',

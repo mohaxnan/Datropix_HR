@@ -1,5 +1,5 @@
-import { ArrowLeftIcon, ArrowRightIcon, CircleCheckIcon, Trash2Icon, UserXIcon } from 'lucide-react';
-import { type FormEvent, useRef, useState } from 'react';
+import { ArrowLeftIcon, ArrowRightIcon, CircleCheckIcon, ClipboardCheckIcon, Trash2Icon, UserXIcon } from 'lucide-react';
+import { type FormEvent, useCallback, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -11,6 +11,8 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { PrehirePanel } from '@/modules/prehire/PrehirePanel';
+import { PREHIRE_PATHS } from '@/modules/prehire/paths';
+import type { Progress } from '@/modules/prehire/prehireModel';
 import { useMoney } from '../ContractDialog';
 import { contractTotal } from '../contractForm';
 import {
@@ -52,7 +54,7 @@ import {
   unsavable,
   valuesFromDraft,
 } from './draftModel';
-import { type EmployeeDraft, draftsApi, isChanged, isFull } from './draftsApi';
+import { type EmployeeDraft, draftsApi, isChanged, isFull, isJoined } from './draftsApi';
 import { useLeaveGuard } from './useLeaveGuard';
 
 const linkClasses =
@@ -118,6 +120,10 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
   const [gone, setGone] = useState(false);
   const [notice, setNotice] = useState(false);
   const [discarding, setDiscarding] = useState(false);
+  /** T-0264 S2: while a new hire has joined its pre-hire space, the draft is finished by publishing his file. */
+  const [prehire, setPrehire] = useState<Progress | null>(null);
+  const [joinedRefusal, setJoinedRefusal] = useState(false);
+  const onProgress = useCallback((progress: Progress | null) => setPrehire(progress), []);
   /** Set at once, before React draws the disabled button: a second press never makes a second person. */
   const finishing = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -167,6 +173,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
 
   async function refusal(problem: ApiFailure, id: string | null) {
     if (id && isChanged(problem)) return catchUp(id);
+    if (isJoined(problem)) return setJoinedRefusal(true);
     if (id && problem.code === 'NOT_FOUND') return setGone(true);
     const named = draftServerErrors(problem.details);
     setRefused(named);
@@ -244,6 +251,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
     await save(step);
   }
 
+  const joined = prehire === 'FILLING' || prehire === 'SUBMITTED';
   const index = DRAFT_STEPS.indexOf(step);
   const previous = DRAFT_STEPS[index - 1];
   const next = DRAFT_STEPS[index + 1];
@@ -270,7 +278,7 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
       <div className="flex max-w-4xl flex-col gap-6">
         <p className="text-sm text-muted-foreground">{t('draft.rules')}</p>
         {/* T-0264 S1: a saved draft can be sent to the new hire, who fills the chosen parts himself. */}
-        {draft && !gone ? <PrehirePanel draftId={draft.id} /> : null}
+        {draft && !gone ? <PrehirePanel draftId={draft.id} onProgress={onProgress} /> : null}
         <Steps step={step} problems={{ ...problems, ...refused }} values={values} disabled={busy !== null || gone} onGo={(to) => void go(to)} />
 
         {gone ? (
@@ -365,6 +373,13 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
                   {t('draft.page.next')}
                   <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
                 </Button>
+              ) : draft && (joined || joinedRefusal) ? (
+                <Button asChild>
+                  <Link href={PREHIRE_PATHS.review(draft.id)}>
+                    <ClipboardCheckIcon aria-hidden="true" />
+                    {t('draft.check.review')}
+                  </Link>
+                </Button>
               ) : (
                 <Button type="button" disabled={busy !== null || gone} onClick={() => void finish()}>
                   {busy === 'finishing' ? t('draft.check.finishing') : t('draft.check.finish')}
@@ -374,6 +389,11 @@ export function DraftForm({ initial = null, onCreated }: { initial?: EmployeeDra
                 {busy === 'saving' ? t('common.saving') : t('draft.page.save')}
               </Button>
             </div>
+            {draft && (joined || joinedRefusal) && !next ? (
+              <InlineMessage tone="info" role={joinedRefusal ? 'alert' : undefined}>
+                {t(prehire === 'FILLING' ? 'draft.check.joinedFilling' : 'draft.check.joined')}
+              </InlineMessage>
+            ) : null}
             <p className="text-sm text-muted-foreground">{t('draft.page.howSaved')}</p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
               <span role="status" aria-live="polite" className={notice && !unsaved ? 'font-medium text-success-fg' : 'text-muted-foreground'}>
