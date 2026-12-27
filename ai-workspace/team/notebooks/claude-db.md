@@ -459,3 +459,6 @@
 - 2026-12-27: signed off 0107 (worker `UPDATE (reopen_count, reopened_at)` on payroll_runs + new table `payroll_payslip_files`; PR #833, head 15ccc8dc). APPROVE. Hash 41159de45dab02ec6cdb11e7b77579a3d786615d5f25ef6adb0d460ce4a8d2db (team method). The brief/AREA hash e0e65958 is the same blob with blank lines kept. Comment 8113053661. Hardening d833-1..4.
   Lesson: column UPDATE privilege is checked only on the SET list. A column that only a BEFORE trigger assigns (e.g. `reopened_at := now()`) needs no grant.
   Lesson: an FK without ON DELETE to a table that has a cleanup job blocks that cleanup. Check (`git grep "DELETE FROM <target>"`) that nothing deletes the parent rows.
+- 2026-12-27: signed off 0110 (pay groups: `payroll_pay_groups`, `payroll_pay_group_members`, `payroll_runs.pay_group_id` + key swap, 0101/0104 functions per group; PR #852, head d6e43a34). APPROVE. Hash 2f70ad2b0c6c9acb matches. Not expand only, accepted once (d852-1). d852-1..7 to T-0116. Comment 8124138639.
+  Lesson: when a migration CREATE OR REPLACEs an older trigger function, check that no later migration (merged or in an open PR) replaced it first. Otherwise the replacement silently reverts that later change.
+  Lesson: a BEFORE INSERT trigger that inserts a parent row ON CONFLICT is oracle-safe only if every unique index it can hit starts with tenant_id.
