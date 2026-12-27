@@ -237,7 +237,14 @@
     "AFTER_REQUEST_WINDOW": "The start date is later than this type allows.",
     "REQUEST_WINDOW_between": "This start date is not allowed: it must be from {{from}} to {{to}}.",
     "REQUEST_WINDOW_from": "This start date is not allowed: it must be {{from}} or later.",
-    "REQUEST_WINDOW_until": "This start date is not allowed: it must be {{to}} or earlier."
+    "REQUEST_WINDOW_until": "This start date is not allowed: it must be {{to}} or earlier.",
+    "HALF_DAY_DISABLED": "The company does not take half-day leave. Choose whole days.",
+    "NOT_ALLOWED_FOR_TYPE": "This leave type cannot be taken as half a day. Choose whole days.",
+    "NOT_ONE_DAY": "A half day is for one day only: the two dates must be the same.",
+    "NO_SHIFT_THAT_DAY": "There is no shift on this day to cut in half: it is a rest day or a public holiday, or the schedule is not published yet.",
+    "SHIFT_WITHOUT_FIXED_TIMES": "The shift on this day has no fixed start and end, so it cannot be cut in half. Choose whole days.",
+    "MORE_THAN_TWO_PERIODS": "The shift on this day has more than two work periods, so it cannot be cut in half. Choose whole days.",
+    "NEEDS_FULL_PAY": "For now, half a day is taken only from a leave type paid in full."
   },
   "adjust": {
     "title": "Adjust balance of {{name}}",
@@ -301,12 +308,14 @@
     "empty": "No approved or pending leave this month.",
     "caption": "Leave in {{month}}",
     "cell": "{{day}}: {{type}}, {{status}}",
+    "cellHalf": "{{day}}: {{type}}, {{part}}, {{status}}",
     "listTitle": "Leave this month",
     "holidays": "Public holidays this month",
     "holidaysFailed": "Could not load the public holidays.",
     "noHolidays": "No public holidays this month.",
     "legend": "Legend",
     "offDay": "Weekend or public holiday",
+    "halfDay": "Half-day leave",
     "somePlaces": "(some employees only)"
   },
   "admin": {
@@ -467,6 +476,13 @@
       "unpaid": "Unpaid",
       "yearBelowRequest": "The yearly limit is below the limit of one request.",
       "saved": "{{name}} was added, in force from {{date}}."
+    },
+    "halfDay": {
+      "field": "May be taken as half a day",
+      "hint": "The employee picks the first or the second half of one work day, and half a day is taken from the balance. It works only when half-day leave is switched on in the leave settings.",
+      "short": "half day allowed",
+      "NOT_ALLOWED": "Only the annual leave and the company's own types, without an event date or pay tiers, can be taken as half a day.",
+      "NEEDS_FULL_PAY": "For now, a type must be paid in full (100%) to be taken as half a day."
     }
   },
   "balanceRule": {
@@ -919,5 +935,25 @@
       "pastZero": "0 = not before the day of the request.",
       "futureZero": "0 = not after the day of the request."
     }
+  },
+  "half": {
+    "legend": "How long",
+    "choice": {
+      "WHOLE": "Whole days",
+      "FIRST_HALF": "First half of the day",
+      "SECOND_HALF": "Second half of the day"
+    },
+    "hintMine": "A half day takes half a day from your balance. Its times come from your shift on that day.",
+    "hintOf": "A half day takes half a day from the balance. Its times come from the employee's shift on that day.",
+    "day": "Day",
+    "part": {
+      "FIRST_HALF": "First half",
+      "SECOND_HALF": "Second half"
+    },
+    "times": "{{part}}: {{start}} to {{end}}",
+    "timesEndNextDay": "{{part}}: {{start}} to {{end}} on the next day",
+    "timesNextDay": "{{part}}: {{start}} to {{end}}, both on the next day",
+    "label": "Half day",
+    "fact": "half a day ({{part}})"
   }
 }

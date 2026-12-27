@@ -23,7 +23,7 @@ function mockApi(extra: RequestHandler[] = []) {
   const approvals = createApprovalsDb({ withRequests: false });
   const db: LeaveDb = createLeaveDb({ employees: people.employees, approvals, today: '2027-03-20' });
   const leave = (n: number): LeaveRequest => db.requests.find((request) => request.employee_id === db.employees[n]!.id)!;
-  Object.assign(leave(1), { leave_type_code: 'ANNUAL', start_date: '2027-03-07', end_date: '2027-03-11', days: 5 });
+  Object.assign(leave(1), { leave_type_code: 'ANNUAL', start_date: '2027-03-07', end_date: '2027-03-11', days: 5, days_x100: 500 });
   const sent: unknown[] = [];
   const client = createMockApiClient([
     http.post('*/v1/leave/requests/:id/cancellation', async ({ request }) => {

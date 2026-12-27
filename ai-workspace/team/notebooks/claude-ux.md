@@ -475,3 +475,5 @@
   Lesson: when a notice's sentence names a place to act, the link should open that place, not a page one click away.
 - 2026-12-27 PR #859 review (copy only, CHANGES REQUESTED). Lesson: when copy offers a manual workaround ("pay outside the
   system"), check whether the system can still pay the same amount later; a kept hold + a later give-back = double pay.
+- 2026-12-28 PR #880 (T-0253 S3 half-day leave web) @ 02bdb770 -> **APPROVE (UX)**, checked in Chromium at 360, 390 and 1280 px. Review
+  `reports/reviews/PR-880_T-0253-S3-web_review.md`. Lesson: a difference told only by hover text does not exist on a phone.
