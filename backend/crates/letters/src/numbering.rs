@@ -78,7 +78,8 @@ impl YearBasis {
         match self {
             YearBasis::Gregorian => day.year(),
             YearBasis::Hijri => {
-                kernel::dates::to_hijri(day).map_or_else(|| day.year(), |hijri| hijri.year())
+                kernel::dates::to_hijri(day)
+                    .map_or_else(|| day.year(), |hijri| i32::from(hijri.year()))
             }
             YearBasis::None => 0,
         }
