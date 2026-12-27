@@ -790,13 +790,21 @@ pub async fn update(
     }
     let before = find(&mut tx, code).await?.ok_or_else(AppError::internal)?;
     if origin == KindOrigin::Builtin {
-        let renamed: Vec<FieldError> = [("name_ar", &patch.name_ar), ("name_en", &patch.name_en)]
-            .into_iter()
-            .filter(|(_, name)| name.is_some())
-            .map(|(field, _)| field_error(field, "BUILTIN"))
-            .collect();
-        if !renamed.is_empty() {
-            return Err(AppError::validation(renamed));
+        // A built-in letter keeps its names, and what its fixed layout does not read: it prints
+        // Gregorian dates and has no request questions. Everything else in the patch (on / off,
+        // self-service, who may ask, addressee / purpose asked) is enforced when it is requested.
+        let fixed: Vec<FieldError> = [
+            ("name_ar", patch.name_ar.is_some()),
+            ("name_en", patch.name_en.is_some()),
+            ("answer_fields", patch.answer_fields.is_some()),
+            ("date_style", patch.date_style.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, sent)| *sent)
+        .map(|(field, _)| field_error(field, "BUILTIN"))
+        .collect();
+        if !fixed.is_empty() {
+            return Err(AppError::validation(fixed));
         }
     }
     if let Some(fields) = &patch.answer_fields {

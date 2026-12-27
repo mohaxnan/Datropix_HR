@@ -438,7 +438,7 @@ pub async fn create_letter_kind(
     params(KindPath),
     request_body = LetterKindPatch,
     responses(
-        (status = 200, description = "The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` BUILTIN for a built-in kind, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited.", body = LetterKind),
+        (status = 200, description = "The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` / `answer_fields` / `date_style` BUILTIN for a built-in kind (its other fields are enforced when it is requested), `audience.role_codes[i]` UNKNOWN for a role the company does not have, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited.", body = LetterKind),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

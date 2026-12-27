@@ -1899,6 +1899,77 @@ async fn requests_by_kind_are_issued_with_version_number_and_rights() {
     );
     assert_eq!(own.len(), 5);
 
+    // --- a built-in kind: what HR may change is enforced, the rest is refused (q895-1) -----------
+    let error = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "NOC",
+        &patch(serde_json::json!({"date_style": "HIJRI", "answer_fields": []})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        refused(error),
+        vec![
+            ("answer_fields".to_owned(), "BUILTIN".to_owned()),
+            ("date_style".to_owned(), "BUILTIN".to_owned()),
+        ]
+    );
+    kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "NOC",
+        &patch(serde_json::json!({"enabled": false})),
+    )
+    .await
+    .unwrap();
+    kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "EXPERIENCE",
+        &patch(serde_json::json!({
+            "needs_addressee": true, "audience": {"role_codes": [DefaultRole::HrAdmin.code()]}
+        })),
+    )
+    .await
+    .unwrap();
+    let mut noc = kind_input(None, "NOC", Language::En, &[]);
+    noc.purpose = Some("travel".to_owned());
+    let error = letters::letters::request(&w.letters, &staff, &meta(), &noc)
+        .await
+        .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "KIND_OFF"));
+    let error = letters::letters::request(
+        &w.letters,
+        &staff,
+        &meta(),
+        &kind_input(None, "EXPERIENCE", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "NOT_ELIGIBLE"));
+    // HR asks on behalf of the employee, who is outside the audience too: one rule for both.
+    let error = letters::letters::request(
+        &w.letters,
+        &hr,
+        &meta(),
+        &kind_input(Some(w.senior), "EXPERIENCE", Language::En, &[]),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(refused(error), detail("letter_type", "NOT_ELIGIBLE"));
+    assert_eq!(
+        letters::letters::requestable(&w.letters, &staff, None)
+            .await
+            .unwrap()
+            .items
+            .len(),
+        3
+    );
+
     // --- audit: one row per issue with version, number and hash; never a value ------------------
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows: Vec<(String, String, String)> = sqlx::query_as(

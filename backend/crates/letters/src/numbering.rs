@@ -77,10 +77,8 @@ impl YearBasis {
     pub fn year_of(self, day: NaiveDate) -> i32 {
         match self {
             YearBasis::Gregorian => day.year(),
-            YearBasis::Hijri => {
-                kernel::dates::to_hijri(day)
-                    .map_or_else(|| day.year(), |hijri| i32::from(hijri.year()))
-            }
+            YearBasis::Hijri => kernel::dates::to_hijri(day)
+                .map_or_else(|| day.year(), |hijri| i32::from(hijri.year())),
             YearBasis::None => 0,
         }
     }
