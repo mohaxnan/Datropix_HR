@@ -3332,6 +3332,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     BANK_ACCOUNT_CHANGED does.
   - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
     `NOT VALID` + `VALIDATE CONSTRAINT`.
+  - q818-1 (claude-backend, PDPL; orch decision on #818): `GET /v1/people/employees/{id}` still returns the national ID, iqama
+    and passport numbers whole to `people.employee.read`. -> mask them to the last 4 like the IBAN (echo keep on PUT) and show
+    them whole only through the same audited reveal (new `PayrollNumberField`-like fields or a sibling identity reveal).
 - From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
   APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
   - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.

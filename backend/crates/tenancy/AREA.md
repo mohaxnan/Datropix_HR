@@ -15,6 +15,7 @@ Company profile, legal entities, typed company settings and feature flags of one
 | `SETTINGS` registry, `list_settings`, `update_settings` | `src/settings.rs` | key list, types, defaults, value checks, cross-key rules |
 | `get_profile`, `update_profile` | `src/profile.rs` | display names = settings keys `company.*` (T-0090 D9) |
 | `legal_entities::{list, get, create, update}` | `src/legal_entities.rs` | no delete (status INACTIVE); IBAN read-only (last 4) |
+| `legal_entities::{set_payroll_iban, payroll_iban}` | `src/legal_entities.rs` | T-0116 q788-2: the payroll IBAN is written only by its own door (sealed with the tenant keyring: `secrets` crate, ADR-0013; audited as recorded yes / no) and opened only for the WPS bank file header; `update` never touches it |
 | permission codes | `src/lib.rs` | `platform.company.read/update`, `platform.settings.read/update` |
 
 ## 3. Invariants

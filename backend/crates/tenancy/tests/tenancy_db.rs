@@ -1147,3 +1147,143 @@ async fn setting_rights_follow_the_key_group_and_meta_comes_from_audit() {
     );
     db.drop_database().await;
 }
+
+/// T-0116 q788-2: the payroll IBAN of a legal entity is sealed, read back only by the bank file, shown as its last 4,
+/// audited without the number, refused without the right and invisible to another company.
+#[tokio::test]
+async fn the_payroll_iban_is_sealed_and_read_only_by_the_bank_file() {
+    let db = TestDb::create().await;
+    let owner = tenant(&db, "Synthetic A").await;
+    let allow = AllowAll;
+    let caller_a = caller(owner, &allow);
+    let keys = secrets::Keyring::new(std::sync::Arc::new(secrets::LocalKek::for_tests(7)));
+    let entity = legal_entities::create(
+        db.app_user(),
+        &caller_a,
+        &meta(),
+        &entity_input("7000000011"),
+    )
+    .await
+    .unwrap();
+    let iban = |value: Option<&str>| legal_entities::PayrollIbanInput {
+        payroll_iban: value.map(str::to_owned),
+    };
+
+    let saved = legal_entities::set_payroll_iban(
+        db.app_user(),
+        &caller_a,
+        Some(&keys),
+        &meta(),
+        entity.id,
+        &iban(Some("sa44 2000 0001 2345 6789 1234")),
+    )
+    .await
+    .unwrap();
+    assert_eq!(saved.payroll_iban_last4.as_deref(), Some("1234"));
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    let (sealed, index, version): (Vec<u8>, Vec<u8>, i32) = sqlx::query_as(
+        "SELECT payroll_iban_enc, payroll_iban_bidx, payroll_iban_key_version FROM legal_entities WHERE id = $1",
+    )
+    .bind(entity.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert!(!sealed.windows(10).any(|part| part == b"2000000123"));
+    assert_eq!((index.len(), version >= 1), (32, true));
+    assert_eq!(
+        legal_entities::payroll_iban(&mut tx, Some(&keys), entity.id)
+            .await
+            .unwrap()
+            .as_deref(),
+        Some("SA4420000001234567891234")
+    );
+    let audit: Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE entity_id = $1 AND action = 'tenancy.legal_entity.payroll_iban.update'",
+    )
+    .bind(entity.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audit, json!({"account_recorded": true}));
+    tx.rollback().await.unwrap();
+
+    // A replace of the entity keeps it; a wrong number is a field error; null clears it.
+    let replaced = legal_entities::update(
+        db.app_user(),
+        &caller_a,
+        &meta(),
+        entity.id,
+        &entity_input("7000000011"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(replaced.payroll_iban_last4.as_deref(), Some("1234"));
+    let error = legal_entities::set_payroll_iban(
+        db.app_user(),
+        &caller_a,
+        Some(&keys),
+        &meta(),
+        entity.id,
+        &iban(Some("SA4420000001234567891235")),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        (
+            error.code,
+            error.details[0].field.as_str(),
+            error.details[0].code.as_str()
+        ),
+        (
+            ErrorCode::ValidationFailed,
+            "payroll_iban",
+            "INVALID_FORMAT"
+        )
+    );
+    let cleared = legal_entities::set_payroll_iban(
+        db.app_user(),
+        &caller_a,
+        Some(&keys),
+        &meta(),
+        entity.id,
+        &iban(None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(cleared.payroll_iban_last4, None);
+    let mut tx = db.app_user().begin_tenant(&owner.tenant).await.unwrap();
+    assert_eq!(
+        legal_entities::payroll_iban(&mut tx, Some(&keys), entity.id)
+            .await
+            .unwrap(),
+        None
+    );
+    tx.rollback().await.unwrap();
+
+    // Read rights are not enough; another company gets 404.
+    let reader = Only(&[tenancy::COMPANY_READ]);
+    let error = legal_entities::set_payroll_iban(
+        db.app_user(),
+        &caller(owner, &reader),
+        Some(&keys),
+        &meta(),
+        entity.id,
+        &iban(None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let other = tenant(&db, "Synthetic B").await;
+    let error = legal_entities::set_payroll_iban(
+        db.app_user(),
+        &caller(other, &allow),
+        Some(&keys),
+        &meta(),
+        entity.id,
+        &iban(None),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    db.drop_database().await;
+}

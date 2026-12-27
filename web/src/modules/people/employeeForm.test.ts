@@ -47,6 +47,9 @@ describe('Saudi IBAN', () => {
   });
   it('rejects the wrong country, length or checksum', () => {
     expect(ibanError('AE070331234567890123456')).toBe('iban_format');
+    // The masked IBAN of a read, sent back unchanged, is not a typing error (T-0116 s818-1).
+    expect(ibanError('********************7519')).toBeNull();
+    expect(ibanError('**7519x')).toBe('iban_format');
     expect(ibanError('SA03800000000060801016751')).toBe('iban_format');
     const iban = syntheticIban();
     const broken = iban.slice(0, -1) + (iban.endsWith('9') ? '8' : '9');

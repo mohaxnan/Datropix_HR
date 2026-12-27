@@ -17,6 +17,7 @@ audit = { workspace = true }
 chrono = { workspace = true }
 db = { workspace = true }
 kernel = { workspace = true }
+secrets = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sqlx = { workspace = true }
@@ -26,6 +27,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 db = { workspace = true, features = ["test-util"] }
+secrets = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true }
 
 [lints]
