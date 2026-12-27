@@ -31,7 +31,8 @@ macro_rules! type_columns {
         "id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, \
          annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, \
          min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, self_service, private, \
-         min_notice_days, law_ref, max_days_per_year, audience, request_max_past_days, request_max_future_days"
+         min_notice_days, law_ref, max_days_per_year, audience, request_max_past_days, request_max_future_days, \
+         half_day_allowed"
     };
 }
 
@@ -122,6 +123,10 @@ pub struct LeaveType {
     /// `leave.request_max_future_days`. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub request_max_future_days: Option<i32>,
+    /// A request of this type may be for the first or the second half of one work day (T-0253), when the company
+    /// setting `leave.half_day_enabled` is on too. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub half_day_allowed: bool,
     /// The law's minimum of a statutory type: a new version below it is refused with `BELOW_STATUTORY_MINIMUM` on the
     /// field. Null for a company type.
     #[cfg_attr(feature = "openapi", schema(required = false))]
@@ -275,6 +280,13 @@ pub struct LeaveTypeVersionInput {
     #[cfg_attr(feature = "openapi", schema(value_type = Option<i32>))]
     #[serde(default, deserialize_with = "present")]
     pub request_max_future_days: Option<Option<i32>>,
+    /// true = a request may be for half a day (T-0253). Omit = as the version before. Only the annual leave and a
+    /// company type, without an event date and paid in full: otherwise 400 `half_day_allowed` NOT_ALLOWED (a
+    /// statutory type other than annual, a type with pay tiers or an event date) or NEEDS_FULL_PAY (`pay_bp` below
+    /// 10000).
+    #[cfg_attr(feature = "openapi", schema(value_type = bool))]
+    #[serde(default)]
+    pub half_day_allowed: Option<bool>,
 }
 
 /// A company's own leave type (T-0248 R10): version 1 from `effective_from`, origin COMPANY, no balance (per request
@@ -318,6 +330,10 @@ pub struct LeaveTypeCreateInput {
     /// -1 to 3650: a request starts at most this many days after today; -1 = no limit; null = the company setting.
     #[serde(default)]
     pub request_max_future_days: Option<i32>,
+    /// true = a request may be for half a day (T-0253); needs `event_rule` NONE and `pay_bp` 10000 (400
+    /// `half_day_allowed` NOT_ALLOWED / NEEDS_FULL_PAY). Default false.
+    #[serde(default)]
+    pub half_day_allowed: bool,
 }
 
 /// A field that is present (`Some`), with its value or null.
@@ -340,6 +356,9 @@ struct Kept {
     audience: Option<Audience>,
     request_max_past_days: Option<i32>,
     request_max_future_days: Option<i32>,
+    half_day_allowed: bool,
+    /// The type may allow half days at all (T-0253): the annual leave and the company's own types.
+    half_day_type: bool,
 }
 
 /// An audience that admits everyone is stored as none.
@@ -371,6 +390,9 @@ impl Kept {
             request_max_future_days: input
                 .request_max_future_days
                 .unwrap_or(before.request_max_future_days),
+            half_day_allowed: input.half_day_allowed.unwrap_or(before.half_day_allowed),
+            half_day_type: before.origin == LeaveOrigin::Company
+                || before.code == crate::payroll::ANNUAL_TYPE_CODE,
         }
     }
 }
@@ -536,6 +558,7 @@ pub async fn create_type(
         audience: Some(input.audience.clone()),
         request_max_past_days: Some(input.request_max_past_days),
         request_max_future_days: Some(input.request_max_future_days),
+        half_day_allowed: Some(input.half_day_allowed),
     };
     let kept = Kept {
         origin: LeaveOrigin::Company,
@@ -549,6 +572,8 @@ pub async fn create_type(
         audience: narrowing(input.audience.as_ref()),
         request_max_past_days: input.request_max_past_days,
         request_max_future_days: input.request_max_future_days,
+        half_day_allowed: input.half_day_allowed,
+        half_day_type: true,
     };
     validate(&version, &kept)?;
     if let Some(audience) = &kept.audience {
@@ -622,9 +647,9 @@ async fn insert_version(
          day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, \
          once_per_employment, min_service_days, gender, paper_after_days, origin, event_rule, event_window_days, \
          self_service, private, min_notice_days, law_ref, max_days_per_year, audience, request_max_past_days, \
-         request_max_future_days) \
+         request_max_future_days, half_day_allowed) \
          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, \
-         $23, $24, $25, $26, $27, $28, $29, $30) \
+         $23, $24, $25, $26, $27, $28, $29, $30, $31) \
          ON CONFLICT DO NOTHING RETURNING ",
         type_columns!()
     ))
@@ -658,6 +683,7 @@ async fn insert_version(
     .bind(audience_value)
     .bind(kept.request_max_past_days)
     .bind(kept.request_max_future_days)
+    .bind(kept.half_day_allowed)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("insert leave type version"))?;
@@ -699,6 +725,7 @@ async fn record(
                 "max_days_per_year": created.max_days_per_year, "audience": created.audience,
                 "request_max_past_days": created.request_max_past_days,
                 "request_max_future_days": created.request_max_future_days,
+                "half_day_allowed": created.half_day_allowed,
             })),
         },
     )
@@ -839,6 +866,19 @@ fn validate(input: &LeaveTypeVersionInput, kept: &Kept) -> Result<(), AppError> 
     if !(0..=90).contains(&kept.min_notice_days) {
         fail("min_notice_days", "OUT_OF_RANGE");
     }
+    if kept.half_day_allowed {
+        // T-0253: the annual leave and the company's own types; a leave of an event is whole days. Until attendance
+        // and payroll read the half (S2), only a type paid in full, so that no pay depends on a half day.
+        if !kept.half_day_type
+            || input.balance_rule == BalanceRule::SickTiers
+            || input.pay_tiers.is_some()
+            || kept.event_rule != EventRule::None
+        {
+            fail("half_day_allowed", "NOT_ALLOWED");
+        } else if input.pay_bp != law::FULL_PAY_BP {
+            fail("half_day_allowed", "NEEDS_FULL_PAY");
+        }
+    }
     if kept
         .law_ref
         .as_deref()
@@ -973,6 +1013,7 @@ pub(crate) fn to_type(row: &sqlx::postgres::PgRow) -> Result<LeaveType, sqlx::Er
             .map_err(|_| decode("audience"))?,
         request_max_past_days: row.try_get("request_max_past_days")?,
         request_max_future_days: row.try_get("request_max_future_days")?,
+        half_day_allowed: row.try_get("half_day_allowed")?,
         floor,
     })
 }

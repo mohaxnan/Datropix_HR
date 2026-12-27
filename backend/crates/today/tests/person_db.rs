@@ -229,6 +229,7 @@ impl World {
             &caller(&self.hr),
             &RequestMeta::default(),
             &LeaveRequestInput {
+                day_part: None,
                 outside_window_reason: None,
                 employee_id: Some(self.staff),
                 leave_type_code: "annual".into(),

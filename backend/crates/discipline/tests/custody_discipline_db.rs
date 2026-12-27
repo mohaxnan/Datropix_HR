@@ -1380,6 +1380,7 @@ async fn nobody_records_or_cancels_his_own_penalty() {
         &hr2,
         &meta(),
         &leave::requests::LeaveRequestInput {
+            day_part: None,
             outside_window_reason: None,
             employee_id: None,
             leave_type_code: "exam".into(),

@@ -94,7 +94,7 @@ pub async fn apply_in(
     let tenant = *tx.tenant().tenant_id.as_uuid();
     type Line = (Uuid, String, i32, String, String, NaiveDate, NaiveDate);
     let row: Option<Line> = sqlx::query_as(
-        "SELECT r.employee_id, r.leave_type_code, r.days, r.status, t.balance_rule, r.start_date, r.end_date \
+        "SELECT r.employee_id, r.leave_type_code, r.days_x100, r.status, t.balance_rule, r.start_date, r.end_date \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
          WHERE r.tenant_id = $1 AND r.id = $2 AND r.approval_request_id = $3 FOR UPDATE OF r",
     )
@@ -104,7 +104,8 @@ pub async fn apply_in(
     .fetch_optional(&mut **tx)
     .await
     .map_err(failed)?;
-    let Some((employee_id, code, days, current, balance_rule, from, to)) = row else {
+    // T-0253: what the request takes from its balance, in hundredths of a day (50 for a half day).
+    let Some((employee_id, code, taken_x100, current, balance_rule, from, to)) = row else {
         return Ok(Applied::Ignored);
     };
     if current != LeaveStatus::Pending.db_value() {
@@ -128,7 +129,7 @@ pub async fn apply_in(
         .bind(tenant)
         .bind(employee_id)
         .bind(&code)
-        .bind(i64::from(days) * 100)
+        .bind(i64::from(taken_x100))
         .execute(&mut **tx)
         .await
         .map_err(failed)?;
@@ -139,7 +140,14 @@ pub async fn apply_in(
         })?;
         // Approved after a year end of its balance was written: the line gets an automatic correction, so the days
         // are never lost twice (T-0116 q681-1).
-        crate::years::approved_late(tx, leave_id, employee_id, &code, from, i64::from(days))
+        crate::years::approved_late(
+            tx,
+            leave_id,
+            employee_id,
+            &code,
+            from,
+            i64::from(taken_x100),
+        )
             .await
             .map_err(|error| {
                 tracing::error!(code = ?error.code, "a late approval did not correct its leave year end");
