@@ -83,6 +83,12 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `backend/crates/payroll/src/attendance_month.rs` (one reader line); `backend/crates/settingshub/src/lib.rs` (the holidays step
   counts a CONFIRMED one); `backend/bins/api/src/routes/leave.rs` + `routes.rs` (PUT route); `backend/bins/api/tests/permission_matrix.rs`
   (PUT row + `HolidayInput::one_day`); `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (regenerated).
+- S5 server (claude-backend, 2026-12-28, branch task/T-0254-s5-server from origin/main 56a761e5): `backend/crates/leave/src/team_calendar.rs`
+  (new), `src/requests.rs` (two `pub(crate)` helpers: `touching`, `earliest_start`; `decode_cursor` made `pub(crate)`; the list itself
+  unchanged), `src/lib.rs` (one `pub mod` + doc), `README.md`, `tests/team_calendar_db.rs` (new); `backend/bins/api/src/routes/leave.rs` +
+  `routes.rs` (one GET route); `backend/bins/api/tests/permission_matrix.rs` (one row); `contracts/openapi.yaml` (path
+  `/v1/leave/calendar`, schemas `LeaveCalendarEntry`, `LeaveCalendarPage`) + `packages/api-client/src/schema.d.ts` (regenerated).
+  No migration, no permission, no web, mock or i18n file.
 
 - S4 screen (claude-web, 2026-12-26, branch task/T-0254-s4-web from main 536e5af8): `web/src/modules/leave/**` (new `holidaysModel.ts`,
   `HolidaysPanel.tsx`, `HolidayPlaces.tsx`, `HolidayEditResult.tsx`, `useHolidayDates.ts`, tests; `LeaveAdminPage`, `TeamCalendarPage`,
