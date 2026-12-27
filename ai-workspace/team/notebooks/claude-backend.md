@@ -1091,6 +1091,14 @@
   when the month has gross > 0 (409 WAGES_DUE_CONFIRM); `payroll_skip_items` records what the skip gave back; close action
   SETTLED_OUTSIDE / CANCELLED for penalties and custody; `previous_month_skipped` on the next run. Code in
   `crates/payroll/src/skip_items.rs`; module helpers in discipline/custody/loans `payroll.rs`.
+- 2026-12-27 T-0244 S5 follow-ups (branch task/T-0244-s5-followups, migration 0109, draft PR, STOPPED for shutdown before
+  tests and before any CI run): the skip calculates in a savepoint (`skip_items::month_now`); a failed calculation means
+  the count is unknown; settled-outside items are left out of the recalculation (`settled_outside` argument of the
+  discipline / custody `hold_for_run`); delete refuses SKIP_ITEMS_CLOSED; a loan installment is settled outside through
+  `loans::lifecycle::settle_after_skip` (a reschedule of the free rows, since the 0036 trigger lets rows move later
+  only). The tests and the web part are left: see the daily report 2026-12-27_claude-backend_T-0244-s5-followups.md.
+  Resumed the same day: tests + web loan close done, PR #847 ready. Lesson: the PowerShell junction + node generate
+  printed exit 0 but wrote nothing once; run it in bash and look for the "wrote ..." lines.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -1722,6 +1730,10 @@
   running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
   itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
 
+- 2026-12-27 T-0244 d847-3 / q847-2 (PR #847): moving free installments back after a skip must look for a LATER held
+  one first (a held row never moves, so two land in one month). A fallback on "calculation failed" must whitelist the
+  domain refusals (Conflict/ValidationFailed minus PAYROLL_BUSY); DB errors all map to Internal, so a trigger can only
+  test the propagation, not the fallback.
 
 - 2026-12-27 T-0244 S4 follow-ups (branch task/T-0244-s4-followups, migration 0107): runtime roles may never write an `id`
   column (catalog test), so a row the worker must point a file at gets its own `owner_ref uuid` chosen by the worker

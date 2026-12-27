@@ -176,12 +176,15 @@ pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Released, Ap
 
 /// Holds the due penalties of the employees in `limits` for `run_id` (month starting
 /// `month_start`) within their limits, and the refunds they are owed, and returns what is held /
-/// carried / refunded per employee. A penalty under an open objection is carried, never held.
+/// carried / refunded per employee. A penalty under an open objection is carried, never held. The penalties in
+/// `settled_outside` are left out: their share of this month was taken outside this system when the month was
+/// skipped before (T-0244 S5, q828-5), so the month never takes it again.
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
     month_start: NaiveDate,
     limits: &HashMap<Uuid, PenaltyLimits>,
+    settled_outside: &[Uuid],
 ) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     release_run(tx, run_id).await?;
@@ -195,11 +198,13 @@ pub async fn hold_for_run(
          WHERE v.tenant_id = $1 AND v.status = 'APPROVED' AND v.deducted_at IS NULL AND v.payroll_run_id IS NULL \
            AND v.waived_at IS NULL \
            AND v.deduction_amount > v.deducted_total AND v.deduct_month <= $2 AND v.employee_id = ANY($3) \
+           AND NOT (v.id = ANY($4)) \
          ORDER BY v.employee_id, v.deduct_month, v.occurred_on, v.created_at, v.id FOR UPDATE OF v"
     ))
     .bind(tenant)
     .bind(month_start)
     .bind(&employees)
+    .bind(settled_outside)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read payable penalties"))?;

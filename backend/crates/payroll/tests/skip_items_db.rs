@@ -496,10 +496,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     assert_eq!(sorted(kinds(&released)), EXPECTED.to_vec());
     for shown in &released.items {
         assert!(shown.id.is_some());
-        assert_eq!(
-            shown.closable,
-            shown.kind != PayrollSkipItemKind::LoanInstallment
-        );
+        assert!(shown.closable);
         assert_eq!(shown.employee.employee_code, "EMP01");
     }
     // The audit row keeps the confirmation and the counts, no amount.
@@ -515,7 +512,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     assert_eq!(stored.status, RunStatus::Skipped);
     assert_eq!(sorted(kinds(&stored)), EXPECTED.to_vec());
 
-    // A loan installment moved; it is not closed here. A reason has 10-300 characters.
+    // A moved loan installment is only settled outside, never cancelled here. A reason has 10-300 characters.
     let loan = item(&stored, PayrollSkipItemKind::LoanInstallment, 30_000)
         .id
         .unwrap();
@@ -529,7 +526,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     )
     .await
     .unwrap_err();
-    assert_conflict(&error, "kind", "NO_ACTION");
+    assert_conflict(&error, "outcome", "SETTLE_ONLY");
     let penalty = item(&stored, PayrollSkipItemKind::Penalty, 10_000);
     let error = close(
         &w,
@@ -778,5 +775,376 @@ async fn a_month_nobody_is_paid_in_needs_no_confirmation_and_another_company_fin
     // The next month's run says that January was skipped.
     let february = create_for(&w, empty, "2027-02").await;
     assert_eq!(february.previous_month_skipped.as_deref(), Some("2027-01"));
+    w.db.drop_database().await;
+}
+
+/// How many `kind` notifications the company has.
+async fn notices(w: &World, kind: &str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let value: i64 = sqlx::query_scalar("SELECT count(*) FROM notifications WHERE kind = $1")
+        .bind(kind)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    value
+}
+
+/// `YYYY-MM` of the open (SCHEDULED) installments of the loan of installment `id`, in order.
+async fn open_months(w: &World, id: Uuid) -> Vec<String> {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let value: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(array_agg(to_char(due_month, 'YYYY-MM') ORDER BY due_month), '{}') FROM loan_installments \
+         WHERE status = 'SCHEDULED' AND loan_id = (SELECT loan_id FROM loan_installments WHERE id = $1)",
+    )
+    .bind(id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    value
+}
+
+async fn text_of(w: &World, sql: &'static str, id: Uuid) -> String {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let value: String = sqlx::query_scalar(sql)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    value
+}
+
+#[tokio::test]
+async fn the_skip_tells_nobody_of_its_own_calculation_and_a_moved_installment_is_settled_outside_alone()
+ {
+    let w = world().await;
+    // A paid-out loan of 300 SAR a month from January to March, then (later) one of 3 000 SAR in January, above
+    // what January leaves for deductions (half of the 4 500 SAR wage): a calculation carries it and tells him.
+    write(
+        &w,
+        &[
+            "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+             VALUES ($1, $2, 'LOAN', 90000, 3, DATE '2027-01-01')",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT tenant_id, id, s.seq, (DATE '2027-01-01' + make_interval(months => s.seq - 1))::date, 30000 \
+             FROM loans, generate_series(1, 3) AS s(seq) WHERE tenant_id = $1 AND employee_id = $2",
+            "UPDATE loans SET status = 'ACTIVE', decided_at = now() WHERE tenant_id = $1 AND employee_id = $2",
+            "UPDATE loans SET disbursed_on = DATE '2026-12-01', disbursement_method = 'CASH', \
+             disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+    )
+    .await;
+    write(
+        &w,
+        &[
+            "INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
+             VALUES ($1, $2, 'LOAN', 300000, 1, DATE '2027-01-01')",
+            "INSERT INTO loan_installments (tenant_id, loan_id, seq, due_month, amount) \
+             SELECT tenant_id, id, 1, DATE '2027-01-01', 300000 FROM loans \
+             WHERE tenant_id = $1 AND employee_id = $2 AND principal = 300000",
+            "UPDATE loans SET status = 'ACTIVE', decided_at = now() \
+             WHERE tenant_id = $1 AND employee_id = $2 AND principal = 300000",
+            "UPDATE loans SET disbursed_on = DATE '2026-12-01', disbursement_method = 'CASH', \
+             disbursement_recorded_at = now() WHERE tenant_id = $1 AND employee_id = $2 AND principal = 300000",
+        ],
+    )
+    .await;
+    let january = create(&w, "2027-01").await.id;
+
+    // q828-1: the calculations of the preview and of the skip are undone, so nobody hears of a carried installment.
+    let before = preview(&w, &w.hr, january).await.unwrap();
+    assert_eq!(
+        sorted(kinds(&before)),
+        vec![
+            (PayrollSkipItemKind::LoanInstallment, 30_000),
+            (PayrollSkipItemKind::LoanInstallment, 300_000)
+        ]
+    );
+    assert_eq!(notices(&w, "LOAN_CARRIED").await, 0);
+    let stored = skip(&w, &w.hr, january, true).await.unwrap().released;
+    assert_eq!(notices(&w, "LOAN_CARRIED").await, 0);
+    assert_eq!(notices(&w, "LOAN_SHIFTED").await, 2);
+    for shown in &stored.items {
+        assert!(shown.closable);
+    }
+    let small = item(&stored, PayrollSkipItemKind::LoanInstallment, 30_000).clone();
+    let large = item(&stored, PayrollSkipItemKind::LoanInstallment, 300_000).clone();
+    assert_eq!(
+        open_months(&w, small.item_id).await,
+        ["2027-02", "2027-03", "2027-04"]
+    );
+
+    // February is calculated first and holds the moved installment.
+    let february = create(&w, "2027-02").await.id;
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    const HELD: &str =
+        "SELECT coalesce(sum(amount), 0)::bigint FROM loan_installments WHERE payroll_run_id = $1";
+    assert_eq!(count(&w, HELD, february).await, 30_000);
+
+    // d847-3: a run that holds a LATER installment of the loan (here put in by hand: February holding March's)
+    // would deduct two in one month once the free ones come back, so the close is refused and nothing changes.
+    const HOLD_LATER: &str = "UPDATE loan_installments SET payroll_run_id = $2 WHERE status = 'SCHEDULED' \
+         AND due_month = DATE '2027-03-01' AND loan_id = (SELECT loan_id FROM loan_installments WHERE id = $1)";
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(HOLD_LATER)
+        .bind(small.item_id)
+        .bind(february)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let error = close(
+        &w,
+        &w.hr,
+        january,
+        small.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap_err();
+    assert_conflict(&error, "item", "SKIP_LATER_RUN_HOLDS_INSTALLMENT");
+    assert_eq!(error.details[1].field, "run_month:2027-02");
+    assert_eq!(
+        open_months(&w, small.item_id).await,
+        ["2027-02", "2027-03", "2027-04"]
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE loan_installments SET payroll_run_id = NULL WHERE due_month = DATE '2027-03-01' \
+         AND loan_id = (SELECT loan_id FROM loan_installments WHERE id = $1)",
+    )
+    .bind(small.item_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+
+    // q828-9: never cancelled here; settled outside, that one installment only, and the loan ends as planned.
+    let error = close(
+        &w,
+        &w.hr,
+        january,
+        small.id.unwrap(),
+        PayrollSkipItemOutcome::Cancelled,
+        REASON,
+    )
+    .await
+    .unwrap_err();
+    assert_conflict(&error, "outcome", "SETTLE_ONLY");
+    let closed = close(
+        &w,
+        &w.hr,
+        january,
+        small.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap();
+    assert_eq!(closed.outcome, Some(PayrollSkipItemOutcome::SettledOutside));
+    assert!(!closed.closable);
+    assert_eq!(
+        text_of(
+            &w,
+            "SELECT status FROM loan_installments WHERE id = $1",
+            small.item_id
+        )
+        .await,
+        "SETTLED"
+    );
+    assert_eq!(open_months(&w, small.item_id).await, ["2027-02", "2027-03"]);
+    let run = payroll::runs::get(&w.payroll, &caller(&w.hr), february)
+        .await
+        .unwrap();
+    assert!(run.needs_recalculation);
+    assert_eq!(count(&w, HELD, february).await, 0);
+    let error = close(
+        &w,
+        &w.hr,
+        january,
+        small.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap_err();
+    assert_conflict(&error, "outcome", "CLOSED_ALREADY");
+
+    // The one-installment loan carried by February: settled outside, nothing is left, so the loan is complete.
+    close(
+        &w,
+        &w.owner,
+        january,
+        large.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap();
+    assert!(open_months(&w, large.item_id).await.is_empty());
+    assert_eq!(
+        text_of(
+            &w,
+            "SELECT status FROM loans WHERE id = (SELECT loan_id FROM loan_installments WHERE id = $1)",
+            large.item_id
+        )
+        .await,
+        "COMPLETED"
+    );
+
+    // February again: the installment due in February of the first loan, once.
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    assert_eq!(count(&w, HELD, february).await, 30_000);
+    assert_eq!(
+        count(
+            &w,
+            "SELECT count(*) FROM audit_events WHERE action = 'payroll.skip_item.close' \
+             AND (before_data->>'run_id')::uuid = $1",
+            january
+        )
+        .await,
+        2
+    );
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_calculation_that_fails_is_answered_as_it_is_and_never_skips_the_month_as_unknown() {
+    let w = world().await;
+    penalties_and_loan(&w).await;
+    let january = create(&w, "2027-01").await.id;
+    // Test-only sabotage, as the table owner: no payslip can be written, so every calculation fails with a database
+    // error, like a lock or serialization failure would (q847-2).
+    sqlx::raw_sql(
+        "CREATE FUNCTION test_fail_payslip() RETURNS trigger LANGUAGE plpgsql AS \
+         $$ BEGIN RAISE EXCEPTION 'synthetic calculation failure'; END $$; \
+         CREATE TRIGGER test_fail_payslip BEFORE INSERT ON payroll_payslips \
+         FOR EACH ROW EXECUTE FUNCTION test_fail_payslip();",
+    )
+    .execute(w.db.migrator())
+    .await
+    .unwrap();
+
+    // Neither the preview nor the skip takes the failure for "the month cannot be calculated".
+    let error = preview(&w, &w.hr, january).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+    let error = skip(&w, &w.hr, january, true).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::Internal, "{error:?}");
+    const STATUS: &str = "SELECT status FROM payroll_runs WHERE id = $1";
+    assert_eq!(text_of(&w, STATUS, january).await, "DRAFT");
+    const SKIPS: &str =
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.skip'";
+    assert_eq!(count(&w, SKIPS, january).await, 0);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn what_was_settled_outside_stays_settled_when_the_skip_is_taken_back() {
+    let w = world().await;
+    // A money penalty of 1 000 SAR (January takes 750 SAR: five days' wage) and an unpaid suspension of 300 SAR.
+    write(
+        &w,
+        &[
+            "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, deduction_bp, daily_wage, deduction_amount, investigation_notes) \
+             VALUES ($1, $2, 'LATE_15', DATE '2026-12-10', DATE '2026-12-10', 0, 1, 'DEDUCTION', 50000, 15000, 100000, \
+             'Synthetic investigation')",
+            "INSERT INTO discipline_violations (tenant_id, employee_id, violation_code, occurred_on, discovered_on, \
+             prior_count, occurrence, penalty_kind, suspension_days, daily_wage, deduction_amount, investigation_notes) \
+             VALUES ($1, $2, 'ABSENT_DAY', DATE '2026-12-12', DATE '2026-12-12', 0, 1, 'SUSPENSION', 2, 15000, 30000, \
+             'Synthetic investigation')",
+            "UPDATE discipline_violations SET status = 'APPROVED', decided_at = now(), \
+             deduct_month = DATE '2027-01-01' WHERE tenant_id = $1 AND employee_id = $2",
+        ],
+    )
+    .await;
+    let january = create(&w, "2027-01").await.id;
+    let stored = skip(&w, &w.hr, january, true).await.unwrap().released;
+    assert_eq!(
+        sorted(kinds(&stored)),
+        vec![
+            (PayrollSkipItemKind::Penalty, 75_000),
+            (PayrollSkipItemKind::Suspension, 30_000)
+        ]
+    );
+    let penalty = item(&stored, PayrollSkipItemKind::Penalty, 75_000).clone();
+    let suspension = item(&stored, PayrollSkipItemKind::Suspension, 30_000).clone();
+    for shown in [&penalty, &suspension] {
+        close(
+            &w,
+            &w.hr,
+            january,
+            shown.id.unwrap(),
+            PayrollSkipItemOutcome::SettledOutside,
+            REASON,
+        )
+        .await
+        .unwrap();
+    }
+    // January's share of the penalty is deducted, the rest stays open; the suspension is deducted with January.
+    const DEDUCTED: &str = "SELECT deducted_total FROM discipline_violations WHERE id = $1";
+    assert_eq!(count(&w, DEDUCTED, penalty.item_id).await, 75_000);
+    assert_eq!(
+        run_of(
+            &w,
+            "SELECT payroll_run_id FROM discipline_violations WHERE id = $1",
+            suspension.item_id
+        )
+        .await,
+        Some(january)
+    );
+
+    // q828-5 (1): the skip is taken back; January's new calculation never takes either again.
+    payroll::month_order::unskip(&w.payroll, &caller(&w.hr), &meta(), january)
+        .await
+        .unwrap();
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), january)
+        .await
+        .unwrap();
+    assert_eq!(line(&w, january, "DISCIPLINARY_DEDUCTION").await, None);
+    assert_eq!(line(&w, january, "SUSPENSION_UNPAID").await, None);
+    assert_eq!(count(&w, DEDUCTED, penalty.item_id).await, 75_000);
+
+    // q828-6: the run is kept, with a clean refusal.
+    let error = payroll::run_delete::preview(&w.payroll, &caller(&w.hr), january)
+        .await
+        .unwrap_err();
+    assert_conflict(&error, "run", "SKIP_ITEMS_CLOSED");
+    let error = payroll::run_delete::delete(&w.payroll, &caller(&w.hr), &meta(), january)
+        .await
+        .unwrap_err();
+    assert_conflict(&error, "run", "SKIP_ITEMS_CLOSED");
+
+    // q828-5 (2): skipped again, the penalty is not given back a second time, so it cannot be settled twice.
+    let again = skip(&w, &w.hr, january, true).await.unwrap().released;
+    assert!(again.items.is_empty(), "{:?}", kinds(&again));
+    let error = close(
+        &w,
+        &w.hr,
+        january,
+        penalty.id.unwrap(),
+        PayrollSkipItemOutcome::SettledOutside,
+        REASON,
+    )
+    .await
+    .unwrap_err();
+    assert_conflict(&error, "outcome", "CLOSED_ALREADY");
+
+    // February takes the 250 SAR left of the penalty.
+    let february = create(&w, "2027-02").await.id;
+    payroll::runs::calculate_run(&w.payroll, &caller(&w.hr), &meta(), february)
+        .await
+        .unwrap();
+    assert_eq!(
+        line(&w, february, "DISCIPLINARY_DEDUCTION").await,
+        Some(25_000)
+    );
     w.db.drop_database().await;
 }

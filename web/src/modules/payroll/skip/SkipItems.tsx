@@ -16,11 +16,14 @@ import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type CloseRefusal, SKIP_REASON, closeRefusal, refusalClasses, skipItemState, skipReasonProblem, skipReasonRefused } from './skipModel';
 
 const OUTCOMES: readonly PayrollSkipItemOutcome[] = ['SETTLED_OUTSIDE', 'CANCELLED'];
+/** A moved loan installment is only settled outside: that one installment, never the rest of the loan (q828-9). */
+const LOAN_OUTCOMES: readonly PayrollSkipItemOutcome[] = ['SETTLED_OUTSIDE'];
 
 /**
  * What a skipped month gives back to waiting (T-0244 S5 safeguards): totals per kind, then one row per item with what
  * happens to it. Before the skip it is a preview (nothing can be closed yet); after it, HR closes a penalty, an unpaid
- * suspension or a custody charge as settled outside this system or cancelled, so the next run does not take it again.
+ * suspension or a custody charge as settled outside this system or cancelled, and a moved loan installment as settled
+ * outside only (that month's installment), so the next run does not take it again.
  */
 export function SkipItemsList({
   items,
@@ -114,7 +117,7 @@ export function SkipItemsList({
           </div>
         </>
       )}
-      {preview && items.items.some(({ kind }) => kind !== 'ATTENDANCE_DIFFERENCE' && kind !== 'LOAN_INSTALLMENT') ? (
+      {preview && items.items.some(({ kind }) => kind !== 'ATTENDANCE_DIFFERENCE') ? (
         <p className="text-muted-foreground">{t('skip.items.closeLater')}</p>
       ) : null}
       {closing ? (
@@ -136,7 +139,7 @@ export function SkipItemsList({
   );
 }
 
-/** Closes one item: settled outside this system, or cancelled, with a reason (10-300 characters). */
+/** Closes one item: settled outside this system, or cancelled (not a loan installment), with a reason (10-300 characters). */
 function CloseSkipItemDialog({
   runId,
   item,
@@ -164,6 +167,8 @@ function CloseSkipItemDialog({
   const [busy, setBusy] = useState(false);
   const refusalRef = useRef<HTMLDivElement>(null);
   const legendId = useId();
+  const loan = item.kind === 'LOAN_INSTALLMENT';
+  const options = loan ? LOAN_OUTCOMES : OUTCOMES;
 
   useEffect(() => {
     if (refusal) refusalRef.current?.focus();
@@ -233,7 +238,7 @@ function CloseSkipItemDialog({
             <legend id={legendId} className="mb-1 text-sm font-medium">
               {t('skip.items.how')}
             </legend>
-            {OUTCOMES.map((option) => (
+            {options.map((option) => (
               <label key={option} className="flex items-start gap-2 rounded-card border border-border p-3 text-sm has-checked:border-primary">
                 <input
                   type="radio"
@@ -247,8 +252,10 @@ function CloseSkipItemDialog({
                   }}
                 />
                 <span>
-                  <span className="font-medium">{t(`skip.items.outcome.${option}`)}</span>
-                  <span className="block text-muted-foreground">{t(`skip.items.outcomeHint.${option}`)}</span>
+                  <span className="font-medium">{loan ? t('skip.items.loanOutcome') : t(`skip.items.outcome.${option}`)}</span>
+                  <span className="block text-muted-foreground">
+                    {loan ? t('skip.items.loanOutcomeHint') : t(`skip.items.outcomeHint.${option}`)}
+                  </span>
                 </span>
               </label>
             ))}

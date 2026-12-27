@@ -23018,6 +23018,13 @@ export interface components {
             violation_code: string;
             violation_name_ar: string | null;
             violation_name_en: string | null;
+            /** @description Why it was given up; stays under RLS, never logged. */
+            waive_reason: string | null;
+            /**
+             * @description The company gave up what was left of the approved money penalty when a skipped payroll month was closed
+             *     (T-0244 S5): nothing more is deducted.
+             */
+            waived_at: components["schemas"]["Timestamp"] | null;
             warnings: string[];
         };
         ViolationEvent: {
