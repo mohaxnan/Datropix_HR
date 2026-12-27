@@ -291,7 +291,7 @@ describe('section page (spec 08 §2.2)', () => {
     expect(within(past).queryByRole('textbox')).toBeNull();
     // Nobody passes the window without the right, said where the window is set.
     expect(
-      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave outside the allowed date window”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
+      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave for an employee outside the allowed date window, with a reason”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
     ).toBeInTheDocument();
 
     await user.click(within(past).getByRole('radio', { name: 'A number of days' }));
@@ -327,10 +327,22 @@ describe('section page (spec 08 §2.2)', () => {
     const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client });
     const future = await screen.findByRole('group', { name: 'أبعد بداية لطلب الإجازة' });
     await user.click(within(future).getByRole('radio', { name: 'عدد أيام محدد' }));
-    await user.type(within(future).getByRole('textbox', { name: 'عدد الأيام' }), '4000');
+    // u708-13: the value is said with the plural form its number takes.
+    const days = within(future).getByRole('textbox', { name: 'عدد الأيام' });
+    for (const [typed, said] of [
+      ['2', 'حتى يومين بعد يوم الطلب'],
+      ['5', 'حتى 5 أيام بعد يوم الطلب'],
+      ['30', 'حتى 30 يومًا بعد يوم الطلب'],
+    ] as const) {
+      await user.clear(days);
+      await user.type(days, typed);
+      expect(within(future).getByText(said)).toBeInTheDocument();
+    }
+    await user.clear(days);
+    await user.type(days, '4000');
     await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حفظ/ }));
-    expect(await within(future).findByText('اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».')).toBeInTheDocument();
+    expect(await within(future).findByText('العدد عدد صحيح من 0 إلى 3650، أو «بلا حد».')).toBeInTheDocument();
   });
 
   it.each([

@@ -1,4 +1,7 @@
 import { addDays, todayCivilDate } from '@datropix/date-utils';
+import { adminResources } from '@datropix/i18n/admin';
+import { leaveResources } from '@datropix/i18n/leave';
+import { rolesResources } from '@datropix/i18n/roles';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -266,11 +269,68 @@ describe('the type form and the window', () => {
     const days = group.getByLabelText(/^Days after the day of the request/);
     await user.type(days, '4000');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
-    expect(await group.findByText('Type a whole number from 0 to 3650.')).toBeInTheDocument();
+    expect(await group.findByText('The number is a whole number from 0 to 3650.')).toBeInTheDocument();
     await user.clear(days);
     await user.type(days, '60');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(db.types.at(-1)).toMatchObject({ code: 'UNPAID', request_max_past_days: 7, request_max_future_days: 60 });
+  });
+});
+
+describe('the request window in Arabic, and what is read with the start date (T-0116 u708)', () => {
+  const dialogFor = async (api: ReturnType<typeof mockApi>, permissions = HR_WITH_RIGHT) => {
+    const types = api.db.types.filter((type) => type.code === 'UNPAID');
+    const view = renderScreen(
+      <RequestLeaveDialog types={types} balances={[]} employeeId={api.target.id} employeeName="سارة" onClose={() => {}} onSubmitted={() => {}} />,
+      { client: api.client, permissions },
+    );
+    return { ...view, dialog: within(await screen.findByRole('dialog', { name: 'طلب إجازة نيابة عن سارة' })) };
+  };
+
+  it('says the allowed dates and the note about today\'s rules in Arabic (u708-13)', async () => {
+    const { dialog } = await dialogFor(mockApi({ past: 5, future: 30 }));
+    expect(await dialog.findByText(/^يمكن أن تبدأ الإجازة من .+ إلى .+\. \(حسب قواعد النوع السارية اليوم\)$/)).toBeInTheDocument();
+  });
+
+  it('a start outside announces that a reason is now needed, and the note is read with the start date (u708-5, u708-13)', async () => {
+    const { dialog, user } = await dialogFor(mockApi({ past: 5, future: 30 }));
+    await dialog.findByText(/^يمكن أن تبدأ الإجازة من/);
+    const from = dialog.getByLabelText(/^من تاريخ/);
+    expect(dialog.queryByLabelText(/^سبب البدء خارج التواريخ المسموحة/)).toBeNull();
+    await user.type(from, addDays(TODAY, -10));
+    const note = await dialog.findByText('تاريخ البداية خارج التواريخ المسموحة لهذا النوع. يسمح لك دورك بتسجيله مع ذكر السبب، ويُحفظ السبب في سجل التدقيق.');
+    // A live region that is always there tells a screen-reader user the form grew a required box.
+    expect(note.closest('[role="status"]')).toHaveAttribute('aria-live', 'polite');
+    expect(from.getAttribute('aria-describedby')!.split(' ')).toContain(note.id);
+    const reason = dialog.getByLabelText(/^سبب البدء خارج التواريخ المسموحة/);
+    expect(reason).toHaveAccessibleDescription('مطلوب، حتى 500 حرف.');
+    // u708-6: the limit in the refusal is the same number as in the hint.
+    await user.click(reason);
+    await user.paste('س'.repeat(501));
+    await user.click(dialog.getByRole('button', { name: 'إرسال الطلب' }));
+    expect(await dialog.findByText('السبب أطول من 500 حرف.')).toBeInTheDocument();
+  });
+
+  it('when the server asks for the reason, the box opens with a sentence that says why (u708-4)', async () => {
+    const api = mockApi({ past: 5, future: 30 }, { settingsReadable: false });
+    const { dialog, user } = await dialogFor(api, grantedPermissions([PERMISSION.leaveSubmitOnBehalf, OUTSIDE_WINDOW_PERMISSION]));
+    const day = addDays(TODAY, -10);
+    const from = dialog.getByLabelText(/^من تاريخ/);
+    await user.type(from, day);
+    await user.type(dialog.getByLabelText(/^إلى تاريخ/), day);
+    expect(dialog.queryByLabelText(/^سبب البدء خارج التواريخ المسموحة/)).toBeNull();
+    await user.click(dialog.getByRole('button', { name: 'إرسال الطلب' }));
+    expect(await dialog.findByLabelText(/^سبب البدء خارج التواريخ المسموحة/)).toBeInTheDocument();
+    const note = dialog.getByText('تاريخ البداية خارج التواريخ المسموحة لهذا النوع، فيلزم ذكر السبب، ويُحفظ في سجل التدقيق.');
+    expect(from.getAttribute('aria-describedby')!.split(' ')).toContain(note.id);
+  });
+
+  it('the right has one name: the roles label, in the type form and in the settings (u708-8)', () => {
+    for (const locale of ['ar', 'en'] as const) {
+      const name = rolesResources[locale].perm.leave_request_outside_window;
+      expect(adminResources[locale].hub.perm.leave_request_outside_window).toBe(name);
+      expect(leaveResources[locale].window.type.hint).toContain(name);
+    }
   });
 });

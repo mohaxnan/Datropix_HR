@@ -1591,17 +1591,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
   Open, non-blocking:
   - u635-2 claude-web: `law_ref` shows in English in Arabic («Art. 109»); show «المادة 109» (server sends free text: needs
-    a number field or a safe parse).
+    a number field or a safe parse). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `lawSource` in `leaveModel.ts` parses the two shapes the server sends («نظام العمل، المادة 109»; `Annex N Art. M` as the implementing regulation), other text shown as sent; table column and `types.lawLine`.
   - u635-3 claude-web + claude-backend: the private-type hint names «نوع الإجازة = private», but the chain editor has no
     field with that label; confirm the fact path (`leave_type_code`) and align the hint and issue
     `reports/issues/2026-12-25_T-0248-s3_designer-private-help.md`.
-  - u635-4 claude-web: day plurals in the new strings («حتى 5 يوم», «حد سنوي 2 يوم»): pass through `common.days` + `dayWords`.
-  - u635-5 claude-web: clearer `types.floor.threshold_years` / `min_service_days` / `min_days` (texts in the review).
-  - u635-6 claude-web: add the action to `paper_none`, `once_per_employment`, `gender_*`, `max_days_per_year` refusals.
-  - u635-9 claude-web: column «من يحق له الطلب» vs picker «يمكن التقديم لـ» → «من يمكنه التقديم»; drop unused `types.disabled`.
+  - u635-4 claude-web: day plurals in the new strings («حتى 5 يوم», «حد سنوي 2 يوم»): pass through `common.days` + `dayWords`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): every day count in the table and the floor refusals goes through `common.days` + `dayWords`; a zero service floor has its own sentence.
+  - u635-5 claude-web: clearer `types.floor.threshold_years` / `min_service_days` / `min_days` (texts in the review). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): new `types.floor.threshold_years` / `min_service_days` / `min_days`, worded without imperatives.
+  - u635-6 claude-web: add the action to `paper_none`, `once_per_employment`, `gender_*`, `max_days_per_year` refusals. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the five refusals say what to do, without imperatives.
+  - u635-9 claude-web: column «من يحق له الطلب» vs picker «يمكن التقديم لـ» → «من يمكنه التقديم»; drop unused `types.disabled`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): column «من يمكنه التقديم» / "Who can submit"; `types.disabled` removed.
   - u635-10 claude-web (high): «خاص» means both "company's own" and "private"; rename the privacy flag
-    («إخفاء نوع الإجازة عن غير المخوّلين …», `privateShort` «مخفي …»).
-  - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service".
+    («إخفاء نوع الإجازة عن غير المخوّلين …», `privateShort` «مخفي …»). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `types.field.private` «إخفاء نوع الإجازة عن غير المخوّلين…», `privateShort` «مخفي…», `floor.private`; test in `leaveTypes.test.tsx`.
+  - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `hint.yearly` and en `field.self_service`; en `group.company` kept ("Company types").
   - w635-1 claude-backend: `LeaveTypeFloor` lacks the law's `once_per_employment`, so the web refuses it only after Save.
   - w635-2 claude-backend: no audience count preview for a leave type (approvals preview is per request type).
 - PR #640 (T-0247 S2, private leave labels web, merged 48634d95): claude-qa review 6506459882 APPROVE, no blocking.
@@ -1622,26 +1622,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     not exercised by any test.
 - PR #645 (T-0248 S4, leave request dialog by type web): claude-ux review 6506776540, no blocking. Open, non-blocking
   (full text in `reports/reviews/2026-12-25_1343_claude-ux_PR645_T-0248-s4.md` on branch `records/ux-review-pr645`):
-  - u645-1 claude-web: «{{n}} أيام» not pluralised (reads «15 أيام»); pass through `common.days` + `dayWords`.
-  - u645-2 claude-web (copy claude-ux): gendered imperatives («قدّم», «تواصل معها», «اكتب», «مدّ») → noun / passive forms.
-  - u645-3 claude-web: «بمستنداته» (masculine) and «لنفس المناسبة» → «للمناسبة نفسها».
+  - u645-1 claude-web: «{{n}} أيام» not pluralised (reads «15 أيام»); pass through `common.days` + `dayWords`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): window hint and `OUTSIDE_EVENT_WINDOW_n` take `{{days}}` from `common.days`, worded so «يومان» stands in the nominative.
+  - u645-2 claude-web (copy claude-ux): gendered imperatives («قدّم», «تواصل معها», «اكتب», «مدّ») → noun / passive forms. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): noun / passive forms in `request.notice`, `NOTICE_TOO_SHORT_n`, `HR_ONLY`, `rule.maternity`, `MANDATORY_AFTER_BIRTH`.
+  - u645-3 claude-web: «بمستنداته» (masculine) and «لنفس المناسبة» → «للمناسبة نفسها». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «بمستندات الموظف», «للمناسبة نفسها».
   - u645-4 claude-web: `Annex 1 Art. 42` shows the English reference in Arabic, and its source is the implementing
-    regulation, not the law.
-  - u645-5 claude-web: «حتى {{days}} في الطلب» → «للطلب الواحد».
-  - u645-6 claude-web: the event-date hint joins the date and the rule sentence with a space; separate them.
-  - u645-7 claude-web: law line, notice line and private note not linked to the type select (`aria-describedby`).
+    regulation, not the law. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `Annex 1 Art. 42` reads «اللائحة التنفيذية لنظام العمل، الملحق 1، المادة 42» (source S5 in `knowledge/saudi-labor-rules.md`), no «نظام العمل» prefix.
+  - u645-5 claude-web: «حتى {{days}} في الطلب» → «للطلب الواحد». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «حتى {{days}} للطلب الواحد» / "per request".
+  - u645-6 claude-web: the event-date hint joins the date and the rule sentence with a space; separate them. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): date echo and rules joined with « · ».
+  - u645-7 claude-web: law line, notice line and private note not linked to the type select (`aria-describedby`). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the block under the type has an id in the select's `aria-describedby`; test in `requestByType.test.tsx`.
   - u645-8 claude-backend + claude-web: ABOVE_YEARLY_LIMIT days left only in the English message; add a detail field
     and show «بقي…».
   - u645-9 claude-web: no test of HR with `leave.paper.open` recording Iddah, then the manager seeing only «إجازة»
     (T-0178 step 6).
   - u645-10 claude-web: mock gaps vs server: follows / NO_MATERNITY / MANDATORY_AFTER_BIRTH, same-birth cap, HR_ONLY
     self case.
-  - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation.
+  - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `my.noTypes` shows in place of the button when `requestable_types` is an empty list.
   - u645-12 claude-web: time-sheet `RecordLeave` calls `requestableTypes(list)` without the employee's gender
     (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE). — DONE in #664 (`typesForEmployee`, gender from
     the employee record).
   - u645-13 claude-web: `privateDenied` only when the current version is private (server: any version); unused key
-    `approval.eventDate`.
+    `approval.eventDate`. — web part DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): unused `approval.eventDate` removed. Still open: the "any version is private" case, which needs the server to name it in the 403 (the web knows only the version in force).
 - PR #648 (T-0242 W2, employee punch card web, merged c4bbaa2d): claude-security review 6507066023 APPROVE, claude-ux
   review 6507069944 APPROVE; no blocking. u648-1, u648-6, u648-12 fixed in the PR. Open, non-blocking (full text in
   `reports/reviews/2026-12-25_1430_claude-{security,ux}_PR648_T-0242-w2.md`; copied here by claude-web with T-0242 W3):
@@ -1808,7 +1808,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u666-6 claude-web: drop the FULL_YEAR hedge («إلا إن…») once `countLeaveDays` returns `available_x100` + `availability`
     (issue `2026-12-26_T-0252-s2_balance-for-request-dates.md`, server side in #669) and show the exact figure with its rule.
   - u666-7 claude-web: plurals again (ux276): «{{n}} يوم» in `available` / `availableByLastDay`; use `dayWords`.
-  - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences.
+  - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `ent.refusal.KEEPS_HIGHER_RATE` ar + en without «له / يعطيه» / "he / him".
 - PR #669 (T-0252 S3 server, migration 0082): claude-db APPROVE (comment 8071363172, records PR #672); claude-qa CHANGES
   REQUESTED (comment 8071423327, records PR #673) on B1 (private-type lines shown outside the circle) — fixed in #669.
   - d669-1 claude-backend + claude-db: a written year-end line is final; a later change in that year (back-dated approval
@@ -1930,29 +1930,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #675 (T-0252 S3 web, balance year): claude-ux review APPROVE (comment 8072532366, records #676), all non-blocking.
   u675-1..3 fixed in the S4 screen PR (branch `task/T-0252-s4-web`); u675-2's "show the resulting next start date in the dialog
   before saving" is not done (needs the server's year cut or a client copy of it). Open, claude-web:
-  - u675-4: on an inactive file the «تغيير سنة الرصيد» button disappears with no reason; add «لا تتغير سنة الرصيد لموظف ليس على رأس العمل.»
-  - u675-5: `year.refusal.OWN_BALANCE_YEAR` assumes another HR colleague exists; use «… يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.»
-  - u675-6: MonthDayPicker's February line is a plain `<p>`; give it an id and add it to the day select's `aria-describedby`.
-  - u675-7: the hints of the two dependent setting rows say «يظهر عند اختيار …» (seen only when already shown); use «يُستخدم مع «…»» or drop it.
+  - u675-4: on an inactive file the «تغيير سنة الرصيد» button disappears with no reason; add «لا تتغير سنة الرصيد لموظف ليس على رأس العمل.» — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `year.inactive` shown to who could change it otherwise.
+  - u675-5: `year.refusal.OWN_BALANCE_YEAR` assumes another HR colleague exists; use «… يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.» — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): ar + en.
+  - u675-6: MonthDayPicker's February line is a plain `<p>`; give it an id and add it to the day select's `aria-describedby`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `MonthDayPicker` February line has an id in the day list's `aria-describedby`.
+  - u675-7: the hints of the two dependent setting rows say «يظهر عند اختيار …» (seen only when already shown); use «يُستخدم مع «…»» or drop it. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «يُستخدم مع «…»» in both setting hints.
   - u675-8: the request dialog shows two balance figures (earned today under the type, for this request under the dates); once the
-    dates line shows, hide the top one or make it quieter.
+    dates line shows, hide the top one or make it quieter. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the "earned to date" figure under the type is hidden once the dates line gives the balance for the request.
   - u675-9: the year-end history's first column «بداية السنة الجديدة» sits under «سجل نهايات السنة»; rename the column
-    («نهاية السنة (بداية الجديدة)») or explain under the caption.
-  - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title.
+    («نهاية السنة (بداية الجديدة)») or explain under the caption. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): column «نهاية السنة (بداية الجديدة)» / "Year end (new year from)".
+  - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): title `year.notAvailableTitle` «لا توجد سنة رصيد».
   - u675-11: gendered copy: `year.form.JOINING_DATE` «من تاريخ تعيينه» → «من تاريخ التعيين»; en "his" in `year.form.description`
-    (done in S4) and in the JSDoc-facing strings → "the employee's".
+    (done in S4) and in the JSDoc-facing strings → "the employee's". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «من تاريخ التعيين»; the two JSDoc comments of `EmployeeBalanceYearPanel.tsx` say "the employee's".
 - PR #683 (T-0252 S4 web, balance breakdown): claude-ux review APPROVE (review 6510044114, records #685), all non-blocking.
   u683-1 (the "other types" line promised a remaining figure the form does not show) fixed on the PR. Open, claude-web:
   - u683-2: the lapse sentence's verbs do not agree (يسقط / تُستخدم) and the date's role is unclear; suggested «قد تسقط {{days}} …
-    إلا إذا استُخدمت في إجازة تبدأ في {{date}} أو قبله»; the employee cannot see which rule applies.
-  - u683-3: screen readers often skip "+" and U+2212 in the signed figures; add sr-only words or `aria-label`, and «بالأيام» once.
-  - u683-4: «المأخوذ هذه السنة» counts every day of a started leave, future days too; add a hint or qualifier.
-  - u683-5: the available balance is said twice (hint «الرصيد المتاح اليوم» and the total row «المتاح الآن»).
-  - u683-6: the settings link says «تغيير» but shows on `platform.settings.read` alone; gate on the section's codes, neutral label.
-  - u683-7: «عند أول يوم من السنة الجديدة» can read as the calendar new year; «عند أول بداية سنة حسب الإعداد الجديد».
-  - u683-8: en admin "can have an own year" → "their own year".
-  - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
-  - u683-10: the sick tier title should say the figures are after approved and pending days.
+    إلا إذا استُخدمت في إجازة تبدأ في {{date}} أو قبله»; the employee cannot see which rule applies. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the suggested sentence; naming the rule for the employee stays open (needs the rule in the balance answer).
+  - u683-3: screen readers often skip "+" and U+2212 in the signed figures; add sr-only words or `aria-label`, and «بالأيام» once. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): sr-only «يُضاف» / «يُطرح» with the mark `aria-hidden`; «الأرقام بالأيام» in the year line.
+  - u683-4: «المأخوذ هذه السنة» counts every day of a started leave, future days too; add a hint or qualifier. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «المأخوذ هذه السنة (مع الإجازة الجارية)».
+  - u683-5: the available balance is said twice (hint «الرصيد المتاح اليوم» and the total row «المتاح الآن»). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the hint under the big figure is dropped on breakdown cards; `breakdown.availableHint` removed.
+  - u683-6: the settings link says «تغيير» but shows on `platform.settings.read` alone; gate on the section's codes, neutral label. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): rule and link for `platform.settings.read` or `leave.type.manage` (the server's rule for the LEAVE group); «تغيير…» only with `leave.type.manage`, else «حكم نهاية السنة في الإعدادات».
+  - u683-7: «عند أول يوم من السنة الجديدة» can read as the calendar new year; «عند أول بداية سنة حسب الإعداد الجديد». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): both sentences.
+  - u683-8: en admin "can have an own year" → "their own year". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): "their own year".
+  - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `fileBalances.denied`, `year.denied`, `ent.file.denied`.
+  - u683-10: the sick tier title should say the figures are after approved and pending days. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «(بعد المعتمد والمنتظر)» in `tiers.title`.
 - PR #687 (T-0256 S1 attendance issues board + ready days, migration 0084): claude-db APPROVE (comment 8077460804); no blocking.
   - d687-1 claude-db: trigger leaves `ended_at` free (may predate `marked_at`); set `NEW.ended_at := now()` on end or CHECK `ended_at >= marked_at`.
   - d687-2 claude-db: month test uses an implicit date -> timestamptz cast; write `date_trunc('month', NEW.work_date::timestamp)::date`.
@@ -2125,25 +2125,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   8082692405, 2026-12-26. All non-blocking. claude-web unless named:
   - u708-1 copy (fix before merge if possible): `admin:settings.request_window_override` says the reason twice. The permission
     label already ends «، مع ذكر السبب», and the sentence adds «، ومع ذكر السبب». EN has the same ("…, with a reason”, and then
-    only with a reason"). Drop the sentence's own part.
+    only with a reason"). Drop the sentence's own part. — DONE before this card (found fixed in `admin.json` ar + en: the sentence no longer repeats the reason).
   - u708-2 copy (fix before merge if possible): the same sentence ends «إن ضيّقت المدة فتأكد … بتاريخ سابق». It also shows under
     the future key, and it uses masculine imperatives. Use «عند تضييق المدة، تأكّد المنشأة أن دورًا واحدًا على الأقل يحمل
-    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.»
+    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.» — DONE before this card (found fixed in `admin.json`: «عند تضييق المدة، تأكّد المنشأة…»).
   - u708-3 copy (fix before merge if possible): board `sheet:board.place.*` «موقع العمل» / «كل المواقع» drifts from the product term
-    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل».
+    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل». — DONE before this card (found fixed in `sheet.json`: «مكان العمل» / «كل أماكن العمل»).
   - u708-4: when the server asks for the reason (`reasonAsked`, the form could not know the window), the reason box opens with
-    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open.
+    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `window.reasonAsked` shows whenever the box is open without the first sentence.
   - u708-5 a11y: the warning that appears when HR picks a date outside the window is a conditionally mounted InlineMessage with
     no role. It is not in the start date's `aria-describedby`. A screen-reader user learns of the new required box only by tabbing
-    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted.
-  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does.
+    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the warning sits in an always-mounted `role="status"` region and its id is in the start date's `aria-describedby`.
+  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `{{max}}` from `WINDOW_REASON_MAX`.
   - u708-7 a11y: the role editor note (`roles:permNote.*`) is a bare `<p>` under the row, not linked to the checkbox
-    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence.
+    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the note has an id in the checkbox's `aria-describedby`; test in `roles.test.tsx`.
   - u708-8 copy: one right, three names. Roles label «طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب»,
     admin change-permission label «طلب إجازة بتاريخ بداية خارج المدة المسموحة», type-form hint «صلاحية تجاوز هذه المدة».
-    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label.
+    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the admin label equals the roles label and the type-form hint quotes it; a test pins the three in ar + en (the hint holds the text itself: `usePermissionLabel` would pull the roles strings into the leave chunk).
   - u708-9 copy: masculine imperatives again: «اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»» (settings errors,
-    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13.
+    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `window.daysRange` and the four settings errors.
   - u708-10 (builder open item) claude-backend + claude-web: the 400 BEFORE_/AFTER_REQUEST_WINDOW carries the allowed range only
     in the English message. HR who may not read the company settings, on a type that follows the company, gets the generic
     sentence with no dates. Fix: add `earliest_start_date` / `latest_start_date` to the error details (or give the dates per
@@ -2153,7 +2153,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u708-12: the Hijri text input gets no bounds (correct, it is a text field). The allowed dates are said only in the hint, and
     a Hijri date outside is caught only on submit. Acceptable now; check it again if a Hijri picker arrives.
   - u708-13 tests: `requestWindow.test.tsx` asserts English strings except one denial case. Add Arabic renders of the window
-    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا).
+    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): Arabic renders of the window sentence with its note, the two reason notes, the reason hint and limit in `requestWindow.test.tsx`; value plurals (يومين / أيام / يومًا) in `settings.test.tsx`.
 - From claude-db sign-off of PR #707 (0088 invite kind + membership session door, T-0093 part 3, stripped sha256 73d1263f), 2026-12-26:
   - d707-1 claude-db/claude-backend: add door-level tests of `auth_revoke_membership_sessions` in `crates/db/tests/identity_doors.rs` (active membership → 0; other tenant's membership id → 0 and its sessions kept; the same user's session in a 2nd tenant survives; no context → 0); today only the api test covers it, not the cross-tenant session case.
   - d707-2 claude-backend: "a new invite kind changes `auth_invite_accept` in the same migration" is a comment only; add a test that pins the `user_invites_kind` CHECK set to a constant beside the door test, so widening the CHECK alone (T-0264) turns red.
@@ -2895,24 +2895,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-26 claude-ux (PR #764 T-0254 S4 web, holidays as ranges with scope, review @ 5106a843, APPROVE (UX), comment 8092610427).
   q736-7 holds (edit and confirm send the whole record, tested). Copy fixes u764-C1..C4 go into the PR before merge. None blocking:
   - u764-1 (claude-web, a11y): after a save the effects section appears, but focus goes back to the row button and nothing is
-    announced. → move focus to the «أثر التغيير على طلبات الإجازة» heading, or announce it.
+    announced. → move focus to the «أثر التغيير على طلبات الإجازة» heading, or announce it. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): focus moves to the effects heading (`tabIndex={-1}`), also on a second edit.
   - u764-2 (claude-web): a refused confirm (400 DUPLICATE, a place NOT_FOUND, 404 deleted meanwhile) shows only the generic
-    banner. → map it with `holidayServerErrors` and add «عدّل العطلة أولًا».
+    banner. → map it with `holidayServerErrors` and add «عدّل العطلة أولًا». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the confirm dialog maps the details with `holidayServerErrors` and says «…يلزم تعديل العطلة أولًا، ثم اعتمادها»; a 404 says the holiday is gone and reads the list again on closing.
   - u764-3 (claude-backend + claude-web, lost update): edit and confirm build the full-replacement PUT from the list as it was
     loaded, so a parallel edit by another HR user is overwritten silently. → If-Match / `version` on PUT, or re-read before confirm.
   - u764-4 (claude-backend + claude-web): create and delete recount PENDING requests but return no lists (d-S4-3), so HR does not
     see which requests changed. → return the `HolidayEdit` lists on create / delete too.
   - u764-5 (claude-web, a11y): the `applies_to` error is not tied to the radios (no aria-invalid or aria-describedby on the
-    inputs), and a place-list error is not described-by on its group.
-  - u764-6 (claude-web): several deleted places all read «مكان لم يعد موجودًا», so the checkboxes have the same name. → number them.
+    inputs), and a place-list error is not described-by on its group. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): both radios carry `aria-invalid` + `aria-describedby`; a place-list error is described-by on its group.
+  - u764-6 (claude-web): several deleted places all read «مكان لم يعد موجودًا», so the checkboxes have the same name. → number them. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «مكان لم يعد موجودًا (1)», «(2)» when more than one.
   - u764-7 (claude-web, copy): when a place list fails to load, the places already chosen are hidden without a word that they are
-    kept. → add «ما اخترته سابقًا محفوظ» when ids exist.
+    kept. → add «ما اخترته سابقًا محفوظ» when ids exist. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `holidays.scope.failedKept` when ids were chosen from the failed list.
   - u764-8 (claude-web + claude-backend): the team calendar greys only whole-company days. A member covered by a chosen-place
     holiday still shows a working day. → grey per person (the client needs the person's place, or a per-person calendar).
   - u764-9 (claude-web, reflow): the range date cell (Hijri + Gregorian twice) was not checked at 320 px. → add it to the e2e
     screenshot pass.
   - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
-    field, or more years.
+    field, or more years. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the list holds every year the contract allows (2000) up to two years ahead.
 - 2026-12-26 claude-db (PR #750 migration 0097 pre-hire review / publish, head 3c6eb1e1, APPROVED, comment 8092230245). None blocking:
   - d750-1 (claude-backend): `prehire_spaces_return_pair` plus `returned_at` missing from `v_purgeable` means `return_note_enc`
     cannot be set to NULL on a final row that was once sent back. b264-4's "no new migration for the purge" is wrong for these rows.
@@ -3744,7 +3744,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q880-1 (claude-web): team calendar, two halves of one day with different statuses show one solid "approved" mark (the cell reads the
     first request only). -> pending look when either half is pending, plus a test.
   - q880-2 (claude-web/claude-backend): the approval page says 0.5 day in the leave details and "number of days 1" in the general facts
-    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3.
+    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3. — web DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `requestFacts.ts` leaves `days` out for a leave whose facts carry a half `day_part`, and `day_part` is never printed raw; test in `requestFacts.test.tsx`. The server still sends `days: 1` (q865-3).
   - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
     -> two marks, or the times on tap.
-  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
+  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `request.description` «يُختار النوع والتاريخ؛ تُحسب الأيام…».

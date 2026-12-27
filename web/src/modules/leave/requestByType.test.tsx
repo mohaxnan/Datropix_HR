@@ -10,6 +10,7 @@ import {
   EMPTY_LEAVE_FORM,
   articleNumber,
   eventKind,
+  lawSource,
   eventRuleHints,
   isMaskedLeave,
   lawLineParts,
@@ -21,7 +22,7 @@ import {
 } from './leaveModel';
 import { MyLeavePage } from './MyLeavePage';
 import { DAY_COUNT_DELAY_MS, RequestLeaveDialog } from './RequestLeaveDialog';
-import type { LeaveRequest } from './leaveTypes';
+import type { LeaveRequest, LeaveType } from './leaveTypes';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -71,6 +72,10 @@ describe('request by type: rules (T-0248 S4)', () => {
       { key: 'request.event.rule.fromEvent' },
       { key: 'request.event.rule.window', n: 7 },
     ]);
+    // u635-2 / u645-4: the two shapes the server sends, and any other text as it was sent.
+    expect(lawSource('Art. 151(1)')).toEqual({ key: 'request.law.article', n: '151(1)' });
+    expect(lawSource('Annex 1 Art. 42')).toEqual({ key: 'request.law.regulation', annex: '1', n: '42' });
+    expect(lawSource('Royal decree M/51')).toEqual({ key: 'request.law.statutory', ref: 'Royal decree M/51' });
     expect(eventRuleHints({ code: 'marriage', event_rule: 'OPTIONAL' })).toEqual([]);
   });
 
@@ -116,7 +121,7 @@ describe('request by type: rules (T-0248 S4)', () => {
     expect(refusalMessage('event_date', 'leave:error.OUT_OF_RANGE', training, false)).toEqual({ key: 'leave:error.EVENT_OUT_OF_RANGE' });
     expect(refusalMessage('end_date', 'leave:error.OUTSIDE_EVENT_WINDOW', { event_window_days: 7 }, false)).toEqual({
       key: 'leave:error.OUTSIDE_EVENT_WINDOW_n',
-      n: 7,
+      days: 7,
     });
     expect(refusalMessage('start_date', 'leave:error.NOTICE_TOO_SHORT', { min_notice_days: 15 }, true)).toEqual({
       key: 'leave:error.NOTICE_TOO_SHORT_n',
@@ -149,7 +154,7 @@ describe('request dialog by type (T-0248 S4)', () => {
     expect(offered).not.toContain('co_training'); // not her audience
 
     await user.selectOptions(select, 'MATERNITY');
-    expect(dialog.getByText('Labour law, Art. 151(1) · up to 84 days a request · full pay')).toBeInTheDocument();
+    expect(dialog.getByText('Labour law, Art. 151(1) · up to 84 days per request · full pay')).toBeInTheDocument();
     const event = dialog.getByLabelText(/^Date of birth, or the expected date/);
     await user.type(dialog.getByLabelText(/^From/), '2027-03-01');
     await user.type(dialog.getByLabelText(/^To/), '2027-05-23');
@@ -176,7 +181,7 @@ describe('request dialog by type (T-0248 S4)', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'طلب إجازة' }));
     await user.selectOptions(dialog.getByLabelText(/^نوع الإجازة/), 'BEREAVEMENT');
     expect(dialog.getByLabelText(/^تاريخ الوفاة/)).toBeInTheDocument();
-    expect(dialog.getByText('نظام العمل، المادة 113 · حتى 5 أيام في الطلب · بأجر كامل')).toBeInTheDocument();
+    expect(dialog.getByText('نظام العمل، المادة 113 · حتى 5 أيام للطلب الواحد · بأجر كامل')).toBeInTheDocument();
   });
 
   it('HR on behalf: the yearly limit with its number, and the audience refusal', async () => {
@@ -228,5 +233,59 @@ describe('request dialog by type (T-0248 S4)', () => {
     await user.click(dialog.getByRole('button', { name: 'Send request' }));
     expect(await dialog.findByRole('alert')).toHaveTextContent('You cannot record this type for this employee. HR authorised for their papers records it.');
     expect(db.requests.some((request) => request.leave_type_code === 'IDDAH')).toBe(false);
+  });
+});
+
+describe('the request dialog: what is read with each field (T-0116)', () => {
+  const open = async (types: LeaveType[], locale?: 'en') => {
+    const { client } = mockApi();
+    const view = renderScreen(<RequestLeaveDialog types={types} balances={[]} onClose={() => {}} onSubmitted={() => {}} />, { client, locale });
+    const dialog = within(await screen.findByRole('dialog'));
+    return { ...view, dialog };
+  };
+
+  it('the law line, the notice and the private note are described-by on the type field (u645-7)', async () => {
+    const iddah = { ...byCode('IDDAH'), min_notice_days: 2 };
+    const { dialog, user } = await open([byCode('ANNUAL'), iddah]);
+    const select = dialog.getByLabelText(/^نوع الإجازة/);
+    expect(select).not.toHaveAccessibleDescription();
+    await user.selectOptions(select, 'IDDAH');
+    const description = select.getAttribute('aria-describedby')!.split(' ').map((id) => document.getElementById(id)!.textContent).join(' ');
+    expect(description).toContain('نظام العمل، المادة 160 · حتى 130 يومًا للطلب الواحد · بأجر كامل');
+    // u645-2: the notice is not an order to a reader whose gender we do not know; «يومان» stands on its own.
+    expect(description).toContain('أقل مهلة بين تقديم الطلب وبداية الإجازة: يومان.');
+    expect(description).toContain('لا يرى نوع هذا الطلب إلا أنت والموارد البشرية المخوّلة');
+  });
+
+  it('a type from the implementing regulation names it in Arabic, never as the labour law in English (u645-4)', async () => {
+    const dialysis = { ...byCode('UNPAID'), code: 'dialysis', law_ref: 'Annex 1 Art. 42', pay_bp: 10000 };
+    const { dialog } = await open([dialysis]);
+    expect(dialog.getByText('اللائحة التنفيذية لنظام العمل، الملحق 1، المادة 42 · بأجر كامل')).toBeInTheDocument();
+    expect(dialog.queryByText(/Annex|Art\./)).toBeNull();
+  });
+
+  it('the event hint keeps the rules apart and counts the days with their plural form (u645-1, u645-6)', async () => {
+    const { dialog, user } = await open([{ ...byCode('PATERNITY'), event_window_days: 7 }, { ...byCode('BEREAVEMENT'), event_window_days: 15 }]);
+    await user.selectOptions(dialog.getByLabelText(/^نوع الإجازة/), 'PATERNITY');
+    const birth = dialog.getByLabelText(/^تاريخ الولادة/);
+    expect(birth).toHaveAccessibleDescription('تبدأ الإجازة في هذا التاريخ أو بعده. · وتقع كل أيامها في مدة طولها 7 أيام من هذا التاريخ.');
+    await user.type(birth, '2027-02-12');
+    expect(birth).toHaveAccessibleDescription(/^.*2027.* · تبدأ الإجازة في هذا التاريخ أو بعده\. · وتقع كل أيامها/);
+    await user.selectOptions(dialog.getByLabelText(/^نوع الإجازة/), 'BEREAVEMENT');
+    expect(dialog.getByLabelText(/^تاريخ الوفاة/)).toHaveAccessibleDescription(/في مدة طولها 15 يومًا من هذا التاريخ\.$/);
+  });
+
+  it('the intro does not speak of two dates (u880-4)', async () => {
+    const { dialog } = await open([byCode('ANNUAL')]);
+    expect(dialog.getByText('يُختار النوع والتاريخ؛ تُحسب الأيام حسب نوع الإجازة وأيام العطل.')).toBeInTheDocument();
+  });
+
+  it('My leave says so when no type can be asked for, where the button would be (u645-11)', async () => {
+    const { client, db } = mockApi({ me: employeeId(1) });
+    for (const type of db.types) type.enabled = false;
+    renderScreen(<MyLeavePage />, { client });
+    expect(await screen.findByRole('heading', { name: 'أرصدتي' })).toBeInTheDocument();
+    expect(screen.getByText('لا توجد أنواع إجازة متاحة للطلب حاليًا؛ للاستفسار يُرجى التواصل مع الموارد البشرية.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'طلب إجازة' })).toBeNull();
   });
 });

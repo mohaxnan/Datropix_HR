@@ -17,7 +17,6 @@ import {
   NOTE_MAX,
   type OfferedType,
   PAPER_FILES_MAX,
-  articleNumber,
   convertTyped,
   dayWords,
   eventKind,
@@ -41,6 +40,7 @@ import { DAY_PARTS, halfDayRefusal, offersHalfDay } from './halfDayModel';
 import { leaveApi } from './leaveApi';
 import type { DayCountResult, DayPart, LeaveBalance, LeaveRequest } from './leaveTypes';
 import { useHalfDayText } from './HalfDayUi';
+import { useLawSourceText } from './leaveUi';
 import {
   OUTSIDE_WINDOW_PERMISSION,
   WINDOW_REASON_MAX,
@@ -125,6 +125,9 @@ export function RequestLeaveDialog({
   const today = useTodayCivilDate();
   const company = useCompanyLeaveSettings(!!employeeId);
   const partErrorId = useId();
+  const typeInfoId = useId();
+  const windowNoteId = useId();
+  const lawSourceText = useLawSourceText();
   const halfText = useHalfDayText();
   // What the server said of the half when the request was sent; the day count says it earlier (`count` refused).
   const [partRefused, setPartRefused] = useState<string | null>(null);
@@ -262,7 +265,6 @@ export function RequestLeaveDialog({
     if (!key) return undefined;
     const said = refusalMessage(field, key, selected, !employeeId, startWindow);
     return t(said.key, {
-      n: said.n,
       days: said.days === undefined ? undefined : t('common.days', { ...dayWords(said.days) }),
       from: said.from ? dates.civil(said.from) : undefined,
       to: said.to ? dates.civil(said.to) : undefined,
@@ -285,11 +287,12 @@ export function RequestLeaveDialog({
   const short = needsMoreThan(countedX100 === null ? null : countedX100 / 100, forDates);
   const law = selected
     ? lawLineParts(selected).map((part) =>
-        t(part.key, {
-          ref: part.ref ? (articleNumber(part.ref) ? t('request.law.article', { n: articleNumber(part.ref) }) : part.ref) : undefined,
-          days: part.days === undefined ? undefined : t('common.days', { ...dayWords(part.days) }),
-          pay: part.pay,
-        }),
+        part.ref
+          ? lawSourceText(part.ref)
+          : t(part.key, {
+              days: part.days === undefined ? undefined : t('common.days', { ...dayWords(part.days) }),
+              pay: part.pay,
+            }),
       )
     : [];
 
@@ -299,14 +302,17 @@ export function RequestLeaveDialog({
     required: boolean,
     rules: string[] = [],
     bounds: { min?: string; max?: string } = {},
+    /** Ids of notes elsewhere on the form that are about this date. */
+    described: string[] = [],
   ) => {
     const civil = toCivil(values[field], values.calendar);
-    const hint = [civil ? dates.civil(civil) : hijri ? t('request.hijriHint') : null, ...rules].filter(Boolean).join(' ');
+    const hint = [civil ? dates.civil(civil) : hijri ? t('request.hijriHint') : null, ...rules].filter(Boolean).join(' · ');
     return (
       <Field label={label} required={required} hint={hint || undefined} error={error(field)}>
         {(control) => (
           <Input
             {...control}
+            aria-describedby={[control['aria-describedby'], ...described].filter(Boolean).join(' ') || undefined}
             name={field}
             // Hijri dates are typed (browsers only have a Gregorian picker); both calendars show in the hint.
             type={hijri ? 'text' : 'date'}
@@ -349,6 +355,7 @@ export function RequestLeaveDialog({
         {(control) => (
           <Select
             {...control}
+            aria-describedby={[control['aria-describedby'], selected ? typeInfoId : null].filter(Boolean).join(' ') || undefined}
             name="leave_type_code"
             value={code}
             onChange={(event) => {
@@ -367,11 +374,11 @@ export function RequestLeaveDialog({
         )}
       </Field>
       {selected ? (
-        <div className="-mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
+        <div id={typeInfoId} className="-mt-2 flex flex-col gap-1 text-xs text-muted-foreground">
           {law.length > 0 ? <p className="font-medium text-foreground">{law.join(' · ')}</p> : null}
           <p>
             {t(`dayCount.${selected.day_count}`)}
-            {balance ? ` · ${t('request.available', { days: t('common.days', { ...dayWords(formatDaysX100(balance.available_x100)) }) })}` : ''}
+            {balance && forDates === undefined ? ` · ${t('request.available', { days: t('common.days', { ...dayWords(formatDaysX100(balance.available_x100)) }) })}` : ''}
             {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: paperRule })}` : ''}
           </p>
           {!employeeId && selected.min_notice_days ? (
@@ -401,7 +408,9 @@ export function RequestLeaveDialog({
       {selected && eventRule !== 'NONE'
         ? dateField('event_date', t(`request.event.${eventKind(selected.code)}`), eventRule === 'REQUIRED', [
             ...(eventRule === 'OPTIONAL' ? [t('request.event.optional')] : []),
-            ...eventRuleHints(selected).map((hint) => t(hint.key, { n: hint.n })),
+            ...eventRuleHints(selected).map((hint) =>
+              t(hint.key, { days: hint.n === undefined ? undefined : t('common.days', { ...dayWords(hint.n) }) }),
+            ),
           ])
         : null}
       {halfOffered ? (
@@ -440,17 +449,25 @@ export function RequestLeaveDialog({
           windowLine ? [windowLine] : [],
           // The picker offers only the allowed days, unless the reader may pass them with a reason.
           mayPass ? {} : { min: startWindow.earliest ?? undefined, max: startWindow.latest ?? undefined },
+          // u708-5: the note that a reason is now needed is read with the date that caused it.
+          askReason ? [windowNoteId] : [],
         )}
         {part ? null : dateField('end_date', t('request.field.end_date'), true)}
       </div>
+      <div role="status" aria-live="polite">
+        {askReason ? (
+          <InlineMessage tone="warning">
+            <span id={windowNoteId}>{t(miss && mayPass ? 'window.outsideMayPass' : 'window.reasonAsked')}</span>
+          </InlineMessage>
+        ) : null}
+      </div>
       {askReason ? (
         <div className="flex flex-col gap-3">
-          {miss ? <InlineMessage tone="warning">{t('window.outsideMayPass')}</InlineMessage> : null}
           <Field
             label={t('window.reason')}
             required
             hint={t('window.reasonHint', { max: WINDOW_REASON_MAX })}
-            error={reasonProblem ? t(reasonProblem) : undefined}
+            error={reasonProblem ? t(reasonProblem, { max: WINDOW_REASON_MAX }) : undefined}
           >
             {(control) => (
               <textarea

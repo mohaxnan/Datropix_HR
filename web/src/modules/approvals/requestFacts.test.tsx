@@ -195,6 +195,20 @@ describe('facts of the built-in request types (T-0184)', () => {
     expect(readFacts('loan', null)).toEqual({ rows: [], texts: [], hidden: 0 });
   });
 
+  it('leave: a half day never shows "number of days 1" beside the half (q880-2)', async () => {
+    const facts = { leave_type_code: 'ANNUAL', days: 1, day_part: 'FIRST_HALF' };
+    // Not a row, not free text, and not counted as something kept back.
+    expect(readFacts('leave', facts)).toEqual({ rows: [], texts: [], hidden: 0 });
+    expect(readFacts('leave', { leave_type_code: 'ANNUAL', days: 1, day_part: null })).toMatchObject({ rows: [{ label: 'days' }], hidden: 0 });
+    const { client, db } = mockApi();
+    const request = makeBuiltIn(db, 'leave', facts);
+    renderScreen(<RequestDetailPage id={request.id} />, { client, permissions: NOBODY });
+    const details = within(await screen.findByRole('region', { name: 'تفاصيل الطلب' }));
+    expect(details.queryByText('عدد الأيام')).toBeNull();
+    expect(details.queryByText(/لا تظهر هنا/)).toBeNull();
+    expectNothingRaw(facts);
+  });
+
   it('short_absence: the line has the day, the hours, the minutes and the month beside the limit (T-0207)', async () => {
     const facts = { work_date: '2026-12-14', from_time: '15:00', to_time: '17:00', minutes: 120, month_minutes: 300, limit_minutes: 240 };
     expect(readFacts('short_absence', facts)).toMatchObject({

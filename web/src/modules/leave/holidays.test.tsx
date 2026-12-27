@@ -1,4 +1,5 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
@@ -7,15 +8,20 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
+import { holidayYears } from './HolidaysPanel';
 import { LeaveAdminPage } from './LeaveAdminPage';
+import type { Holiday } from './leaveTypes';
 
 /** T-0254 S4: holidays as ranges with a scope, confirmed by HR, and what an edit does to leave requests. */
 
-function mockApi() {
+/** `closedLists`: the work-location and area lists answer 403 (a reader without the right to them). */
+function mockApi({ closedLists = false } = {}) {
   const people = createPeopleDb({ count: 8 });
   const approvals = createApprovalsDb({ withRequests: false });
   const db: LeaveDb = createLeaveDb({ employees: people.employees, approvals, withRequests: false });
-  const client = createMockApiClient([...createPeopleHandlers(people), ...createApprovalsHandlers(approvals), ...createLeaveHandlers(db)]);
+  const forbidden = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'FORBIDDEN', request_id: null, details: [] } }, { status: 403 });
+  const closed = closedLists ? [http.get('*/v1/people/work-locations', forbidden), http.get('*/v1/people/areas', forbidden)] : [];
+  const client = createMockApiClient([...closed, ...createPeopleHandlers(people), ...createApprovalsHandlers(approvals), ...createLeaveHandlers(db)]);
   return { client, db, people };
 }
 
@@ -154,5 +160,113 @@ describe('Holidays as ranges', () => {
     expect(within(table).queryByRole('button')).toBeNull();
     expect(screen.queryByRole('button', { name: 'إضافة عطلة' })).toBeNull();
     expect(screen.getByText(/^عطلة واحدة مقترحة لم تعتمدها الموارد البشرية بعد/)).toBeInTheDocument();
+  });
+});
+
+describe('Holidays: what a keyboard or screen-reader user is told (T-0116 u764)', () => {
+  const chosen = (extra: Partial<Holiday>): Holiday => ({
+    id: '60000000-0000-4000-8000-0000000000bb',
+    holiday_date: '2027-06-06',
+    end_date: '2027-06-06',
+    code: 'BRANCH_DAY',
+    name_ar: 'يوم الفرع',
+    name_en: 'Branch day',
+    description: null,
+    status: 'CONFIRMED',
+    applies_to: 'CHOSEN',
+    work_location_ids: [],
+    area_ids: [],
+    org_unit_ids: [],
+    extends_probation: false,
+    ...extra,
+  });
+
+  async function openConfirm(api: ReturnType<typeof mockApi>) {
+    const view = renderScreen(<LeaveAdminPage />, { client: api.client });
+    await view.user.selectOptions(await screen.findByLabelText('السنة'), '2027');
+    const table = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
+    await view.user.click(within(table).getByRole('button', { name: /^اعتماد التواريخ: عيد الفطر/ }));
+    return { ...view, dialog: await screen.findByRole('dialog', { name: 'اعتماد تواريخ العطلة' }) };
+  }
+
+  it('takes the reader to the account of what the change did to leave requests (u764-1)', async () => {
+    const { user, dialog } = await openConfirm(mockApi());
+    await user.click(within(dialog).getByRole('button', { name: 'اعتماد التواريخ' }));
+    const heading = await screen.findByRole('heading', { name: 'أثر التغيير على طلبات الإجازة' });
+    await waitFor(() => expect(heading).toHaveFocus());
+  });
+
+  it('a refused confirmation says why and what to do first (u764-2)', async () => {
+    const api = mockApi();
+    // Another holiday with the same code took the same first day meanwhile.
+    api.db.holidays.push(chosen({ holiday_date: '2027-03-09', end_date: '2027-03-09', code: 'EID_AL_FITR', applies_to: 'COMPANY' }));
+    const { user, dialog } = await openConfirm(api);
+    await user.click(within(dialog).getByRole('button', { name: 'اعتماد التواريخ' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'توجد عطلة بالرمز نفسه تبدأ في هذا اليوم. يلزم تعديل العطلة أولًا، ثم اعتمادها.',
+    );
+    expect(api.db.holidays.find((h) => h.id !== '60000000-0000-4000-8000-0000000000bb' && h.code === 'EID_AL_FITR' && h.holiday_date === '2027-03-09')).toMatchObject({ status: 'PROPOSED' });
+  });
+
+  it('a holiday deleted meanwhile is said so, and the list is read again on closing (u764-2)', async () => {
+    const api = mockApi();
+    const { user, dialog } = await openConfirm(api);
+    api.db.holidays = api.db.holidays.filter((h) => !(h.code === 'EID_AL_FITR' && h.holiday_date === '2027-03-09'));
+    await user.click(within(dialog).getByRole('button', { name: 'اعتماد التواريخ' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/^لم تعد هذه العطلة موجودة/);
+    expect(within(dialog).queryByRole('button', { name: 'اعتماد التواريخ' })).toBeNull();
+    await user.click(within(dialog).getAllByRole('button', { name: 'إغلاق' }).at(-1)!);
+    const table = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
+    await waitFor(() => expect(within(table).queryByRole('row', { name: /عيد الفطر/ })).toBeNull());
+  });
+
+  it('the scope refusal is tied to both radios (u764-5)', async () => {
+    const { client } = mockApi();
+    const { user } = renderScreen(<LeaveAdminPage />, { client });
+    await user.click(await screen.findByRole('button', { name: 'إضافة عطلة' }));
+    const dialog = await screen.findByRole('dialog', { name: 'إضافة عطلة رسمية' });
+    await user.type(within(dialog).getByLabelText(/^من/), '2027-11-01');
+    await user.type(within(dialog).getByLabelText(/^الاسم بالعربية/), 'يوم الشركة');
+    await user.type(within(dialog).getByLabelText(/^الاسم بالإنجليزية/), 'Company day');
+    await user.type(within(dialog).getByLabelText(/^الرمز/), 'COMPANY_DAY');
+    const some = within(dialog).getByRole('radio', { name: 'مواقع أو مناطق أو إدارات أختارها' });
+    await user.click(some);
+    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
+    const refusal = 'اختر موقعًا أو منطقة أو إدارة واحدة على الأقل، أو اجعلها للشركة كلها.';
+    await waitFor(() => expect(some).toHaveAccessibleDescription(refusal));
+    expect(some).toHaveAttribute('aria-invalid', 'true');
+    expect(within(dialog).getByRole('radio', { name: 'الشركة كلها' })).toHaveAccessibleDescription(refusal);
+  });
+
+  it('numbers several places that no longer exist, and says a list that failed keeps what was chosen (u764-6, u764-7)', async () => {
+    const api = mockApi({ closedLists: true });
+    api.db.holidays.push(
+      chosen({
+        work_location_ids: ['70000000-0000-4000-8000-000000000001'],
+        org_unit_ids: ['70000000-0000-4000-8000-000000000002', '70000000-0000-4000-8000-000000000003'],
+      }),
+    );
+    const { user } = renderScreen(<LeaveAdminPage />, { client: api.client });
+    await user.selectOptions(await screen.findByLabelText('السنة'), '2027');
+    const table = await screen.findByRole('table', { name: 'العطل الرسمية 2027' });
+    await user.click(within(table).getByRole('button', { name: /^تعديل: يوم الفرع/ }));
+    const dialog = await screen.findByRole('dialog', { name: 'تعديل العطلة' });
+    const units = within(dialog).getByRole('group', { name: 'الإدارات' });
+    expect(await within(units).findByRole('checkbox', { name: 'مكان لم يعد موجودًا (1)' })).toBeChecked();
+    expect(within(units).getByRole('checkbox', { name: 'مكان لم يعد موجودًا (2)' })).toBeChecked();
+    // The work-location list cannot be read: the one place chosen from it is kept, and said so.
+    const locations = within(dialog).getByRole('group', { name: 'مواقع العمل' });
+    expect(await within(locations).findByText('تعذّر تحميل القائمة، أو ليست لديك صلاحية عرضها. ما اخترته سابقًا من هذه القائمة محفوظ.')).toBeInTheDocument();
+    // The area list failed too, with nothing chosen from it: no such promise there.
+    const areas = within(dialog).getByRole('group', { name: 'المناطق' });
+    expect(await within(areas).findByText('تعذّر تحميل القائمة، أو ليست لديك صلاحية عرضها.')).toBeInTheDocument();
+  });
+
+  it('every year the server lists can be read, up to two years ahead (u764-10)', () => {
+    const years = holidayYears(2027);
+    expect(years[0]).toBe(2000);
+    expect(years.at(-1)).toBe(2029);
+    expect(years).toHaveLength(30);
+    expect(holidayYears(2100).at(-1)).toBe(2100);
   });
 });
