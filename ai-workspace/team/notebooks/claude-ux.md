@@ -5,6 +5,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #800 review, spec 19 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #816 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -83,6 +84,12 @@
   rewritten in the passive voice; «الأحرف: n من max»; the tick confirms the risk). u810-7..14 → T-0116. Record
   `reports/reviews/2026-12-27_claude-ux_PR810_T-0244-s2-web.md` on `records/ux-pr810`. Lesson: when a feature makes something
   possible that was impossible, grep main's locale for old sentences that promise the opposite («لا أحد يستطيع», «لا يوجد إجراء»).
+- 2026-12-27: UX review PR #816 (T-0244 S3 web, separate right `payroll.run.edit_amounts`) @ 99f83169 → APPROVE, no blocker.
+  Without the right the controls are hidden, a plain 403 says «لم يُحفظ» plus the missing right, and the store button on the
+  correction page is disabled with its reason shown. Copy fixes u816-1..5 to the builder (noRight grammar; stale
+  `closed.noRight` and `fix.refused.OWN_PAYSLIP`; role label; the bar asks an amounts-only user to recalculate). u816-6..8 → T-0116.
+  Record `reports/reviews/2026-12-27_claude-ux_PR816_T-0244-s3-web.md` on `records/ux-pr816`. Lesson: when a right is split,
+  check every screen the newly allowed user can now reach (here the "uncalculated" bar) for instructions he cannot follow.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.

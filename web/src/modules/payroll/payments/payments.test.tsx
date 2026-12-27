@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const HR = grantedPermissions([
   PERMISSION.employeeRead,
   PERMISSION.payrollRunRead,
-  PERMISSION.payrollRunManage,
+  PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts,
   PERMISSION.payrollRunExport,
   PERMISSION.payrollReportRead,
 ]);

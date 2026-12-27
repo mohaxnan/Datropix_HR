@@ -22,7 +22,7 @@ import { DEFAULT_VIEW, saveView } from './tableView';
 vi.setConfig({ testTimeout: 60_000 });
 configure({ asyncUtilTimeout: 10_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const ENTRY = '*/v1/payroll/runs/:runId/entries/:entryId';
 
 function setup(extra: RequestHandler[] = []) {

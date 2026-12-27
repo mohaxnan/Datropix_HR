@@ -190,6 +190,27 @@ fn registry(
         payroll::decision::DecisionHandler,
         JobOptions::default(),
     )?;
+    // Payroll run actions asked with an Idempotency-Key (T-0244 S4): calculate, send, lock, run as the member who
+    // asked (his rights checked again here). PAYROLL_BUSY and server errors are tried again (the job's own limit).
+    let run_actions = payroll::run_operations::RunActionHandler {
+        module: payroll::Payroll::new(
+            database.clone(),
+            Arc::new(kernel::SystemClock),
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        access: Arc::new(access::RoleAccess),
+    };
+    let run_action_options = JobOptions {
+        backoff: jobs::Backoff {
+            base: std::time::Duration::from_secs(10),
+            max: std::time::Duration::from_secs(120),
+        },
+        timeout: std::time::Duration::from_secs(15 * 60),
+    };
+    for action in payroll::run_operations::RunAction::ALL {
+        registry.register_job(action.kind(), run_actions.clone(), run_action_options)?;
+    }
     // Loans (T-0122): approved → ACTIVE, rejected / cancelled → closed with the schedule cancelled.
     // An approved loan change (T-0154) is applied with payroll's locked months (T-0163).
     registry.register_job(
@@ -387,6 +408,19 @@ mod tests {
                     builtin.code
                 );
             }
+        }
+    }
+
+    /// T-0244 S4: the payroll run actions queued by the api are claimed by this worker.
+    #[tokio::test]
+    async fn the_payroll_run_actions_are_wired() {
+        let claimed = wired().claimable_kinds();
+        for action in payroll::run_operations::RunAction::ALL {
+            assert!(
+                claimed.iter().any(|kind| kind == action.kind().as_str()),
+                "{}",
+                action.kind()
+            );
         }
     }
 

@@ -19,7 +19,7 @@ import { earliestSheet, inTab, owedBack, receiptProblem, type RunPaymentItem } f
 // The receipt of a salary: the employee's answer and the signed sheet (T-0150 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollReportRead]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollReportRead]);
 const NOTE = 'راجعت البنك ولم يصل شيء';
 
 /** Last month is locked; three of its people are paid by a colleague, two days ago. */

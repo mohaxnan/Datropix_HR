@@ -24,7 +24,7 @@ vi.mock('@/modules/auth/session', async (original) => ({
   useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
 }));
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const PDF = '*/v1/payroll/runs/:runId/payslips/pdf';
 const BULK = '*/v1/payroll/runs/:runId/entries/bulk';

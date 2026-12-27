@@ -22,7 +22,7 @@ const THIS_MONTH = monthOf(todayCivilDate());
 const ALL_CODES = [
   PERMISSION.employeeRead,
   PERMISSION.payrollRunRead,
-  PERMISSION.payrollRunManage,
+  PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts,
   PERMISSION.payrollRunLock,
   PERMISSION.payrollRunExport,
   PERMISSION.payrollComponentManage,

@@ -17,7 +17,7 @@ export function CellEntriesDialog({
   editable,
   onClose,
   ...list
-}: Omit<EntryListProps, 'entries' | 'onEmptied' | 'kinds'> & {
+}: Omit<EntryListProps, 'entries' | 'onEmptied' | 'kinds' | 'source'> & {
   kind: EntryKind;
   employeeId: string;
   /** The employee. */
@@ -45,7 +45,7 @@ export function CellEntriesDialog({
         <DialogDescription>{t(editable && !canEdit && entries.length > 0 ? 'cell.fix' : 'cell.readOnly')}</DialogDescription>
         {kind === 'OVERTIME' ? <p className="text-sm">{t('cell.overtimeRate')}</p> : null}
         {entries.length === 0 ? <p className="text-sm">{t('cell.empty')}</p> : null}
-        <EntryList {...list} run={run} items={items} entries={entries} editable={editable} onEmptied={onClose} />
+        <EntryList {...list} run={run} items={items} entries={entries} editable={editable} onEmptied={onClose} source="TABLE_CELL" />
       </DialogContent>
     </Dialog>
   );

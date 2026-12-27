@@ -3315,3 +3315,35 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
   - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
   - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
+- 2026-12-27 claude-qa, re-check of #799 @ b21f51b7: B1 + B2 fixed, ci-gate green (run 52051465220), APPROVE. q799-2 DONE in #799
+  (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
+  0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
+  tests are red until 0101 lands; APPROVE when ci-gate is green after the merge from main.
+- 2026-12-27 claude-security (PR #818 T-0244 S8 follow-ups: masked payroll numbers + reveal, GOSI split, legal entity IBAN,
+  migration 0103; security + DB review @ 42d6dde1, APPROVED, comment 8111394102; 0103 stripped sha256 e4bf9763cfa8c015…).
+  None blocking:
+  - s818-1 (claude-backend, PDPL, high): `GET /v1/people/employees/{id}` still returns the full IBAN to `people.employee.read`,
+    unaudited, so the reveal right is bypassable for the IBAN (HR admin: reveal 403, employee GET full). s788-1 stays open for
+    the IBAN. -> `iban_masked` in the employee view (also draft / pre-hire review views); whole value only via reveal.
+  - s818-2 (claude-backend): reveal has no per-caller rate / burst cap (audited only). -> small cap or a bulk-reveal alert.
+  - s818-3 (claude-backend): mod-97 IBAN check hand-written twice (tenancy `saudi_iban`, people `iban_checksum_ok`). -> one
+    shared helper or a ready crate.
+  - s818-4 (claude-backend): a change of the legal entity payroll (debit) IBAN notifies nobody. -> notify owner/admins as
+    BANK_ACCOUNT_CHANGED does.
+  - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
+    `NOT VALID` + `VALIDATE CONSTRAINT`.
+- From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
+  APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
+  - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.
+  - u811-11: a server error on `share_bp` / `month_amount` can land on the field that is hidden by the unit radio. → switch the
+    unit to the refused field, or show the error above the form.
+  - u811-12: changing the unit radio (share ↔ amount) clears the value typed in the other field. → keep both values, send one.
+  - u811-13: focus after the release dialog remounts with the result (FormDialog swapped): check where it lands (WCAG 2.4.3).
+  - u811-14: the radio focus ring is the browser default, not the token ring. → token focus ring on the hold / release radios.
+  - u811-15: `type="month"` falls back to a plain text box in desktop Firefox and Safari. → a month picker shared with the other
+    month fields (loans, runs page), or a format hint.
+  - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
+    preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
+    → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
+  - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
+    hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.

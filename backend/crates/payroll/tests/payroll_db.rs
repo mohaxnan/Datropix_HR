@@ -38,6 +38,42 @@ use payroll::wps::{SkipReason, WageType, WpsFileInput, WpsHeaderGap};
 use secrets::{ColumnRef, FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
     alerts::PERMISSIONS,
@@ -394,7 +430,7 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     assert_eq!(pay.contract.unwrap().basic_salary.halalas(), 1_000_000);
 
     // October first (for the comparison), then November.
-    let october = payroll::runs::create(
+    let october = create_run(
         module,
         &hr,
         &meta(),
@@ -408,7 +444,7 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     payroll::runs::calculate_run(module, &hr, &meta(), october.id)
         .await
         .unwrap();
-    let run = payroll::runs::create(
+    let run = create_run(
         module,
         &hr,
         &meta(),
@@ -420,7 +456,7 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     .await
     .unwrap();
     assert_eq!(run.status, RunStatus::Draft);
-    let duplicate = payroll::runs::create(
+    let duplicate = create_run(
         module,
         &hr,
         &meta(),
@@ -874,9 +910,20 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     .fetch_all(&mut *tx)
     .await
     .unwrap();
+    // November is written behind October, which stays open for the comparison (T-0244 S5); October was created by
+    // the service, so the create audit is checked there.
+    let october_actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE entity_id = $1")
+            .bind(october.id)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
     tx.rollback().await.unwrap();
+    assert!(
+        october_actions.iter().any(|a| a == "payroll.run.create"),
+        "missing audit payroll.run.create: {october_actions:?}"
+    );
     for action in [
-        "payroll.run.create",
         "payroll.run.calculate",
         "payroll.run.review",
         "payroll.run.export_wps",
@@ -896,7 +943,7 @@ async fn a_rejected_run_goes_back_and_other_tenants_see_nothing() {
     let w = world().await;
     let hr = caller(&w.hr);
     let module = &w.module;
-    let run = payroll::runs::create(
+    let run = create_run(
         module,
         &hr,
         &meta(),
@@ -956,7 +1003,7 @@ async fn a_rejected_run_goes_back_and_other_tenants_see_nothing() {
     .await
     .unwrap();
     assert!(page.items.is_empty());
-    let error = payroll::runs::create(
+    let error = create_run(
         module,
         &caller(&stranger),
         &meta(),
@@ -1304,7 +1351,7 @@ async fn punch_at(w: &World, employee: Uuid, at: DateTime<Utc>, direction: &str)
 /// A new calculated run of the main entity.
 async fn calculated(w: &World, month: &str) -> Uuid {
     let hr = caller(&w.hr);
-    let run = payroll::runs::create(
+    let run = create_run(
         &w.module,
         &hr,
         &meta(),
@@ -1433,7 +1480,7 @@ async fn attendance_that_is_not_priced_is_a_warning_not_a_deduction() {
 /// A run of `entity` for `month`, calculated.
 async fn calculated_for(w: &World, entity: Uuid, month: &str) -> Uuid {
     let hr = caller(&w.hr);
-    let run = payroll::runs::create(
+    let run = create_run(
         &w.module,
         &hr,
         &meta(),
@@ -1585,7 +1632,7 @@ async fn an_entry_changed_after_the_calculation_must_be_calculated_first() {
     lock(&w, run).await;
 
     // An entry on a DRAFT run raises nothing: the first calculation reads it.
-    let december = payroll::runs::create(
+    let december = create_run(
         &w.module,
         &caller(&w.hr),
         &meta(),
@@ -1885,7 +1932,7 @@ async fn pay_history_lists_the_months_and_counts_the_locked_ones() {
     let november = calculated_for(&w, w.entity, "2026-11").await;
     let first = add_bonus(&w, november, w.saudi, 5_000).await;
     let second = add_bonus(&w, november, w.saudi, 6_000).await;
-    let december = payroll::runs::create(
+    let december = create_run(
         module,
         &hr,
         &meta(),
@@ -2872,13 +2919,16 @@ async fn the_database_lets_only_an_open_run_correct_an_entry() {
     ] {
         assert_eq!(refused(fixed).await.as_deref(), Some("42501"), "{fixed}");
     }
-    let worker: bool = sqlx::query_scalar(
-        "SELECT has_any_column_privilege('app_worker', 'payroll_run_entries', 'UPDATE')",
+    // The worker only renames a line when two company names are joined (0102); it corrects nothing.
+    let worker: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(array_agg(attname::text ORDER BY attname), '{}') FROM pg_attribute \
+         WHERE attrelid = 'payroll_run_entries'::regclass AND attnum > 0 AND NOT attisdropped \
+         AND has_column_privilege('app_worker', attrelid, attnum, 'UPDATE')",
     )
     .fetch_one(w.db.migrator())
     .await
     .unwrap();
-    assert!(!worker);
+    assert_eq!(worker, ["code", "name_ar", "name_en", "version"]);
 
     // Another company does not reach the row.
     let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
@@ -3884,7 +3934,7 @@ async fn another_company_has_its_own_keys() {
     .await
     .unwrap();
     tx.commit().await.unwrap();
-    let their_run = payroll::runs::create(
+    let their_run = create_run(
         &w.module,
         &caller(&stranger),
         &meta(),
@@ -5398,7 +5448,7 @@ async fn a_file_of_payslips_is_all_or_nothing_and_needs_the_right() {
     assert_eq!(refusal(error), [pair("employee_ids", "TOO_MANY")]);
 
     // A run without payslips yet.
-    let draft = payroll::runs::create(
+    let draft = create_run(
         &w.module,
         &caller(&w.hr),
         &meta(),

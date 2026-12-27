@@ -162,6 +162,9 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
   const { t } = usePayrollTranslation();
   const pick = usePick();
   const lineLabel = useLineLabel();
+  // A court decision moves money as well: it needs the managing right on top of the amounts one (s775-1).
+  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
+  const mayCourt = editable && mayManage;
   const [open, setOpen] = useState<Open | null>(null);
   const nameOf = ({ employee }: SendingStop) => pick(employee.full_name_ar, employee.full_name_en);
   const labelOf = (entry: StopEntry) => lineLabel(entry);
@@ -215,7 +218,7 @@ function List({ run, entries, editable, onEdited, onDeleted, onStale, halves, it
                     </li>
                   ))}
                 </ul>
-                {stop.code === 'DEDUCTIONS_OVER_HALF' && editable ? (
+                {stop.code === 'DEDUCTIONS_OVER_HALF' && mayCourt ? (
                   <p>
                     {t('stops.court')}{' '}
                     <button type="button" className="inline-flex min-h-11 items-center text-primary underline underline-offset-4 sm:min-h-0" onClick={() => setOpen({ what: 'court', stop })}>

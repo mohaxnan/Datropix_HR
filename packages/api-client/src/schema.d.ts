@@ -3326,6 +3326,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAsyncOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -4302,6 +4318,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
+         *     has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
+         *     installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
+         *     loan of the legal entity's people with an installment due in this month moves that one and every later one
+         *     one month on, so the next month deducts only its own installment; each moved loan gets a new schedule
+         *     version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
+         *     again never moves a schedule twice.
+         *     The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+         */
+        post: operations["skipPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/summary": {
         parameters: {
             query?: never;
@@ -4328,6 +4370,27 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createPayrollRunTable"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/unskip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
+         *     later month. Loan installments moved by the skip stay where they are (an installment never moves to an
+         *     earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+         */
+        post: operations["unskipPayrollRun"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8689,6 +8752,39 @@ export interface components {
         };
         /** @enum {string} */
         AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED" | "SETTLED";
+        /**
+         * @description A long action queued with an `Idempotency-Key` (T-0244 S4). Read it again with
+         *     getAsyncOperation until `status` is SUCCEEDED or FAILED.
+         */
+        AsyncOperation: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * @description FAILED: the `code` the synchronous call would have answered in the standard error format (e.g. CONFLICT,
+             *     FORBIDDEN, NOT_FOUND), or JOB_FAILED when the worker could not finish it (try again with a new key).
+             */
+            error_code: string | null;
+            /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
+            error_details: components["schemas"]["FieldError"][];
+            finished_at: null | components["schemas"]["Timestamp"];
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            kind: string;
+            /** Format: uuid */
+            operation_id: string;
+            /** @description SUCCEEDED: what the record became (a payroll run: its status, e.g. CALCULATED); read the record again. */
+            outcome: string | null;
+            started_at: null | components["schemas"]["Timestamp"];
+            status: components["schemas"]["AsyncOperationStatus"];
+            /**
+             * Format: uuid
+             * @description The record acted on (the payroll run).
+             */
+            subject_id: string;
+        };
+        /**
+         * @description Where an operation stands.
+         * @enum {string}
+         */
+        AsyncOperationStatus: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -16618,6 +16714,10 @@ export interface components {
             /** @description The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent. */
             reopened_at?: components["schemas"]["Timestamp"] | null;
             reviewed_at: components["schemas"]["Timestamp"] | null;
+            /** @description Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent. */
+            skip_reason?: string | null;
+            /** @description When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent. */
+            skipped_at?: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["RunStatus"];
             /**
              * Format: int32
@@ -16734,6 +16834,11 @@ export interface components {
              * @description Why, 10–500 characters (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the reopening,
              *     never on the run, in a notice or a log.
              */
+            reason: string;
+        };
+        /** @description Why a month is skipped. */
+        PayrollRunSkipInput: {
+            /** @description 10-300 characters; shown on the run, stays under RLS, never logged. */
             reason: string;
         };
         /** @description One reason why the run cannot be sent. */
@@ -19322,7 +19427,7 @@ export interface components {
             totals: components["schemas"]["RunGroupTotals"];
         };
         /** @enum {string} */
-        RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+        RunStatus: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";
         /** @description The summary of one calculated run (T-0244 slice 1). Integer halalas throughout. */
         RunSummary: {
             /**
@@ -30851,6 +30956,37 @@ export interface operations {
             };
         };
     };
+    getAsyncOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The operation. While it is QUEUED or RUNNING the answer carries `Retry-After` (seconds): read it again then. SUCCEEDED: `outcome` says what the record became; FAILED: `error_code` + `error_details` are what the synchronous call would have answered, and the record is as that refusal left it. The member who asked reads his own; anyone else needs the read right of the action's module (payroll: payroll.run.read). 404 otherwise, also for an unknown id or another company's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -31700,7 +31836,7 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+                status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";
             };
             header?: never;
             path?: never;
@@ -31741,7 +31877,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The new DRAFT run. */
+            /** @description The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month` EARLIER_THAN_LATEST when it has a run of a later month (detail `latest_month:<YYYY-MM>`, code = its status); 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first run may be any month (T-0244 S5). */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -31890,7 +32026,12 @@ export interface operations {
     calculatePayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -31905,6 +32046,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -32393,7 +32552,12 @@ export interface operations {
     lockPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -32408,6 +32572,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33020,7 +33202,12 @@ export interface operations {
                  */
                 accept_repeats?: string;
             };
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33035,6 +33222,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33066,6 +33271,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollSendingStops"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    skipPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunSkipInput"];
+            };
+        };
+        responses: {
+            /** @description The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33132,6 +33372,37 @@ export interface operations {
                 };
                 content: {
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unskipPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run, DRAFT again. 404 unknown run; 409 `status` NOT_SKIPPED; 409 `month` LATER_RUN_EXISTS (the legal entity has a run of a later month). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
                 };
             };
             /** @description Any error, in the standard error format. */

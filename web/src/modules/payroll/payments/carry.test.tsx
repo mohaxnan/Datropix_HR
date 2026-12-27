@@ -18,7 +18,7 @@ import { BankFileResult, EarlierSalaries } from './paymentsUi';
 // An unpaid salary goes with the next one, beside its net (T-0150 slice 3, spec 16 §6 and §9.6).
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollReportRead]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollReportRead]);
 const REASON = 'الحساب البنكي غير صالح هذا الشهر';
 
 /** Last month is locked and followed; this month's run is open (DRAFT): the next salary. */

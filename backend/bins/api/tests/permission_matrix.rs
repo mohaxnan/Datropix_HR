@@ -14,6 +14,42 @@ use kernel::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
@@ -292,6 +328,15 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
+/// T-0244 S5: skipping a month and taking it back. A skip needs the latest month of the legal entity without entries,
+/// and once skipped every case after it would meet another month order, so the shared fixture has no such run. Every
+/// default role (owner, hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another
+/// company (404) are in crates/payroll tests/month_order_db.rs.
+const MONTH_ORDER_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/runs/{run_id}/skip"),
+    ("POST", "/v1/payroll/runs/{run_id}/unskip"),
+];
+
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
 /// company and a member without a role are in tests/roster_import_api.rs.
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
@@ -536,6 +581,11 @@ const EMAIL_NEEDS_ROW: [(&str, &str); 3] = [
 /// `crates/alerts/tests/notifications_db.rs`.
 const SELF_OWNED: [(&str, &str); 1] = [("POST", "/v1/me/notifications/{notification_id}/read")];
 
+/// T-0244 S4: a queued operation is read by the member who asked or with the module's read right; an unknown id is a
+/// 404 for everyone. The own / read-right rule, the 404 for anyone else and for another company are tested in
+/// crates/payroll tests/run_operations_db.rs.
+const OPERATION_OWNED: [(&str, &str); 1] = [("GET", "/v1/operations/{operation_id}")];
+
 /// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
 /// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
 /// `discipline.violation.read`, which the manager holds); payroll, EOS liability and loans: HR only
@@ -731,6 +781,8 @@ struct EosIds {
 
 #[derive(Clone, Copy)]
 struct PayrollIds {
+    /// T-0244 S5: a second legal entity without any run, so a new run of it is never refused for the month order.
+    fresh_entity: Uuid,
     /// DRAFT (2026-10) with one entry.
     draft: Uuid,
     entry: Uuid,
@@ -1797,6 +1849,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;
     let PayrollIds {
+        fresh_entity,
         draft,
         entry,
         calculated,
@@ -1886,7 +1939,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/payroll/runs",
             "/v1/payroll/runs".into(),
-            Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
+            Some(json!({"legal_entity_id": fresh_entity, "month": "2026-07"})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2390,7 +2443,7 @@ async fn payroll_ids(
         legal_entity_id: entity,
         month: month.to_owned(),
     };
-    let draft = payroll::runs::create(&module, &as_owner, &meta, &run("2026-10"))
+    let draft = create_run(&module, &as_owner, &meta, &run("2026-10"))
         .await
         .unwrap();
     let mut added = Vec::new();
@@ -2427,7 +2480,7 @@ async fn payroll_ids(
     let digits = |code: &str| u64::from_str_radix(code.trim_start_matches("NAME_"), 16).unwrap();
     let mut runs = Vec::new();
     for month in ["2026-09", "2026-08"] {
-        let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let created = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap();
         let done = payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
@@ -2449,7 +2502,7 @@ async fn payroll_ids(
     // T-0203: two locked months; the first one has a correction that moves nothing between the totals.
     let mut closed = Vec::new();
     for month in ["2026-05", "2026-06"] {
-        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let id = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap()
             .id;
@@ -2515,7 +2568,7 @@ async fn payroll_ids(
     // T-0150: two locked months, the payment of the second one recorded.
     let mut locked = Vec::new();
     for month in ["2026-04", "2026-03"] {
-        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let id = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap()
             .id;
@@ -2644,8 +2697,19 @@ async fn payroll_ids(
     )
     .await
     .unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let fresh_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, status) \
+         VALUES ($1, 'منشأة ثانية', 'Synthetic second', 'active') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let reopenable = locked_elsewhere(db, &module, &as_owner, tenant).await;
     PayrollIds {
+        fresh_entity,
         draft: draft.id,
         entry: added[0].id,
         calculated: runs[0].0,
@@ -5932,6 +5996,7 @@ fn the_matrix_lists_every_documented_operation() {
             corrected: Uuid::nil(),
             correction: Uuid::nil(),
             locked: Uuid::nil(),
+            fresh_entity: Uuid::nil(),
             correction_check: "",
             unpaid: Uuid::nil(),
             unpaid_payslip: Uuid::nil(),
@@ -5985,6 +6050,7 @@ fn the_matrix_lists_every_documented_operation() {
         .iter()
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
+        .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())
@@ -5993,6 +6059,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EMAIL_NEEDS_ROW.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())

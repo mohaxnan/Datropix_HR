@@ -47,7 +47,7 @@ describe('sick leave deductions to check', () => {
 
   it('leads whoever may correct a payslip straight to the correction', async () => {
     const { client, run, db } = setup();
-    renderScreen(<UnderpaidSickPage />, { client, permissions: grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]) });
+    renderScreen(<UnderpaidSickPage />, { client, permissions: grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]) });
     const employee = db.payslips.get(run.id)![0]!.employee_id;
     const links = await screen.findAllByRole('link', { name: /^صحّح القسيمة/ });
     expect(links[0]).toHaveAttribute('href', PAYROLL_PATHS.correct(run.id, employee));
