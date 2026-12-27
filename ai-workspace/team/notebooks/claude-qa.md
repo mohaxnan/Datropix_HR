@@ -1795,3 +1795,5 @@
 - 2026-12-28 PR #879 (T-0244 S6 sheet review chain, 0116) @ 0d8c0b752: **CHANGES REQUESTED** with the claude-db (0116 signed) and claude-security views: a
   difference settled during the review made a rejected or cancelled sheet count as confirmed for pay; q879-1..2, s879-1, d879-1 to T-0116;
   records/claude-qa-pr879. Lesson: when a PR adds a waiting state, look for the old actions that do not know it, above all in files the PR did not change.
+- 2026-12-28 PR #888 (T-0264 S4 invitation tracker, server) @ bb4f0c5d4: one round **APPROVE** with the claude-security view; s888-1, q888-1..3 to T-0116;
+  records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
