@@ -1388,7 +1388,8 @@ paths:
         `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
         before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
         `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
-        `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253) ·
+        `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
+        attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -22256,7 +22257,8 @@ components:
             whole days. It takes half a day from the balance; the half's clock times come from the employee's published
             shift of that day (one work period: cut at its midpoint; two periods: the first and the second) and are kept
             with the request. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
-            `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NO_SHIFT_THAT_DAY
+            `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NEEDS_FULL_PAY (the
+            type is not paid in full), NO_SHIFT_THAT_DAY
             (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
             MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date`
             OVERLAPS; the two halves of one day are two requests and make one day.

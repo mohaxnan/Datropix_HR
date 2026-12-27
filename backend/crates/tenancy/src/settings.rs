@@ -139,6 +139,12 @@ pub const LEAVE_REQUEST_MAX_FUTURE_DAYS: &str = "leave.request_max_future_days";
 /// May leave be asked for half a day (T-0253)? `false` (default) = whole days only. With it on, a leave type that
 /// allows it (`half_day_allowed`) takes a request for the first or the second half of one work day.
 pub const LEAVE_HALF_DAY_ENABLED: &str = "leave.half_day_enabled";
+/// Do attendance and payroll read a half-day leave (T-0253 S2)? Until they do, [`LEAVE_HALF_DAY_ENABLED`] cannot be
+/// switched on: the day sheet would take the whole day as leave and hide an absence in the other half. S2 sets this
+/// to true in the change that makes attendance read the half.
+pub const HALF_DAY_ATTENDANCE_READY: bool = false;
+/// 400 on the value of [`LEAVE_HALF_DAY_ENABLED`] = true while [`HALF_DAY_ATTENDANCE_READY`] is false.
+pub const HALF_DAY_NEEDS_S2: &str = "HALF_DAY_NEEDS_S2";
 /// The value of both window keys that sets no limit.
 pub const REQUEST_WINDOW_NO_LIMIT: i64 = -1;
 /// The range of both window keys (and of a leave type's own values).
@@ -2273,6 +2279,14 @@ fn validate_changes(changes: &[SettingChange]) -> Result<(), AppError> {
             && let Err(code) = def.check(value)
         {
             problems.push(field_error(format!("changes[{index}].value"), code));
+        } else if def.key == LEAVE_HALF_DAY_ENABLED
+            && !HALF_DAY_ATTENDANCE_READY
+            && change.value == Some(Value::Bool(true))
+        {
+            problems.push(field_error(
+                format!("changes[{index}].value"),
+                HALF_DAY_NEEDS_S2,
+            ));
         }
     }
     if problems.is_empty() {
@@ -3228,6 +3242,27 @@ mod tests {
             ]
         );
         assert!(validate_changes(&[]).is_err());
+    }
+
+    #[test]
+    fn half_day_leave_cannot_be_switched_on_before_attendance_reads_it() {
+        let change = |value: Option<Value>| {
+            [SettingChange {
+                key: LEAVE_HALF_DAY_ENABLED.into(),
+                value,
+            }]
+        };
+        let details = validate_changes(&change(Some(json!(true))))
+            .unwrap_err()
+            .details;
+        let got: Vec<(String, String)> = details.into_iter().map(|d| (d.field, d.code)).collect();
+        assert_eq!(
+            got,
+            [("changes[0].value".to_owned(), HALF_DAY_NEEDS_S2.to_owned())]
+        );
+        // Off and back to the default stay possible.
+        assert!(validate_changes(&change(Some(json!(false)))).is_ok());
+        assert!(validate_changes(&change(None)).is_ok());
     }
 
     #[test]

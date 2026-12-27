@@ -306,8 +306,8 @@ async fn refused(w: &World, who: &Principal, input: &LeaveRequestInput) -> AppEr
         .unwrap_err()
 }
 
-/// The company switch `leave.half_day_enabled`.
-async fn switch(w: &World, on: bool) {
+/// The company switch `leave.half_day_enabled` through the settings API.
+async fn set_switch(w: &World, on: bool) -> Result<(), AppError> {
     tenancy::settings::update_settings(
         w.db.app_user(),
         &caller(&w.owner),
@@ -318,7 +318,28 @@ async fn switch(w: &World, on: bool) {
         }],
     )
     .await
+    .map(|_| ())
+}
+
+/// The company switch. Off goes through the settings API. On is written as its row: the API refuses it until
+/// attendance and payroll read the half (S2), and the rules of the request are tested here ahead of that.
+async fn switch(w: &World, on: bool) {
+    if !on {
+        set_switch(w, false).await.unwrap();
+        return;
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO tenant_settings (tenant_id, key, value_type, value) VALUES ($1, $2, 'boolean', $3) \
+         ON CONFLICT (tenant_id, key) DO UPDATE SET value = EXCLUDED.value",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind("leave.half_day_enabled")
+    .bind(json!(true))
+    .execute(&mut *tx)
+    .await
     .unwrap();
+    tx.commit().await.unwrap();
 }
 
 /// A new version of `code` from 1 December 2026: the version in force today with `half_day_allowed` as given.
@@ -477,6 +498,16 @@ async fn half_days_need_the_company_switch_and_the_type_switch() {
     };
 
     // Off by default: nothing changes for a company that never switched it on.
+    let error = refused(&w, &w.staff, &first).await;
+    assert_eq!(field_codes(&error), coded("day_part", "HALF_DAY_DISABLED"));
+    // The settings API does not switch it on before attendance and payroll read the half (S2): a half-day leave
+    // would hide an absence in the other half of the day. Nothing is stored by the refused change.
+    let error = set_switch(&w, true).await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        field_codes(&error),
+        coded("changes[0].value", "HALF_DAY_NEEDS_S2")
+    );
     let error = refused(&w, &w.staff, &first).await;
     assert_eq!(field_codes(&error), coded("day_part", "HALF_DAY_DISABLED"));
     switch(&w, true).await;

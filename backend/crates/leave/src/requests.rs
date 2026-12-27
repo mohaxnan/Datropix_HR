@@ -151,7 +151,8 @@ pub struct LeaveRequestInput {
     pub outside_window_reason: Option<String>,
     /// Half-day leave (T-0253): the first or the second half of the one day `start_date` = `end_date`; omit or null =
     /// whole days. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
-    /// `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NO_SHIFT_THAT_DAY
+    /// `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NEEDS_FULL_PAY (the
+    /// type is not paid in full), NO_SHIFT_THAT_DAY
     /// (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
     /// MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date` OVERLAPS.
     #[serde(default)]
@@ -602,12 +603,14 @@ async fn half_of(
     if !tenancy::settings::leave_half_day_enabled(tx).await? {
         return Err(refuse(half_day::HALF_DAY_DISABLED));
     }
-    // The type's own switch; the two rules behind it are checked again, as an older version row could not be.
-    if !leave_type.half_day_allowed
-        || leave_type.balance_rule == BalanceRule::SickTiers
-        || leave_type.event_rule != EventRule::None
-    {
-        return Err(refuse(half_day::NOT_ALLOWED_FOR_TYPE));
+    // The type's own switch, and the rules behind it again: they must not rest on the saving of a type version alone.
+    if let Some(code) = half_day::type_refusal(half_day::TypeFacts {
+        allowed: leave_type.half_day_allowed,
+        tiered: leave_type.balance_rule == BalanceRule::SickTiers || leave_type.pay_tiers.is_some(),
+        event: leave_type.event_rule != EventRule::None,
+        paid_in_full: leave_type.pay_bp == law::FULL_PAY_BP,
+    }) {
+        return Err(refuse(code));
     }
     // No work day of his: a rest day, a public holiday that applies to him, or a date outside his schedule.
     if counted.working == 0 {

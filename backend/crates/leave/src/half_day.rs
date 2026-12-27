@@ -115,6 +115,33 @@ pub const NOT_ONE_DAY: &str = "NOT_ONE_DAY";
 pub const NO_SHIFT_THAT_DAY: &str = "NO_SHIFT_THAT_DAY";
 pub const SHIFT_WITHOUT_FIXED_TIMES: &str = "SHIFT_WITHOUT_FIXED_TIMES";
 pub const MORE_THAN_TWO_PERIODS: &str = "MORE_THAN_TWO_PERIODS";
+/// The leave type is not paid in full: until payroll reads a half day (S2) no pay may depend on one.
+pub const NEEDS_FULL_PAY: &str = "NEEDS_FULL_PAY";
+
+/// What a request reads of its leave type to know whether it may be for half a day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeFacts {
+    /// The type's own switch (`half_day_allowed`).
+    pub allowed: bool,
+    /// The sick-leave tiers, or pay tiers of its own.
+    pub tiered: bool,
+    /// The leave of an event (marriage, a death, a birth): whole days.
+    pub event: bool,
+    /// `pay_bp` is 10000.
+    pub paid_in_full: bool,
+}
+
+/// Why a request of this type cannot be for half a day, `None` when it can. The rules of saving a type version,
+/// checked again at the request: a row written before them, or by another writer, is not trusted.
+pub const fn type_refusal(facts: TypeFacts) -> Option<&'static str> {
+    if !facts.allowed || facts.tiered || facts.event {
+        Some(NOT_ALLOWED_FOR_TYPE)
+    } else if !facts.paid_in_full {
+        Some(NEEDS_FULL_PAY)
+    } else {
+        None
+    }
+}
 
 fn minutes(time: NaiveTime) -> i32 {
     i32::try_from(time.num_seconds_from_midnight() / 60).unwrap_or(0)
@@ -202,6 +229,38 @@ mod tests {
             start_minute: start.0 * 60 + start.1,
             end_minute: end.0 * 60 + end.1,
         }
+    }
+
+    #[test]
+    fn a_type_takes_halves_only_when_switched_on_untiered_without_an_event_and_paid_in_full() {
+        let good = TypeFacts {
+            allowed: true,
+            tiered: false,
+            event: false,
+            paid_in_full: true,
+        };
+        assert_eq!(type_refusal(good), None);
+        for refused in [
+            TypeFacts {
+                allowed: false,
+                ..good
+            },
+            TypeFacts {
+                tiered: true,
+                ..good
+            },
+            TypeFacts {
+                event: true,
+                ..good
+            },
+        ] {
+            assert_eq!(type_refusal(refused), Some(NOT_ALLOWED_FOR_TYPE));
+        }
+        let half_pay = TypeFacts {
+            paid_in_full: false,
+            ..good
+        };
+        assert_eq!(type_refusal(half_pay), Some(NEEDS_FULL_PAY));
     }
 
     #[test]

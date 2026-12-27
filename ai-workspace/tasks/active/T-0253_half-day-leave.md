@@ -106,3 +106,9 @@ excuse policy, T-0237).
   `db::migrate_bin::migrate_runs_up_from_an_empty_database_and_is_idempotent` in shard 2): expected until 0111 merges. Three fixes
   on the way: `SETTINGS` array length 75 -> 76; one year-end test literal still in days; the constraint test left a transaction
   open before `drop_database` (the shard hung until cancelled).
+- 2026-12-27 claude-backend: review follow-ups of #865 (orch decision). q865-1: the settings API refuses
+  `leave.half_day_enabled` = true with 400 `changes[i].value` HALF_DAY_NEEDS_S2 while
+  `tenancy::settings::HALF_DAY_ATTENDANCE_READY` is false (S2 sets it to true with the attendance read); off and reset stay
+  allowed; unit test in tenancy + the DB test of the switches (which now writes the row itself to test the request rules).
+  q865-2: submit checks the type again through `leave::half_day::type_refusal` (switch, no tiers, no event, paid in full ->
+  `day_part` NOT_ALLOWED_FOR_TYPE / NEEDS_FULL_PAY); unit test. Contract prose + client regenerated. Migration 0112 unchanged.
