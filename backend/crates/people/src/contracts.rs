@@ -28,6 +28,8 @@ const ENTITY_TYPE: &str = "contract";
 pub const MAX_PROBATION_DAYS: u64 = 180;
 /// The usual working day when the establishment has not said otherwise (Labor Law Art. 98: eight hours).
 pub const DEFAULT_USUAL_DAILY_HOURS: i16 = 8;
+/// 400 code on `eos_applies`: a FULL_TIME contract always grants the end-of-service award (Labor Law Arts. 84, 8).
+pub const EOS_REQUIRED_FULL_TIME: &str = "EOS_REQUIRED_FULL_TIME";
 
 macro_rules! columns {
     () => {
@@ -160,7 +162,8 @@ pub struct ContractInput {
     #[serde(default, deserialize_with = "crate::common::present")]
     pub work_days_per_week: Option<Option<i16>>,
     /// The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create and
-    /// whenever the kind changes; unchanged otherwise.
+    /// whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8): false is
+    /// 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME kind).
     #[serde(default)]
     pub eos_applies: Option<bool>,
 }
@@ -265,6 +268,11 @@ pub(crate) async fn create_in(
     input: &ContractInput,
 ) -> Result<Contract, AppError> {
     validate(input)?;
+    let kind = input.employment_kind.unwrap_or_default();
+    refuse_full_time_without_award(
+        kind,
+        input.eos_applies.unwrap_or(kind.default_eos_applies()),
+    )?;
     ensure_exists(tx, employee_id).await?;
     refuse_open_ended_for_non_saudi(tx, employee_id, input).await?;
     let contract = insert(tx, employee_id, input).await?;
@@ -379,6 +387,7 @@ pub async fn update(
         None if kind != before.employment_kind => kind.default_eos_applies(),
         None => before.eos_applies,
     };
+    refuse_full_time_without_award(kind, eos_applies)?;
     let work_days = input
         .work_days_per_week
         .unwrap_or(before.work_days_per_week);
@@ -484,6 +493,18 @@ async fn refuse_open_ended_for_non_saudi(
     Ok(())
 }
 
+/// Labor Law Arts. 84 and 8: the end-of-service award is a right of every full-time worker and a contract clause that
+/// drops it is void (knowledge/payroll-exports-and-part-time.md §14), so a FULL_TIME contract always grants it: 400
+/// `eos_applies` EOS_REQUIRED_FULL_TIME. Takes the kind and the flag as they will be saved (the table refuses it too,
+/// CHECK `contracts_full_time_eos_applies`, 0106).
+fn refuse_full_time_without_award(kind: EmploymentKind, eos_applies: bool) -> Result<(), AppError> {
+    let mut check = Check::default();
+    if kind == EmploymentKind::FullTime && !eos_applies {
+        check.fail("eos_applies", EOS_REQUIRED_FULL_TIME);
+    }
+    check.finish()
+}
+
 pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
     let mut check = Check::default();
     let start = input.start_date.as_naive();
@@ -510,6 +531,10 @@ pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
         && input.contract_type != ContractType::Fixed
     {
         check.fail("contract_type", "PART_TIME_FIXED_ONLY");
+    }
+    // An omitted kind is decided by the caller (FULL_TIME on create, the saved kind on update), which checks it again.
+    if input.employment_kind == Some(EmploymentKind::FullTime) && input.eos_applies == Some(false) {
+        check.fail("eos_applies", EOS_REQUIRED_FULL_TIME);
     }
     if input
         .work_days_per_week
@@ -745,6 +770,26 @@ mod tests {
             validate(&days).unwrap_err().details[0].field,
             "work_days_per_week"
         );
+    }
+
+    /// u822-21: FULL_TIME without the award is a void clause (Labor Law Arts. 84, 8); PART_TIME keeps the choice.
+    #[test]
+    fn a_full_time_contract_cannot_drop_the_award() {
+        let without_award = |kind| ContractInput {
+            eos_applies: Some(false),
+            ..input(kind, ContractType::Fixed)
+        };
+        let error = validate(&without_award(Some(EmploymentKind::FullTime))).unwrap_err();
+        assert_eq!(error.details[0].field, "eos_applies");
+        assert_eq!(error.details[0].code, EOS_REQUIRED_FULL_TIME);
+        assert!(validate(&without_award(Some(EmploymentKind::PartTime))).is_ok());
+        // An omitted kind is checked by create / update once the kind is known.
+        assert!(validate(&without_award(None)).is_ok());
+        let error = refuse_full_time_without_award(EmploymentKind::FullTime, false).unwrap_err();
+        assert_eq!(error.details[0].code, EOS_REQUIRED_FULL_TIME);
+        assert!(refuse_full_time_without_award(EmploymentKind::FullTime, true).is_ok());
+        assert!(refuse_full_time_without_award(EmploymentKind::PartTime, false).is_ok());
+        assert!(refuse_full_time_without_award(EmploymentKind::PartTime, true).is_ok());
     }
 
     #[test]

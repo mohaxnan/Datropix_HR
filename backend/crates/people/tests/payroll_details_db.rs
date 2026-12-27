@@ -512,3 +512,211 @@ async fn a_part_time_contract_is_fixed_term_without_the_award_and_its_hours_only
     assert_eq!(after[&person.id].employment_kind, EmploymentKind::FullTime);
     tx.rollback().await.unwrap();
 }
+
+fn ctx_of<'a>(db: &'a TestDb, keys: &'a Keyring, caller: &'a Caller<'a>) -> Ctx<'a> {
+    Ctx {
+        database: db.app_user(),
+        keyring: Some(keys),
+        caller,
+    }
+}
+
+fn check_violation(error: &sqlx::Error) -> Option<String> {
+    error
+        .as_database_error()
+        .and_then(|e| e.code())
+        .map(|code| code.into_owned())
+}
+
+/// u822-21: a FULL_TIME contract always grants the end-of-service award (Labor Law Arts. 84 and 8): 400 `eos_applies`
+/// EOS_REQUIRED_FULL_TIME on create and update, the table CHECK of 0106 behind it. PART_TIME keeps the choice.
+#[tokio::test]
+async fn a_full_time_contract_always_grants_the_award() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("F1", a.legal_entity))
+        .await
+        .unwrap();
+    let refused = (
+        "eos_applies".to_owned(),
+        contracts::EOS_REQUIRED_FULL_TIME.to_owned(),
+    );
+    let without_award = |kind| ContractInput {
+        eos_applies: Some(false),
+        ..contract(kind, 40, Some(5))
+    };
+
+    // Create: FULL_TIME named or omitted (the default kind), with the award switched off.
+    for kind in [Some(EmploymentKind::FullTime), None] {
+        let error = contracts::create(&ctx, &meta(), person.id, &without_award(kind))
+            .await
+            .unwrap_err();
+        assert_eq!(error.code, ErrorCode::ValidationFailed);
+        assert_eq!(field_code(&error), refused);
+    }
+    assert!(
+        contracts::list(&ctx, person.id)
+            .await
+            .unwrap()
+            .items
+            .is_empty()
+    );
+
+    // Update of a full-time contract: refused when the kind is named and when it is kept from the row.
+    let full = contracts::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &contract(Some(EmploymentKind::FullTime), 40, Some(5)),
+    )
+    .await
+    .unwrap();
+    assert!(full.eos_applies);
+    for kind in [Some(EmploymentKind::FullTime), None] {
+        let error = contracts::update(&ctx, &meta(), person.id, full.id, &without_award(kind))
+            .await
+            .unwrap_err();
+        assert_eq!(field_code(&error), refused);
+    }
+
+    // PART_TIME: false by default, HR may switch it on and off again.
+    let part = contracts::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &contract(Some(EmploymentKind::PartTime), 10, Some(5)),
+    )
+    .await
+    .unwrap();
+    assert!(!part.eos_applies);
+    let granted = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        part.id,
+        &ContractInput {
+            eos_applies: Some(true),
+            ..contract(None, 10, Some(5))
+        },
+    )
+    .await
+    .unwrap();
+    assert!(granted.eos_applies);
+    let taken_back = contracts::update(&ctx, &meta(), person.id, part.id, &without_award(None))
+        .await
+        .unwrap();
+    assert_eq!(taken_back.employment_kind, EmploymentKind::PartTime);
+    assert!(!taken_back.eos_applies);
+    // ... but a part-time contract turned full time takes the award with it.
+    let error = contracts::update(
+        &ctx,
+        &meta(),
+        person.id,
+        part.id,
+        &without_award(Some(EmploymentKind::FullTime)),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(field_code(&error), refused);
+
+    // The table refuses it by SQL too (CHECK contracts_full_time_eos_applies), on insert and on update.
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let error = sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         employment_kind, eos_applies) VALUES ($1, $2, 'INDEFINITE', '2026-01-01', 40, 100000, 'FULL_TIME', false)",
+    )
+    .bind(a.tenant.tenant_id.as_uuid())
+    .bind(person.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap_err();
+    assert_eq!(check_violation(&error).as_deref(), Some("23514"));
+    tx.rollback().await.unwrap();
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let error =
+        sqlx::query("UPDATE contracts SET eos_applies = false WHERE tenant_id = $1 AND id = $2")
+            .bind(a.tenant.tenant_id.as_uuid())
+            .bind(full.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+    assert_eq!(check_violation(&error).as_deref(), Some("23514"));
+    tx.rollback().await.unwrap();
+    // A part-time row without the award passes the CHECK.
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+         basic_salary, employment_kind, eos_applies) \
+         VALUES ($1, $2, 'FIXED', '2027-01-01', '2027-12-31', 10, 100000, 'PART_TIME', false)",
+    )
+    .bind(a.tenant.tenant_id.as_uuid())
+    .bind(person.id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+}
+
+/// Migration 0106: a full-time contract saved without the award before it gets the award; a part-time one keeps its
+/// choice.
+#[tokio::test]
+async fn the_migration_gives_the_award_back_to_full_time_contracts() {
+    let db = TestDb::create_empty().await;
+    // Everything before u822-21's 0106.
+    db::migrations::MIGRATOR
+        .run_to(105, db.migrator())
+        .await
+        .unwrap();
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("M1", a.legal_entity))
+        .await
+        .unwrap();
+    let full = contracts::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &contract(Some(EmploymentKind::FullTime), 40, Some(5)),
+    )
+    .await
+    .unwrap();
+    let part = contracts::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &ContractInput {
+            start_date: date(2027, 1, 1),
+            end_date: Some(date(2027, 12, 31)),
+            ..contract(Some(EmploymentKind::PartTime), 10, Some(5))
+        },
+    )
+    .await
+    .unwrap();
+    // A void clause saved before the rule existed (only raw SQL can write it now).
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    sqlx::query("UPDATE contracts SET eos_applies = false WHERE tenant_id = $1 AND id = $2")
+        .bind(a.tenant.tenant_id.as_uuid())
+        .bind(full.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
+
+    let after = contracts::list(&ctx, person.id).await.unwrap().items;
+    let flag = |id| after.iter().find(|c| c.id == id).unwrap().eos_applies;
+    assert!(flag(full.id));
+    assert!(!flag(part.id));
+}

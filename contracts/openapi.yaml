@@ -23300,6 +23300,11 @@ components:
           type:
             - boolean
             - "null"
+          description: >-
+            The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create
+            and whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8):
+            false is 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME
+            kind).
         work_days_per_week:
           type:
             - integer

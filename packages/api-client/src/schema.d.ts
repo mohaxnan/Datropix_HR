@@ -9541,6 +9541,7 @@ export interface components {
             contract_type: components["schemas"]["ContractType"];
             employment_kind?: null | components["schemas"]["EmploymentKind"];
             end_date?: components["schemas"]["CivilDate"] | null;
+            /** @description The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create and whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8): false is 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME kind). */
             eos_applies?: boolean | null;
             /** @description Monthly housing allowance in halalas, ≥ 0. */
             housing_allowance: components["schemas"]["Money"];
