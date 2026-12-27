@@ -38,6 +38,7 @@ use crate::drafts::{self, EmployeeDraftData};
 use crate::emergency;
 use crate::employees::Employee;
 use crate::home::{self, EmployeeHomeInput};
+use crate::payroll_details::{mask, unmask};
 use crate::personal;
 use crate::qualifications;
 use crate::{Ctx, EMPLOYEE_WRITE, PERSONAL_READ, PERSONAL_WRITE};
@@ -224,7 +225,13 @@ pub async fn decide(
             )]));
         }
         Some(values) => {
-            let clean = data::validate(&mut tx, values, &codes).await?;
+            // The review shows the IBAN masked (s818-1): the mask sent back unchanged keeps the current value.
+            let current = reviewed_of(&submitted, &edits, &row, &edited)?;
+            let values = PrehireData {
+                iban: unmask(&values.iban, current.iban.as_deref()),
+                ..values.clone()
+            };
+            let clean = data::validate(&mut tx, &values, &codes).await?;
             edits = data::overlay(&edits, &clean, &code_refs)?;
             edited.insert(section);
         }
@@ -461,12 +468,17 @@ async fn view(
         });
     }
     let space = present(tx, row.id).await?;
+    // HR sees the IBAN masked to its last 4 (T-0116 s818-1); publishing writes the whole one.
+    let masked = |data: PrehireData| PrehireData {
+        iban: data.iban.as_deref().map(mask),
+        ..data
+    };
     Ok(PrehireReview {
         space,
         draft_version,
-        submitted,
-        reviewed,
-        draft,
+        submitted: masked(submitted),
+        reviewed: masked(reviewed),
+        draft: masked(draft),
         sections,
     })
 }

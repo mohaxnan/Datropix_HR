@@ -178,7 +178,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(screen.getByText('تجريبي')).toBeInTheDocument();
     expect(screen.getByText('هذا مسير تجريبي')).toBeInTheDocument();
     expect(screen.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
-    expect(screen.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُقفل، لذلك لا يظهر زر الإرسال للاعتماد ولا زر الإقفال.')).toBeInTheDocument();
+    expect(screen.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُتخطى ولا يُقفل، لذلك لا تظهر أزرار الإرسال للاعتماد والتخطي والإقفال.')).toBeInTheDocument();
     // Only the steps a trial run can reach.
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();

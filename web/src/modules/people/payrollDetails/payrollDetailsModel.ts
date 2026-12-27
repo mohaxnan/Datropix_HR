@@ -50,32 +50,26 @@ export type DetailsErrors = Partial<Record<DetailsField, string>>;
 
 const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
 
-/** The two sealed numbers: the form never shows them; an empty field keeps the one on file. */
+/** The two sealed numbers: the read gives them masked only; an empty field keeps the one on file (a missing key). */
 export type SealedField = 'payroll_card_number' | 'foreign_account';
 export const SEALED_FIELDS: readonly SealedField[] = ['payroll_card_number', 'foreign_account'];
 
-/** The numbers on file, to send back when HR leaves the field empty (the server reads a missing key as "clear" until #818). */
-export type KeptNumbers = Partial<Record<SealedField, string>>;
-export function keptNumbers(details: PayrollDetails): KeptNumbers {
-  const kept: KeptNumbers = {};
-  for (const field of SEALED_FIELDS) {
-    const value = details[field];
-    if (value) kept[field] = value;
-  }
-  return kept;
-}
+const MASKED = { payroll_card_number: 'payroll_card_number_masked', foreign_account: 'foreign_account_masked' } as const;
+
+/** The masked number on file (`*` for all but the last 4), or null when there is none. */
+export const maskedNumber = (details: PayrollDetails, field: SealedField): string | null => details[MASKED[field]];
 
 /** The last 4 characters of a number on file, or null when there is none. */
 export function lastFour(details: PayrollDetails, field: SealedField): string | null {
-  const value = details[field];
+  const value = maskedNumber(details, field);
   return value ? value.slice(-4) : null;
 }
 
 /** The number the saved destination holds that a change to `next` would remove on save (u822-4). */
 export function droppedNumber(details: PayrollDetails, next: SalaryDestination): SealedField | null {
   if (details.salary_destination === next) return null;
-  if (details.salary_destination === 'PAYROLL_CARD' && details.payroll_card_number) return 'payroll_card_number';
-  if (details.salary_destination === 'FOREIGN_BANK_ACCOUNT' && details.foreign_account) return 'foreign_account';
+  if (details.salary_destination === 'PAYROLL_CARD' && details.payroll_card_number_masked) return 'payroll_card_number';
+  if (details.salary_destination === 'FOREIGN_BANK_ACCOUNT' && details.foreign_account_masked) return 'foreign_account';
   return null;
 }
 
@@ -137,25 +131,35 @@ export function validateDetails(values: DetailsValues): DetailsErrors {
 }
 
 /**
- * The request body: only the account fields of the chosen destination. A sealed number is never sent as null: when HR
- * leaves it empty, the number on file (`kept`) is sent back while the server still returns it, else the key is left out
- * (with #818 a missing key keeps it). Moving to another destination drops the old one's fields on the server.
+ * The request body: only the account fields of the chosen destination. A sealed number is sent only when HR typed one:
+ * a missing key keeps the number on file while the destination stays its own (#818); moving to another destination
+ * drops it on the server. Never null.
+ *
+ * `stored` carries the GOSI wage parts this form does not edit yet: they go back unchanged while the total HR leaves is
+ * their sum; a changed total is sent alone (the server then keeps the total without parts).
  */
-export function toDetailsInput(values: DetailsValues, kept: KeptNumbers = {}): PayrollDetailsInput {
+export function toDetailsInput(values: DetailsValues, stored?: PayrollDetails): PayrollDetailsInput {
   const destination = values.salary_destination;
-  const wage = values.gosi_registered_wage.trim();
+  const wageText = values.gosi_registered_wage.trim();
+  const wage = wageText ? parseRiyals(wageText) : null;
   const on = toLatinDigits(values.gosi_registered_wage_on.trim());
   const input: PayrollDetailsInput = {
     salary_destination: destination,
     gosi_prior_periods: values.gosi_prior_periods === 'DERIVE' ? null : values.gosi_prior_periods === 'YES',
-    gosi_registered_wage: wage ? parseRiyals(wage) : null,
+    gosi_registered_wage: wage,
     gosi_registered_wage_on: on || null,
   };
+  const basic = stored?.gosi_registered_basic ?? null;
+  const housing = stored?.gosi_registered_housing ?? null;
+  if (stored && wage !== null && basic !== null && housing !== null && wage === stored.gosi_registered_wage) {
+    input.gosi_registered_basic = basic;
+    input.gosi_registered_housing = housing;
+    if (stored.gosi_registered_commission !== null) input.gosi_registered_commission = stored.gosi_registered_commission;
+  }
   for (const field of SEALED_FIELDS) {
     if (!DESTINATION_FIELDS[destination].includes(field)) continue;
     const typed = compact(values[field]);
-    const value = typed || kept[field];
-    if (value) input[field] = value;
+    if (typed) input[field] = typed;
   }
   if (destination === 'FOREIGN_BANK_ACCOUNT') {
     const bic = compact(values.foreign_bank_bic);

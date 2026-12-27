@@ -134,14 +134,18 @@ function findingsOf(db: PayrollDb, run: PayrollRun, slip: Payslip, wageType: Wag
   const parts = splitOf(slip, wageType);
   if (parts.net !== slip.net_amount) add('NOT_SPLIT', slip.net_amount, parts.net);
   if (2 * parts.deductions > parts.earnings) add('DEDUCTIONS_OVER_HALF', parts.deductions, Math.floor(parts.earnings / 2));
-  const gosi = storedDetails(db.people, slip.employee_id).gosi_registered_wage;
-  if (gosi === null) add('GOSI_WAGE_UNKNOWN');
+  // As `mudad::check` with #818: the +20 % band against the GOSI basic (unchecked without it), the 50 % band against
+  // the whole registered wage.
+  const facts = storedDetails(db.people, slip.employee_id);
+  const gosiTotal = facts.gosi_registered_wage;
+  const gosiBasic = gosiTotal === null ? null : facts.gosi_registered_basic;
+  if (gosiBasic === null) add('GOSI_WAGE_UNKNOWN');
   else {
     const birth = db.people.employees.find((one) => one.id === slip.employee_id)?.birth_date?.gregorian ?? null;
     const overFifty = birth !== null && ageOn(birth, run.period_end) > 50;
-    if (!overFifty && 5 * parts.basic > 6 * gosi && parts.basic > 0) add('BASIC_ABOVE_GOSI_WAGE', parts.basic, Math.floor((gosi * 6) / 5));
-    if (2 * parts.basic < gosi && parts.basic > 0) add('BASIC_BELOW_HALF_GOSI_WAGE', parts.basic, Math.floor(gosi / 2));
+    if (!overFifty && 5 * parts.basic > 6 * gosiBasic && parts.basic > 0) add('BASIC_ABOVE_GOSI_WAGE', parts.basic, Math.floor((gosiBasic * 6) / 5));
   }
+  if (gosiTotal !== null && 2 * parts.basic < gosiTotal && parts.basic > 0) add('BASIC_BELOW_HALF_GOSI_WAGE', parts.basic, Math.floor(gosiTotal / 2));
   if (exportMock(db).paidElsewhere.has(slip.employee_id)) add('PAID_TWICE');
   if (exportMock(db).gap.has(slip.employee_id)) add('OVER_30_DAYS_SINCE_LAST_WAGE');
   return found;

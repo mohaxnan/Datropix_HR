@@ -1786,6 +1786,17 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+## 2026-12-27 — T-0244 S5 web: skip a payroll month (IN REVIEW, PR #831, branch `task/T-0244-s5-web` from 9b2d2730)
+- Folder `payroll/skip/`: `skipModel.ts` (pure), `SkipRunDialog` + `SkippedRun` (with unskip), both lazy from `PayrollRunPage`.
+  Skip button: manage AND `maySkip` (open, never sent). SKIPPED page: `SkippedRun` replaces `RunSteps`.
+- Server facts: skip body `{reason}` 10-300 (trimmed, chars). 409 `status` RUN_NOT_OPEN / WAS_SENT, `run` HAS_ENTRIES,
+  `month` LATER_RUN_EXISTS. Unskip: 409 `status` NOT_SKIPPED, `month` LATER_RUN_EXISTS, back to DRAFT, moved installments
+  stay. Create: 409 `month` EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED, plus a second detail `{field: 'latest_month:YYYY-MM' |
+  'previous_month:YYYY-MM', code: <status>}`. Skip zeroes the totals and sets `calculated_at` NULL.
+- Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
+- u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
+- Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+
 ## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
 - Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --
   packages/api-client contracts` (main had no contract change since their merge-base). Rebase when #821 merges.

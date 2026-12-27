@@ -16,6 +16,10 @@ export interface StoredPayrollDetails {
   foreign_bank_bic: string | null;
   foreign_bank_name: string | null;
   gosi_prior_periods: boolean | null;
+  /** The parts registered at GOSI (#818); null on a row from before the split, where only the total is known. */
+  gosi_registered_basic: number | null;
+  gosi_registered_housing: number | null;
+  gosi_registered_commission: number | null;
   gosi_registered_wage: number | null;
   gosi_registered_wage_on: string | null;
 }
@@ -45,6 +49,9 @@ const DEFAULTS: StoredPayrollDetails = {
   foreign_bank_bic: null,
   foreign_bank_name: null,
   gosi_prior_periods: null,
+  gosi_registered_basic: null,
+  gosi_registered_housing: null,
+  gosi_registered_commission: null,
   gosi_registered_wage: null,
   gosi_registered_wage_on: null,
 };
@@ -74,10 +81,33 @@ export function accountComplete(db: PeopleDb, employeeId: string): boolean {
   }
 }
 
+/** `people::payroll_details::mask`: `*` for every character but the last 4 (all of them when 4 or fewer). */
+export function mask(value: string): string {
+  const hidden = value.length > 4 ? value.length - 4 : value.length;
+  return '*'.repeat(hidden) + value.slice(hidden);
+}
+
 function view(db: PeopleDb, employeeId: string): Details {
-  const stored = storedDetails(db, employeeId);
+  const { payroll_card_number, foreign_account, ...stored } = storedDetails(db, employeeId);
   const employee = db.employees.find((one) => one.id === employeeId);
-  return { employee_id: employeeId, ...stored, has_iban: Boolean(employee?.iban), account_complete: accountComplete(db, employeeId) };
+  return {
+    employee_id: employeeId,
+    ...stored,
+    payroll_card_number_masked: payroll_card_number === null ? null : mask(payroll_card_number),
+    foreign_account_masked: foreign_account === null ? null : mask(foreign_account),
+    iban_masked: employee?.iban ? mask(employee.iban) : null,
+    has_iban: Boolean(employee?.iban),
+    account_complete: accountComplete(db, employeeId),
+  };
+}
+
+/** A sealed number of the write (#818): the masked echo of the stored one reads as omitted; omitted keeps it while the
+ *  destination stays its own, else clears it; null clears it; anything else is the new number. */
+function sealedChange(input: Input, field: 'payroll_card_number' | 'foreign_account', stored: string | null): Input[typeof field] | undefined {
+  if (!(field in input)) return undefined;
+  const given = input[field];
+  if (typeof given === 'string' && stored !== null && given.trim() === mask(stored)) return undefined;
+  return given;
 }
 
 const compact = (value: string) => value.replace(/\s+/g, '').toUpperCase();
@@ -99,9 +129,26 @@ function refusals(input: Input): Array<{ field: string; code: string }> {
   }
   if (given(input.foreign_bank_bic) && !/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/.test(compact(input.foreign_bank_bic!))) found.push({ field: 'foreign_bank_bic', code: 'INVALID_FORMAT' });
   if (given(input.foreign_bank_name) && input.foreign_bank_name!.trim().length > 140) found.push({ field: 'foreign_bank_name', code: 'TOO_LONG' });
+  const basic = input.gosi_registered_basic ?? null;
+  const housing = input.gosi_registered_housing ?? null;
+  const commission = input.gosi_registered_commission ?? null;
   const wage = input.gosi_registered_wage ?? null;
-  if (wage !== null && wage < 0) found.push({ field: 'gosi_registered_wage', code: 'NEGATIVE' });
-  if ((wage !== null) !== Boolean(input.gosi_registered_wage_on)) found.push({ field: 'gosi_registered_wage_on', code: 'BOTH_OR_NONE' });
+  for (const [field, value] of [
+    ['gosi_registered_basic', basic],
+    ['gosi_registered_housing', housing],
+    ['gosi_registered_commission', commission],
+    ['gosi_registered_wage', wage],
+  ] as const) {
+    if (value !== null && value < 0) found.push({ field, code: 'NEGATIVE' });
+  }
+  if (basic !== null && housing === null) found.push({ field: 'gosi_registered_housing', code: 'BOTH_OR_NONE' });
+  if (basic === null && housing !== null) found.push({ field: 'gosi_registered_basic', code: 'BOTH_OR_NONE' });
+  if (commission !== null && (basic === null || housing === null)) found.push({ field: 'gosi_registered_commission', code: 'WITHOUT_BASIC' });
+  if (basic !== null && housing !== null && wage !== null && wage !== basic + housing + (commission ?? 0)) {
+    found.push({ field: 'gosi_registered_wage', code: 'TOTAL_MISMATCH' });
+  }
+  const wageGiven = [basic, housing, commission, wage].some((value) => value !== null);
+  if (wageGiven !== Boolean(input.gosi_registered_wage_on)) found.push({ field: 'gosi_registered_wage_on', code: 'BOTH_OR_NONE' });
   return found;
 }
 
@@ -117,22 +164,37 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
     http.put('*/v1/people/employees/:id/payroll-details', async ({ params, request }) => {
       const id = String(params.id);
       if (!known(id)) return errorBody(404, 'NOT_FOUND');
-      const input = (await request.json()) as Input;
+      const given = (await request.json()) as Input;
+      const before = storedDetails(db, id);
+      const card = sealedChange(given, 'payroll_card_number', before.payroll_card_number);
+      const foreign = sealedChange(given, 'foreign_account', before.foreign_account);
+      const input: Input = { ...given };
+      delete input.payroll_card_number;
+      delete input.foreign_account;
+      if (card !== undefined) input.payroll_card_number = card;
+      if (foreign !== undefined) input.foreign_account = foreign;
       const refused = refusals(input);
       if (refused.length > 0) return errorBody(400, 'VALIDATION_FAILED', refused);
-      const before = storedDetails(db, id);
       if (input.salary_destination === 'CASH' && before.salary_destination !== 'CASH' && !payrollDetailsMock(db).cashExempt) {
         return errorBody(409, 'CONFLICT', [{ field: 'salary_destination', code: 'CASH_NOT_EXEMPT' }]);
       }
       const text = (value: string | null | undefined) => (value ? compact(value) : null);
+      const sealed = (field: 'payroll_card_number' | 'foreign_account', own: Destination) =>
+        field in input ? text(input[field]) : input.salary_destination === own ? before[field] : null;
+      const basic = input.gosi_registered_basic ?? null;
+      const housing = input.gosi_registered_housing ?? null;
+      const commission = input.gosi_registered_commission ?? null;
       payrollDetailsMock(db).byEmployee.set(id, {
         salary_destination: input.salary_destination,
-        payroll_card_number: text(input.payroll_card_number),
-        foreign_account: text(input.foreign_account),
+        payroll_card_number: sealed('payroll_card_number', 'PAYROLL_CARD'),
+        foreign_account: sealed('foreign_account', 'FOREIGN_BANK_ACCOUNT'),
         foreign_bank_bic: text(input.foreign_bank_bic),
         foreign_bank_name: input.foreign_bank_name?.trim() || null,
         gosi_prior_periods: input.gosi_prior_periods ?? null,
-        gosi_registered_wage: input.gosi_registered_wage ?? null,
+        gosi_registered_basic: basic,
+        gosi_registered_housing: housing,
+        gosi_registered_commission: commission,
+        gosi_registered_wage: basic !== null && housing !== null ? basic + housing + (commission ?? 0) : (input.gosi_registered_wage ?? null),
         gosi_registered_wage_on: input.gosi_registered_wage_on ?? null,
       });
       return HttpResponse.json(view(db, id), noStore);

@@ -1327,9 +1327,7 @@ pub(crate) async fn give_back_held(
     let before = of_payslip(tx, run.id, employee_id).await?;
     let standing = before.iter().rfind(|c| c.stands());
     let base: &[PayLine] = standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice());
-    let is_held =
-        |line: &PayLine| line.code == crate::holds::LINE_CODE && line.kind == LineKind::Deduction;
-    let held: i64 = base.iter().filter(|l| is_held(l)).map(|l| l.amount).sum();
+    let held = held_in(base);
     if held <= 0 {
         return Ok(0);
     }
@@ -1369,6 +1367,33 @@ pub(crate) async fn give_back_held(
     .await
     .map_err(query_failed("give back a held salary"))?;
     Ok(held)
+}
+
+/// A SALARY_HELD deduction line of a court hold ([`crate::holds`]).
+fn is_held(line: &PayLine) -> bool {
+    line.code == crate::holds::LINE_CODE && line.kind == LineKind::Deduction
+}
+
+/// What a court hold kept back in `lines`.
+fn held_in(lines: &[PayLine]) -> i64 {
+    lines.iter().filter(|l| is_held(l)).map(|l| l.amount).sum()
+}
+
+/// What [`give_back_held`] would give back of the payslip of `run_id` now, read only: what the hold kept back of its
+/// standing lines (the last correction that stands, else the payslip). 0 without a payslip.
+pub(crate) async fn held_to_give_back(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<i64, AppError> {
+    let Some(payslip) = payslip_of(tx, run_id, employee_id).await? else {
+        return Ok(0);
+    };
+    let before = of_payslip(tx, run_id, employee_id).await?;
+    let standing = before.iter().rfind(|c| c.stands());
+    Ok(held_in(standing.map_or(payslip.lines.as_slice(), |c| {
+        c.right_lines.as_slice()
+    })))
 }
 
 /// The run `run_id` has a payslip of the employee.

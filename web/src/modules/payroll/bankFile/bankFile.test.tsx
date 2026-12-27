@@ -161,9 +161,16 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
     const [cash, above, below] = api.slips;
     setDetails(api.people, cash!.employee_id, { salary_destination: 'CASH' });
     const basic = (slip: typeof above) => slip!.lines.find((line) => line.kind === 'EARNING' && line.code === 'BASIC')!.amount;
-    // Registered at GOSI far below his basic: above the band. The other far above: below half.
-    setDetails(api.people, above!.employee_id, { gosi_registered_wage: Math.floor(basic(above) / 2), gosi_registered_wage_on: '2026-01-01' });
-    setDetails(api.people, below!.employee_id, { gosi_registered_wage: basic(below) * 3, gosi_registered_wage_on: '2026-01-01' });
+    // GOSI basic far below his basic: above the band (#818 compares with the GOSI basic). The other's whole GOSI wage far
+    // above his basic: below half.
+    const low = Math.floor(basic(above) / 2);
+    setDetails(api.people, above!.employee_id, { gosi_registered_basic: low, gosi_registered_housing: 0, gosi_registered_wage: low, gosi_registered_wage_on: '2026-01-01' });
+    setDetails(api.people, below!.employee_id, {
+      gosi_registered_basic: basic(below),
+      gosi_registered_housing: basic(below) * 2,
+      gosi_registered_wage: basic(below) * 3,
+      gosi_registered_wage_on: '2026-01-01',
+    });
     await openCheck(api);
 
     expect(await screen.findByText(`الموظفون الذين يصرف لهم ملف البنك: ${api.slips.length - 1}`)).toBeInTheDocument();
@@ -191,7 +198,9 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
 
   it('checks the other kind of file on request, and says when there is nothing to say', async () => {
     const api = setup();
-    for (const slip of api.slips) setDetails(api.people, slip.employee_id, { gosi_registered_wage: 1, gosi_registered_wage_on: '2026-01-01' });
+    for (const slip of api.slips) {
+      setDetails(api.people, slip.employee_id, { gosi_registered_basic: 1, gosi_registered_housing: 0, gosi_registered_wage: 1, gosi_registered_wage_on: '2026-01-01' });
+    }
     const { user } = await openCheck(api);
     expect(await screen.findByText(/^الموظفون الذين يصرف لهم ملف البنك/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^ما يصرفه الملف/)).toHaveAccessibleDescription('اختر ما ستختاره في ملف البنك: الفحص يتغيّر به.');
