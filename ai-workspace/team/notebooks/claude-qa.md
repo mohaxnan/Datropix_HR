@@ -1656,7 +1656,7 @@
   records/qa-pr766. Lesson: when a "done for this period" check compares a computed instant with a DEFAULT now() column,
   ask whether both come from the same clock. Also grep tests for `if now` branches that silently skip assertions.
 - 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
-  hold, 0098) @ 428582bc: **CHANGES REQUESTED**, blocker q779-B1. `holds::orders_of` reads only open holds, so after a
+  hold, 0098) @ 428582bc: CHANGES REQUESTED, blocker q779-B1; re-check @ 11c65a7a: B1 closed (`to_month` per plain release + SALARY_HELD in the reopen guard), APPROVE. `holds::orders_of` reads only open holds, so after a
   plain release the lock's input recalculation (or an S2 reopen) of a sent month drops SALARY_HELD and pays out the
   court's money. Both heads moved three times during the review; I re-read each delta. q776-2..5, q779-2..6 → T-0116. Merge order: #776, then main into #779. Records
   branch records/qa-pr776-779. Lesson: for "undo a final state", list every side effect of reaching it: DB rows

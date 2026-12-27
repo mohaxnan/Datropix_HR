@@ -2998,7 +2998,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q776-5 (claude-web, payroll): the body is `{reason, expected_reopen_count, acknowledge_bank_file}`, not the card's
     `expected_version`. The web slice sends the run's `reopen_count`.
 - PR #779 (T-0244 S7 server: left-out people stored with a reason, a court-order hold, migration 0098): review rows
-  (claude-qa, **CHANGES REQUESTED** @ 428582bc, one blocker q779-B1). Read at 88b38616, 618d3388 and 428582bc (a share
+  (claude-qa, CHANGES REQUESTED @ 428582bc, then **APPROVE** @ 11c65a7a once q779-B1 was closed). Read at 88b38616, 618d3388 and 428582bc (a share
   or amount within Art. 93 and the debt-kind cap, a SALARY_HELD deduction line; a plain release keeps what was kept, and
   only `give_back` with a `cancel_reference` gives it back as a correction).
   - q779-B1 (claude-backend, payroll, BLOCKER, wrong pay): after a plain release, any new calculation of a month that
@@ -3012,6 +3012,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     when it was sent: read holds `released_at IS NULL OR (cancel_reference IS NULL AND released_at > run.reviewed_at)`
     (or store the kept amount per run). Also add `SALARY_HELD` to the reopen guard's settled codes (`reopen.rs` + the
     0097 trigger list, or the service check in S7). Test both paths.
+  - q779-B1 re-check @ 11c65a7a (907bef67): CLOSED. A plain release stores `to_month` = the last month with a sent /
+    approved / locked run (under `lock_later_open`), and `orders_of` and the exclusions read `cancel_reference IS NULL
+    AND (released_at IS NULL OR m <= to_month)`. A sent month keeps its hold when the lock recalculates it, and
+    `reopen::in_the_way` refuses SALARY_HELD lines (RUN_SETTLED_DEDUCTIONS, service only). Tests: the plain-release
+    test (October APPROVED, `to_month` 2026-10, the lock keeps 150 000) and
+    `a_locked_month_that_a_court_hold_kept_part_of_is_not_reopened`. Left open: (i) the reopen guard for SALARY_HELD is
+    not in the 0097 trigger list (service only); (ii) the plain-release test sets APPROVED by raw SQL instead of the
+    approval flow.
   - q779-1 (closed in the PR): web texts for SALARY_HELD / SALARY_HOLD_LIMITED were added (ar / en + payrollModel).
   - q779-2 (claude-backend, payroll, tests): not tested: a give-back release when the employee has no later run (the
     correction stays in `corrections::open`), a give-back when every later run was sent, two holds one after the other
