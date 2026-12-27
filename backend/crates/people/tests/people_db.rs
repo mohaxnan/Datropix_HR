@@ -341,6 +341,9 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
         basic_salary: Money::from_halalas(1_000_000),
         housing_allowance: Money::from_halalas(250_000),
         other_allowances: Money::from_halalas(0),
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
     };
     let mut too_long = contract_input.clone();
     too_long.probation_end_date = Some(date(2025, 9, 1));

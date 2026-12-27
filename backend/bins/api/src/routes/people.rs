@@ -25,6 +25,7 @@ use people::employees::{
 use people::events::EmploymentEventList;
 use people::heads::{OrgUnitHeadInput, OrgUnitWithoutHeadList};
 use people::org_units::{OrgUnit, OrgUnitInput, OrgUnitList};
+use people::payroll_details::{PayrollDetails, PayrollDetailsInput};
 use people::positions::{Position, PositionInput, PositionList};
 use serde::{Deserialize, Serialize};
 use utoipa::{IntoParams, ToSchema};
@@ -662,6 +663,56 @@ pub async fn update_contract(
             &input,
         )
         .await?,
+    ))
+}
+
+// --- payroll details (T-0244 S8) ------------------------------------------------------------------
+
+#[utoipa::path(
+    get,
+    path = "/v1/people/employees/{employee_id}/payroll-details",
+    tag = "people",
+    operation_id = "getEmployeePayrollDetails",
+    params(EmployeePath),
+    responses(
+        (status = 200, description = "Where the employee's salary is paid (bank account in the Kingdom = the IBAN of the employee record, payroll card, account at a bank outside the Kingdom, or cash) with the numbers decrypted, and his GOSI facts (contribution periods before 2024-07-03, the wage registered at GOSI). Needs people.employee.read, as the IBAN; 404 unknown employee.", body = PayrollDetails),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_employee_payroll_details(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<EmployeePath>,
+) -> Result<ApiJson<PayrollDetails>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::payroll_details::get(&ctx(&state, &caller), path.employee_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/people/employees/{employee_id}/payroll-details",
+    tag = "people",
+    operation_id = "updateEmployeePayrollDetails",
+    params(EmployeePath),
+    request_body = PayrollDetailsInput,
+    responses(
+        (status = 200, description = "The replaced payroll details. Needs people.employee.write. 400 for a field of another destination (NOT_FOR_DESTINATION) or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT while the company has not recorded its exemption from paying through a bank. Audited with the changed field names only; a change of where the money goes tells the employee and HR (BANK_ACCOUNT_CHANGED).", body = PayrollDetails),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn update_employee_payroll_details(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<EmployeePath>,
+    ApiJson(input): ApiJson<PayrollDetailsInput>,
+) -> Result<ApiJson<PayrollDetails>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        people::payroll_details::update(&ctx(&state, &caller), &meta, path.employee_id, &input)
+            .await?,
     ))
 }
 

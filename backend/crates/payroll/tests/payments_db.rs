@@ -480,6 +480,7 @@ async fn a_month_is_paid_in_two_parts_and_a_wrong_record_is_undone() {
     );
     let chosen = |ids: Vec<Uuid>| WpsFileInput {
         employee_ids: Some(ids),
+        ..Default::default()
     };
     let one = chosen(vec![w.people[HR1]]);
     let file = payroll::wps::export(&w.module, &caller(&w.hr), &meta(), run, &one)

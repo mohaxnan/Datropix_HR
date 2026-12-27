@@ -21,6 +21,7 @@ use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
+use payroll::mudad::MudadCheck;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::run_table::RunTableInput;
@@ -29,7 +30,7 @@ use payroll::runs::{
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::summary::RunSummary;
-use payroll::wps::{WpsFile, WpsFileInput};
+use payroll::wps::{WageType, WpsFile, WpsFileInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -83,6 +84,15 @@ pub struct PayrollReviewQuery {
     /// HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
     /// the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
     pub accept_repeats: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MudadCheckQuery {
+    /// The file to check: WAGES (default) or SETTLEMENTS.
+    #[param(inline)]
+    pub wage_type: Option<WageType>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -1069,7 +1079,7 @@ pub async fn get_payroll_run_summary(
     params(PayrollRunPath),
     request_body = Option<WpsFileInput>,
     responses(
-        (status = 200, description = "The WPS bank file of a LOCKED run, for everyone (no body) or for chosen people (export only: never sent anywhere; contains IBANs and identity numbers). Whoever is recorded as paid is left out, with the reason ALREADY_PAID in `skipped`. 409 `status` RUN_NOT_LOCKED before the lock.", body = WpsFile),
+        (status = 200, description = "The Saudi WPS bank file of a LOCKED run (T-0244 S9: header group + one TAB-separated row per paid employee with basic, housing, other earnings, deductions and the identity number), for everyone (no body) or for chosen people, as WAGES or SETTLEMENTS, names in Arabic or English, on a value date (default today). Export only: never sent anywhere; contains account and identity numbers. People paid in cash, without a usable account or identity number, already recorded as paid or with a later salary are left out with their reason in `skipped`; `header_gaps` names establishment fields not recorded. 409 `status` RUN_NOT_LOCKED before the lock; 400 `value_date` IN_THE_PAST.", body = WpsFile),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1084,5 +1094,34 @@ pub async fn export_wps_file(
     let input = input.unwrap_or_default();
     Ok(ApiJson(
         payroll::wps::export(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/mudad-check",
+    tag = "payroll",
+    operation_id = "getPayrollMudadCheck",
+    params(PayrollRunPath, MudadCheckQuery),
+    responses(
+        (status = 200, description = "The Mudad pre-check of a calculated run (T-0244 S9): for the bank file the run would give, what Mudad will flag per person (deductions above half of the earnings, basic wage against the GOSI wage, not in the file, paid twice in the month, more than 30 days since the last wage, lines that do not add up to the net). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = MudadCheck),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_mudad_check(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<MudadCheckQuery>,
+) -> Result<ApiJson<MudadCheck>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::mudad::check(
+            &module(&state),
+            &caller,
+            path.run_id,
+            query.wage_type.unwrap_or_default(),
+        )
+        .await?,
     ))
 }

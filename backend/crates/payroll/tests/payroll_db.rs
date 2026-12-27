@@ -26,13 +26,15 @@ use payroll::company_names::{
 };
 use payroll::components::PayComponentInput;
 use payroll::entry_names::EntryNameList;
+use payroll::mudad::{MudadFindingCode, MudadLevel};
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
+use payroll::payslips::PaymentDestination;
 use payroll::payslips::{ComparisonChange, Payslip};
 use payroll::runs::{
     EntryKind, PayrollRunInput, RunEntry, RunEntryInput, RunEntryUpdate, RunStatus,
 };
 use payroll::work_days::UnpaidReason;
-use payroll::wps::{SkipReason, WpsFileInput};
+use payroll::wps::{SkipReason, WageType, WpsFileInput, WpsHeaderGap};
 use secrets::{ColumnRef, FieldRef, Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -657,19 +659,95 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
 
-    // The WPS file: the Saudi is paid, the expat has no IBAN, no-contract has no pay.
+    // The Saudi WPS file (T-0244 S9): the Saudi is paid, the expat has no IBAN, no-contract has no pay.
     let file = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
         .await
         .unwrap();
     assert_eq!(file.record_count, 1);
     assert_eq!(file.total_amount.halalas(), 1_093_375);
-    assert_eq!(file.file_name, "WPS_1-12345_2026-11.csv");
-    let lines: Vec<&str> = file.content.split("\r\n").collect();
+    assert_eq!(file.file_reference.len(), 16);
     assert_eq!(
-        lines[0],
-        "EDR,1000000001,80,SA0380000000608010167519,2026-11-01,2026-11-30,30,10778.75,155.00,2"
+        file.file_name,
+        format!("WPS_1-12345_2026-11_{}.txt", file.file_reference)
     );
-    assert!(lines[1].starts_with("SCR,1-12345,RJHISARI,2026-12-11,1200,112026,1,10933.75,SAR,"));
+    assert_eq!(file.content_type, "text/plain");
+    assert_eq!(
+        file.header_gaps,
+        [
+            WpsHeaderGap::BankEstablishmentId,
+            WpsHeaderGap::EstablishmentAccount
+        ]
+    );
+    let lines: Vec<&str> = file.content.split("\r\n").collect();
+    assert_eq!(lines.len(), 5);
+    assert!(lines[0].starts_with("[DEST-ID]\t[ESTB-ID]\t[BANK-ACC]"));
+    assert_eq!(
+        lines[1],
+        format!(
+            "RJHISARI\t\t\tSAR\t20261211\t10933.75\t\t{}\t\t1-12345",
+            file.file_reference
+        )
+    );
+    assert!(lines[2].starts_with("[32B-AMT]\t[59-ACC]"));
+    let row: Vec<&str> = lines[3].split('\t').collect();
+    assert_eq!(row.len(), 14);
+    assert_eq!(
+        (row[0], row[1], row[3], row[4], row[10]),
+        (
+            "10933.75",
+            "SA0380000000608010167519",
+            "",
+            "Salary 2026-11",
+            "1000000001"
+        )
+    );
+    // Basic + housing + other earnings − deductions = net, to the halala.
+    let halalas = |text: &str| -> i64 {
+        let (whole, part) = text.split_once('.').unwrap();
+        whole.parse::<i64>().unwrap() * 100 + part.parse::<i64>().unwrap()
+    };
+    assert_eq!(
+        halalas(row[6]) + halalas(row[7]) + halalas(row[8]) - halalas(row[9]),
+        1_093_375
+    );
+    // The same file asked again keeps its reference (a second upload is refused by the bank); another value date
+    // gives a new one.
+    let again = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
+        .await
+        .unwrap();
+    assert_eq!(again.file_reference, file.file_reference);
+    let later = WpsFileInput {
+        value_date: CivilDate::from_ymd(2026, 12, 20),
+        ..WpsFileInput::default()
+    };
+    let later = payroll::wps::export(module, &hr, &meta(), run.id, &later)
+        .await
+        .unwrap();
+    assert_ne!(later.file_reference, file.file_reference);
+    let past = WpsFileInput {
+        value_date: CivilDate::from_ymd(2026, 12, 10),
+        ..WpsFileInput::default()
+    };
+    let error = payroll::wps::export(module, &hr, &meta(), run.id, &past)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].field, "value_date");
+    // A settlements file carries no basic wage; the net stays.
+    let settlements = WpsFileInput {
+        wage_type: Some(WageType::Settlements),
+        ..WpsFileInput::default()
+    };
+    let settled = payroll::wps::export(module, &hr, &meta(), run.id, &settlements)
+        .await
+        .unwrap();
+    let settled_row: Vec<&str> = settled
+        .content
+        .split("\r\n")
+        .nth(3)
+        .unwrap()
+        .split('\t')
+        .collect();
+    assert_eq!((settled_row[0], settled_row[6]), ("10933.75", "0.00"));
     let skipped: Vec<(Uuid, SkipReason)> = file
         .skipped
         .iter()
@@ -677,6 +755,94 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .collect();
     assert!(skipped.contains(&(w.expat, SkipReason::NoIban)));
     assert!(skipped.contains(&(w.no_contract, SkipReason::NetNotPositive)));
+
+    // T-0244 S8 / S9: the expat is paid in cash, the Saudi's GOSI wage is far below his basic wage.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET salary_destination = 'CASH' WHERE id = $1")
+        .bind(w.expat)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    sqlx::query(
+        "UPDATE employees SET gosi_registered_wage = 700000, gosi_registered_wage_on = '2026-01-01' WHERE id = $1",
+    )
+    .bind(w.saudi)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let file = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
+        .await
+        .unwrap();
+    let cash: Vec<SkipReason> = file
+        .skipped
+        .iter()
+        .filter(|s| s.employee_id == w.expat)
+        .map(|s| s.reason)
+        .collect();
+    assert_eq!(cash, [SkipReason::Cash]);
+    let check = payroll::mudad::check(module, &hr, run.id, WageType::Wages)
+        .await
+        .unwrap();
+    assert_eq!(check.people_in_file, 1);
+    let found: Vec<(Uuid, MudadFindingCode, Option<SkipReason>)> = check
+        .findings
+        .iter()
+        .map(|f| (f.employee_id, f.code, f.skip_reason))
+        .collect();
+    assert!(found.contains(&(w.expat, MudadFindingCode::NotInFile, Some(SkipReason::Cash))));
+    assert!(found.contains(&(
+        w.no_contract,
+        MudadFindingCode::NotInFile,
+        Some(SkipReason::NetNotPositive)
+    )));
+    let above = check
+        .findings
+        .iter()
+        .find(|f| f.employee_id == w.saudi && f.code == MudadFindingCode::BasicAboveGosiWage)
+        .unwrap();
+    assert_eq!(above.limit, Some(Money::from_halalas(840_000)));
+    assert_eq!(above.level, MudadLevel::Violation);
+    assert!(
+        check
+            .counts
+            .iter()
+            .any(|c| c.code == MudadFindingCode::NotInFile && c.people == 2)
+    );
+    // The summary reads the same destinations: one bank account, one cash, one without pay or account.
+    let summary = payroll::summary::summary(module, &hr, run.id)
+        .await
+        .unwrap();
+    let people_of = |to: PaymentDestination| {
+        summary
+            .by_salary_destination
+            .iter()
+            .find(|g| g.destination == to)
+            .map(|g| g.people)
+    };
+    assert_eq!(people_of(PaymentDestination::BankAccountKsa), Some(1));
+    assert_eq!(people_of(PaymentDestination::Cash), Some(1));
+    assert_eq!(
+        summary
+            .by_salary_destination
+            .iter()
+            .map(|g| g.people)
+            .sum::<i64>(),
+        summary.counts.included
+    );
+    assert_eq!(
+        summary
+            .by_employment_kind
+            .iter()
+            .map(|g| g.people)
+            .sum::<i64>(),
+        summary.counts.included
+    );
+    // Only someone with the payroll right reads the pre-check.
+    let error = payroll::mudad::check(module, &caller(&w.staff), run.id, WageType::Wages)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
 
     let error = payroll::runs::lock(module, &hr, &meta(), run.id)
         .await
@@ -6767,6 +6933,9 @@ async fn raise(w: &World, employee: Uuid, basic: i64) {
         basic_salary: Money::from_halalas(basic),
         housing_allowance: contract.housing_allowance,
         other_allowances: contract.other_allowances,
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
     };
     people::contracts::update(&ctx, &meta(), employee, contract.id, &input)
         .await

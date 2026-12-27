@@ -1719,7 +1719,11 @@ pub(crate) async fn months_of(
         } else {
             0
         };
-        let regime = GosiRegime::of(&employee.nationality, employee.hire_date);
+        let regime = GosiRegime::of(
+            &employee.nationality,
+            employee.hire_date,
+            employee.gosi_prior_periods,
+        );
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();

@@ -91,6 +91,25 @@ pub struct LegalEntityInput {
     /// Short national address, e.g. `ABCD1234`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z]{4}[0-9]{4}$"))]
     pub address_short: Option<String>,
+    /// T-0244 S8: the establishment's usual working day in hours, 1–8 (Labor Law Art. 98; part-time = fewer than
+    /// half of it, Art. 2). Omitted: 8 on create, unchanged on replace.
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 8))]
+    #[serde(default)]
+    pub usual_daily_hours: Option<i16>,
+    /// T-0244 S9: the establishment's id at its payroll bank (WPS header `[ESTB-ID]`), 1–24 letters and digits.
+    /// Omitted: unchanged on replace; null clears it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>, pattern = r"^[0-9A-Za-z]{1,24}$"))]
+    #[serde(default, deserialize_with = "present")]
+    pub bank_establishment_id: Option<Option<String>>,
+}
+
+/// With `default`, tells a missing key (`None`) from a present one (`Some`, its value or null).
+fn present<'de, D, T>(deserializer: D) -> Result<Option<Option<T>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    <Option<T> as serde::Deserialize>::deserialize(deserializer).map(Some)
 }
 
 /// A legal entity as returned by the API.
@@ -137,6 +156,12 @@ pub struct LegalEntity {
     pub address_additional_no: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub address_short: Option<String>,
+    /// T-0244 S8. Always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub usual_daily_hours: i16,
+    /// T-0244 S9: WPS `[ESTB-ID]`; null when not recorded. Always sent (see `usual_daily_hours`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub bank_establishment_id: Option<String>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }
@@ -154,7 +179,8 @@ macro_rules! columns {
         "id, name_ar, name_en, status, unified_number, cr_number, cr_confirmed_on, mhrsd_office_code, \
          mhrsd_sequence, mhrsd_establishment_no, gosi_registration_no, muqeem_establishment_no, \
          payroll_bank_sarie_id, payroll_iban_last4, address_building_no, address_street, address_district, \
-         address_city, address_postal_code, address_additional_no, address_short, created_at, updated_at"
+         address_city, address_postal_code, address_additional_no, address_short, usual_daily_hours, \
+         bank_establishment_id, created_at, updated_at"
     };
 }
 
@@ -172,23 +198,24 @@ pub async fn names(tx: &mut TenantTx) -> Result<Vec<(Uuid, String, String)>, App
 }
 
 /// What a payroll bank file needs to know about one legal entity (card T-0121): English name, MHRSD
-/// establishment number (`<office>-<sequence>`) and the SARIE id of the payroll bank. `None` for an
-/// unknown entity. No permission check: the caller checks its own.
+/// establishment number (`<office>-<sequence>`), the SARIE id of the payroll bank and the establishment's id at
+/// that bank (T-0244 S9). `None` for an unknown entity. No permission check: the caller checks its own.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayrollHeader {
     pub id: Uuid,
     pub name_en: String,
     pub mhrsd_establishment_no: Option<String>,
     pub payroll_bank_sarie_id: Option<String>,
+    pub bank_establishment_id: Option<String>,
 }
 
 pub async fn payroll_header(
     tx: &mut TenantTx,
     id: Uuid,
 ) -> Result<Option<PayrollHeader>, AppError> {
-    let row: Option<(Uuid, String, Option<String>, Option<String>)> = sqlx::query_as(
-        "SELECT id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id FROM legal_entities \
-         WHERE tenant_id = $1 AND id = $2",
+    let row: Option<(Uuid, String, Option<String>, Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id, bank_establishment_id \
+         FROM legal_entities WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
@@ -196,11 +223,14 @@ pub async fn payroll_header(
     .await
     .map_err(query_failed("read legal entity payroll header"))?;
     Ok(row.map(
-        |(id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id)| PayrollHeader {
-            id,
-            name_en,
-            mhrsd_establishment_no,
-            payroll_bank_sarie_id,
+        |(id, name_en, mhrsd_establishment_no, payroll_bank_sarie_id, bank_establishment_id)| {
+            PayrollHeader {
+                id,
+                name_en,
+                mhrsd_establishment_no,
+                payroll_bank_sarie_id,
+                bank_establishment_id,
+            }
         },
     ))
 }
@@ -282,8 +312,9 @@ pub async fn create(
             "INSERT INTO legal_entities (tenant_id, name_ar, name_en, status, unified_number, cr_number, \
              cr_confirmed_on, mhrsd_office_code, mhrsd_sequence, gosi_registration_no, muqeem_establishment_no, \
              payroll_bank_sarie_id, address_building_no, address_street, address_district, address_city, \
-             address_postal_code, address_additional_no, address_short) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19) \
+             address_postal_code, address_additional_no, address_short, usual_daily_hours, bank_establishment_id) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, \
+                     COALESCE($20, 8), CASE WHEN $21 THEN $22 END) \
              RETURNING ",
             columns!()
         ))
@@ -332,7 +363,9 @@ pub async fn update(
              cr_number = $7, cr_confirmed_on = $8, mhrsd_office_code = $9, mhrsd_sequence = $10, \
              gosi_registration_no = $11, muqeem_establishment_no = $12, payroll_bank_sarie_id = $13, \
              address_building_no = $14, address_street = $15, address_district = $16, address_city = $17, \
-             address_postal_code = $18, address_additional_no = $19, address_short = $20 \
+             address_postal_code = $18, address_additional_no = $19, address_short = $20, \
+             usual_daily_hours = COALESCE($21, usual_daily_hours), \
+             bank_establishment_id = CASE WHEN $22 THEN $23 ELSE bank_establishment_id END \
              WHERE tenant_id = $1 AND id = $2 RETURNING ",
             columns!()
         ))
@@ -444,6 +477,9 @@ fn bind_input<'q>(query: PgQuery<'q>, input: &'q Validated) -> PgQuery<'q> {
         .bind(&input.address_postal_code)
         .bind(&input.address_additional_no)
         .bind(&input.address_short)
+        .bind(input.usual_daily_hours)
+        .bind(input.bank_establishment_id.is_some())
+        .bind(input.bank_establishment_id.clone().flatten())
 }
 
 fn to_entity(row: &sqlx::postgres::PgRow) -> Result<LegalEntity, sqlx::Error> {
@@ -477,6 +513,8 @@ fn to_entity(row: &sqlx::postgres::PgRow) -> Result<LegalEntity, sqlx::Error> {
         address_postal_code: row.try_get("address_postal_code")?,
         address_additional_no: row.try_get("address_additional_no")?,
         address_short: row.try_get("address_short")?,
+        usual_daily_hours: row.try_get("usual_daily_hours")?,
+        bank_establishment_id: row.try_get("bank_establishment_id")?,
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
     })
@@ -505,6 +543,9 @@ struct Validated {
     address_postal_code: Option<String>,
     address_additional_no: Option<String>,
     address_short: Option<String>,
+    usual_daily_hours: Option<i16>,
+    /// `None` = keep (replace) / none (create); `Some(None)` = clear.
+    bank_establishment_id: Option<Option<String>>,
 }
 
 #[derive(Clone, Copy)]
@@ -521,6 +562,8 @@ enum Rule {
     Unified,
     /// 4 upper-case letters + 4 digits.
     ShortAddress,
+    /// `[0-9A-Za-z]`, length 1–24.
+    BankEstablishment,
 }
 
 fn rule_ok(rule: Rule, value: &str) -> bool {
@@ -540,6 +583,7 @@ fn rule_ok(rule: Rule, value: &str) -> bool {
             (1..=12).contains(&len) && all(|b| b.is_ascii_digit() || b.is_ascii_uppercase())
         }
         Rule::Unified => len == 10 && value.starts_with('7') && all(|b| b.is_ascii_digit()),
+        Rule::BankEstablishment => (1..=24).contains(&len) && all(|b| b.is_ascii_alphanumeric()),
         Rule::ShortAddress => {
             let bytes = value.as_bytes();
             bytes.len() == 8
@@ -619,7 +663,18 @@ fn validate(input: &LegalEntityInput) -> Result<Validated, AppError> {
             Rule::Digits(4, 4),
         ),
         address_short: optional("address_short", &input.address_short, Rule::ShortAddress),
+        usual_daily_hours: input.usual_daily_hours,
+        bank_establishment_id: input
+            .bank_establishment_id
+            .as_ref()
+            .map(|value| optional("bank_establishment_id", value, Rule::BankEstablishment)),
     };
+    if validated
+        .usual_daily_hours
+        .is_some_and(|hours| !(1..=8).contains(&hours))
+    {
+        problems.push(field_error("usual_daily_hours", "INVALID_VALUE"));
+    }
     if validated.mhrsd_office_code.is_some() != validated.mhrsd_sequence.is_some() {
         problems.push(field_error("mhrsd_sequence", "BOTH_OR_NONE"));
     }
@@ -654,6 +709,8 @@ mod tests {
             address_postal_code: Some("12345".into()),
             address_additional_no: Some("5678".into()),
             address_short: Some("ABCD1234".into()),
+            usual_daily_hours: None,
+            bank_establishment_id: None,
         }
     }
 
@@ -699,6 +756,27 @@ mod tests {
             ]
         );
         assert!(!format!("{error:?}").contains("6000000001"));
+    }
+
+    #[test]
+    fn the_usual_day_and_the_bank_id_are_checked() {
+        let bad = LegalEntityInput {
+            usual_daily_hours: Some(9),
+            bank_establishment_id: Some(Some("has space".into())),
+            ..input()
+        };
+        let error = validate(&bad).unwrap_err();
+        let fields: Vec<&str> = error.details.iter().map(|d| d.field.as_str()).collect();
+        assert_eq!(fields, ["bank_establishment_id", "usual_daily_hours"]);
+        let good = LegalEntityInput {
+            usual_daily_hours: Some(6),
+            bank_establishment_id: Some(Some("EST0001".into())),
+            ..input()
+        };
+        let valid = validate(&good).unwrap();
+        assert_eq!(valid.usual_daily_hours, Some(6));
+        assert_eq!(valid.bank_establishment_id, Some(Some("EST0001".into())));
+        assert_eq!(validate(&input()).unwrap().bank_establishment_id, None);
     }
 
     #[test]

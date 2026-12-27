@@ -33,6 +33,7 @@ use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, 
 use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
 use crate::wps::{SkipReason, skip_reasons};
 use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, invalid};
+use people::payroll_details::SalaryDestination;
 
 /// The calculation's warning for deductions above the pay; here it is also why nothing is paid.
 const NET_NEGATIVE: &str = "NET_NEGATIVE";
@@ -328,14 +329,23 @@ async fn salary_reasons(
         let facts = bank.get(&payslip.employee_id);
         for skipped in skip_reasons(
             payslip.net_amount,
-            facts.is_some_and(|f| f.has_iban),
+            facts.map_or(SalaryDestination::BankAccountKsa, |f| f.destination),
+            facts.is_some_and(|f| f.account_complete),
             facts.is_some_and(|f| f.has_id_number),
         ) {
             reasons.extend(match skipped {
                 SkipReason::NoIban => Some(stops("NO_IBAN", PayrollCheckPlace::BankAccount)),
+                // A payroll card or a foreign account without its number or bank (T-0244 S8).
+                SkipReason::MissingAccount => {
+                    Some(stops("MISSING_ACCOUNT", PayrollCheckPlace::BankAccount))
+                }
                 SkipReason::NoIdNumber => Some(stops("NO_ID_NUMBER", PayrollCheckPlace::Identity)),
-                // Only after the lock; [`skip_reasons`] never says it.
-                SkipReason::AlreadyPaid | SkipReason::WithLaterSalary => None,
+                // Paid in cash with the company's exemption: a way of paying, not a fault.
+                SkipReason::Cash => None,
+                // Only after the lock, or only from the payslip lines; [`skip_reasons`] never says them.
+                SkipReason::AlreadyPaid
+                | SkipReason::WithLaterSalary
+                | SkipReason::SplitMismatch => None,
                 // Without a contract there is nothing to pay anyway.
                 SkipReason::NetNotPositive => has_contract.then(|| {
                     let negative = payslip.net_amount.halalas() < 0;

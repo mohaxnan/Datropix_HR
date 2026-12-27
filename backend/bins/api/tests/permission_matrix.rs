@@ -2101,6 +2101,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             HR,
         ),
+        // T-0244 S9: the Mudad pre-check reads with the payroll right.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/mudad-check",
+            format!("/v1/payroll/runs/{calculated}/mudad-check"),
+            None,
+            HR,
+        ),
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/review",
@@ -3971,6 +3979,19 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/contracts/{contract_id}",
             format!("/v1/people/employees/{employee}/contracts/{contract}"),
             Some(contract_body),
+        ),
+        // T-0244 S8: where the salary goes, with the rights of the IBAN.
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
     ];
     cases.extend(employee_file_cases(fixture));

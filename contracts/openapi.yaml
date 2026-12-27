@@ -3901,6 +3901,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/payroll-details:
+    get:
+      tags:
+        - people
+      operationId: getEmployeePayrollDetails
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeePayrollDetails
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollDetailsInput"
+        required: true
+      responses:
+        "200":
+          description: "The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/contracts/{contract_id}:
     put:
       tags:
@@ -12930,6 +12985,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/mudad-check:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMudadCheck
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wage_type
+          in: query
+          description: "The file to check: WAGES (default) or SETTLEMENTS."
+          required: false
+          schema:
+            type: string
+            enum:
+              - WAGES
+              - SETTLEMENTS
+      responses:
+        "200":
+          description: "The Mudad pre-check of a calculated run (T-0244 S9). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MudadCheck"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/summary:
     get:
       tags:
@@ -21553,6 +21642,18 @@ components:
       additionalProperties: false
       required: [name_ar, name_en, status]
       properties:
+        bank_establishment_id:
+          type:
+            - string
+            - "null"
+          pattern: "^[0-9A-Za-z]{1,24}$"
+        usual_daily_hours:
+          type:
+            - integer
+            - "null"
+          format: int32
+          maximum: 8
+          minimum: 1
         name_ar:
           type: string
           description: 1–200 characters after trimming.
@@ -21639,6 +21740,13 @@ components:
         - created_at
         - updated_at
       properties:
+        bank_establishment_id:
+          type:
+            - string
+            - "null"
+        usual_daily_hours:
+          type: integer
+          format: int32
         id:
           type: string
           format: uuid
@@ -22749,6 +22857,19 @@ components:
         - created_at
         - updated_at
       properties:
+        employment_kind:
+          $ref: "#/components/schemas/EmploymentKind"
+        eos_applies:
+          type: boolean
+        hours_warning:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HoursWarning"
+        work_days_per_week:
+          type:
+            - integer
+            - "null"
+          format: int32
         basic_salary:
           $ref: "#/components/schemas/Money"
         contract_type:
@@ -22800,6 +22921,21 @@ components:
         - housing_allowance
         - other_allowances
       properties:
+        employment_kind:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentKind"
+        eos_applies:
+          type:
+            - boolean
+            - "null"
+        work_days_per_week:
+          type:
+            - integer
+            - "null"
+          format: int32
+          maximum: 7
+          minimum: 1
         basic_salary:
           $ref: "#/components/schemas/Money"
           description: Monthly basic salary in halalas, ≥ 0.
@@ -36164,6 +36300,8 @@ components:
         - nationality
         - payment_method
       properties:
+        salary_destination:
+          $ref: "#/components/schemas/PaymentDestination"
         employee_code:
           type: string
           description: The employee number today.
@@ -37054,6 +37192,14 @@ components:
         - change
         - breakdown_withheld
       properties:
+        by_employment_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryEmploymentKind"
+        by_salary_destination:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryDestination"
         breakdown_withheld:
           type: boolean
           description: |-
@@ -37658,10 +37804,292 @@ components:
         - NO_ID_NUMBER
         - ALREADY_PAID
         - WITH_LATER_SALARY
+        - CASH
+        - MISSING_ACCOUNT
+        - SPLIT_MISMATCH
+    EmploymentKind:
+      type: string
+      description: "Full time or part time, as the written contract says (T-0244 S8)."
+      enum:
+        - FULL_TIME
+        - PART_TIME
+    HoursWarning:
+      type: string
+      description: "The hours of a contract do not look like its declared kind (only a warning)."
+      enum:
+        - PART_TIME_HOURS_NOT_BELOW_HALF
+        - FULL_TIME_HOURS_BELOW_HALF
+        - WORK_DAYS_MISSING
+    SalaryDestination:
+      type: string
+      description: "Where the salary of an employee is paid (T-0244 S8)."
+      enum:
+        - BANK_ACCOUNT_KSA
+        - PAYROLL_CARD
+        - FOREIGN_BANK_ACCOUNT
+        - CASH
+    PayrollDetails:
+      type: object
+      description: "Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader)."
+      required:
+        - employee_id
+        - salary_destination
+        - has_iban
+        - account_complete
+        - payroll_card_number
+        - foreign_account
+        - foreign_bank_bic
+        - foreign_bank_name
+        - gosi_prior_periods
+        - gosi_registered_wage
+        - gosi_registered_wage_on
+      properties:
+        account_complete:
+          type: boolean
+        employee_id:
+          type: string
+          format: uuid
+        foreign_account:
+          type:
+            - string
+            - "null"
+        foreign_bank_bic:
+          type:
+            - string
+            - "null"
+        foreign_bank_name:
+          type:
+            - string
+            - "null"
+        gosi_prior_periods:
+          type:
+            - boolean
+            - "null"
+        gosi_registered_wage:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_wage_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        has_iban:
+          type: boolean
+        payroll_card_number:
+          type:
+            - string
+            - "null"
+        salary_destination:
+          $ref: "#/components/schemas/SalaryDestination"
+    PayrollDetailsInput:
+      type: object
+      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null."
+      required:
+        - salary_destination
+      properties:
+        foreign_account:
+          type:
+            - string
+            - "null"
+        foreign_bank_bic:
+          type:
+            - string
+            - "null"
+        foreign_bank_name:
+          type:
+            - string
+            - "null"
+        gosi_prior_periods:
+          type:
+            - boolean
+            - "null"
+        gosi_registered_wage:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_wage_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        payroll_card_number:
+          type:
+            - string
+            - "null"
+        salary_destination:
+          $ref: "#/components/schemas/SalaryDestination"
+      additionalProperties: false
+    PaymentDestination:
+      type: string
+      description: "Where a person's salary goes as the payroll reads it (T-0244 S8)."
+      enum:
+        - BANK_ACCOUNT_KSA
+        - PAYROLL_CARD
+        - FOREIGN_BANK_ACCOUNT
+        - CASH
+        - MISSING_ACCOUNT
+    RunSummaryDestination:
+      type: object
+      description: "The people of a run and the net paid to them by one salary destination (T-0244 S8)."
+      required:
+        - destination
+        - people
+        - net
+      properties:
+        destination:
+          $ref: "#/components/schemas/PaymentDestination"
+        net:
+          $ref: "#/components/schemas/Money"
+        people:
+          type: integer
+          format: int64
+    RunSummaryEmploymentKind:
+      type: object
+      description: "The people of a run and the net paid to them by kind of employment (T-0244 S8)."
+      required:
+        - kind
+        - people
+        - net
+      properties:
+        kind:
+          $ref: "#/components/schemas/EmploymentKind"
+        net:
+          $ref: "#/components/schemas/Money"
+        people:
+          type: integer
+          format: int64
+    WageType:
+      type: string
+      description: "The kind of money in the file (the Mudad upload asks the same)."
+      enum:
+        - WAGES
+        - SETTLEMENTS
+    FileLanguage:
+      type: string
+      description: "The one language of the names and the description in the file."
+      enum:
+        - AR
+        - EN
+    WpsHeaderGap:
+      type: string
+      description: "A header field of the file the establishment has not recorded."
+      enum:
+        - PAYROLL_BANK
+        - BANK_ESTABLISHMENT_ID
+        - ESTABLISHMENT_ACCOUNT
+        - MHRSD_ESTABLISHMENT_NUMBER
+    MudadFindingCode:
+      type: string
+      description: "What Mudad will say of a row."
+      enum:
+        - NOT_SPLIT
+        - DEDUCTIONS_OVER_HALF
+        - BASIC_ABOVE_GOSI_WAGE
+        - BASIC_BELOW_HALF_GOSI_WAGE
+        - GOSI_WAGE_UNKNOWN
+        - NOT_IN_FILE
+        - PAID_TWICE
+        - OVER_30_DAYS_SINCE_LAST_WAGE
+    MudadLevel:
+      type: string
+      description: "How Mudad treats it."
+      enum:
+        - ERROR
+        - VIOLATION
+        - ALERT
+        - UNCHECKED
+    MudadFinding:
+      type: object
+      description: "One finding about one person."
+      required:
+        - employee_id
+        - employee_code
+        - code
+        - level
+        - value
+        - limit
+        - skip_reason
+      properties:
+        code:
+          $ref: "#/components/schemas/MudadFindingCode"
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        level:
+          $ref: "#/components/schemas/MudadLevel"
+        limit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        skip_reason:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SkipReason"
+        value:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+    MudadCount:
+      type: object
+      description: "The people per finding code."
+      required:
+        - code
+        - level
+        - people
+      properties:
+        code:
+          $ref: "#/components/schemas/MudadFindingCode"
+        level:
+          $ref: "#/components/schemas/MudadLevel"
+        people:
+          type: integer
+          format: int64
+    MudadCheck:
+      type: object
+      description: "The pre-check of one run."
+      required:
+        - run_id
+        - month
+        - wage_type
+        - people_in_file
+        - findings
+        - counts
+      properties:
+        counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/MudadCount"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/MudadFinding"
+        month:
+          type: string
+        people_in_file:
+          type: integer
+          format: int64
+        run_id:
+          type: string
+          format: uuid
+        wage_type:
+          $ref: "#/components/schemas/WageType"
     WpsFileInput:
       type: object
       description: "Whom the bank file is for."
       properties:
+        language:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FileLanguage"
+        value_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        wage_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WageType"
         employee_ids:
           type:
             - array
@@ -38612,6 +39040,16 @@ components:
         - total_amount
         - skipped
       properties:
+        file_reference:
+          type: string
+        header_gaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/WpsHeaderGap"
+        value_date:
+          $ref: "#/components/schemas/CivilDate"
+        wage_type:
+          $ref: "#/components/schemas/WageType"
         content:
           type: string
           description: The file text (CRLF line ends).
