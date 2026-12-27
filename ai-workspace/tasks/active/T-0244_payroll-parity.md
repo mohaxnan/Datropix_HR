@@ -261,3 +261,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   latest run, first run any month (DB test); q799-1 unskip keeps installments moved, the screen must say so (web issue);
   q799-3 not done: going through the service would need every older test to close its earlier months, which changes what they
   test; the raw-insert fallback stays, only on the two order codes. 0101 unchanged (sha `0e7841f09f5c232d`).
+- 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
+  `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
+  payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
