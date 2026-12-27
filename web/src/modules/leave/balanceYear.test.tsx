@@ -93,7 +93,7 @@ describe('Employee leave year (T-0252 S3)', () => {
   it('offers no change on his own file, and says the server refusal OWN_BALANCE_YEAR in words', async () => {
     const api = mockApi();
     const own = renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 0, { self: true })} />, { client: api.client });
-    expect(await screen.findByText('لا يمكنك تغيير سنة رصيدك بنفسك؛ يقوم به زميل آخر في الموارد البشرية.')).toBeInTheDocument();
+    expect(await screen.findByText('لا يمكنك تغيير سنة رصيدك بنفسك؛ يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'تغيير سنة الرصيد' })).toBeNull();
     own.unmount();
 
@@ -104,7 +104,7 @@ describe('Employee leave year (T-0252 S3)', () => {
     const dialog = await screen.findByRole('dialog');
     await user.click(within(dialog).getByRole('radio', { name: 'Calendar year (from 1 January)' }));
     await user.click(within(dialog).getByRole('button', { name: 'Save the balance year' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent("You can't change your own balance year; another HR colleague does it.");
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent("You can't change your own balance year; another user who holds the leave management right changes it.");
     expect(api.db.own.size).toBe(0);
   });
 
@@ -138,8 +138,54 @@ describe('Employee leave year (T-0252 S3)', () => {
       ...createLeaveHandlers(createLeaveDb({ employees: api.employees, withRequests: false })),
     ]);
     renderScreen(<EmployeeLeaveTab employee={fileOf(api, 1)} />, { client: denied });
-    expect(await screen.findByText('لا تملك صلاحية الاطلاع على سنة رصيد هذا الموظف.')).toBeInTheDocument();
+    expect(await screen.findByText('ليست لديك صلاحية الاطلاع على سنة رصيد هذا الموظف.')).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'سنة رصيد الإجازة' })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('heading', { name: 'استحقاق الإجازة السنوية' })).toBeInTheDocument());
+  });
+});
+
+describe('the leave year: reasons and described lists (T-0116 u675-4, -6, -10)', () => {
+  it('says why the balance year cannot be changed on a file that is not in active service', async () => {
+    const api = mockApi();
+    renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1, { active: false })} />, { client: api.client });
+    expect(await screen.findByText('لا تتغير سنة الرصيد لموظف ليس على رأس العمل.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'تغيير سنة الرصيد' })).toBeNull();
+  });
+
+  it('gives no such reason to a reader who could not change it anyway', async () => {
+    const api = mockApi();
+    renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1, { active: false })} />, {
+      client: api.client,
+      permissions: grantedPermissions([PERMISSION.leaveRead]),
+    });
+    expect(await screen.findByText('حسب سنة الشركة: من تاريخ التعيين.')).toBeInTheDocument();
+    expect(screen.queryByText('لا تتغير سنة الرصيد لموظف ليس على رأس العمل.')).toBeNull();
+  });
+
+  it('reads why February stops at 28 with the day list, and only in February', async () => {
+    const api = mockApi();
+    const { user } = renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1)} />, { client: api.client });
+    await user.click(await screen.findByRole('button', { name: 'تغيير سنة الرصيد' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'من يوم محدد كل سنة' }));
+    const [day, month] = within(dialog).getAllByRole('combobox') as [HTMLElement, HTMLElement];
+    expect(day).not.toHaveAccessibleDescription();
+    await user.selectOptions(month, '2');
+    const note = within(dialog).getByText(/28/, { selector: 'p' });
+    expect(day).toHaveAccessibleDescription(note.textContent!);
+    expect(within(day).getAllByRole('option')).toHaveLength(28);
+  });
+
+  it('a file without a balance year does not repeat the heading as the title of the empty state', async () => {
+    const api = mockApi();
+    const missing = createMockApiClient([
+      http.get('*/v1/leave/employees/:id/balance-year', () =>
+        HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'NOT_FOUND', request_id: null, details: [] } }, { status: 404 }),
+      ),
+    ]);
+    renderScreen(<EmployeeBalanceYearPanel employee={fileOf(api, 1)} />, { client: missing });
+    expect(await screen.findByText('سنة الرصيد غير متاحة لهذا الموظف.')).toBeInTheDocument();
+    expect(screen.getByText('لا توجد سنة رصيد')).toBeInTheDocument();
+    expect(screen.getAllByText('سنة رصيد الإجازة')).toHaveLength(1);
   });
 });

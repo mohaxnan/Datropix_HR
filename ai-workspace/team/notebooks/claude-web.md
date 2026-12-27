@@ -1908,6 +1908,20 @@
 - Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
   `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
 
+## 2026-12-28 — T-0116 leave screens: open UX, copy and accessibility rows (branch `task/T-0116-leave-web-ux`)
+- Closed 47 web-only rows of u635 / u645 / u666-8 / u675 / u683 / u708 / u764 plus q880-2 (web) and u880-4; each is marked in the T-0116 file.
+- New helpers: `lawSource` (`leaveModel.ts`) + `useLawSourceText` (`leaveUi.tsx`); `holidayYears` (`HolidaysPanel.tsx`); `FactSpec.unless`
+  in `approvals/requestFacts.ts` (a fact left out without counting as "kept back": the half-day `days: 1`).
+- Copy rules now pinned by tests: privacy flag = «إخفاء / مخفي», never «خاص»; day counts through `common.days` in a sentence where
+  the count is nominative («أقل مهلة…: يومان», never «بـيومان»); the right `leave.request.outside_window` has one name in roles,
+  admin and the type form (`requestWindow.test.tsx` compares the three resources).
+- Trap: `common.days` gives nominative forms («يومان»). After a preposition («بـ», «خلال») it is wrong for exactly 2: put the
+  count after a colon or as a subject.
+- Trap: a sign word for screen readers sits before the `<bdi>`; a test that reads a figure must read the `bdi`, not the whole `dd`.
+- Trap: the locale JSON files round-trip through `json.dumps(indent=2, ensure_ascii=False)` byte for byte, so a script can change
+  values in place without reordering keys.
+- Left (not web-only, or a decision): u635-3, w635-1/2, u645-8, u645-9, u645-10, u645-13 (any-version part), u708-10/11/12, u764-3/4/8/9.
+
 ## 2026-12-28 — T-0237 slice 2 part 1 web (DRAFT PR, WIP, branch `task/T-0237-s2-web` from main 77a66d60, worktree `.claude/worktrees/web-t0237-s2`)
 - Stopped early for the move to another computer: everything below is written and pushed, CI was NEVER seen (no local run). Next: read CI, fix, mark ready.
 - Policies: `PolicyForm.group_ids` (form, validate, input, `shownPaths`), group checkboxes in `PolicyDialog` `Audience` (`groupsApi.list`), `PolicyConflicts.tsx`
