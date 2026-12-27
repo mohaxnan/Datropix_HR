@@ -1688,6 +1688,11 @@
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
   junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
+- 2026-12-27 T-0244 u822-21 (PR #826, migration 0106): a rule on a flag whose kind may be omitted needs two checks: `validate`
+  only for an explicit kind (renewal + draft preview), and a resolved-kind check in create (default kind) and update (kind kept
+  from the row), else a PART_TIME update without the kind is refused by mistake. No migration writes audit entries: a data fix
+  counts its rows with GET DIAGNOSTICS + RAISE NOTICE inside a DO block. Test a data fix with `MIGRATOR.run_to(N-1)`, write
+  the old shape with raw SQL, then `MIGRATOR.run`.
 
 - 2026-12-27 T-0244 S8 follow-ups (PR #818, migration 0103): masking a sealed number on a full-replace PUT needs "omitted =
   keep" (`common::present` + a `Change { Keep, Clear, Set }` + `CASE WHEN $keep THEN col ELSE $new END`), else a masked read
@@ -1696,3 +1701,7 @@
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
 - 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.
+- 2026-12-27 shutdown: PR #826 (u822-21, 0106 sha 7062f8df, claude-db approved #830) has main with 0102-0105 merged; CI was
+  running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
+  itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
+
