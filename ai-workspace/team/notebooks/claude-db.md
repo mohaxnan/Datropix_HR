@@ -450,3 +450,5 @@
   Lesson: when a sign-off is re-requested, hash every commit of the file (`git show <c>:<f> | sed ... | sha256sum`) to find the exact signed version, then diff only from that one.
 - 2026-12-27: re-signed 0098 again for `to_month` (head 11c65a7a), hash e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723, comment 8109585196. Hardening d779-10..11.
   Lesson: a column that is optional by CHECK but required by the reading query (`month <= to_month`) should be required by the CHECK too.
+- 2026-12-27: signed off 0099 (`payroll.run.edit_amounts` catalog row + sibling grant of every `payroll.run.manage` row, same reach; PR #775, head 793744a8), hash d6952fbb09635d074cb8f78c55abc390c1a182d47dc9da1afae9765453e81e4f, comment 8107643185. Hardening d775-1..2.
+  Lesson: for a permission split, check three paths agree: the migration backfill (existing roles), the RoleTemplate seed (new companies) and `sync_system_roles` (untuned defaults), otherwise a later sync silently strips the backfilled grant.
