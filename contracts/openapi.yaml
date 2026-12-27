@@ -9228,6 +9228,8 @@ paths:
       summary: What a short absence would do, before it is sent. Nothing is stored.
       description: |
         The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+        With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
+        and `day_effect` (the minutes of the day before and after an approval, and the month so far).
         400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
       parameters:
         - name: employee_id
@@ -9254,6 +9256,13 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/Timestamp"
+        - name: reason_kind
+          in: query
+          description: "PERSONAL when left out: the excuse policy limits each reason kind separately."
+          required: false
+          schema:
+            type: string
+            enum: [PERSONAL, WORK]
       responses:
         "200":
           description: The work periods of the day, the company's limit, and whether the request would be accepted.
@@ -9592,6 +9601,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimePolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies/conflicts:
+    post:
+      tags: [time]
+      operationId: previewTimePolicyConflicts
+      summary: Who would be named by more than one policy of the kind if this policy were saved. Nothing is stored.
+      description: |
+        Needs `time.shift.manage` (company-wide). The body is the policy as it would be saved: a new one (it takes the
+        place a new policy gets), or with `policy_id` the changed one (its position stays). Nothing is refused for a
+        conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
+        saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
+        The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
+        reads personal data you may not see; 404 for an unknown `policy_id`. When a SAVED policy of the kind names
+        such a group, the answer is `hidden` = true with nobody counted or listed, as on the list.
+      parameters:
+        - name: policy_id
+          in: query
+          description: The policy being changed; omit for a new one.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimePolicyInput"
+      responses:
+        "200":
+          description: The employees more than one policy of the kind would name, each with the policy that wins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicyConflicts"
         default:
           description: Any error, in the standard error format.
           content:
@@ -26474,6 +26523,7 @@ components:
       enum:
         - REQUEST_TYPE_AUDIENCE
         - LEAVE_TYPE_AUDIENCE
+        - TIME_POLICY_TARGET
     GroupUse:
       type: object
       description: One setting that names the group.
@@ -32190,7 +32240,108 @@ components:
         reason:
           type: string
           description: 1–500 characters.
+        reason_kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonKind"
+            - type: "null"
+          description: PERSONAL when left out. The employee's excuse policy limits each reason kind separately.
       additionalProperties: false
+    ExcuseReasonKind:
+      type: string
+      description: "Why he asks to be away: the excuse policy limits each separately."
+      enum: [PERSONAL, WORK]
+    ExcusePolicyProblem:
+      type: string
+      description: >-
+        Why the employee's excuse policy refuses a request. NO_POLICY = the company has excuse policies and none covers
+        him; KIND_NOT_ALLOWED / REASON_NOT_ALLOWED = his policy does not allow this kind (late arrival, early leave,
+        middle of the day) or this reason kind; TOO_FAR_BACK = the work day is further back than the policy lets a request
+        of this reason kind reach; OVER_DAILY_MINUTES / OVER_MONTHLY_REQUESTS / OVER_MONTHLY_MINUTES = above a limit of
+        this reason kind (waiting and approved requests count; personal and work requests are counted apart).
+      enum: [NO_POLICY, KIND_NOT_ALLOWED, REASON_NOT_ALLOWED, TOO_FAR_BACK, OVER_DAILY_MINUTES, OVER_MONTHLY_REQUESTS, OVER_MONTHLY_MINUTES]
+    ExcuseRemaining:
+      type: object
+      description: What is left of each limit of the reason kind before this request; null = that limit is not set.
+      required: [monthly_requests, monthly_minutes, daily_minutes]
+      properties:
+        monthly_requests:
+          type: [integer, "null"]
+          format: int64
+        monthly_minutes:
+          type: [integer, "null"]
+          format: int64
+        daily_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: Of the work day.
+    ShortAbsenceExcusePolicy:
+      type: object
+      description: The excuse policy that applies to the employee and what it leaves of the reason kind asked for.
+      required: [policy_id, name, remaining]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Null: the company has no excuse policy yet (nothing is limited)."
+        name:
+          type: [string, "null"]
+        remaining:
+          $ref: "#/components/schemas/ExcuseRemaining"
+          description: What is left for this reason kind before this request.
+    ShortAbsenceDayFigures:
+      type: object
+      description: The minutes of one day that count against him.
+      required: [absent, late_minutes, early_leave_minutes, short_minutes, allowed_minutes, deducted_minutes]
+      properties:
+        absent:
+          type: boolean
+          description: "No punch at all on a work day: the day is an absence, whatever is approved inside it."
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+          description: Scheduled minutes not worked.
+        allowed_minutes:
+          type: integer
+          format: int64
+          description: "Minutes that approved short absences cover: allowed, and not in the three numbers above."
+        deducted_minutes:
+          type: integer
+          format: int64
+          description: >-
+            Of the late, early-leave and short minutes, those the company's attendance rules take from pay (each only when
+            its rule deducts; before the month's late allowance). Minutes, not money: payroll prices them.
+    ShortAbsenceDayEffect:
+      type: object
+      description: What approving a short absence changes, in minutes.
+      required: [before, after, month_excuse_minutes, month_late_minutes, as_of]
+      properties:
+        before:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayFigures"
+            - type: "null"
+          description: The day as it is counted without this request; null while the day is not over (nothing is counted yet).
+        after:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayFigures"
+            - type: "null"
+          description: The day with this request approved; null while the day is not over.
+        month_excuse_minutes:
+          type: integer
+          format: int64
+          description: Minutes of his other short absences in the month of the day, waiting or approved.
+        month_late_minutes:
+          type: integer
+          format: int64
+          description: His late minutes in the month of the day so far (days that are over), without this request.
+        as_of:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When these figures were counted: when it was asked for, and again when the approval was applied."
     ShortAbsence:
       type: object
       description: Hours away inside one work day.
@@ -32245,6 +32396,28 @@ components:
           description: WITHDRAWN only.
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseKind"
+            - type: "null"
+          description: >-
+            What the hours are on the schedule of the day (never FULL_DAY: a whole day is a leave). Null on a request from
+            before policies were read. `kind`, `reason_kind`, `policy_id` and `effect` are always sent.
+        reason_kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonKind"
+            - type: "null"
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: The excuse policy that was read when it was asked for; null when the company had none.
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayEffect"
+            - type: "null"
+          description: >-
+            What an approval changes. PENDING read alone (`getShortAbsence`): counted now. Otherwise as kept: when it was
+            asked for, and for an approved one when the approval was applied.
     ShortAbsenceWithdrawal:
       type: object
       description: Who took an approved short absence back, when and why.
@@ -32342,6 +32515,32 @@ components:
           description: Why sending it would be refused; null = it would be accepted.
         effect:
           $ref: "#/components/schemas/ShortAbsenceEffect"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseKind"
+            - type: "null"
+          description: >-
+            What the hours are on the schedule of the day: from its start = LATE_ARRIVAL, to its end = EARLY_LEAVE,
+            otherwise MID_DAY; null without hours. The fields from here are always sent.
+        reason_kind:
+          $ref: "#/components/schemas/ExcuseReasonKind"
+        policy:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceExcusePolicy"
+            - type: "null"
+          description: >-
+            His excuse policy and what is left of this reason kind; null when it is no work day for him, or when the
+            company has excuse policies and none covers him.
+        policy_problem:
+          oneOf:
+            - $ref: "#/components/schemas/ExcusePolicyProblem"
+            - type: "null"
+          description: "Why his excuse policy would refuse it; null = it allows it. Beside `problem`: either one refuses."
+        day_effect:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayEffect"
+            - type: "null"
+          description: What an approval would change; null without hours that cover scheduled time.
     SheetShortAbsence:
       type: object
       description: A short absence on the day of a row.
@@ -32699,7 +32898,7 @@ components:
           description: "1 = the top of the list: it wins over every policy below it."
         applies_to_all:
           type: boolean
-          description: "Covers every employee; then `org_unit_ids` and `employee_ids` are empty."
+          description: "Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty."
         org_unit_ids:
           type: array
           items:
@@ -32711,6 +32910,15 @@ components:
           items:
             type: string
             format: uuid
+        group_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            Employee groups it covers: whoever the group's rules name on the date asked about (the work day of a
+            request, the last day of a pay month, today on this screen), over the employee's record as it stands
+            now. Always sent.
         overtime:
           oneOf:
             - $ref: "#/components/schemas/OvertimeRules"
@@ -32734,7 +32942,12 @@ components:
         employee_count:
           type: integer
           format: int64
-          description: "Active employees for whom it wins today."
+          description: "Active employees for whom it wins today. 0 when `employee_count_hidden`."
+        employee_count_hidden:
+          type: boolean
+          description: >-
+            True: a policy of the kind names a group that reads personal data you may not see, so no policy of the
+            kind says how many it covers. Always sent.
         version:
           type: integer
           format: int32
@@ -32752,6 +32965,48 @@ components:
           items:
             $ref: "#/components/schemas/TimePolicy"
           description: "In position order: the first one that covers an employee wins."
+        conflicts:
+          $ref: "#/components/schemas/TimePolicyConflicts"
+          description: The employees more than one policy of the kind names. Always sent.
+    TimePolicyConflict:
+      type: object
+      description: "An employee more than one policy of a kind names: only the highest one applies to him."
+      required: [employee_id, winner_policy_id, other_policy_ids]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        winner_policy_id:
+          type: string
+          format: uuid
+          description: "The policy that applies to him: the highest in the list that covers him."
+        other_policy_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            The other policies that name him (by org unit, group or as an employee), in position order. They do not apply
+            to him. A policy for everybody below the winner is not listed: it is the rule for everybody else.
+    TimePolicyConflicts:
+      type: object
+      description: >-
+        The active employees more than one policy of a kind names. Nothing is refused for it: the policy higher in the
+        list applies, and this says for whom.
+      required: [count, items, hidden]
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: How many employees.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimePolicyConflict"
+          description: The first 200 of them, by employee id.
+        hidden:
+          type: boolean
+          description: "True: a policy names a group that reads personal data you may not see, so nobody is counted or listed."
     TimePolicyInput:
       type: object
       description: A new policy, or the whole of a changed one.
@@ -32770,12 +33025,20 @@ components:
           items:
             type: string
             format: uuid
-          description: "Without `applies_to_all`: at least one org unit or employee (up to 500 each)."
+          description: "Without `applies_to_all`: at least one org unit, employee or group (up to 500 each)."
         employee_ids:
           type: array
           items:
             type: string
             format: uuid
+        group_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            Employee groups (`/v1/people/groups`): the policy covers whoever the group's rules name on the date asked about (up to 500). A group
+            that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY.
         overtime:
           oneOf:
             - $ref: "#/components/schemas/OvertimeRules"
@@ -33082,6 +33345,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EffectivePunchCorrectionPolicy"
             - type: "null"
+        hidden:
+          type: boolean
+          description: >-
+            True: a policy names a group that reads personal data you may not see, so the three are null and say
+            nothing. Never true for your own policies. Always sent.
     SheetOvertimeRequest:
       type: object
       description: An overtime request on the day of a row.

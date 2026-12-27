@@ -572,6 +572,7 @@ async fn a_phone_punch_needs_the_bound_phone_and_names_it() {
             applies_to_all: true,
             org_unit_ids: Vec::new(),
             employee_ids: Vec::new(),
+            group_ids: Vec::new(),
             overtime: None,
             excuse: None,
             punch_correction: None,
