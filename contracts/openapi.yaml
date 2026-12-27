@@ -33745,7 +33745,11 @@ components:
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
         that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn),
         SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the
-        employee is not in that run; it is due in its own month again).
+        employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING
+        (to who holds `alerts.email.manage` company-wide, at most once a Saudi day, in-app only: the company's notice
+        e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or
+        FAILING (5 or more mails of the last 24 hours failed); `entity_type` EMAIL_SENDING, `entity_id` = the
+        company).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -33804,10 +33808,12 @@ components:
         - SALARY_SHEET_RECORDED
         - SALARY_RECORD_UNDONE
         - SALARY_CARRY_FAILED
+        - EMAIL_DELIVERY_FAILING
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
         publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
+        EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
       enum:
         - APPROVAL_REQUEST
         - HR_LETTER
@@ -33824,6 +33830,7 @@ components:
         - LEAVE_REQUEST
         - CUSTODY_REQUEST
         - CUSTODY_DAMAGE_CASE
+        - EMAIL_SENDING
     NotificationParams:
       type: object
       description: >-
@@ -33893,6 +33900,9 @@ components:
           type: [string, "null"]
           format: uuid
           description: "APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`."
+        state:
+          type: [string, "null"]
+          description: "EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed)."
     NotificationLegalEntity:
       type: object
       description: The legal entity a notification is about, read live (T-0191).

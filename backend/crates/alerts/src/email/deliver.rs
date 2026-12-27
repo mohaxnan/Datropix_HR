@@ -31,6 +31,7 @@ use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::address::{self, AddressRefusal};
+use super::failing;
 use super::outbox::{
     EmailPurpose, EmailStatus, enqueue_delivery, finish, kind_counts_from_db, retry_delay,
 };
@@ -126,8 +127,13 @@ impl JobHandler for DeliverHandler {
                     JobFailure::permanent("email delivery: preparing failed")
                 })?;
             tx.commit().await?;
-            let Step::Send(prepared) = step else {
-                return Ok(());
+            let prepared = match step {
+                Step::Nothing => return Ok(()),
+                Step::Ended => {
+                    tell_if_failed(job, payload.outbox_id).await;
+                    return Ok(());
+                }
+                Step::Send(prepared) => prepared,
             };
             // No transaction is open while the worker talks to the mail server.
             let attempt = self.send(&prepared).await;
@@ -138,8 +144,35 @@ impl JobHandler for DeliverHandler {
                 JobFailure::permanent("email delivery: recording the result failed")
             })?;
             tx.commit().await?;
+            tell_if_failed(job, payload.outbox_id).await;
             Ok(())
         })
+    }
+}
+
+/// E10: when the row ended `FAILED` (never the test mail), the managers of the company's e-mail may be
+/// told ([`super::failing`]). In its own transaction AFTER the result is committed, so the notice can
+/// never undo or fail the recorded result; an error is logged and the job still succeeds. Idempotent:
+/// once a Saudi day, whichever job or worker asks.
+async fn tell_if_failed(job: &JobContext, outbox_id: Uuid) {
+    let told = async {
+        let mut tx = job.begin().await.map_err(AppError::from)?;
+        let failed: Option<bool> = sqlx::query_scalar(
+            "SELECT status = 'FAILED' AND purpose <> 'TEST' FROM email_outbox WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(outbox_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query_failed("read e-mail result"))?;
+        if failed == Some(true) {
+            failing::after_failure(&mut tx, chrono::Utc::now()).await?;
+        }
+        tx.commit().await.map_err(AppError::from)
+    }
+    .await;
+    if let Err(error) = told {
+        tracing::error!(code = ?error.code, "email delivery: the failing notice could not be written");
     }
 }
 

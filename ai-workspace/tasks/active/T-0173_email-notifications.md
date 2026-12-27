@@ -425,3 +425,17 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   and muted notices are never selected. Test `skipped_notices_never_block_a_new_instant_one` (> limit skipped, a new
   INSTANT notice still goes). Orch decided the four S3 questions: no `digest_period` column now (T-0116), company hour,
   contract wording later, older notices after a mode change accepted.
+- 2026-12-27 claude-backend: E10 follow-up built (orch brief; branch `task/T-0173-e10-failing-notice` from main 634a53d9,
+  **no migration**: kind / entity type columns are pattern-checked, params is jsonb). New kind `EMAIL_DELIVERY_FAILING`
+  (entity type `EMAIL_SENDING`, `entity_id` = the company, param `state` = AUTH_FAILED / FAILING, nothing else) in
+  `alerts::email::failing`. Asked by the delivery job after a non-TEST mail ended FAILED, in its own transaction after
+  the result is committed (a notice error is logged, never undoes the result). AUTH_FAILED when the server is paused
+  (`transport_state`), else FAILING when >= 5 non-TEST mails created in the last 24 h are FAILED (window on
+  `created_at`: no "ended at" column; 24 h covers the ~8.6 h retry chain). Recipients: ACTIVE members holding
+  `alerts.email.manage` company-wide (`Holders::company_wide`, the grant the settings / log pages require), any role.
+  Once a Saudi day per company: dedupe key `EMAIL_DELIVERY_FAILING:<company>:<Asia/Riyadh date>` (first state of the
+  day wins). Never mailed: not in `EMAIL_KINDS` (collector + digest select only those). OpenAPI (kind, entity type,
+  `params.state`) + regenerated api-client. Web untouched (unknown kind -> generic sentence, no link) -> claude-web
+  adds the §5.7 lines and the link to the mail log of #772. Tests: unit (Saudi day boundary, state order, never an
+  e-mail kind, params closed) + DB `failing_mail_tells_the_managers_once_a_day_and_only_in_app`,
+  `a_paused_company_tells_auth_failed_once_per_saudi_day`.
