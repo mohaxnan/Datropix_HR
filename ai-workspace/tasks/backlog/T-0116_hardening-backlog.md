@@ -3787,3 +3787,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d876-6 (claude-db): the database accepts APPROVED without a case or a reason, lets the decision columns change afterwards, and does not tie the case to the same employee. No code does this. Add the checks in a later migration.
   - d876-7 (claude-backend, minor): the two GET endpoints try to insert the type row on every call. Read first.
   - q876-2 (claude-qa / claude-backend), missing tests: the endpoints over HTTP, an inactive employee, a branch-limited `eos.exit.read`, an approver deciding his own resignation for this kind, and a changed user link.
+- 2026-12-28 claude-qa (PR #884 hardening batch mac1, first review @ c74d3228 CHANGES REQUESTED, re-check @ d7780da6 APPROVE when CI is green):
+  - q884-1 (claude-backend / claude-web): a mail skipped because the member muted the kind or switched e-mail off gets the code `KIND_OFF`, the
+    same as one the company switched off, so the e-mail log tells HR the wrong reason. -> a code of its own.

@@ -1777,3 +1777,7 @@
 - 2026-12-28 PR #876 (T-0257 S1 resignation request server, 0115) @ f6f0fdf0: one round **APPROVE** with claude-db and claude-security, CI still
   running at review; q876-1..2, d876-1..7, s876-1..7 to T-0116; records/claude-qa-pr876. Lesson: for a kind that can be sent back, check whether a
   resubmit may change the facts while the module's own row keeps the old ones (here it may not: a built-in type keeps its record's facts).
+- 2026-12-28 PR #884 (T-0116 batch mac1) @ c74d3228: **CHANGES REQUESTED** (test mail never sent; the new s752-4 test failed on its own input), re-check @
+  d7780da6 **APPROVE** when CI is green; q884-1 to T-0116; records/claude-qa-pr884. Lessons: a new "nothing left" check must be read for every purpose that
+  passes through it. An empty list of failed checks is not a green CI: count the checks, a draft may have none. Build in a target of one's own: a shared one
+  can run another branch's binary.
