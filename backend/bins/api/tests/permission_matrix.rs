@@ -5229,6 +5229,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0236 slice 6: the catalogue of condition facts is designer configuration.
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/condition-facts",
+            format!("/v1/approvals/request-types/{type_id}/condition-facts"),
+            None,
+            ADMINS,
+        ),
         // T-0147 request designer: configuration = approvals.type.manage; picker / dry-run = the
         // submit permissions (everyone submits for himself); one type = approvals.type.read.
         case(

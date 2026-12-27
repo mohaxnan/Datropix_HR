@@ -1267,7 +1267,7 @@ pub async fn create_chain(
     let request_type = find_type(&mut tx, request_type_id)
         .await?
         .ok_or_else(AppError::not_found)?;
-    validate_chain(&mut tx, &request_type, input).await?;
+    validate_chain(&mut tx, &request_type, input, None).await?;
     let row = sqlx::query(concat!("INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, condition, steps, active) \
          VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1337,7 +1337,7 @@ pub async fn update_chain(
     let request_type = find_type(&mut tx, before.request_type_id)
         .await?
         .ok_or_else(AppError::internal)?;
-    validate_chain(&mut tx, &request_type, input).await?;
+    validate_chain(&mut tx, &request_type, input, before.condition.as_ref()).await?;
     let row = sqlx::query(concat!("UPDATE approval_chains SET name = $3, priority = $4, condition = $5, steps = $6, active = $7, \
          version = version + 1 WHERE tenant_id = $1 AND id = $2 RETURNING ", chain_columns!()))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1403,10 +1403,14 @@ pub(crate) fn candidate(chain: &Chain) -> ChainCandidate {
     }
 }
 
+/// `stored` = the condition the chain has now (an update). A condition sent back unchanged is not
+/// held against the fact catalogue again: a path saved before the catalogue (T-0236 slice 6) can
+/// still be renamed, reordered or switched off; a changed or new condition must fit it.
 async fn validate_chain(
     tx: &mut TenantTx,
     request_type: &RequestType,
     input: &ChainInput,
+    stored: Option<&Value>,
 ) -> Result<(), AppError> {
     let mut problems = Vec::new();
     let name = input.name.trim();
@@ -1416,10 +1420,14 @@ async fn validate_chain(
     if !(0..=10_000).contains(&input.priority) {
         problems.push(field_error("priority", "OUT_OF_RANGE"));
     }
-    if let Some(condition) = &input.condition
-        && let Err(error) = Condition::parse(condition)
-    {
-        problems.extend(error.details);
+    if let Some(condition) = &input.condition {
+        match Condition::parse(condition) {
+            Err(error) => problems.extend(error.details),
+            Ok(parsed) if stored != Some(condition) => {
+                problems.extend(crate::fact_catalog::problems(&request_type.code, &parsed));
+            }
+            Ok(_) => {}
+        }
     }
     if let Err(error) = validate_steps(&input.steps) {
         problems.extend(error.details);

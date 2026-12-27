@@ -801,6 +801,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/request-types/{request_type_id}/condition-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listConditionFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/request-types/{request_type_id}/form": {
         parameters: {
             query?: never;
@@ -9897,7 +9913,7 @@ export interface components {
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
-            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. */
+            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
             name: string;
@@ -10086,6 +10102,29 @@ export interface components {
         };
         /** @enum {string} */
         Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
+        /** @description One fact a condition of this request type may read. */
+        ConditionFact: {
+            /** @description As written in a condition leaf: `request.days`, `employee.work_location_id`. */
+            field: string;
+            field_type: null | components["schemas"]["FieldType"];
+            key: string;
+            /** @description A form field: its label. Null for the fixed facts, which the screen words. */
+            label_ar: string | null;
+            label_en: string | null;
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`. */
+            operators: string[];
+            /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
+            options: components["schemas"]["FactOption"][];
+            reference: null | components["schemas"]["FactReference"];
+            source: components["schemas"]["FactSource"];
+            value_type: components["schemas"]["FactValueType"];
+        };
+        /** @description The facts a condition of one request type may read. */
+        ConditionFactCatalogue: {
+            facts: components["schemas"]["ConditionFact"][];
+            /** @description A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it). */
+            open_request_facts: boolean;
+        };
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -13245,6 +13284,27 @@ export interface components {
          * @enum {string}
          */
         ExpiryDocument: "CONTRACT" | "ID" | "PASSPORT";
+        /** @description One choice of a CODE fact. A form field's choice carries its labels; a built-in code is worded by the screen. */
+        FactOption: {
+            code: string;
+            label_ar: string | null;
+            label_en: string | null;
+        };
+        /**
+         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about.
+         * @enum {string}
+         */
+        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN";
+        /**
+         * @description Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about.
+         * @enum {string}
+         */
+        FactSource: "REQUEST" | "EMPLOYEE";
+        /**
+         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`).
+         * @enum {string}
+         */
+        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -26281,6 +26341,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Chain"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listConditionFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionFactCatalogue"];
                 };
             };
             /** @description Any error, in the standard error format. */

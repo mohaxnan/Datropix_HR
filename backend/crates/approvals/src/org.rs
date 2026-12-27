@@ -86,8 +86,15 @@ pub trait OrgDirectory: Send + Sync {
         excluded: &'a [Uuid],
     ) -> OrgFuture<'a, Option<Uuid>>;
 
-    /// `employee.*` condition facts (codes, integers, booleans; never names).
-    fn facts<'a>(&'a self, tx: &'a mut TenantTx, subject_ref: Uuid) -> OrgFuture<'a, Facts>;
+    /// `employee.*` condition facts of the subject on the civil day `today`: exactly the keys of
+    /// [`crate::fact_catalog::EMPLOYEE_FACTS`] (ids, codes, integers, booleans; never names), a fact
+    /// the person does not have left out.
+    fn facts<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        subject_ref: Uuid,
+        today: NaiveDate,
+    ) -> OrgFuture<'a, Facts>;
 
     /// Display names of the people behind `refs` (memberships or subject references), keyed by the
     /// reference given; a reference without an employee record is left out (card T-0140). The
@@ -240,7 +247,12 @@ impl OrgDirectory for MembershipDirectory {
         Box::pin(async { Ok(None) })
     }
 
-    fn facts<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Facts> {
+    fn facts<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _subject_ref: Uuid,
+        _today: NaiveDate,
+    ) -> OrgFuture<'a, Facts> {
         Box::pin(async { Ok(Facts::new()) })
     }
 }
