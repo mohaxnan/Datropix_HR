@@ -319,7 +319,30 @@
     "legend": "Legend",
     "offDay": "Weekend or public holiday",
     "halfDay": "Half-day leave",
-    "somePlaces": "(some employees only)"
+    "somePlaces": "(some employees only)",
+    "tab": {
+      "label": "Calendar views",
+      "month": "Month",
+      "overlap": "Overlap"
+    },
+    "count": {
+      "approved": "Off: approved",
+      "pending": "Off: waiting for approval",
+      "atLeast": "at least {{n}}",
+      "note": "Counted only from the leave you are allowed to see. Someone off for half a day counts as one person on that day.",
+      "incomplete": "The list is not complete, so the real numbers may be higher."
+    },
+    "overlap": {
+      "title": "Overlapping leave in {{month}}",
+      "intro": "Days on which two or more people are off at the same time, only among the leave you are allowed to see.",
+      "halfRule": "A first half and a second half of the same day do not overlap; a half day does overlap with a whole day of leave.",
+      "incomplete": "The list is not complete, so some overlaps or people may be missing here.",
+      "emptyTitle": "No overlap",
+      "empty": "There is no day this month on which two or more people are off together, among the leave you are allowed to see.",
+      "range": "{{from}} to {{to}}",
+      "people_one": "{{count}} person off",
+      "people_other": "{{count}} people off at the same time"
+    }
   },
   "admin": {
     "title": "Leave types and holidays",

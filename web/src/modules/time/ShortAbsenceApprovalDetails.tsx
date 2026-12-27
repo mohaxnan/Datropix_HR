@@ -8,7 +8,7 @@ import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { Ltr, NotSet, Notice } from '@/modules/approvals/approvalsUi';
 import type { ApprovalRequest } from '@/modules/approvals/approvalsTypes';
 import { RecordedDay } from './CorrectionApprovalDetails';
-import { ShortAbsenceStatusBadge, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
+import { DayEffectFigures, ShortAbsenceStatusBadge, WithdrawShortAbsenceDialog, WithdrawalNote, useMayWithdraw } from './ShortAbsenceParts';
 import { TIME_PATHS } from './paths';
 import { readShortAbsenceFacts } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
@@ -26,7 +26,9 @@ const NO_RECORD: ClientResult<null> = { data: null, response: new Response() };
 /**
  * Request detail: who wants to be away, which day, from when to when, how many minutes and how many in that
  * month (T-0207). Those come from the request, so every approver sees them; the reason, the punches and his
- * other requests come from the attendance record, for who may read it.
+ * other requests come from the attendance record, for who may read it. So do the kind of reason and the minutes
+ * of the day before and after an approval (T-0237 slice 2): counted now while the request waits, as kept with the
+ * decision afterwards. The requester reads the same card on his request.
  */
 export function ShortAbsenceApprovalDetails({ request, employeeName }: { request: ApprovalRequest; employeeName: string }) {
   const { t } = useTimeTranslation();
@@ -80,6 +82,8 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
           ...(absence.work_date < today
             ? [{ label: t('approval.recorded'), value: <RecordedDay employeeId={absence.employee_id} date={absence.work_date} /> }]
             : []),
+          ...(absence.kind ? [{ label: t('short.detail.kind'), value: t(`short.kind.${absence.kind}`) }] : []),
+          ...(absence.reason_kind ? [{ label: t('short.detail.reasonKind'), value: t(`short.reasonKind.${absence.reason_kind}`) }] : []),
           { label: t('short.form.reason'), value: <span className="break-words">{absence.reason}</span> },
           // Until the decision has reached the record, its old state would contradict the request.
           ...(waits ? [] : [{ label: t('col.status'), value: <ShortAbsenceStatusBadge status={absence.status} /> }]),
@@ -119,6 +123,7 @@ export function ShortAbsenceApprovalDetails({ request, employeeName }: { request
           ) : null}
         </InlineMessage>
       ) : null}
+      {absence?.effect ? <DayEffectFigures effect={absence.effect} month={absence.work_date.slice(0, 7)} /> : null}
       {absence && month ? <OthersOfMonth absence={absence} month={month} /> : null}
       {waits ? <p className="text-sm text-muted-foreground">{t('short.detail.applying')}</p> : null}
       {request.status === 'IN_APPROVAL' ? (

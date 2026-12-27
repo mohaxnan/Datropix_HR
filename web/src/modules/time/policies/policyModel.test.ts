@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
+  UNSAVED_POLICY_ID,
   basisPointsOf,
+  conflictLines,
   durationText,
   formOf,
+  hasConflictNews,
   minutesOfText,
   movedIds,
   outsideWindow,
@@ -81,6 +84,42 @@ describe('policy rules without React (T-0237)', () => {
         shownPaths('OVERTIME', form),
       ),
     ).toEqual({ errors: { name: 'policies.refused.NAME_TAKEN' }, general: ['policies.refused.STALE_VERSION'] });
+  });
+
+  it('a group alone is a target; groups are sent, and never with "everybody"', () => {
+    const chosen = { ...blank(), applies_to_all: false };
+    expect(validatePolicy('EXCUSE', chosen)).toEqual({ applies_to_all: 'policies.refused.NO_TARGETS' });
+    expect(validatePolicy('EXCUSE', { ...chosen, group_ids: ['g1'] })).toEqual({});
+    expect(toPolicyInput('EXCUSE', { ...chosen, group_ids: ['g1', 'g2'] })).toMatchObject({ applies_to_all: false, group_ids: ['g1', 'g2'], org_unit_ids: [], employee_ids: [] });
+    expect(toPolicyInput('EXCUSE', { ...blank(), group_ids: ['g1'] }).group_ids).toEqual([]);
+    expect(formOf(null).group_ids).toEqual([]);
+    expect(shownPaths('EXCUSE', chosen).has('group_ids')).toBe(true);
+    expect(readPolicyRefusal([{ field: 'group_ids', code: 'UNKNOWN_ID' }], shownPaths('EXCUSE', chosen))).toEqual({
+      errors: { group_ids: 'policies.refused.TARGET_GROUP_UNKNOWN' },
+      general: [],
+    });
+  });
+
+  it('groups the conflict report by the winner and the policies that lose, the largest group first', () => {
+    const lines = conflictLines([
+      { employee_id: 'e1', winner_policy_id: 'a', other_policy_ids: ['b'] },
+      { employee_id: 'e2', winner_policy_id: 'a', other_policy_ids: ['b', 'c'] },
+      { employee_id: 'e3', winner_policy_id: 'a', other_policy_ids: ['b'] },
+      { employee_id: 'e4', winner_policy_id: UNSAVED_POLICY_ID, other_policy_ids: ['c'] },
+    ]);
+    expect(lines).toEqual([
+      { winnerId: 'a', otherIds: ['b'], employeeIds: ['e1', 'e3'] },
+      { winnerId: 'a', otherIds: ['b', 'c'], employeeIds: ['e2'] },
+      { winnerId: UNSAVED_POLICY_ID, otherIds: ['c'], employeeIds: ['e4'] },
+    ]);
+    expect(conflictLines([])).toEqual([]);
+  });
+
+  it('has news before a save when somebody is named twice or the server may not count', () => {
+    expect(hasConflictNews({ count: 0, items: [], hidden: false })).toBe(false);
+    expect(hasConflictNews({ count: 2, items: [], hidden: false })).toBe(true);
+    expect(hasConflictNews({ count: 0, items: [], hidden: true })).toBe(true);
+    expect(hasConflictNews(undefined)).toBe(false);
   });
 
   it('moves a policy up, down, or to where it was dropped', () => {

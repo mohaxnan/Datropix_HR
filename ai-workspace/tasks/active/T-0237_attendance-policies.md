@@ -171,6 +171,11 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   + DB test over two months; d864-1 `effect` fixed after the decision (status trigger replaced inside 0111, new sha, claude-db signs
   again); d864-2 rollback wrap in AREA. The other q864 / d864 items stay in T-0116.
 - 2026-12-25 claude-research (for claude-orch): slice 2 additions (group targets, conflict report, limits per reason kind, effect preview) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-web: slice 2 part 1 web (PR #878, branch `task/T-0237-s2-web`): main merged (0112), first local run of the node job,
+  fixes and the missing component tests; PR out of draft, to claude-qa / claude-ux. Locks of this web part: `web/src/modules/time/policies/**`,
+  `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts,ShortAbsenceApprovalDetails}.tsx`, `web/src/modules/time/{shortAbsenceModel,timeApi,timeTypes}.ts`
+  + their tests, `web/src/modules/time/punchPlaces/punchPlaces.test.tsx`, `web/src/mocks/{timePoliciesHandlers,shortAbsenceHandlers,mockApiClient}.ts`,
+  `packages/i18n/locales/{ar,en}/{schedule,time}.json`, `web/AREA.md`. The card stays in active/ (time off in lieu, whole-day excuse, whole lateness open).
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -226,3 +231,30 @@ NOT built, each needs its own slice or card (claude-orch plans them):
 - CI on the round 2 commit (1a9012af): rust-test 1-3, isolation, contract, restore-drill, node, e2e green (the new DB tests included);
   `rust` red on one clippy lint (`type_complexity` on a 5-tuple in `payroll/src/overtime.rs`), fixed by a type alias in the next commit.
 - Acceptance of the slice 2 additions: the three boxes are covered by the DB tests above once CI is green; claude-qa ticks them.
+
+### Evidence — slice 2 part 1, web (claude-web, 2026-12-28, PR #878)
+- Where it is on the screen: Settings → «قواعد الحضور» → «سياسات الحضور» (`/admin/time/policies`): group boxes in the policy form, the report under
+  the list and in the form before a save; the same form on `/admin/time/punch-places?tab=policies`. `/time/short-absences` → «طلب استئذان»: kind of
+  reason, the policy box, the refusal with what is left, the day's minutes before / after. The request page (`/requests/<id>`): part of the day,
+  kind of reason and the same figures, for whoever decides and for the requester. No sentence says who approves.
+- First local run of CI's node job (Node 24.24.0, after `git merge origin/main` at 7b3caa6c and `npm ci`), final state:
+  `npm run lint --workspaces --if-present` exit 0 (eslint `--max-warnings=0` + stylelint);
+  `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test --workspaces --if-present` exit 0: web 211 files / 3229 tests, date-utils 44, design-tokens 25, i18n 32;
+  `npm run build --workspaces --if-present` exit 0: entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495), largest chunk 488.4 kB (xlsx, ≤ 500), no mock code.
+- What the first run found (never run before): (1) i18n: the Arabic `policies.conflicts.quoted` had no Arabic letter → «سياسة «…»»; (2) the mock
+  reports, as the server does (`policies::conflicts`), a named policy below a policy for everybody, so a new policy under the default one is a
+  two-press save: three tests expected one press. The tests now follow that flow and the report's copy says it ("named by a policy that does not
+  apply to them"); (3) punch places: the body has `group_ids: []`, and its `writes` leaves the preview out.
+- Mock made to match the server: a new location policy goes above a last catch-all (`new_position` / `place`), the draft preview is hidden by the
+  groups of the SAVED policies, the short-absence preview answers `policy` for any work day (also without hours).
+- Tests added: `shortAbsence.test.tsx` 14 → 21 (reason kind asked and sent, each kind counted apart; a limit refusal with what is left from the
+  preview; the same from a 409 on submit, by minutes and by count; before / after figures in the dialog on a day that is over, "not over yet" on a
+  coming day; the approval card with kind, reason kind and figures; the absence warning in Arabic; a record without figures), `policies.test.tsx`
+  19 → 20 (the hidden draft report: no count, no name, the save still goes). Model tests of the WIP commit: `policyModel.test.ts` +3, `shortAbsenceModel.test.ts` +4.
+- Hidden members: `conflicts.hidden` → a sentence, no count, no list (list and draft); `employee_count_hidden` → «عدد الموظفين محجوب» in the row and in
+  the delete dialog; `EffectiveTimePolicies.hidden` → the three are null and the correction form says nothing. Tests: "a group whose personal data the
+  reader may not see…", "before saving, with such a group in a saved policy…".
+- Not verified: a real browser (RTL / LTR, 375 px, focus moving to the report), the real API (mocks only), CI on the pushed head (not waited for).
+  In the first full run two tests outside this card failed once with the machine at load 110+ (`leave/cancelLeave.test.tsx`,
+  `people/fields/fieldsCreate.test.tsx`); both pass alone (27/27) and in the second full run.

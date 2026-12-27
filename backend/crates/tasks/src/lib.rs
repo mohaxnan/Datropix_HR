@@ -6,6 +6,8 @@
 //! - [`checklist`], [`comments`] — the checklist (last tick closes a CHECKLIST task) and comments;
 //! - [`series`] — repeating tasks (stop, next occurrence);
 //! - [`templates`], [`rules`] — templates and automatic rules (seeded per company on first use);
+//! - [`exit_plans`] — the company's exit plans: who each applies to, draft / published, the default, and
+//!   which one plan a leaver gets (T-0258);
 //! - [`engine`] — the outbox subscriber: creates rule tasks idempotently, closes RECORD tasks on proof,
 //!   cancels open tasks of a cancelled source, and opens the next line of a plan when a task closes;
 //! - `results`, [`runs`] — what a task gives back, and the log of what each rule did (T-0199);
@@ -26,6 +28,7 @@ pub mod checklist;
 pub mod comments;
 pub mod daily;
 pub mod engine;
+pub mod exit_plans;
 pub mod model;
 mod reach;
 pub mod records;

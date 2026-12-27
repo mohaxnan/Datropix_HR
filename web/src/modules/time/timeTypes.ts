@@ -39,6 +39,13 @@ export type ShortAbsencePeriod = Schemas['ShortAbsencePeriod'];
 export type ShortAbsencePreview = Schemas['ShortAbsencePreview'];
 export type ShortAbsenceProblem = Schemas['ShortAbsenceProblem'];
 export type ShortAbsenceStatus = Schemas['ShortAbsenceStatus'];
+// The employee's excuse policy on a short absence (T-0237 slice 2).
+export type ExcuseReasonKind = Schemas['ExcuseReasonKind'];
+export type ExcusePolicyProblem = Schemas['ExcusePolicyProblem'];
+export type ExcuseRemaining = Schemas['ExcuseRemaining'];
+export type ShortAbsenceExcusePolicy = Schemas['ShortAbsenceExcusePolicy'];
+export type ShortAbsenceDayEffect = Schemas['ShortAbsenceDayEffect'];
+export type ShortAbsenceDayFigures = Schemas['ShortAbsenceDayFigures'];
 
 /** The approvals request type of short absences (backend `attendance::short_absence::APPROVAL_TYPE_CODE`). */
 export const SHORT_ABSENCE_TYPE_CODE = 'short_absence';
