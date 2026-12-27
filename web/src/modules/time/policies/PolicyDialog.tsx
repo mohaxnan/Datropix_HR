@@ -13,6 +13,7 @@ import { peopleApi } from '@/modules/people/peopleApi';
 import { punchPlacesApi } from '../punchPlaces/punchPlacesApi';
 import { useScheduleTranslation } from '../useScheduleTranslation';
 import { PolicyConflicts } from './PolicyConflicts';
+import { NoStartDateNotice } from './policyUi';
 import { policiesApi } from './policiesApi';
 import {
   EXCUSE_KINDS,
@@ -187,6 +188,7 @@ export function PolicyDialog({
           <p className="text-sm">{t('policies.conflicts.confirm')}</p>
         </div>
       ) : null}
+      <NoStartDateNotice kind={kind} />
       <Field label={t('policies.form.name')} required hint={t('policies.form.nameHint', { max: NAME_MAX })} error={error('name')}>
         {(control) => <Input {...control} name="name" maxLength={NAME_MAX} value={form.name} onChange={(event) => update({ name: event.target.value }, 'name')} />}
       </Field>

@@ -1050,6 +1050,13 @@
       "saveAnyway": "Save anyway",
       "notAsked": "We could not check whether this policy names employees a higher policy applies to. You can still save: the highest policy in the list that covers an employee applies.",
       "denied": "The check was refused: a chosen group reads personal data you may not see, or your access does not include changing policies. Saving will most likely be refused too."
+    },
+    "noStartDate": {
+      "title": "No start date: what you save here also counts for earlier days",
+      "requests": "Overtime requests sent after you save are checked against the policies as they are then, whatever day the overtime is for. Requests already sent are not checked again.",
+      "pay": "Payroll takes the hourly rate when a run is calculated. A run that is not locked yet pays all the overtime of its month at the rate saved by then, also for days worked before the change, and also when the attendance sheet of that month is already confirmed. A locked run is not calculated again while it stays locked.",
+      "changes": "This is so for a new policy and for a change to a saved one, such as its rate or the people it covers.",
+      "delete": "Deleting has no start date either: payroll runs that are not locked yet pay the overtime of these employees, also for earlier days, at the rate of the next policy that covers them, or at the legal rate if no policy covers them."
     }
   }
 }
