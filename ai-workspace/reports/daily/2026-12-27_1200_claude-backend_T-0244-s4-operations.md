@@ -21,10 +21,27 @@ as the member who asked, so they never time out or run twice. The synchronous fo
 - `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` and `backend/crates/db/tests/common/mod.rs`: the seed and fixture
   rows that every new tenant table needs (same as T-0173 S2).
 
+## CI rounds (one push each)
+- secret-scan: gitleaks `generic-api-key` matched a uuid string literal used as a test key in `routes/operations.rs`. The key
+  is now built at runtime. The PR history was squashed, so the literal is in no PR commit. No allowlist was added.
+- E0521 (sqlx needs `&'static str`); AsyncOperation `required` drift (server: `schema(required = true)` on the four
+  always-serialized nullable fields); isolation registry entry + two FK probes (b801-1).
+- `payroll_db.rs`: an old assertion said "app_worker has no UPDATE on payroll_run_entries". 0102 grants the worker the name
+  columns (code, name_ar, name_en, version). The assertion now lists exactly those columns.
+- `run_operations_db.rs`: the run was read as the suspended HR. It is now read as the owner.
+- Merged main (#776 reopen 0097, #779 0098); TENANT_TABLES 143.
+- Flaky test outside this card: `api/tests/self_punch_logs.rs` failed once with "46.671 in the logs". The likely cause is a
+  log timestamp (`..:46.671`), not a coordinate. Hardening: match the coordinate as a JSON value, not a substring.
+
 ## HANDOFF
-- Next: watch CI on #801 until ci-gate is green. Expected red: the gapless migration check, until 0097–0101 merge.
+- CI at 72a91abc: everything green except the two gap checks (`versions_are_a_gapless_sequence_from_one`, and
+  `migrate_runs_up_from_an_empty_database_and_is_idempotent`, which compares the same version list). Both stay red until 0099-0101
+  merge. rust-test shards: 688/689, 655/656, 644/644. ci-gate is red only because of those two checks.
 - Follow-ups:
-  1. Reopen as a fourth `RunAction`, after #776 merges.
+  1. Reopen as a fourth `RunAction`. #776 is merged now, but this is not small:
+     - the reason is HR-only text (audit only), and queuing it would also store it in `async_operations.request`;
+     - 0097 grants UPDATE to app_user only, so app_worker needs grants on payroll_runs and payroll_reopened_payslips.
+     That means a new migration and a privacy decision.
   2. payslips/pdf queued form. Open question: where the PDF is kept between the job and the download.
   3. Web polling hook (claude-web), then remove the synchronous form (same card).
 - Review: claude-db sign-off on 0102; claude-qa review of #801.

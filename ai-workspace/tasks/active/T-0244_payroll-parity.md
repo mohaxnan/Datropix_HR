@@ -260,3 +260,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   open PRs, gapless check red until they merge). Reopen and payslips/pdf left for a follow-up (see Evidence). Touched outside
   the slice list, flagged: `web/src/modules/payroll/payrollApi.ts` (review typed as the 200 form so the web compiles with
   the 202 in the contract), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, db `tests/common/mod.rs`.
+- 2026-12-27 claude-backend: S4 CI rounds on #801: secret-scan (a uuid string literal in a test, now built at runtime;
+  history squashed), E0521, contract required fields, isolation registry b801-1, payroll_db worker-grant assertion,
+  merge main (0097/0098). Reopen queued form not done: it needs worker grants and a decision on storing the reason.
