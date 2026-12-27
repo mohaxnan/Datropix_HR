@@ -305,12 +305,12 @@ async fn a_locked_run_is_reopened_by_its_own_right_and_approved_again() {
     let error = reopen(&w, &w.owner, run, "  too short ", 0)
         .await
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Validation);
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
     assert_eq!(error.details[0].field, "reason");
     let error = reopen(&w, &w.owner, run, &"x".repeat(501), 0)
         .await
         .unwrap_err();
-    assert_eq!(error.code, ErrorCode::Validation);
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
     let error = reopen(&w, &w.owner, run, REASON, 1).await.unwrap_err();
     assert_conflict(&error, "expected_reopen_count", "STALE_VERSION");
     assert_eq!(run_of(&w, run).await.status, RunStatus::Locked);
