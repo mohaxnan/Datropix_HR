@@ -20,6 +20,9 @@
 //!   moved installments stay where they are: an installment never moves to an earlier month (migration
 //!   0036); HR reschedules a loan by hand if wanted.
 //!
+//! Every rule here holds per pay group (T-0250 S1, [`crate::pay_groups`]): the runs of another group of the same
+//! legal entity neither block nor are blocked.
+//!
 //! The three take one transaction-level lock per legal entity, so a new run and a skip or its undo of
 //! the same entity never pass each other. The database checks the same moves again (trigger
 //! `payroll_runs_check_skip`, migration 0101). Both writes need `payroll.run.manage` and are audited; the
@@ -72,7 +75,10 @@ pub struct PayrollRunSkipInput {
 }
 
 /// One lock per legal entity for the order of its months, held until the transaction ends.
-async fn hold_month_order(tx: &mut TenantTx, legal_entity_id: Uuid) -> Result<(), AppError> {
+pub(crate) async fn hold_month_order(
+    tx: &mut TenantTx,
+    legal_entity_id: Uuid,
+) -> Result<(), AppError> {
     sqlx::query(
         "SELECT pg_advisory_xact_lock(hashtextextended('payroll.month_order:' || $1::text, 0))",
     )
@@ -87,23 +93,27 @@ fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
+/// Per pay group (T-0250 S1): only the runs of `pay_group_id` count.
 /// 409 `month` [`EARLIER_THAN_LATEST`] when `legal_entity_id` has a run after the month starting `month_start`,
 /// and 409 `month` PREVIOUS_UNCLOSED while a run of it before that month is neither LOCKED nor SKIPPED. Called by [`crate::runs::create`] in its transaction; the lock it takes
 /// keeps a skip being taken back at the same moment from passing it.
 pub(crate) async fn refuse_unclosed(
     tx: &mut TenantTx,
     legal_entity_id: Uuid,
+    pay_group_id: Uuid,
     month_start: NaiveDate,
 ) -> Result<(), AppError> {
     hold_month_order(tx, legal_entity_id).await?;
     let latest: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 AND NOT is_trial \
+           AND pay_group_id = $4 \
          ORDER BY period_start DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
     .bind(month_start)
+    .bind(pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find the latest payroll month"))?;
@@ -122,12 +132,13 @@ pub(crate) async fn refuse_unclosed(
     let open: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial \
+           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial AND pay_group_id = $4 \
          ORDER BY period_start LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity_id)
     .bind(month_start)
+    .bind(pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("find an earlier open payroll month"))?;
@@ -152,11 +163,12 @@ pub(crate) async fn refuse_unclosed(
 async fn refuse_later(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     let later: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-         AND period_start > $3)",
+         AND period_start > $3 AND pay_group_id = $4)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.legal_entity_id)
     .bind(run.period_start.as_naive())
+    .bind(run.pay_group_id)
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("find a later payroll run"))?;

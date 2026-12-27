@@ -663,6 +663,14 @@ FROM time_sheet_days WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_sheet_events (tenant_id, sheet_id, kind, version_id, actor_membership_id)
 SELECT tenant_id, sheet_id, 'CONFIRMED', id, confirmed_by_membership_id
 FROM time_sheet_versions WHERE tenant_id = :'tenant'::uuid;
+-- T-0250 S1 (migration 0110): the runs above took the default pay group of their legal entity; a second group with
+-- one employee placed in it from 2030-01 (no run covers that month).
+INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en)
+SELECT tenant_id, id, 'مجموعة الفرع', 'Branch group' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month)
+SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
+FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
+WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
 INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
 SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;

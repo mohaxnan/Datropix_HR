@@ -406,6 +406,7 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::EmploymentEvent => tenant.employment_event.to_string(),
         FkTarget::SalaryHold => tenant.salary_hold.to_string(),
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
+        FkTarget::PayGroup => tenant.pay_group.to_string(),
     }
 }
 

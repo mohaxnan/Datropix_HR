@@ -393,18 +393,19 @@ fn group_by_method(
     groups
 }
 
-/// The latest LOCKED run of the run's legal entity before its month.
+/// The latest LOCKED run of the run's legal entity and pay group (T-0250 S1) before its month.
 async fn previous_locked(
     tx: &mut TenantTx,
     run: &PayrollRun,
 ) -> Result<Option<PayrollRun>, AppError> {
     let id: Option<Uuid> = sqlx::query_scalar(
         "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status = 'LOCKED' ORDER BY period_start DESC LIMIT 1",
+           AND status = 'LOCKED' AND pay_group_id = $4 ORDER BY period_start DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.legal_entity_id)
     .bind(run.period_start.as_naive())
+    .bind(run.pay_group_id)
     .fetch_optional(&mut **tx)
     .await
     .map_err(crate::query_failed("find the previous locked run"))?;

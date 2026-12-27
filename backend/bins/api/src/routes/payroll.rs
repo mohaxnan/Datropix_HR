@@ -117,6 +117,8 @@ pub struct PayslipPath {
 #[serde(deny_unknown_fields)]
 pub struct PayrollRunQuery {
     pub legal_entity_id: Option<Uuid>,
+    /// Only the runs of this pay group (T-0250 S1).
+    pub pay_group_id: Option<Uuid>,
     #[param(inline)]
     pub status: Option<RunStatus>,
     /// Page size, 1–200 (default 50).
@@ -334,6 +336,7 @@ pub async fn list_payroll_runs(
     let filter = RunFilter {
         legal_entity_id: query.legal_entity_id,
         status: query.status,
+        pay_group_id: query.pay_group_id,
     };
     let caller = caller(&state, principal);
     Ok(ApiJson(
