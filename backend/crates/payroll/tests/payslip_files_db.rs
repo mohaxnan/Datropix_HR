@@ -515,10 +515,13 @@ async fn an_employee_opens_only_his_own_locked_file_and_expired_files_are_remove
     );
 
     // The week is over.
-    sqlx::query("UPDATE jobs SET run_at = now() WHERE kind = 'payroll.run.payslip_files_expire'")
-        .execute(&admin)
-        .await
-        .unwrap();
+    sqlx::query(
+        "UPDATE job_claims SET run_at = now() - interval '1 second' \
+         WHERE kind = 'payroll.run.payslip_files_expire' AND status = 'queued'",
+    )
+    .execute(&admin)
+    .await
+    .unwrap();
     drain(&w).await;
     assert_eq!(
         admin_count(
