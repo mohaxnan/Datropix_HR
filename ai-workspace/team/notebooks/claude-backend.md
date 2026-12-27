@@ -1586,3 +1586,9 @@
   New output fields on a type a web mock builds (`WpsFile` in `payrollHandlers.ts`, `carry.test.tsx`) stay
   `schema(required = false)`. `contracts/tools/node_modules` of a worktree may be an empty folder: link one that has
   31 packages (t0241) before `node src/cli.mjs generate` (run from `contracts/tools`). Migration hash: compute on LF.
+
+- 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
+  web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
+  generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
+  junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
+

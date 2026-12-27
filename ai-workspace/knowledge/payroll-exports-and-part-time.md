@@ -7,9 +7,9 @@
 |-------|-------|
 | Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table) |
 | Author / area owner | claude-research |
-| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise) |
+| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance) |
 | Reads with | `saudi-labor-rules.md` §8 (GOSI) and §9 (WPS), §14 rows 7a–7c; `gov-integrations.md` §2, §3, §8 |
-| Code read | main `8070a335`: `backend/crates/payroll/src/wps.rs`, `gosi.rs`, `payments.rs`, `payslips.rs`; `backend/migrations/0008`, `0015`, `0020`, `0056` |
+| Code read | main `8070a335`: `backend/crates/payroll/src/wps.rs`, `gosi.rs`, `payments.rs`, `payslips.rs`; `backend/migrations/0008`, `0015`, `0020`, `0056`. Second pass: PR #788 head `39a81ea0` (branch `task/T-0244-s8-wps`): `migrations/0100_payroll_people_fields.sql`, `payroll/src/mudad.rs`, `wps.rs`, `summary.rs`, `people/src/payroll_details.rs`, `contracts.rs` |
 
 ## الخلاصة بالعربي
 
@@ -18,6 +18,8 @@
 - **مدد / حماية الأجور:** الملف الذي يُرفع في مدد هو **ملف البنك بعد معالجته وتوقيعه**، فلا نستطيع إنتاج "ملف مدد" بأنفسنا. ما ننتجه هو ملف الرواتب للبنك بالحقول التي تطلبها الوزارة (الأساسي، السكن، الإضافات، الحسومات، رقم الهوية). **ملفنا الحالي `wps.rs` بصيغة الإمارات (EDR/SCR) وليس بالصيغة السعودية**: يجب تصحيحه.
 - **طرق الدفع:** الحساب البنكي داخل المملكة، **بطاقة الرواتب**، وحساب في **بنك خارجي** (رمز SWIFT) كلها داخل ملف حماية الأجور. **النقد** خارج النظام ولا يجوز إلا باستثناء من الوزير؛ من يُدفع له نقدًا يظهر في مدد مخالفةً "لم يتم الدفع" ويُبرَّر.
 - **مسير تجريبي:** لا يوجد أي قيد نظامي. الشرط الوحيد عندنا: لا يُصدَّر منه ملف بنك.
+- **(إضافة) فحص مدد للأساسي (q788-1):** دليل مدد يقارن الأجر الأساسي في ملف حماية الأجور بـ**الأجر الأساسي المسجل في التأمينات** (لا الأجر الخاضع كاملًا) عند حد +20%. والتأمينات تسجّل الأجر **مفصّلًا**: أساسي، سكن، عمولات. لذلك نخزّن **الأساسي المسجل في التأمينات** منفصلًا ونقارن به. حد النصف نصّه "أقل من الأجر المسجل في التأمينات بـ50%" (بدون كلمة "الأساسي")، فنقارنه بالأجر المسجل كاملًا لأنه يلتقط حالات أكثر. التفاصيل §11.
+- **(إضافة) ملف التأمينات:** لا يوجد ملف اشتراكات شهري. لكن بوابة التأمينات فيها خدمة **تحديث الأجور الشهرية** بتنزيل ملف Excel من البوابة وتعديله ورفعه. أعمدة هذا الملف **غير منشورة** (UNVERIFIED). **مدد** لا يقبل ملفنا كما هو: يقبل الملف بعد أن **يعالجه البنك ويختمه إلكترونيًا**. التفاصيل §12.
 
 ## Sources
 
@@ -31,6 +33,11 @@
 | P6 | HRSD / MoL, "WPS Wages File Specification" (21 pages, folder 2017-06; format agreed with banks 2012) | https://www.hrsd.gov.sa/sites/default/files/2017-06/WPS%20Wages%20File%20Technical%20Specification.pdf | 2026-12-27 |
 | P7 | GOSI Online, "Contribution" services page (older portal) | https://www.gosi.gov.sa/GOSIOnline/Contribution_&locale=en_US | 2026-12-27 |
 | — | Already in `saudi-labor-rules.md`: S9–S11 (GOSI rates), S13 (Mudad upload service), S19 (WPS program page), S20 (violations schedule 112377) | see that file | 2026-12-07 / 2026-12-17 |
+| P8 | GOSI, "User guide – Monthly wage update Service", version 2.1 (4 pages, "Public") | https://cmsgosi.gosi.gov.sa/sites/en/eServices/Documents/Monthlywageupdateen.pdf | 2026-12-27 |
+| P9 | GOSI form "تحديث أجور الموظفين" (wage-variables data for Saudi workers in GCC states, 2 pages, with guidance "العناصر الخاضعة لحسم الاشتراكات") | https://cmsgosi.gosi.gov.sa/SystemsAndRegulations/RequiredDocuments/Documents/WageVariablesDataForSaudiWorkersInGCCAR.pdf | 2026-12-27 |
+| P10 | GOSI, learning guide for new workers 2026 ("الأجر الخاضع للاشتراك": basic, housing, monthly commissions) | https://cmsgosi.gosi.gov.sa/MediaCenter/MediaReleases/Documents/LearningGuide2026.pdf | 2026-12-27 |
+| P11 | HRSD service page "رفع ملف حماية الأجور" (page last updated 2026-12-15) | https://www.hrsd.gov.sa/ministry-services/services/wage-protection-file-upload-service | 2026-12-27 |
+| P12 | Gulf News, "Saudi Arabia flags unreasonable wages and delayed payments as payroll violations" (press, last updated 2025-08-15; attributes to HRSD, no circular number) | https://gulfnews.com/world/gulf/saudi/saudi-arabia-flags-unreasonable-wages-and-delayed-payments-as-payroll-violations-1.500233626 | 2026-12-27 (secondary source only) |
 | X1 | Not Saudi, used only to identify our current file layout: UAE WPS "SIF" guides (Mashreq bank; Dubai Islamic Bank) | https://netbanking.mashreqbank.com/B001/WPS_File_Format_eng.html · https://www.dib.ae/docs/default-source/wps-guidelines/wps-file-format-reference-guide_v1-1.pdf | 2026-12-27 (search result summaries, pages not opened) |
 
 Not readable with our tools: gosi.gov.sa (JavaScript; the FAQ page returned an empty body), mudad.com.sa, qiwa.sa.
@@ -84,9 +91,9 @@ It is not a kind of part-time contract and should not share its rules.
 | R-GF-04 | Six months unpaid suspend coverage and the counting of periods | — | P4; `saudi-labor-rules.md` R-GO-09 | HIGH |
 | R-GF-05 | GOSI issues a **detailed bill** in which the employer sees each contributor's rates | "الفاتورة التفصيلية والاطلاع على نسب الاستقطاع الخاصة به" | P4 | HIGH (the bill exists) |
 | R-GF-06 | Establishment bills and receipts are viewed and paid on GOSI Online | "The employer or supervisor can see establishment bills" | P7 | MEDIUM (older portal page) |
-| R-GF-07 | **No official monthly contributions upload layout was found.** Contributions follow from the wages registered at GOSI; changes are made per contributor in GOSI's channels (portal, or a GOSI-run integration for HR systems, `gov-integrations.md` §3) | — | absence in P3, P4, P7; GOSI site unreadable | **UNVERIFIED** that no layout exists; MEDIUM that the bill is computed by GOSI |
+| R-GF-07 | **No official monthly contributions upload layout was found.** Contributions follow from the wages registered at GOSI; changes are made per contributor in GOSI's channels (portal, or a GOSI-run integration for HR systems, `gov-integrations.md` §3). Second pass: GOSI's portal **does** have a bulk **wage update** by Excel (download from the screen, edit, upload, "Start Processing"); its columns are not published (§12.1) | — | absence in P3, P4, P7; P8 for the wage update | HIGH that a wage-update Excel exists (P8); **UNVERIFIED** its columns; MEDIUM that the bill is computed by GOSI |
 | R-GF-08 | Contribution base = basic wage; the regulation may add allowances (housing); **minimum** = the minimum set by the competent authority; **maximum 45,000 SAR** | "shall be forty-five thousand riyals (SAR 45,000) per month" | P3 Art. 8(1)–(2) | HIGH (max); minimum still UNVERIFIED (R-GO-07) |
-| R-GF-09 | Mudad compares the WPS basic wage with the basic **registered at GOSI** (more than 20% above, or below 50%, is a violation): GOSI wages must be kept current | see R-MD-07 | P5 | HIGH |
+| R-GF-09 | Mudad compares the WPS basic wage with the **basic registered at GOSI** (more than 20% above is a violation) and with "the wage registered at GOSI" (below it by 50% is a violation): GOSI wages must be kept current, **per component** (§11) | see R-MD-07, §11 | P5 | HIGH (above band); MEDIUM (what the below band compares with) |
 
 ### 2.1 Rates in force (confirms `saudi-labor-rules.md` §8, now with the law's own text)
 
@@ -113,7 +120,7 @@ field `gosi_prior_periods` in §6 and issue `reports/issues/2026-12-27_wps-layou
 | R-MD-04 | Upload page choices: wage type **wages** or **settlements**; month and year; file type **monthly** or **weekly** | — | P5 "تعريف حقول صفحة رفع الملف" | HIGH |
 | R-MD-05 | **Settlements** = money other than the monthly / weekly wage (wages more than 90 days late, overtime pay, housing paid in advance); in a settlements file basic = 0 and housing or other earnings must be > 0 | — | P5 definitions and validation table | HIGH |
 | R-MD-06 | Housing column = **0** when housing is paid in advance yearly or half-yearly, not due, or provided in kind | — | P5 content-group table | HIGH |
-| R-MD-07 | Checks Mudad runs on a successful file (P5): total ≠ basic + housing + other − deductions → error; deductions **> 50% of total earnings** → alert needing justification; basic **> GOSI basic by 20%** (except workers over 50) → violation; basic **< 50% of GOSI wage** → violation; worker **not registered** under the establishment (GOSI / HRSD) → violation; **not paid** or failed transfer → violation; **paid twice** in a month → alert without justification; more than **30 days** since the last monthly wage → red alert | (tables "تنفيذ لوائح العمل" and "تنبيهات السجلات") | P5 | HIGH (as written in the guide) |
+| R-MD-07 | Checks Mudad runs on a successful file (P5): total ≠ basic + housing + other − deductions → error; deductions **> 50% of total earnings** → alert needing justification; basic **> GOSI basic by 20%** (except workers over 50) → violation; basic **< 50% of GOSI wage** → violation; worker **not registered** under the establishment (GOSI / HRSD) → violation; **not paid** or failed transfer → violation; **paid twice** in a month → alert without justification; more than **30 days** since the last monthly wage → red alert. Second pass: the guide has **one more alert**, apart from the GOSI bands: the wage paid now is below **50% of the wage recorded in the programme** for that worker (the WPS's own earlier record, not GOSI) → alert in the processing report. The exact wording of the GOSI bands is in §11.1 | (tables "تنفيذ لوائح العمل" and "تنبيهات السجلات") | P5 | HIGH (as written in the guide) |
 | R-MD-08 | Justifications: the employer justifies a violation; Mudad sends it to the worker to accept or reject; "new employee" and "work ended" are checked against GOSI and not sent to the worker; no answer in the set period → up to **10%** of the establishment's workers accepted | — | P5 "آلية التبريرات" | HIGH (guide text); the period is set by the system admin (unknown) |
 | R-MD-09 | Mudad payroll / partner upload by an HR system: not public | — | `gov-integrations.md` §2 | UNVERIFIED |
 
@@ -216,45 +223,58 @@ Personal data in a trial run gets the same protection as in a live run (PDPL; `p
 | D14 | Trial run | as card S9 | **Keep S9's design**, and: no bank file, no WPS export, no file reference, watermark "trial" on every export | §5 |
 | D15 | S7 "manual salary hold" (seen while reading S9) | — | **Do not build without a judicial instrument**: holding a wage without one is a listed violation | `saudi-labor-rules.md` §14 row 7c, R-WPS-09 (HIGH). Raised to claude-orch, not decided here |
 
-## 7. Field list for the S8 migration (people) — exact
+## 7. Field list for the S8 migration (people) — as built in PR #788 (migration `0100_payroll_people_fields.sql`)
 
-All money in halalas, civil dates as DATE, account numbers field-encrypted with blind index (ADR-0013), every change audited
-(existing employee/contract audit). No new table, so no new RLS policy; the isolation tests of `employees` / `contracts` /
-`legal_entities` must cover the new columns.
+Updated 2026-12-27 (d788-1) to match PR #788 head `39a81ea0`. Where the build differs from the first draft of this section, the
+"Changed from draft" column says so; the build is the reference now.
 
-**`contracts`**
+General: money in halalas, civil dates as DATE. The two new account numbers are sealed per row with the tenant keyring
+(ADR-0013) **without a blind index** (nobody searches by them), and they are never logged or audited: the audit row names only
+which field changed. No new table, so no new RLS policy; the three tables keep ENABLE + FORCE and `tenant_isolation`, and the
+isolation test of the new columns is in `crates/people/tests/payroll_details_db.rs`. Constant defaults only, so existing rows pass
+every new CHECK. Rights: contracts and payroll details are read with `people.employee.read` and written with
+`people.employee.write`; the establishment columns with `platform.company.read` / `platform.company.update`. No new permission.
 
-| Column | Type | Rule |
-|--------|------|------|
-| `employment_kind` | `text NOT NULL DEFAULT 'FULL_TIME'` | `CHECK (employment_kind IN ('FULL_TIME','PART_TIME'))` |
-| — | table CHECK | `CHECK (employment_kind <> 'PART_TIME' OR contract_type = 'FIXED')` (R-PT-04) |
-| `work_days_per_week` | `smallint NULL` | `CHECK (work_days_per_week BETWEEN 1 AND 7)`; with existing `weekly_hours` gives the daily hours for the D3 warning |
-| `eos_applies` | `boolean NOT NULL DEFAULT true` | API default: true for FULL_TIME, false for PART_TIME unless HR sets it (D5) |
+**`contracts`** (column INSERT + UPDATE grants to `app_user`, `app_worker`)
 
-**`legal_entities`**
+| Column | Type | Rule | Changed from draft |
+|--------|------|------|--------------------|
+| `employment_kind` | `text NOT NULL DEFAULT 'FULL_TIME'` | CHECK `contracts_employment_kind_check`: `IN ('FULL_TIME','PART_TIME')`. Declared by HR (D3) | — |
+| — | table CHECK `contracts_part_time_fixed_term` | `employment_kind <> 'PART_TIME' OR contract_type = 'FIXED'` (R-PT-04). The API answers 400 on field `contract_type`, code `PART_TIME_FIXED_ONLY`, also on an update or renewal that keeps PART_TIME on an open-ended contract | API field and renewal case added |
+| `work_days_per_week` | `smallint NULL` | CHECK `contracts_work_days_per_week_check`: 1–7 | — |
+| `eos_applies` | `boolean NOT NULL DEFAULT true` | API default on create: true for FULL_TIME, false for PART_TIME, unless HR sends a value (D5). **Not yet read by the EOS calculation** (QA q788-5): the flag has no effect on an award today | the "no effect yet" note |
+| (computed) `hours_warning` | API only | `PART_TIME_HOURS_NOT_BELOW_HALF`, `FULL_TIME_HOURS_BELOW_HALF`, `WORK_DAYS_MISSING` (PART_TIME without work days). Test in whole numbers: daily hours < half the usual day ⇔ `2 × weekly_hours < usual_daily_hours × work_days_per_week`. A warning, never a refusal (D3) | new: the warning is named |
 
-| Column | Type | Rule |
-|--------|------|------|
-| `usual_daily_hours` | `smallint NOT NULL DEFAULT 8` | `CHECK (usual_daily_hours BETWEEN 1 AND 8)` (Art. 98); the "usual daily hours of the establishment" of R-PT-01 |
-| `bank_establishment_id` | `text NULL` | `CHECK (bank_establishment_id ~ '^[0-9A-Za-z]{1,24}$')`; WPS `[ESTB-ID]` (not personal data) |
+**`legal_entities`** (column INSERT + UPDATE grants to `app_user`, `app_worker`)
 
-**`employees`**
+| Column | Type | Rule | Changed from draft |
+|--------|------|------|--------------------|
+| `usual_daily_hours` | `smallint NOT NULL DEFAULT 8` | CHECK 1–8 (Art. 98); the "usual daily hours of the establishment" of R-PT-01 | — |
+| `bank_establishment_id` | `text NULL` | CHECK `^[0-9A-Za-z]{1,24}$`; WPS `[ESTB-ID]`; company configuration, not personal data | — |
 
-| Column | Type | Rule |
-|--------|------|------|
-| `salary_destination` | `text NOT NULL DEFAULT 'BANK_ACCOUNT_KSA'` | `CHECK IN ('BANK_ACCOUNT_KSA','PAYROLL_CARD','FOREIGN_BANK_ACCOUNT','CASH')`; `CASH` refused by the API while the tenant's cash exemption setting is off (same check as `payments.rs`) |
-| `iban_enc`, `iban_bidx` (exist) | — | holds the KSA IBAN or the foreign IBAN; API validates `SA` + 22 for KSA (mod-97), up to 34 for foreign |
-| `payroll_card_prn_enc` | `bytea NULL` | `CHECK (octet_length BETWEEN 29 AND 512)`; PRN = 20 digits validated before encryption (R-PM-03) |
-| `payroll_card_prn_bidx` | `bytea NULL` | `CHECK (octet_length = 32)`; `num_nulls(enc, bidx) IN (0,2)` |
-| `foreign_bank_bic` | `text NULL` | `CHECK (foreign_bank_bic ~ '^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$')` |
-| `foreign_bank_name` | `text NULL` | `CHECK (char_length BETWEEN 1 AND 140)` (4*35, R-PM-04 when no BIC) |
-| — | table CHECK | `salary_destination <> 'PAYROLL_CARD' OR payroll_card_prn_enc IS NOT NULL` is **not** a DB check (drafts may be incomplete): the run reports `MISSING_ACCOUNT` instead |
-| `gosi_prior_periods` | `boolean NULL` | true = contribution periods before 2024-07-03 (old law), false = none (new law), NULL = unknown → derive as today + warning (D13). Saudis only |
-| `gosi_registered_wage` | `bigint NULL` | `CHECK (>= 0)`; contributory wage as registered at GOSI, entered by HR (for R-MD-07 and the wage-change list) |
-| `gosi_registered_wage_on` | `date NULL` | when it was last confirmed; `num_nulls(gosi_registered_wage, gosi_registered_wage_on) IN (0,2)` |
+**`employees`** (column UPDATE grants only: a new employee starts with the defaults)
 
-The last three GOSI columns serve S9; claude-orch may move them into the S9 migration. Summary (S1) gains
-`by_employment_kind [{kind, people, net}]` and `by_payment_method` uses the D9 values.
+| Column | Type | Rule | Changed from draft |
+|--------|------|------|--------------------|
+| `salary_destination` | `text NOT NULL DEFAULT 'BANK_ACCOUNT_KSA'` | CHECK `IN ('BANK_ACCOUNT_KSA','PAYROLL_CARD','FOREIGN_BANK_ACCOUNT','CASH')`. CASH → 409 `CASH_NOT_EXEMPT` while the company has not recorded `payroll.cash_exemption_reference` and `payroll.cash_exemption_date` (same rule as payments, T-0229). The Mudad pre-check also flags a CASH person when the exemption was later removed | — |
+| `iban_enc`, `iban_bidx` (exist) | — | The **Saudi** IBAN only (BANK_ACCOUNT_KSA). A Saudi IBAN entered as a foreign account is refused (`SAUDI_IBAN`) | **changed**: the foreign account no longer shares the IBAN column |
+| `payroll_card_number_enc` | `bytea NULL` | CHECK octet length 29–512 (sealed). Input: exactly 20 digits, spaces allowed (`INVALID_FORMAT`); only with PAYROLL_CARD (`NOT_FOR_DESTINATION`) | **renamed** from `payroll_card_prn_enc`; **no** `_bidx` column |
+| `foreign_account_enc` | `bytea NULL` | CHECK octet length 29–512 (sealed). Input: 1–34 letters and digits, spaces allowed; if it looks like an IBAN, its mod-97 check digits must pass; only with FOREIGN_BANK_ACCOUNT | **new** column (the draft reused `iban_enc`) |
+| `foreign_bank_bic` | `text NULL` | CHECK `^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$` (8 or 11) | — |
+| `foreign_bank_name` | `text NULL` | CHECK length 1–140; shown in clear, so the API text warns never to put a number there | — |
+| — | no DB check | A destination without its account is allowed (an incomplete file); the payroll reads it as `MISSING_ACCOUNT` and the bank file skips the person with that reason | — |
+| `gosi_prior_periods` | `boolean NULL` | true = periods before 2024-07-03 anywhere (old law), false = none (new law), NULL = derive from hire date as before (D13). `GosiRegime::of(nationality, hire_date, gosi_prior_periods)`; a non-Saudi is always NON_SAUDI | — |
+| `gosi_registered_wage` | `bigint NULL` | CHECK `>= 0` (API: `NEGATIVE`). Defined as the **contributory** wage registered at GOSI. **Read by the Mudad pre-check as if it were the GOSI basic: see §11 (q788-1) — the field needs a split** | **finding** (§11) |
+| `gosi_registered_wage_on` | `date NULL` | CHECK `employees_gosi_registered_wage_pair`: `num_nulls(gosi_registered_wage, gosi_registered_wage_on) IN (0,2)` (API: `BOTH_OR_NONE`) | — |
+
+API: `GET` / `PUT …/employees/{id}/payroll-details` (full replace, no `version` yet: QA q788-8), answers with
+`Cache-Control: no-store`. The read returns `has_iban` (never the IBAN itself), `account_complete` (false for CASH), and the
+decrypted card number / foreign account to `people.employee.read`, the same exposure as the IBAN on the employee record today.
+A change of destination raises BANK_ACCOUNT_CHANGED (T-0130 D6).
+
+Run summary (S1): `by_salary_destination` (five values in fixed order: the four destinations + `MISSING_ACCOUNT`, also with 0
+people) and `by_employment_kind` (FULL_TIME then PART_TIME, by the contract that pays the run's last day; FULL_TIME without one);
+both add up to `counts.included` and are withheld with `breakdown_withheld`, like `by_payment_method`.
 
 ## 8. Export layouts for S9 — exact
 
@@ -271,9 +291,10 @@ The last three GOSI columns serve S9; claude-orch may move them into the S9 migr
   settlement amounts if paid through WPS).
 
 ### 8.2 Mudad pre-check (read only; JSON + the same as an Excel sheet)
-Per employee in the file: the R-MD-07 checks that we can compute — deductions > 50% of earnings, basic vs `gosi_registered_wage`
-(> +20% unless age > 50 at month end, < −50%), net ≠ split, no file row for an active employee (would show "not paid"), two
-payments in the month, more than 30 days since the last paid month. Each with a short reason. No GOSI or Mudad call.
+Per employee in the file: the R-MD-07 checks that we can compute — deductions > 50% of earnings, basic vs the **GOSI basic**
+(> +20% unless the worker is over 50) and basic vs the **whole wage registered at GOSI** (< 50%) — corrected 2026-12-27, see §11
+(the first draft said `gosi_registered_wage` for both) —, net ≠ split, no file row for an active employee (would show "not
+paid"), two payments in the month, more than 30 days since the last paid month. Each with a short reason. No GOSI or Mudad call.
 
 ### 8.3 GOSI sheets (Excel via rust_xlsxwriter; right `payroll.run.export`; not an upload file)
 - **Contributions of the month** (one row per employee in the run): employee code, name, id number (masked unless the reader has the
@@ -282,7 +303,8 @@ payments in the month, more than 30 days since the last paid month. Each with a 
   total employee, total employer; totals row. Used to compare with GOSI's detailed bill (R-GF-05).
 - **Changes to make at GOSI** (only rows with something to do): joined this month (no previous run), left this month (service ended),
   contributory wage this month ≠ `gosi_registered_wage` (old, new, difference), part-time registration needed (PART_TIME with no
-  confirmation date). One action column in words.
+  confirmation date). One action column in words. Second pass (§12.1): give the wage **per component** (basic, housing,
+  commissions, total) because that is how GOSI registers it (P9) and how HR types it into GOSI's own wage-update Excel (P8).
 
 ### 8.4 Run summary PDF — no official layout; S9 as written (Typst, AR / EN).
 
@@ -301,3 +323,88 @@ payments in the month, more than 30 days since the last paid month. Each with a 
 - Mudad's current upload screens and its partner API (mudad.com.sa not readable).
 - How Qiwa records a part-time contract; Nitaqat weighting of part-timers.
 - Bank-specific input formats (each bank may ask for more than the minimum fields, R-MD-03).
+- Second pass: the columns of GOSI's wage-update Excel (§12.1); whether Mudad's live system still uses exactly the P5 wording of
+  the two GOSI bands (§11.1); the calendar and start of "over 50" in Mudad and the GOSI rule behind it (R-MB-06).
+
+---
+
+## 11. q788-1: what Mudad's basic-wage check compares (second pass, 2026-12-27)
+
+Question from the claude-qa review of PR #788: our pre-check compares the WPS basic with `gosi_registered_wage`, which is the
+contributory wage (basic + housing). What does Mudad compare?
+
+### 11.1 What the official texts say
+
+| ID | Finding | Quote (≤15 words) | Source | Confidence |
+|----|---------|-------------------|--------|------------|
+| R-MB-01 | **Above band (violation).** Title: basic wage greater than the **basic wage registered at GOSI** by 20%. Description: the worker's basic wage is greater than the basic registered at GOSI by 20%, **except workers aged over 50** | "الأجر الأساسي أكبر من الأجر الأساسي المسجل في التأمينات بـ20%" | P5, table "تنفيذ لوائح العمل على الملفات المرفوعة بنجاح" (text layer read after NFKC) | **HIGH** that the comparison is with the GOSI **basic** |
+| R-MB-02 | **Below band (violation).** Title and description: the worker's basic wage is **less than the wage registered at GOSI by 50%**. The word "basic" is **not** used for the GOSI side here | "الأجر الأساسي أقل من الأجر المسجل في التأمينات بـ50%" | P5, same table | HIGH (the wording); **MEDIUM** (whether Mudad means the GOSI basic or the whole registered wage: the guide does not define it) |
+| R-MB-03 | **Separate alert, not GOSI:** the wage paid now is below 50% of the wage **recorded in the programme** (WPS's own earlier record) | "أقل من 50% من الأجر المسجل بالبرنامج" | P5, alerts table | HIGH |
+| R-MB-04 | **GOSI registers the wage in components**: basic wage, housing allowance, monthly commissions (if any), other allowances, total. Subject to contribution (private sector): basic ("the fixed wage agreed in the contract"), housing, commissions or profit percentage; annual bonuses are not commissions | "الأجر الأساسي: وهو الأجر الثابت المتفق عليه في العقد" | P9 (GOSI form and its guidance); P10 ("راتبك الخاضع للاشتراك": basic, housing, monthly commissions) | HIGH that GOSI holds a **separate basic** figure for each contributor |
+| R-MB-05 | The law's base is the basic wage; the regulation may add allowances | "computed on the basis of the basic wage or salary" | P3 Art. 8(1) | HIGH |
+| R-MB-06 | Why "over 50" is exempt: GOSI is reported to accept any rise of the contributory wage before age 50 and to limit rises after it, so after 50 the WPS basic can legitimately run ahead of the GOSI basic. The guide itself gives no reason and does not say which calendar or whether "over 50" starts at the 50th or the 51st birthday | — | P5 (the exemption); the reason only from a press summary of GOSI rules (almowaten.net, 2025-01, search result, page not opened); not found in P3 | **UNVERIFIED** (the reason and the calendar) |
+| R-MB-07 | 2025 tightening: HRSD announced alerts for "unreasonable" (too high or too low) basic wages, deductions over 50%, basic not recorded for more than 90 days, files more than 20 days late | — | P12 (press, attributes to HRSD; no circular found) | LOW for the exact thresholds; no official text read. Does not change the two GOSI bands |
+
+Arithmetic, as the guide's words read: "greater by 20%" = `basic > 1.2 × GOSI basic`; "less by 50%" = `basic < 0.5 × registered
+wage`. Whether exactly 120% or exactly 50% is flagged is not stated (MEDIUM); a strict comparison, as built, is the natural reading.
+
+### 11.2 Answer
+
+- The above band compares the WPS `[MOL-BAS]` with the **GOSI basic**, not with the contributory wage (HIGH). claude-qa's
+  q788-1 is right for this band: comparing with basic + housing under-reports. Example: GOSI basic 10,000 + housing 2,500;
+  WPS basic 14,000 → Mudad: 14,000 > 12,000 = violation; our code: limit 15,000 = silent.
+- The below band names "the wage registered at GOSI" without "basic" (MEDIUM). One correction to the QA note: comparing with the
+  **larger** figure (basic + housing) gives a **higher** limit, so it flags **more** people, not fewer. It is the stricter
+  choice, not the lenient one. Comparing with the GOSI basic would flag fewer.
+
+### 11.3 Recommended code change (for claude-backend; claude-research does not edit code)
+
+Store what GOSI shows, per component, instead of one total: replace the meaning of `gosi_registered_wage` with two new nullable
+halala columns in a new migration (never edit 0100), `gosi_registered_basic` and `gosi_registered_housing` (plus optional
+`gosi_registered_commission`), confirmed together with `gosi_registered_wage_on` (`num_nulls` pair rule extended); keep
+`gosi_registered_wage` as the **total** (or derive it as the sum) for the GOSI wage-change list. In `mudad.rs`, BASIC_ABOVE_GOSI_WAGE
+compares `basic` with `gosi_registered_basic` (`5 × basic > 6 × gosi_basic`) and BASIC_BELOW_HALF_GOSI_WAGE compares `basic` with
+the **total** registered wage (`2 × basic < gosi_total`), the literal and stricter reading of R-MB-02; when only the old total is
+known (rows entered before the change), report GOSI_WAGE_UNKNOWN for the above band instead of guessing, and keep the below band.
+Rename the findings' `limit` docs accordingly, and add the R-MB-03 alert later only if we keep a record of the last WPS wage. For
+"over 50", keep today's rule (full Gregorian years at month end > 50): the guide does not define it (R-MB-06), and the only effect
+of a stricter reading on our side is an extra pre-check warning for a worker aged 50, never a missed violation. Unit tests: the QA example above (must flag), a row whose basic is inside the band while basic + housing is not (must not flag), the
+below-band edge at exactly half, and an old row with only the total (above band = UNCHECKED).
+
+---
+
+## 12. T-0244 S9 research: GOSI monthly file and Mudad acceptance (second pass, 2026-12-27)
+
+### 12.1 GOSI: is there an official monthly contribution file to upload?
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-GU-01 | **No monthly contribution file.** The law asks the employer to submit contributory-wage data "within the time and by the method" GOSI sets; GOSI computes the bill from the registered wages and the employer pays it | P3 Art. 8(4), 9(1); P4; P7 | HIGH that the law prescribes none; MEDIUM that none exists (GOSI's main site is not readable by our tools) |
+| R-GU-02 | **There is a bulk wage update by Excel** in GOSI's portal: contributor services → wages management → either edit per contributor, or download an Excel file, update the wages, upload it, then "Start Processing"; the processed file can be downloaded to check. A change shows in the current month's wage; response time one working day; for employers / facility management | P8 (GOSI user guide v2.1, "Public") | HIGH |
+| R-GU-03 | The Excel is **downloaded from the employer's own screen** (pre-filled by GOSI). Its column list is **not published**: P8 has no screenshot of it | P8 | **UNVERIFIED** (columns, sheet name, number format) |
+| R-GU-04 | What GOSI registers per contributor (and so what the Excel most likely carries): basic, housing, monthly commissions, other allowances, total, date of change | P9 (GOSI wage-update form for Saudi workers in GCC states — a paper form for another case, used here only for the component list) | HIGH (components); UNVERIFIED that the portal Excel uses the same columns |
+| R-GU-05 | GOSI's online API for HR systems ("GOSI integration", `gov-integrations.md` §3) | — | UNVERIFIED (not public) |
+
+**Recommendation (S9):** do **not** invent a "GOSI upload file". Keep D12: build the two sheets of §8.3, with the wage **per
+component** (basic, housing, commissions, total) and the date of change, so HR can type or paste the values into the Excel that GOSI
+gives them. When a pilot user downloads the real GOSI Excel, record its column headers (headers only, no personal data) in this file,
+and then add a "GOSI wage-update" export that fills that exact template. Until then this export stays a reconciliation and to-do
+sheet, labelled "not an upload file".
+
+### 12.2 Mudad: does it accept the §3.1 file from our system unchanged?
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-MU-01 | Mudad's upload service takes a file **electronically stamped** ("مختوم إلكترونيًا") with wages and settlements data; it is processed immediately and matched with GOSI | P11 (page updated 2026-12-15) | HIGH |
+| R-MU-02 | What is uploaded is the monthly / weekly wages file **processed by the bank**, or the bank-processed settlements file | P5 general features | HIGH |
+| R-MU-03 | The bank pays, fills the result columns (`[FILE-REJCDE]`, `[RET-CODE]`, `[TRN-REF]`, `[TRN-STATUS]`, `[TRN-DATE]`) and **digitally signs** the output file; the **output** file is the one in the WPS layout (TAB-separated .txt); the bank's input file follows the bank's agreement "with minimum WPS required fields" | P6 §1.6, §1.7 | HIGH (2017 spec; P5 2025 repeats the layout) |
+| R-MU-04 | Requirement of the service: bank accounts exist for the establishment and for the workers registered under it | P11 | HIGH |
+| R-MU-05 | A Mudad-run payroll or an HR-system upload channel (API) | — | UNVERIFIED (mudad.com.sa returns only a title to our tools) |
+
+**Answer:** No. Mudad does **not** take the file our system writes. It takes the **bank's processed, electronically stamped output**
+in the WPS layout. Our §3.1 file has the same layout and tags, with the bank columns left empty. It is a good **bank input** (it
+carries the minimum WPS fields, and some banks may accept it as is), but it is never the Mudad upload: it is unsigned and has no
+transaction results. **Recommendation:** keep `wps.rs` as the bank-input export (as PR #788 already says in its module docs), and
+label it in the UI as "ملف البنك — يُرسل إلى البنك، والبنك يعيد الملف المختوم لرفعه في مدد". Do not build a "Mudad file" export.
+Later (a new card): let HR **upload the bank's returned file** back into our system, read `[TRN-STATUS]` per row and record the
+payment results (T-0150), which also closes the `[FILE-REF]` loop of QA q788-3. Bank-specific input variants stay with T-0204 slice 2.

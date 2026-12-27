@@ -9359,6 +9359,8 @@ export interface components {
             decided_on: components["schemas"]["CivilDate"];
             decision: components["schemas"]["ReviewDecision"];
             due_date: components["schemas"]["CivilDate"];
+            /** @description NOT_RENEW: the last working day is before the contract's end date, so the contract ends early and compensation may be owed (Art. 77). Always sent. */
+            early_end?: boolean;
             /** Format: uuid */
             employee_id: string;
             /**

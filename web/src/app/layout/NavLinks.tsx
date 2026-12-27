@@ -162,6 +162,7 @@ const NAV_GROUPS: NavGroup[] = [
       { href: '/people/positions', labelKey: 'nav.people.positions', icon: BriefcaseIcon },
       { href: '/people/job-changes', labelKey: 'nav.people.jobChanges', icon: ArrowLeftRightIcon },
       { href: '/people/expiring-documents', labelKey: 'nav.people.expiring', icon: CalendarClockIcon },
+      { href: '/people/contract-reviews', labelKey: 'nav.people.contractReviews', icon: CalendarCheckIcon },
       { href: '/custody/assets', labelKey: 'nav.people.custody', icon: PackageIcon },
       { href: '/custody/requests', labelKey: 'nav.people.custodyRequests', icon: PackageOpenIcon },
       { href: '/discipline/violations', labelKey: 'nav.people.discipline', icon: GavelIcon },

@@ -1,26 +1,55 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { CATALOGUE, MAX_PAPERS, PAPER_NAME_MAX } from '@/modules/prehire/prehireModel';
+import { DRAFT_CODES, REASON_MAX } from '@/modules/prehire/reviewModel';
 import {
+  HIRE_PAPER_OWNER_TYPE,
   type InviteView,
   PAPER_OWNER_TYPE,
   type PrehireData,
   type PrehireForm,
   type PrehireFormInput,
+  type PrehirePaper,
   type PrehirePaperType,
+  type PrehireReview,
   type PrehireSection,
+  type PrehireSignIn,
   type PrehireSpace,
 } from '@/modules/prehire/prehireApi';
 import { errorBody } from './employeeFileHandlers';
 import type { FilesDb } from './filesHandlers';
 
+/** HR's review of a sent file (S2): kept beside the submission, never shown to him. */
+export interface MockReview {
+  accepted: PrehireSection[];
+  edited: PrehireSection[];
+  /** HR's values of the edited sections. */
+  edits: PrehireData;
+}
+
+export interface MockSpace {
+  space: PrehireSpace;
+  data: PrehireData;
+  inviteIds: string[];
+  review: MockReview;
+  returned: { reason: string; returned_at: string } | null;
+}
+
+/** What publishing needs of the people mock: the draft, finishing it with the accepted values, the employees. */
+export interface PrehireHire {
+  draft: (draftId: string) => { version: number; data: Record<string, unknown> } | null;
+  /** Finishes the draft with `values` (only the accepted ones) and writes the rest to the new employee. */
+  publish: (draftId: string, values: PrehireData) => Response | { id: string };
+  employeeKnown: (employeeId: string) => boolean;
+}
+
 /**
- * The pre-hire space (T-0264 S1: `people::prehire`, `routes/prehire.rs`) with the server's rules and refusals in its
- * order. The person's session is `db.me` (the space he joined); `joinSpace` is what accepting the invitation does.
- * Synthetic data only.
+ * The pre-hire space (T-0264 S1: `people::prehire`, `routes/prehire.rs`; S2: `prehire::review`) with the server's
+ * rules and refusals in its order. The person's session is `db.me` (the space he joined); `joinSpace` is what
+ * accepting the invitation does. Synthetic data only.
  */
 export interface PrehireDb {
   form: PrehireForm;
-  spaces: Array<{ space: PrehireSpace; data: PrehireData; inviteIds: string[] }>;
+  spaces: MockSpace[];
   invites: InviteView[];
   /** The space of the signed-in new hire; null = not a pre-hire session (404 on his routes). */
   me: string | null;
@@ -34,6 +63,12 @@ export interface PrehireDb {
   /** Today in Saudi time (birth date in the future). */
   today: string;
   seq: number;
+  /** Set by the people mock (S2 publish); null = publishing answers 404. */
+  hire: PrehireHire | null;
+  /** The papers each employee brought, by employee id (`listEmployeeHirePapers`). */
+  hirePapers: Map<string, PrehirePaper[]>;
+  /** Every publish, as the audit event names it (tests read it). */
+  published: Array<{ space: string; employee: string; sections: PrehireSection[]; left_out: PrehireSection[]; sign_in: PrehireSignIn; files: number }>;
 }
 
 /** The notice version the server shows (backend `prehire::PRIVACY_NOTICE_VERSION`). */
@@ -62,6 +97,9 @@ export function createPrehireDb(overrides: Partial<PrehireDb> = {}): PrehireDb {
     files: null,
     today: '2026-12-26',
     seq: 0,
+    hire: null,
+    hirePapers: new Map(),
+    published: [],
     ...overrides,
   };
 }
@@ -140,7 +178,7 @@ function copyForm(db: PrehireDb, sections: readonly PrehireSection[]) {
 /** A space as `invitePrehire` opens it (tests and the demo). */
 export function openSpace(db: PrehireDb, draftId: string, email: string, sections: readonly PrehireSection[]) {
   const created = now();
-  const entry: PrehireDb['spaces'][number] = {
+  const entry: MockSpace = {
     space: {
       id: uuid('0a660000', ++db.seq),
       draft_id: draftId,
@@ -152,12 +190,16 @@ export function openSpace(db: PrehireDb, draftId: string, email: string, section
       privacy_accepted_version: null,
       privacy_accepted_at: null,
       submitted_at: null,
+      returned_at: null,
+      published_at: null,
       version: 0,
       created_at: created,
       updated_at: created,
     },
     data: {},
     inviteIds: [],
+    review: { accepted: [], edited: [], edits: {} },
+    returned: null,
   };
   db.spaces.push(entry);
   sendInvite(db, entry, email);
@@ -172,6 +214,22 @@ export function joinSpace(db: PrehireDb, spaceId: string): void {
   const invite = inviteOf(db, entry);
   if (invite) Object.assign(invite, { state: 'ACCEPTED', accepted_at: now() });
   db.me = spaceId;
+}
+
+/** What sending his file does (tests and the demo): the notice read, these values saved, the file sent. */
+export function submitSpace(db: PrehireDb, spaceId: string, data: PrehireData): void {
+  const entry = db.spaces.find(({ space }) => space.id === spaceId);
+  if (!entry) return;
+  const at = now();
+  entry.data = data;
+  Object.assign(entry.space, {
+    privacy_accepted_version: MOCK_NOTICE_VERSION,
+    privacy_accepted_at: at,
+    status: 'SUBMITTED',
+    submitted_at: at,
+    version: entry.space.version + 2,
+    updated_at: at,
+  });
 }
 
 function validForm(input: PrehireFormInput): Array<{ field: string; code: string }> {
@@ -221,6 +279,41 @@ function checkData(db: PrehireDb, data: PrehireData, codes: readonly string[]): 
   return problems;
 }
 
+const sectionOf = (code: string) => CATALOGUE.find((one) => one.code === code)?.section ?? null;
+const codesIn = (space: PrehireSpace, sections: readonly PrehireSection[]) =>
+  space.fields.filter((field) => sections.includes(field.section)).map((field) => field.code);
+const pick = (data: PrehireData, codes: readonly string[]) =>
+  Object.fromEntries(codes.map((code) => [code, (data as Record<string, unknown>)[code] ?? null]).filter(([, value]) => filled(value))) as PrehireData;
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+/** His values with HR's values of the edited sections (`review::reviewed_of`). */
+function reviewedOf(entry: MockSpace): PrehireData {
+  const codes = codesIn(entry.space, entry.review.edited);
+  const kept = Object.fromEntries(Object.entries(entry.data).filter(([code]) => !codes.includes(code)));
+  return { ...kept, ...pick(entry.review.edits, codes) } as PrehireData;
+}
+
+function reviewOf(db: PrehireDb, entry: MockSpace): PrehireReview {
+  const draft = db.hire?.draft(entry.space.draft_id ?? '') ?? { version: 0, data: {} };
+  const reviewed = reviewedOf(entry);
+  const form = entry.space.fields.map((field) => field.code);
+  return {
+    space: present(db, entry.space),
+    draft_version: draft.version,
+    submitted: entry.data,
+    reviewed,
+    draft: pick(draft.data as PrehireData, form.filter((code) => DRAFT_CODES.has(code))),
+    sections: entry.space.sections.map((section) => ({
+      section,
+      accepted: entry.review.accepted.includes(section),
+      edited: entry.review.edited.includes(section),
+      changed_fields: codesIn(entry.space, [section]).filter(
+        (code) => !sameValue((entry.data as Record<string, unknown>)[code], (reviewed as Record<string, unknown>)[code]),
+      ),
+    })),
+  };
+}
+
 export function createPrehireHandlers(db: PrehireDb): RequestHandler[] {
   if (db.files) {
     // The person may add or remove while OPEN and after the notice; HR only opens (`papers::PrehirePapers`).
@@ -233,10 +326,27 @@ export function createPrehireHandlers(db: PrehireDb): RequestHandler[] {
       if (entry.space.privacy_accepted_version !== MOCK_NOTICE_VERSION) return { status: 409, field: 'privacy', code: 'NOT_ACCEPTED' };
       return null;
     };
+    // On the employee file: opened and removed by HR, nothing is added (`papers::EmployeeHirePapers`).
+    db.files.modules[HIRE_PAPER_OWNER_TYPE] = (ownerId, action) => {
+      const known = [...db.hirePapers.values()].some((papers) => papers.some((paper) => paper.id === ownerId));
+      if (!known) return { status: 404 };
+      return action === 'attach' ? { status: 403 } : null;
+    };
   }
   const draftKnown = (id: string) => db.draftIds().includes(id);
   const mine = () => db.spaces.find(({ space }) => space.id === db.me && isLive(space)) ?? null;
-  const own = (entry: { space: PrehireSpace; data: PrehireData }) => HttpResponse.json({ space: present(db, entry.space), data: entry.data });
+  // The reason only while the file is with him again (`own::returned`).
+  const own = (entry: MockSpace) =>
+    HttpResponse.json({ space: present(db, entry.space), data: entry.data, returned: entry.space.status === 'OPEN' ? entry.returned : null });
+  /** The draft's live space while it is SUBMITTED, at `version` when given (`review::sent`). */
+  const sent = (draftId: string, version?: number): MockSpace | Response => {
+    const live = liveOf(db, draftId);
+    if (!live) return errorBody(404, 'NOT_FOUND');
+    if (live.space.status !== 'SUBMITTED') return refuse(409, 'CONFLICT', 'space', 'NOT_SUBMITTED');
+    if (version !== undefined && version !== live.space.version) return refuse(409, 'CONFLICT', 'version', 'CHANGED');
+    return live;
+  };
+  const bump = (entry: MockSpace) => Object.assign(entry.space, { version: entry.space.version + 1, updated_at: now() });
   const answer = (entry: { space: PrehireSpace; inviteIds: string[] }, status = 200) =>
     HttpResponse.json({ space: present(db, entry.space), invite: inviteOf(db, entry) }, { status });
 
@@ -304,6 +414,107 @@ export function createPrehireHandlers(db: PrehireDb): RequestHandler[] {
       Object.assign(live.space, { status: 'CLOSED', updated_at: now() });
       if (db.me === live.space.id) db.me = null;
       return answer(live);
+    }),
+
+    // b264-2: a draft whose new hire joined is finished by publishing his file; otherwise the drafts mock finishes it.
+    http.post('*/v1/people/employee-drafts/:id/finish', ({ params }) => {
+      const live = liveOf(db, String(params.id));
+      return live?.space.joined ? refuse(409, 'CONFLICT', 'space', 'JOINED') : undefined;
+    }),
+    http.get('*/v1/people/employee-drafts/:id/prehire/review', ({ params }) => {
+      const id = String(params.id);
+      if (!draftKnown(id)) return errorBody(404, 'NOT_FOUND');
+      const entry = sent(id);
+      return entry instanceof Response ? entry : HttpResponse.json(reviewOf(db, entry));
+    }),
+    http.put('*/v1/people/employee-drafts/:id/prehire/review/:section', async ({ params, request }) => {
+      const id = String(params.id);
+      const section = String(params.section) as PrehireSection;
+      if (!draftKnown(id)) return errorBody(404, 'NOT_FOUND');
+      const input = (await request.json()) as { version: number; accepted: boolean; data?: PrehireData | null };
+      const entry = sent(id, input.version);
+      if (entry instanceof Response) return entry;
+      if (!entry.space.sections.includes(section)) return refuse(400, 'VALIDATION_FAILED', 'section', 'NOT_ASKED');
+      const codes = codesIn(entry.space, [section]);
+      const review = entry.review;
+      if (input.data && section === 'PAPERS') return refuse(400, 'VALIDATION_FAILED', 'data', 'NOT_EDITABLE');
+      if (input.data) {
+        const problems = checkData(db, input.data, codes);
+        if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
+        const others = Object.fromEntries(Object.entries(review.edits).filter(([code]) => !codes.includes(code)));
+        review.edits = { ...others, ...pick(input.data, codes) } as PrehireData;
+        if (!review.edited.includes(section)) review.edited.push(section);
+      } else {
+        review.edits = Object.fromEntries(Object.entries(review.edits).filter(([code]) => !codes.includes(code))) as PrehireData;
+        review.edited = review.edited.filter((one) => one !== section);
+      }
+      review.accepted = input.accepted ? [...new Set([...review.accepted, section])] : review.accepted.filter((one) => one !== section);
+      bump(entry);
+      return HttpResponse.json(reviewOf(db, entry));
+    }),
+    http.post('*/v1/people/employee-drafts/:id/prehire/return', async ({ params, request }) => {
+      const id = String(params.id);
+      const input = (await request.json()) as { version: number; reason: string };
+      const reason = input.reason.trim();
+      if (!reason) return refuse(400, 'VALIDATION_FAILED', 'reason', 'REQUIRED');
+      if ([...reason].length > REASON_MAX) return refuse(400, 'VALIDATION_FAILED', 'reason', 'TOO_LONG');
+      if (!draftKnown(id)) return errorBody(404, 'NOT_FOUND');
+      const entry = sent(id, input.version);
+      if (entry instanceof Response) return entry;
+      const at = now();
+      entry.review = { accepted: [], edited: [], edits: {} };
+      entry.returned = { reason, returned_at: at };
+      Object.assign(entry.space, { status: 'OPEN', returned_at: at });
+      bump(entry);
+      return HttpResponse.json(present(db, entry.space));
+    }),
+    http.post('*/v1/people/employee-drafts/:id/prehire/publish', async ({ params, request }) => {
+      const id = String(params.id);
+      const input = (await request.json()) as { version: number; draft_version: number; sign_in: PrehireSignIn };
+      const draft = db.hire?.draft(id);
+      if (!db.hire || !draft) return errorBody(404, 'NOT_FOUND');
+      if (draft.version !== input.draft_version) return refuse(409, 'CONFLICT', 'version', 'DRAFT_CHANGED');
+      const entry = sent(id, input.version);
+      if (entry instanceof Response) return entry;
+      const accepted = entry.space.sections.filter((section) => entry.review.accepted.includes(section));
+      const written = entry.space.fields.filter((field) => accepted.includes(sectionOf(field.code)!)).map((field) => field.code);
+      const made = db.hire.publish(id, pick(reviewedOf(entry), written));
+      if (made instanceof Response) return made;
+      let files = 0;
+      if (accepted.includes('PAPERS')) {
+        for (const paper of entry.space.papers) {
+          for (const { record } of db.files?.files ?? []) {
+            if (record.owner_type !== PAPER_OWNER_TYPE || record.owner_id !== paper.id) continue;
+            record.owner_type = HIRE_PAPER_OWNER_TYPE;
+            files += 1;
+          }
+        }
+        db.hirePapers.set(made.id, entry.space.papers);
+      }
+      const at = now();
+      Object.assign(entry.space, { status: 'HIRED', employee_id: made.id, draft_id: null, published_at: at, updated_at: at });
+      // LINK makes the sign-in his employee user, DROP ends it: either way the pre-hire session is over.
+      if (db.me === entry.space.id) db.me = null;
+      db.published.push({
+        space: entry.space.id,
+        employee: made.id,
+        sections: accepted,
+        left_out: entry.space.sections.filter((section) => !accepted.includes(section)),
+        sign_in: input.sign_in,
+        files,
+      });
+      return HttpResponse.json(made, { status: 201 });
+    }),
+    http.get('*/v1/people/employees/:id/hire-papers', ({ params }) => {
+      const id = String(params.id);
+      if (db.hire && !db.hire.employeeKnown(id)) return errorBody(404, 'NOT_FOUND');
+      const files = db.files?.files ?? [];
+      const items = (db.hirePapers.get(id) ?? []).map((paper) => {
+        const states = files.filter(({ record }) => record.owner_type === HIRE_PAPER_OWNER_TYPE && record.owner_id === paper.id).map(({ record }) => record.status);
+        const count = (...which: string[]) => states.filter((state) => which.includes(state)).length;
+        return { ...paper, files: { usable: count('CLEAN', 'QUARANTINED'), being_checked: count('QUARANTINED'), refused: count('INFECTED', 'SCAN_FAILED') } };
+      });
+      return HttpResponse.json({ items });
     }),
 
     http.get('*/v1/prehire/me', () => {

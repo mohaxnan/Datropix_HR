@@ -32,12 +32,15 @@ export function ContractDialog({
   employeeId,
   contract,
   defaultStart,
+  saudi = true,
   onClose,
   onSaved,
 }: {
   employeeId: string;
   contract: Contract | null;
   defaultStart: string;
+  /** A non-Saudi's contract is always fixed term (Art. 37, R-CT-05): the open-ended choice is not offered. */
+  saudi?: boolean;
   onClose: () => void;
   onSaved: (saved: Contract) => void;
 }) {
@@ -45,7 +48,7 @@ export function ContractDialog({
   const client = useApiClient();
   const money = useMoney();
   const [values, setValues] = useState<ContractValues>(() =>
-    contract ? contractValues(contract) : emptyContractValues(defaultStart),
+    contract ? contractValues(contract) : { ...emptyContractValues(defaultStart), ...(saudi ? {} : { contract_type: 'FIXED' }) },
   );
   const [errors, setErrors] = useState<ContractErrors>({});
   const [saving, setSaving] = useState(false);
@@ -118,10 +121,15 @@ export function ContractDialog({
       onSubmit={submit}
     >
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={t('contractForm.field.contract_type')} required>
+        <Field
+          label={t('contractForm.field.contract_type')}
+          required
+          hint={saudi ? undefined : t('contractForm.hint.nonSaudi')}
+          error={errors.contract_type ? t(errors.contract_type) : undefined}
+        >
           {(control) => (
             <Select {...control} name="contract_type" value={values.contract_type} onChange={set('contract_type')}>
-              <option value="INDEFINITE">{t('contractType.INDEFINITE')}</option>
+              {saudi || values.contract_type === 'INDEFINITE' ? <option value="INDEFINITE">{t('contractType.INDEFINITE')}</option> : null}
               <option value="FIXED">{t('contractType.FIXED')}</option>
             </Select>
           )}

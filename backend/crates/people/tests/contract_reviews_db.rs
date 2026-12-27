@@ -605,6 +605,7 @@ async fn renew_continues_the_service_and_not_renew_records_the_last_day() {
         .unwrap();
     assert_eq!(stop.last_working_day.map(|d| d.as_naive()), Some(w.today));
     assert!(stop.next_contract.is_none());
+    assert!(!stop.early_end);
     // A non-Saudi is renewed fixed-term only (R-CT-05).
     let (n1, foreign) = w
         .person("N1", "IND", w.day(-300), Some(w.day(60)), None)
@@ -627,6 +628,76 @@ async fn renew_continues_the_service_and_not_renew_records_the_last_day() {
             "NON_SAUDI_FIXED_ONLY".to_owned()
         )]
     );
+    w.db.drop_database().await;
+}
+
+/// NOT_RENEW (ux771-1): while the end date has not passed, the last working day is capped at it
+/// (work after the end renews the contract or makes it open-ended, R-CT-04 / R-CT-06); a day
+/// before it is an early end (Art. 77). Once the end has passed, there is no cap.
+#[tokio::test]
+async fn not_renew_last_day_is_capped_at_the_end_while_it_lasts() {
+    let w = World::new().await;
+    let (f1, future) = w
+        .person("F1", "SAU", w.day(-325), Some(w.day(40)), None)
+        .await;
+    let mut stop = decision(
+        f1,
+        future,
+        ReviewSubject::ContractEnd,
+        ReviewDecision::NotRenew,
+    );
+    stop.last_working_day = Some(CivilDate::from_naive(w.day(41)));
+    let after = w.decide(&stop).await.unwrap_err();
+    assert_eq!(
+        field_code(&after),
+        [(
+            "last_working_day".to_owned(),
+            "LAST_DAY_AFTER_END".to_owned()
+        )]
+    );
+    stop.last_working_day = Some(CivilDate::from_naive(w.day(20)));
+    let early = w.decide(&stop).await.unwrap();
+    assert_eq!(
+        early.last_working_day.map(|d| d.as_naive()),
+        Some(w.day(20))
+    );
+    assert!(early.early_end);
+
+    // On the end date itself: not early.
+    let (e1, on_end) = w
+        .person("E1", "SAU", w.day(-325), Some(w.day(40)), None)
+        .await;
+    let mut exact = decision(
+        e1,
+        on_end,
+        ReviewSubject::ContractEnd,
+        ReviewDecision::NotRenew,
+    );
+    exact.last_working_day = Some(CivilDate::from_naive(w.day(40)));
+    let exact = w.decide(&exact).await.unwrap();
+    assert_eq!(
+        exact.last_working_day.map(|d| d.as_naive()),
+        Some(w.day(40))
+    );
+    assert!(!exact.early_end);
+
+    // The end passed: a later day is not capped (the late rules apply).
+    let (l1, late) = w
+        .person("L1", "SAU", w.day(-375), Some(w.day(-10)), None)
+        .await;
+    let mut late_stop = decision(
+        l1,
+        late,
+        ReviewSubject::ContractEnd,
+        ReviewDecision::NotRenew,
+    );
+    late_stop.last_working_day = Some(CivilDate::from_naive(w.day(5)));
+    let late_stop = w.decide(&late_stop).await.unwrap();
+    assert_eq!(
+        late_stop.last_working_day.map(|d| d.as_naive()),
+        Some(w.day(5))
+    );
+    assert!(!late_stop.early_end);
     w.db.drop_database().await;
 }
 
