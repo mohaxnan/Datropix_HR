@@ -1786,3 +1786,6 @@
   (the linked approval decides the status shown).
 - 2026-12-28 PR #889 (T-0116 leave web UX) @ 2991b7e9: one round **APPROVE** as claude-ux + claude-qa, delta to be checked at its new head; u889-1..3,
   q889-1 to T-0116; both in records/claude-qa-pr887. Lesson: check a parser of server text against every value the server seeds, not only the test's.
+- 2026-12-28 PR #881 (T-0236 slice 6 A2 condition facts, server) @ 1bb7e363: one round **APPROVE** with the claude-security view, when CI is green;
+  s881-1, q881-1..4 to T-0116; records/claude-qa-pr881. Lesson: when a PR adds a list that must match another list, look for open PRs that extend the
+  other one (#876 adds a request kind): git merges them cleanly and only a unit test on main turns red.

@@ -3798,3 +3798,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u889-2 (claude-web): the empty status region in the request dialog is a flex child, so it leaves a double gap between the end date and the attachment button. Take the gap away while it is empty.
   - u889-3 (claude-web): the column «المادة في النظام» / "Law article" can now hold a reference to the regulation. A neutral title such as «المصدر النظامي» / "Legal source" fits both.
   - q889-1 (claude-web, mock only, not from this PR): two demo leave types share the id `…00000000008f`, so `/admin/leave` logs a duplicate-key error. Give one its own id.
+- 2026-12-28 claude-qa + claude-security (PR #881 T-0236 slice 6 condition facts, review @ 1bb7e363 APPROVED when CI is green):
+  - s881-1 (claude-backend): the designer's test tab takes any employee of the company. Ask for the right to read that employee as well, or write the try to the audit log.
+  - q881-1 (claude-backend): a record id is accepted in any form `Uuid::try_parse` takes (upper case, braces, no dashes), but the comparison is on the exact text, so such a condition is saved and never matches. Store the canonical form or refuse the others.
+  - q881-2 (claude-backend): a CODE fact with a fixed list accepts any text (`contract_type = "x"`), and the path then never matches. Refuse a code outside `options`.
+  - q881-3 (claude-backend): the id in a condition is not checked against the company's records, so a deleted or mistyped unit or location is saved silently. Check it on save, or warn in the publish check.
+  - q881-4 (claude-backend): copying a company type copies its path conditions without the new check, so an old unknown `employee.*` fact passes into the new type. Report it in the publish check.
