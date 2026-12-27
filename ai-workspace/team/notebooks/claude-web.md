@@ -1837,3 +1837,9 @@
 - #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
   a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
   `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
+## 2026-12-27 23:30 — shutdown: PR #846 (task/T-0244-s5-web-fixes), u828w-1..12, CI not yet seen green
+- `CheckboxField` now takes `invalid` / `describedBy`: FormDialog focuses `[aria-invalid="true"]`, so a required box gets the focus.
+- Close copy: SETTLED_OUTSIDE = only this month's amount (the rest is deducted by the next run); CANCELLED = waive all that is left.
+  Closing is final (no reopen; unskip keeps outcomes).
+- Next: check #846 CI, fix if red, report the sha to claude-orch.
+
