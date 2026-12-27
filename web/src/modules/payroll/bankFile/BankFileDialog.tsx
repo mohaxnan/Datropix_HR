@@ -1,0 +1,111 @@
+import { useState } from 'react';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
+import { useTodayCivilDate } from '@/lib/date';
+import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { useEmployeeDirectory, useMonthLabel } from '@/modules/time/timeUi';
+import { BankFileResult, useBankFile } from '../payments/paymentsUi';
+import type { PayrollRun } from '../payrollTypes';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { FILE_LANGUAGES, type FileLanguage, WAGE_TYPES, type WageType, bankFileServerErrors, valueDateProblem } from './bankFileModel';
+
+/**
+ * The bank file (WPS) of a locked run, with its choices (T-0244 S9a, knowledge §8.1 and §12.2): the day the bank pays,
+ * wages or other money, and the one language of the names in it. The file goes to the bank; the bank pays and gives back a
+ * stamped file, and only that one is uploaded to Mudad. After it is made the dialog says what is in it, what its header
+ * lacks and who was left out. The file text is handed to the browser at once and kept nowhere.
+ */
+export function BankFileDialog({ run, onClose }: { run: PayrollRun; onClose: () => void }) {
+  const { t } = usePayrollTranslation();
+  // People left out are named when the reader may see the list of employees, else shown by their number.
+  const directory = useEmployeeDirectory();
+  const monthLabel = useMonthLabel();
+  const today = useTodayCivilDate();
+  const bank = useBankFile(run);
+  const [valueDate, setValueDate] = useState(today);
+  const [wageType, setWageType] = useState<WageType>('WAGES');
+  const [language, setLanguage] = useState<FileLanguage>('AR');
+  const [dateError, setDateError] = useState<string | null>(null);
+
+  async function submit(): Promise<boolean> {
+    const problem = valueDateProblem(valueDate, today);
+    setDateError(problem);
+    if (problem) return true;
+    const made = await bank.download(undefined, { value_date: valueDate.trim(), wage_type: wageType, language });
+    // Refused: a value date the server would not take gets the focus (nothing else in the form can be wrong).
+    return made === null;
+  }
+
+  // A refusal on the value date belongs under the field, not only in the summary.
+  const serverDate = bank.failure ? bankFileServerErrors(bank.failure.details).value_date : undefined;
+  const shownDateError = dateError ?? serverDate ?? null;
+  const done = bank.file !== null;
+
+  return (
+    <FormDialog
+      title={t('bankFile.title', { month: monthLabel(run.month) })}
+      description={t('bankFile.about')}
+      saving={bank.busy}
+      savingLabel={t('run.preparing')}
+      failure={serverDate ? null : bank.failure}
+      hasErrors={shownDateError !== null}
+      onClose={onClose}
+      onSubmit={submit}
+      submitLabel={t('bankFile.make')}
+      hideSubmit={done}
+      dismissLabel={done ? t('bankFile.close') : undefined}
+      wide
+    >
+      {done ? (
+        <>
+          <BankFileResult file={bank.file!} names={new Map(directory.list.map((one) => [one.id, directory.name(one.id)]))} runId={run.id} />
+          <InlineMessage tone="info">
+            <p className="font-medium">{t('bankFile.next')}</p>
+            <p>{t('bankFile.nextText')}</p>
+          </InlineMessage>
+        </>
+      ) : (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label={t('bankFile.valueDate')} hint={t('bankFile.valueDateHint')} error={shownDateError ? t(shownDateError) : undefined} required>
+            {(control) => (
+              <Input
+                {...control}
+                name="value_date"
+                type="date"
+                dir="ltr"
+                min={today}
+                value={valueDate}
+                onChange={(event) => {
+                  setValueDate(event.target.value);
+                  setDateError(null);
+                  if (bank.failure) bank.reset();
+                }}
+              />
+            )}
+          </Field>
+          <Field label={t('bankFile.wageType')} hint={t(`bankFile.wageTypeHint.${wageType}`)}>
+            {(control) => (
+              <Select {...control} name="wage_type" value={wageType} onChange={(event) => setWageType(event.target.value as WageType)}>
+                {WAGE_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(`bankFile.wage.${type}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label={t('bankFile.language')} hint={t('bankFile.languageHint')}>
+            {(control) => (
+              <Select {...control} name="language" value={language} onChange={(event) => setLanguage(event.target.value as FileLanguage)}>
+                {FILE_LANGUAGES.map((one) => (
+                  <option key={one} value={one}>
+                    {t(`bankFile.lang.${one}`)}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </div>
+      )}
+    </FormDialog>
+  );
+}

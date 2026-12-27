@@ -262,9 +262,11 @@ describe('Payroll run', () => {
     expect(await screen.findByText('The run was locked.')).toBeInTheDocument();
     expect(db.runs.find((candidate) => candidate.id === run.id)!.status).toBe('LOCKED');
 
-    await user.click(screen.getByRole('button', { name: 'Download WPS file' }));
-    expect(await screen.findByText(/WPS file downloaded: 4 employee/)).toBeInTheDocument();
-    expect(screen.getByText(/no IBAN/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Bank file (WPS)' }));
+    const bankFile = within(await screen.findByRole('dialog', { name: /^Bank file \(WPS\) for / }));
+    await user.click(bankFile.getByRole('button', { name: 'Make the bank file' }));
+    expect(await bankFile.findByText(/Bank file \(WPS\) downloaded: 4 employee/)).toBeInTheDocument();
+    expect(bankFile.getByText(/no IBAN/)).toBeInTheDocument();
     expect(create).toHaveBeenCalledTimes(1);
     expect(click).toHaveBeenCalled();
   });

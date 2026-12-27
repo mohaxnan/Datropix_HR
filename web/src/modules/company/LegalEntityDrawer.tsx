@@ -27,6 +27,8 @@ const HINTS: Partial<Record<FormField, string>> = {
   cr_number: 'cr_number',
   mhrsd_office_code: 'mhrsd',
   payroll_bank_sarie_id: 'payroll_bank_sarie_id',
+  bank_establishment_id: 'bank_establishment_id',
+  usual_daily_hours: 'usual_daily_hours',
   address_building_no: 'address_building_no',
   address_postal_code: 'address_postal_code',
   address_additional_no: 'address_additional_no',
@@ -35,6 +37,7 @@ const HINTS: Partial<Record<FormField, string>> = {
 
 /** Digits-only fields: a numeric keyboard on phones. */
 const NUMERIC_FIELDS: ReadonlySet<FormField> = new Set<FormField>([
+  'usual_daily_hours',
   'unified_number',
   'cr_number',
   'mhrsd_office_code',
@@ -154,6 +157,11 @@ export function LegalEntityDrawer({
                   </Select>
                 )}
               </Field>
+            </fieldset>
+
+            <fieldset className="flex flex-col gap-4">
+              <legend className="mb-2 text-base font-semibold">{t('entities.section.work')}</legend>
+              {textField('usual_daily_hours', { required: true })}
             </fieldset>
 
             {SECTIONS.map((section) => (
