@@ -4,8 +4,8 @@
 //! it was never sent). Employees never see its payslips: they read payslips of LOCKED runs only
 //! ([`crate::payslips::list_own`]), and a trial run is never locked.
 //!
-//! A trial run is made, and calculated, only while its legal entity has no run that was ever locked (LOCKED now, or
-//! reopened after a lock). It takes the month like any run (one run per legal entity and month): to pay that month
+//! A trial run is made, and calculated, only while its pay group has no run that was ever locked (LOCKED now, or
+//! reopened after a lock). It takes the month like any run (one run per pay group and month): to pay that month
 //! for real, HR deletes the trial run and makes the live one.
 //!
 //! Every rule here holds per pay group (T-0250 S1): a trial run of one group is judged by the runs of that group.
@@ -15,7 +15,7 @@
 //!
 //! While it exists it is an open run like any other for the rest of payroll: what its calculation holds for itself
 //! (loan installments, penalties, custody charges, corrections) is free again when it is deleted. So no run of its
-//! legal entity is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
+//! pay group is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
 //! first, and a forgotten one never keeps an installment or a charge from the live months. The month order of S5
 //! ([`crate::month_order`]) never counts a trial run.
 
@@ -35,11 +35,11 @@ use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, field_error, invalid, q
 pub const LIVE_RUN_LOCKED: &str = "LIVE_RUN_LOCKED";
 /// 409 detail code: a trial run is never sent for approval.
 pub const TRIAL_RUN: &str = "TRIAL_RUN";
-/// 409 detail code (field `run`): a trial run of the legal entity exists; delete it before the lock. Detail
+/// 409 detail code (field `run`): a trial run of the run's pay group exists; delete it before the lock. Detail
 /// `trial_month:<YYYY-MM>` = its status.
 pub const TRIAL_RUN_EXISTS: &str = "TRIAL_RUN_EXISTS";
 
-/// No run is locked while a trial run of its legal entity exists: 409 `run` [`TRIAL_RUN_EXISTS`] with the trial
+/// No run is locked while a trial run of its pay group exists (T-0250 S1, d852-4): 409 `run` [`TRIAL_RUN_EXISTS`] with the trial
 /// month as the detail `trial_month:<YYYY-MM>`. Under the run's row lock, in the lock's transaction.
 pub(crate) async fn refuse_lock(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
     let trial: Option<(NaiveDate, String)> = sqlx::query_as(
@@ -102,6 +102,8 @@ pub(crate) async fn create_for(
         return Err(live_run_locked());
     }
     ensure_setup(&mut tx).await?;
+    // As a live run: a placement in a pay group holds the same lock (s852-2).
+    crate::month_order::hold_month_order(&mut tx, legal_entity_id).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id, \
          is_trial, pay_group_id) VALUES ($1, $2, $3, $4, $5, true, $6) \

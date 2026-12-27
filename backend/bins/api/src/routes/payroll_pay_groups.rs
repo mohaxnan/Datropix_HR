@@ -91,7 +91,7 @@ pub async fn create_pay_group(
     params(PayGroupPath),
     request_body = PayGroupPatch,
     responses(
-        (status = 200, description = "The group after the change. 404 unknown group; 400 LENGTH; 409 `name_ar` DUPLICATE; turning it off: 409 `active` DEFAULT_GROUP, HAS_MEMBERS (somebody is placed in it from this month on) or OPEN_RUN. Needs payroll.run.manage. Audited.", body = PayGroup),
+        (status = 200, description = "The group after the change. 404 unknown group; 400 LENGTH; 409 `name_ar` DUPLICATE; turning it off: 409 `active` DEFAULT_GROUP, HAS_MEMBERS (somebody is placed in it from this month on), GROUP_HAS_UNRUN_MONTHS (a member has a past month in it with no run) or OPEN_RUN. Needs payroll.run.manage. Audited.", body = PayGroup),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

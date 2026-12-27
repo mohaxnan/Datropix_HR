@@ -433,6 +433,9 @@ pub(crate) async fn create_for(
     caller.require(&mut tx, RUN_MANAGE).await?;
     let (legal_entity_id, group) = crate::pay_groups::resolve(&mut tx, target).await?;
     ensure_setup(&mut tx).await?;
+    // Before the insert (s852-2): a placement in a pay group ([`crate::pay_groups::place`]) holds the same lock, so it
+    // never misses a run that is being made.
+    crate::month_order::hold_month_order(&mut tx, legal_entity_id).await?;
     let by = caller.principal.membership_id;
     let id = insert_run(&mut tx, legal_entity_id, group, (from, to), by).await?;
     let Some(id) = id else {

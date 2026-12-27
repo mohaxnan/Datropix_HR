@@ -260,8 +260,8 @@ pub struct SalaryHoldNextRun {
 pub struct SalaryHoldReleasePreview {
     pub hold_id: Uuid,
     pub mode: SalaryHoldReleaseMode,
-    /// STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent,
-    /// approved or locked (the month before `from_month` when none was). Null for GIVE_BACK.
+    /// STOP: `YYYY-MM`, the last month that keeps the hold: the last month in which a run that pays him (his pay group's run,
+    /// or one with his payslip) was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub to_month: Option<String>,
     /// `YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK:
@@ -611,8 +611,8 @@ pub async fn hold(
     Ok(created)
 }
 
-/// The last month from `from` on whose run of the employee's legal entity was sent, approved or locked; the month before
-/// `from` when there is none. The open runs of those months are held (row locks) until the end of the transaction.
+/// The last month from `from` on whose run that pays the employee (T-0250 S1: the run of his pay group in that month, or a
+/// run with his payslip) was sent, approved or locked; the month before `from` when there is none. The open runs of those months are held (row locks) until the end of the transaction.
 async fn last_sent_month(
     tx: &mut TenantTx,
     employee_id: Uuid,
@@ -623,31 +623,55 @@ async fn last_sent_month(
         .checked_sub_days(Days::new(1))
         .ok_or_else(AppError::internal)?;
     lock_later_open(tx, before).await?;
-    last_sent(tx, legal_entity, from).await
+    last_sent(tx, employee_id, legal_entity, from).await
 }
 
 /// [`last_sent_month`] without the locks.
 async fn last_sent(
     tx: &mut TenantTx,
+    employee_id: Uuid,
     legal_entity: Uuid,
     from: NaiveDate,
 ) -> Result<NaiveDate, AppError> {
-    let last: Option<NaiveDate> = sqlx::query_scalar(
-        "SELECT max(period_start) FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-         AND period_start >= $3 AND status NOT IN ('DRAFT', 'CALCULATED')",
+    let sent: Vec<(NaiveDate, Uuid, bool)> = sqlx::query_as(
+        "SELECT r.period_start, r.pay_group_id, EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
+           AND p.run_id = r.id AND p.employee_id = $4) \
+         FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 \
+         AND r.period_start >= $3 AND r.status NOT IN ('DRAFT', 'CALCULATED') ORDER BY r.period_start DESC, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity)
     .bind(from)
-    .fetch_one(&mut **tx)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the last sent month of a hold"))?;
+    let last = pays_him(tx, employee_id, legal_entity, sent).await?;
     match last {
         Some(last) => Ok(last),
         None => from
             .checked_sub_months(Months::new(1))
             .ok_or_else(AppError::internal),
     }
+}
+
+/// The month of the first of `runs` (month, pay group, has his payslip) that pays the employee: his payslip is in it, or
+/// it is the run of his pay group in that month (T-0250 S1). Another group's run of the month never pays him.
+async fn pays_him(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    legal_entity: Uuid,
+    runs: Vec<(NaiveDate, Uuid, bool)>,
+) -> Result<Option<NaiveDate>, AppError> {
+    for (month, group, has_payslip) in runs {
+        if has_payslip
+            || crate::pay_groups::employee_group_at(tx, employee_id, legal_entity, month).await?
+                == group
+        {
+            return Ok(Some(month));
+        }
+    }
+    Ok(None)
 }
 
 /// The runs of the months a hold from `from` kept something back of, with that amount (the SALARY_HELD lines of the
@@ -903,7 +927,7 @@ pub async fn release_preview(
     let to_month = if give_back {
         None
     } else {
-        Some(last_sent(&mut tx, legal_entity, from).await?)
+        Some(last_sent(&mut tx, employee_id, legal_entity, from).await?)
     };
     let (mut kept, mut given_back, mut recalculate) = (Vec::new(), Vec::new(), Vec::new());
     let mut blocked_by = None;
@@ -936,7 +960,7 @@ pub async fn release_preview(
     }
     let given_back_total = given_back.iter().map(|m| m.amount.halalas()).sum::<i64>();
     let paid_in = match last_given_back {
-        Some(after) => next_open_run(&mut tx, legal_entity, after).await?,
+        Some(after) => next_open_run(&mut tx, employee_id, legal_entity, after).await?,
         None => None,
     };
     let stops_from = match to_month {
@@ -960,26 +984,39 @@ pub async fn release_preview(
     })
 }
 
-/// The first open run of `legal_entity` after the month that starts on `after`.
+/// The first open run of `legal_entity` after the month that starts on `after` that pays the employee (his pay group's
+/// run of that month, or one with his payslip; T-0250 S1).
 async fn next_open_run(
     tx: &mut TenantTx,
+    employee_id: Uuid,
     legal_entity: Uuid,
     after: NaiveDate,
 ) -> Result<Option<SalaryHoldNextRun>, AppError> {
-    let found: Option<(Uuid, NaiveDate)> = sqlx::query_as(
-        "SELECT id, period_start FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-         AND period_start > $3 AND status IN ('DRAFT', 'CALCULATED') ORDER BY period_start, id LIMIT 1",
+    let open: Vec<(Uuid, NaiveDate, Uuid, bool)> = sqlx::query_as(
+        "SELECT r.id, r.period_start, r.pay_group_id, EXISTS (SELECT 1 FROM payroll_payslips p \
+           WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id AND p.employee_id = $4) \
+         FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 \
+         AND r.period_start > $3 AND r.status IN ('DRAFT', 'CALCULATED') ORDER BY r.period_start, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(legal_entity)
     .bind(after)
-    .fetch_optional(&mut **tx)
+    .bind(employee_id)
+    .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find the next open run"))?;
-    Ok(found.map(|(run_id, start)| SalaryHoldNextRun {
-        run_id,
-        month: month_of(start),
-    }))
+    for (run_id, start, group, has_payslip) in open {
+        if has_payslip
+            || crate::pay_groups::employee_group_at(tx, employee_id, legal_entity, start).await?
+                == group
+        {
+            return Ok(Some(SalaryHoldNextRun {
+                run_id,
+                month: month_of(start),
+            }));
+        }
+    }
+    Ok(None)
 }
 
 #[cfg(test)]

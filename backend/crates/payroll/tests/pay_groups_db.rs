@@ -517,3 +517,132 @@ async fn the_database_keeps_the_group_of_a_run_and_one_run_per_group_and_month()
     );
     tx.rollback().await.unwrap();
 }
+
+/// q852 B1: the last sent month of a hold counts only the runs that pay the employee. Group B sends and locks January
+/// while his own group's January is still CALCULATED: a plain release keeps nothing of January and calculates his
+/// group's January again (preview and release say the same).
+#[tokio::test]
+async fn a_release_ignores_the_sent_month_of_another_group() {
+    use payroll::holds::{
+        self, SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode, SalaryHoldReleaseInput,
+        SalaryHoldReleaseMode,
+    };
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    let (e1, e2) = (w.people[0], w.people[1]);
+    // E1 stays in the default group; E2 is the branch group's only member.
+    place(&w, branch, e2, "2027-01").await.unwrap();
+    let hold = holds::hold(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        e1,
+        &SalaryHoldInput {
+            from_month: "2027-01".into(),
+            reason_code: SalaryHoldReasonCode::CourtOrder,
+            document_reference: "SYN-COURT-7".into(),
+            debt_kind: SalaryHoldDebtKind::Other,
+            share_bp: Some(2_500),
+            month_amount: None,
+            reason: "Synthetic court order".into(),
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let main = default_run(&w, "2027-01").await.unwrap();
+    calculate(&w, main.id).await;
+    let other = group_run(&w, branch, "2027-01", false).await.unwrap();
+    assert_eq!(close(&w, other.id).await.status, RunStatus::Locked);
+
+    let preview = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        e1,
+        hold,
+        SalaryHoldReleaseMode::Stop,
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.to_month.as_deref(), Some("2026-12"));
+    assert_eq!(preview.stops_from, "2027-01");
+    assert!(preview.kept.is_empty(), "{preview:?}");
+    assert_eq!(
+        preview
+            .recalculate
+            .iter()
+            .map(|m| m.run_id)
+            .collect::<Vec<_>>(),
+        vec![main.id]
+    );
+
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        e1,
+        hold,
+        &SalaryHoldReleaseInput {
+            reason: "The court lifted the order".into(),
+            give_back: false,
+            cancel_reference: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(
+        released
+            .recalculate
+            .iter()
+            .map(|m| m.run_id)
+            .collect::<Vec<_>>(),
+        vec![main.id]
+    );
+}
+
+/// q852-5: a group whose former member had a past month in it with no run is not turned off; once that month is run,
+/// it is.
+#[tokio::test]
+async fn a_group_with_an_unrun_past_month_is_not_turned_off() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    let default = payroll::pay_groups::list(&w.module, &caller(&w.hr), Some(w.entity))
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|g| g.is_default)
+        .unwrap()
+        .id;
+    let e2 = w.people[1];
+    place(&w, branch, e2, "2027-03").await.unwrap();
+    place(&w, default, e2, "2027-04").await.unwrap();
+    let off = PayGroupPatch {
+        active: Some(false),
+        ..PayGroupPatch::default()
+    };
+    let unrun = payroll::pay_groups::update(&w.module, &caller(&w.hr), &meta(), branch, &off)
+        .await
+        .unwrap_err();
+    refused(
+        &unrun,
+        ErrorCode::Conflict,
+        "active",
+        "GROUP_HAS_UNRUN_MONTHS",
+    );
+    assert_eq!(
+        (
+            unrun.details[1].field.as_str(),
+            unrun.details[1].code.as_str()
+        ),
+        ("unrun_month:2027-03", "NO_RUN")
+    );
+    for month in ["2027-01", "2027-02", "2027-03"] {
+        let run = group_run(&w, branch, month, false).await.unwrap();
+        close(&w, run.id).await;
+    }
+    let turned = payroll::pay_groups::update(&w.module, &caller(&w.hr), &meta(), branch, &off)
+        .await
+        .unwrap();
+    assert!(!turned.active);
+}

@@ -32,3 +32,10 @@
   - 0110 is NOT expand only. The old release names the old unique key in ON CONFLICT, so deploy code and migration together.
   - The #847 (0109) branch also edits month_order.rs, runs.rs and skip_items.rs, so a merge conflict is expected for the second to merge.
   - The attach trigger is named so it fires before `payroll_runs_check_trial`. Keep that name order.
+
+## Update: review fixes (security #856 APPROVE, db #857 APPROVE, qa #858 CHANGES REQUESTED)
+- B1: hold release / preview / next open run count only the runs that pay the employee (his group's run, or one with his payslip). Two-group test added (preview + release).
+- q852-5: GROUP_HAS_UNRUN_MONTHS on turning a group off; month-order lock in `update`. Test added.
+- s852-2: month-order lock before the INSERT in runs and trial runs.
+- d852-4: trial-run wording per pay group.
+- HANDOFF: CI on the new head; then wait for orch to ask for the main merge after #842 and #847 (#847 touches month_order.rs, runs.rs, skip_items.rs).

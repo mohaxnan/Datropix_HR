@@ -1015,7 +1015,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited."
+          description: "The group after the change. 409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN; 409 `name_ar` DUPLICATE. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -12679,7 +12679,7 @@ paths:
               - GIVE_BACK
       responses:
         "200":
-          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
+          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
           content:
             application/json:
               schema:
@@ -20889,7 +20889,7 @@ components:
           type:
             - boolean
             - "null"
-          description: "false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, OPEN_RUN)."
+          description: "false: turned off (409 `active` DEFAULT_GROUP, HAS_MEMBERS, GROUP_HAS_UNRUN_MONTHS, OPEN_RUN)."
         name_ar:
           type:
             - string
@@ -38382,7 +38382,7 @@ components:
           type:
             - string
             - "null"
-          description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
+          description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month in which a run that pays him (his pay group's run, or one with his payslip) was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
     SalaryHoldReleaseInput:
       type: object
       required:
