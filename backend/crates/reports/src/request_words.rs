@@ -67,6 +67,12 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
+    // T-0257: the employee's own resignation.
+    ("last_working_day", "آخر يوم عمل مقترح", "Proposed last working day", Kind::Day),
+    ("reason_code", "سبب الاستقالة", "Reason for resigning", Kind::Code),
+    ("notice_required_days", "مدة الإشعار المطلوبة بالأيام", "Notice required, in days", Kind::Count),
+    ("notice_given_days", "مدة الإشعار المقدَّمة بالأيام", "Notice given, in days", Kind::Count),
+    ("notice_shortfall_days", "النقص في مدة الإشعار بالأيام", "Notice shortfall, in days", Kind::Count),
 ];
 
 /// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.
@@ -176,6 +182,14 @@ pub(crate) const CODES: &[(&str, &str, &str, &str)] = &[
     ("termination_type", "PROBATION", "إنهاء خلال فترة التجربة", "Ended during probation"),
     ("termination_type", "MUTUAL_AGREEMENT", "إنهاء باتفاق الطرفين", "Ended by mutual agreement"),
     ("termination_type", "CLOSURE", "إغلاق المنشأة أو إنهاء النشاط", "Closure or end of the activity"),
+    // T-0257: the reasons of a resignation request (`eos::resignations::ResignationReason`).
+    ("reason_code", "BETTER_OPPORTUNITY", "فرصة عمل أخرى", "Another job opportunity"),
+    ("reason_code", "PERSONAL", "أسباب شخصية", "Personal reasons"),
+    ("reason_code", "FAMILY", "أسباب عائلية", "Family reasons"),
+    ("reason_code", "RELOCATION", "الانتقال إلى مدينة أو بلد آخر", "Moving to another city or country"),
+    ("reason_code", "STUDY", "إكمال الدراسة", "Going back to study"),
+    ("reason_code", "WORK_CONDITIONS", "ظروف العمل", "Working conditions"),
+    ("reason_code", "OTHER", "سبب آخر", "Another reason"),
 ];
 
 #[cfg(test)]

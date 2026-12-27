@@ -1758,3 +1758,14 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+
+- 2026-12-27 T-0257 S1 server (branch task/T-0257-s1-server, migration 0115): a kind that must be "off until the company
+  switches it on" = `approvals::config::ensure_optional_builtin_type` (row written disabled, no chain, default_steps empty)
+  plus `switch_of().takes_requests()` before offering or taking a request; never a default chain. A new kind in
+  `approvals::kinds` needs the same code in: money.rs old lists, request_names.rs OLD_BUILTIN, approvals_db.rs builtin_facts,
+  reports request_words (every fact AND every code value), worker main (register + two tests), api
+  `ops/builtin_request_facts.sql` + the permission_matrix fact check. Kinds of one module must agree on money, so a
+  non-money kind next to a money module gets its own module name (`exit` next to `eos`). Withdraw regardless of the
+  type's cancel setting = `approvals::requests::withdraw_in` (module transaction). UPDATE-only FK columns need a seeded
+  row in `tests/isolation/src/fixture.rs` for their probes. A worktree has no contracts/tools/node_modules: junction to
+  another worktree's (ignored by git), then `node src/cli.mjs generate`.

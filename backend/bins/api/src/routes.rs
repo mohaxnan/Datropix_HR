@@ -15,6 +15,7 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod eos_resignations;
 pub mod files;
 pub mod health;
 pub mod leave;
@@ -742,6 +743,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
+        // T-0257 slice 1: resignation requests.
+        .routes(routes!(
+            eos_resignations::list_my_resignation_requests,
+            eos_resignations::create_my_resignation_request
+        ))
+        .routes(routes!(eos_resignations::withdraw_my_resignation_request))
+        .routes(routes!(eos_resignations::get_resignation_settings))
+        .routes(routes!(eos_resignations::list_resignation_requests))
+        .routes(routes!(eos_resignations::get_resignation_request))
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))

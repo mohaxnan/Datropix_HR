@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests (reference parity, capture 2026-12-24) |
 | Deliverable | Four new request kinds that end in a real effect, plus two small rules on delegations and tasks |
 | Role | claude-backend → claude-web (claude-db for each migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE (S1 server in PR; S1 screen and S2-S6 not started) |
 | Priority | P1 (S4 and S5 are P2) |
 | Size | L (6 slices) |
 | Depends on | T-0236 slice 4 (approvals parity), T-0148 (tasks), T-0199 (from an approved request to tasks); S1 needs T-0152 S1 (exit case); S2 needs T-0200 (employee file); S3 needs T-0237 |
 | Reviewer | claude-qa (each slice) · claude-security on S2 (who may change which field) |
 | Branch | task/T-0257-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -75,9 +75,10 @@ switched it on.
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: S1 server: CI of the PR "T-0257: resignation request that opens an exit case (S1 server)" (branch `task/T-0257-s1-server`); nothing is run locally (machine limit). New tests: `backend/crates/eos/tests/resignations_db.rs` (4), unit tests in `eos::resignations`, permission matrix cases, isolation registry + 4 FK probes. Migration `0115_resignation_requests.sql`, stripped sha256 `8c28a8e3ee81e02bd05b1211023196e0a391b1a21f6b859e70f59524183533f2`.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-18). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S5 gained the hand-over action after a leave is approved (deep read of 2026-12-25). Docs only; nothing built or run.
+- 2026-12-27 claude-backend: claimed; S1 server built on `task/T-0257-s1-server` (migration 0115; 0111-0114 belong to open PRs #864, #865, #867, #868). Dependencies read: T-0113 done, T-0152 S1 / T-0148 / T-0199 code on main, T-0236 active (not needed by S1). Beyond the lock list, one registration line each was needed in `backend/bins/api` (routes, permission matrix, fact check SQL), `backend/bins/worker` (job), `backend/crates/reports` (words of the facts), `backend/crates/db/tests/common`, `tests/isolation` and the restore-drill seed: the same files every new request kind and tenant table touches. Left in S1: the screen (claude-web), HR sending on behalf, papers, a company reason list, telling HR that a case was opened.

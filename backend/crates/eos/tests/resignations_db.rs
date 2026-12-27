@@ -1,0 +1,701 @@
+//! T-0257 slice 1, the employee's resignation request against a real PostgreSQL (TestDb): the kind is
+//! off until the company switches it on and gives it a chain; an approved request opens exactly one
+//! exit case tied to it both ways (also when the decision is delivered twice); a withdrawn or refused
+//! one opens none; withdrawal until the final approval whatever the type's cancel setting; the notice
+//! figures reach the approver as facts; the note stays out of the audit, the facts and the lists; the
+//! database's own guards and tenant isolation. Synthetic data only. Today is 2026-12-11 (FakeClock).
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+
+use access::testing::{member_with_role, tenant_with_roles};
+use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use approvals::config::{ChainInput, RequestTypeUpdate, SubmitMode};
+use approvals::requests::{Decision, DecisionInput, RequestStatus};
+use audit::RequestMeta;
+use chrono::{NaiveDate, TimeZone, Utc};
+use db::testing::TestDb;
+use eos::Eos;
+use eos::exit_cases::{ExitCaseFilter, ExitCaseInput, ExitCaseStatus};
+use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason};
+use eos::resignations::{
+    self, ResignationCaseProblem, ResignationFilter, ResignationReason, ResignationRequest,
+    ResignationRequestInput, ResignationStatus,
+};
+use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
+use serde_json::json;
+use uuid::Uuid;
+
+static ACCESS: RoleAccess = RoleAccess;
+const REGISTRY: Registry = Registry::new(&[
+    access::PERMISSIONS,
+    tenancy::PERMISSIONS,
+    approvals::PERMISSIONS,
+    people::PERMISSIONS,
+    leave::PERMISSIONS,
+    loans::PERMISSIONS,
+    custody::PERMISSIONS,
+    eos::PERMISSIONS,
+]);
+const NOTE: &str = "Synthetic private words of the employee";
+
+struct World {
+    db: TestDb,
+    tenant: TenantContext,
+    eos: Eos,
+    owner: Principal,
+    hr: Principal,
+    officer: Principal,
+    /// An employee with a file and an indefinite contract.
+    staff: Principal,
+    staff_employee: Uuid,
+    /// A second employee with a file, on a fixed term.
+    other: Principal,
+    other_employee: Uuid,
+    /// A member without an employee file.
+    unlinked: Principal,
+    /// HR admin of another company.
+    stranger: Principal,
+}
+
+fn caller(principal: &Principal) -> Caller<'_> {
+    Caller {
+        principal: *principal,
+        access: &ACCESS,
+    }
+}
+
+fn meta() -> RequestMeta {
+    RequestMeta::default()
+}
+
+fn day(y: i32, m: u32, d: u32) -> CivilDate {
+    CivilDate::from_naive(NaiveDate::from_ymd_opt(y, m, d).unwrap())
+}
+
+fn codes(error: &AppError) -> Vec<(String, String)> {
+    error
+        .details
+        .iter()
+        .map(|d| (d.field.clone(), d.code.clone()))
+        .collect()
+}
+
+fn one(field: &str, code: &str) -> Vec<(String, String)> {
+    vec![(field.to_owned(), code.to_owned())]
+}
+
+async fn employee(
+    db: &TestDb,
+    tenant: &TenantContext,
+    entity: Uuid,
+    code: &str,
+    contract: &str,
+) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) RETURNING id",
+    )
+    .bind(t)
+    .bind(code)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+         basic_salary) VALUES ($1, $2, $3, DATE '2020-01-01', \
+         CASE WHEN $3 = 'FIXED' THEN DATE '2027-12-31' END, 40, 1000000)",
+    )
+    .bind(t)
+    .bind(id)
+    .bind(contract)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+async fn world() -> World {
+    let db = TestDb::create().await;
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let elsewhere = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let member = |role| member_with_role(db.migrator(), db.app_user(), tenant, role);
+    let owner = member(DefaultRole::Owner).await;
+    let hr = member(DefaultRole::HrAdmin).await;
+    let officer = member(DefaultRole::HrOfficer).await;
+    let staff = member(DefaultRole::Employee).await;
+    let other = member(DefaultRole::Employee).await;
+    let unlinked = member(DefaultRole::Employee).await;
+    let stranger = member_with_role(
+        db.migrator(),
+        db.app_user(),
+        elsewhere,
+        DefaultRole::HrAdmin,
+    )
+    .await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let staff_employee = employee(&db, &tenant, entity, "R-001", "INDEFINITE").await;
+    let other_employee = employee(&db, &tenant, entity, "R-002", "FIXED").await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    people::directory::seed_user_link(&mut tx, staff_employee, staff.membership_id)
+        .await
+        .unwrap();
+    people::directory::seed_user_link(&mut tx, other_employee, other.membership_id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    // 2026-12-11 12:00 Riyadh.
+    let clock = Arc::new(FakeClock::new(
+        Utc.with_ymd_and_hms(2026, 12, 11, 9, 0, 0).unwrap(),
+    ));
+    World {
+        eos: Eos::new(db.app_user().clone(), clock),
+        db,
+        tenant,
+        owner,
+        hr,
+        officer,
+        staff,
+        staff_employee,
+        other,
+        other_employee,
+        unlinked,
+        stranger,
+    }
+}
+
+/// The type's row as HR finds it (created switched off, without a chain).
+async fn type_id(w: &World) -> Uuid {
+    resignations::settings(&w.eos, &caller(&w.hr))
+        .await
+        .unwrap()
+        .request_type_id
+}
+
+async fn set_type(w: &World, enabled: bool, requester_can_cancel: bool) {
+    let builtin = resignations::resignation_type();
+    approvals::config::update_type(
+        &w.eos.approvals,
+        &caller(&w.hr),
+        &meta(),
+        type_id(w).await,
+        &RequestTypeUpdate {
+            name_ar: builtin.name_ar.to_owned(),
+            name_en: builtin.name_en.to_owned(),
+            enabled,
+            submit_mode: SubmitMode::OwnSelf,
+            category: None,
+            description_ar: None,
+            description_en: None,
+            submit_limit: None,
+            requester_can_cancel: Some(requester_can_cancel),
+            reference_prefix: None,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+/// The company's own chain: here the owner role decides (any chain would do; the server names none).
+async fn give_chain(w: &World) {
+    approvals::config::create_chain(
+        &w.eos.approvals,
+        &caller(&w.hr),
+        &meta(),
+        type_id(w).await,
+        &ChainInput {
+            name: "Company chain".to_owned(),
+            priority: 0,
+            condition: None,
+            steps: eos::approval_type().default_steps,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+}
+
+async fn switch_on(w: &World) {
+    set_type(w, true, true).await;
+    give_chain(w).await;
+}
+
+fn asking(last: CivilDate) -> ResignationRequestInput {
+    ResignationRequestInput {
+        last_working_day: last,
+        reason_code: ResignationReason::Other,
+        reason_note: Some(NOTE.to_owned()),
+    }
+}
+
+async fn ask(w: &World, who: &Principal, last: CivilDate) -> Result<ResignationRequest, AppError> {
+    resignations::create(&w.eos, &caller(who), &meta(), &asking(last)).await
+}
+
+/// The owner answers the approval request; the worker applies it.
+async fn answer(w: &World, approval: Uuid, decision: Decision) {
+    let engine = &w.eos.approvals;
+    let detail = approvals::requests::get(engine, &caller(&w.owner), approval)
+        .await
+        .unwrap();
+    let input = DecisionInput {
+        decision,
+        activation: detail.request.activation,
+        comment: (decision != Decision::Approve).then(|| "Synthetic answer".to_owned()),
+    };
+    approvals::requests::decide(engine, &caller(&w.owner), &meta(), approval, &input)
+        .await
+        .unwrap();
+    drain(w).await;
+}
+
+async fn drain(w: &World) {
+    let mut registry = JobRegistry::new();
+    let job = || eos::resignation_decision::DECISION_JOB;
+    registry
+        .register_job(
+            job(),
+            eos::resignation_decision::DecisionHandler,
+            jobs::JobOptions::default(),
+        )
+        .unwrap();
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+    ] {
+        registry.subscribe(event, job(), Retry::UpTo(3)).unwrap();
+    }
+    let worker = Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("resignations-test"),
+    )
+    .unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
+}
+
+async fn count(w: &World, sql: &'static str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let n = sqlx::query_scalar(sql)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    n
+}
+
+const CASES: &str = "SELECT count(*) FROM exit_cases WHERE tenant_id = $1";
+const REQUESTS: &str = "SELECT count(*) FROM resignation_requests WHERE tenant_id = $1";
+
+async fn hr_reads(w: &World, id: Uuid) -> ResignationRequest {
+    resignations::get(&w.eos, &caller(&w.hr), id).await.unwrap()
+}
+
+async fn approval_status(w: &World, approval: Uuid) -> RequestStatus {
+    approvals::requests::get(&w.eos.approvals, &caller(&w.owner), approval)
+        .await
+        .unwrap()
+        .request
+        .status
+}
+
+/// Nothing can be asked until the company has switched the kind on AND given it a chain; the server
+/// names no approver of its own.
+#[tokio::test]
+async fn the_kind_is_off_until_the_company_switches_it_on_and_gives_it_a_chain() {
+    let w = world().await;
+    let last = day(2026, 12, 31);
+    let mine = resignations::mine(&w.eos, &caller(&w.staff)).await.unwrap();
+    assert!(!mine.available);
+    assert!(mine.items.is_empty());
+    let refused = ask(&w, &w.staff, last).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(codes(&refused), one("request_type_code", "NOT_AVAILABLE"));
+
+    let settings = resignations::settings(&w.eos, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert!(!settings.enabled && !settings.available);
+    assert_eq!(settings.active_chains, 0);
+    // No chain was made for the company.
+    let chains = "SELECT count(*) FROM approval_chains WHERE tenant_id = $1";
+    assert_eq!(count(&w, chains).await, 0);
+
+    // Switched on without a chain: still nothing to ask.
+    set_type(&w, true, true).await;
+    let settings = resignations::settings(&w.eos, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert!(settings.enabled && !settings.available);
+    let refused = ask(&w, &w.staff, last).await.unwrap_err();
+    assert_eq!(codes(&refused), one("request_type_code", "NOT_AVAILABLE"));
+
+    // A chain, but switched off again: the same.
+    give_chain(&w).await;
+    set_type(&w, false, true).await;
+    let refused = ask(&w, &w.staff, last).await.unwrap_err();
+    assert_eq!(codes(&refused), one("request_type_code", "NOT_AVAILABLE"));
+    assert_eq!(count(&w, REQUESTS).await, 0);
+
+    set_type(&w, true, true).await;
+    let settings = resignations::settings(&w.eos, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert!(settings.available);
+    assert_eq!(settings.active_chains, 1);
+    assert!(
+        resignations::mine(&w.eos, &caller(&w.staff))
+            .await
+            .unwrap()
+            .available
+    );
+    // A member without an employee file is never offered it.
+    let nobody = resignations::mine(&w.eos, &caller(&w.unlinked))
+        .await
+        .unwrap();
+    assert!(!nobody.available);
+    let created = ask(&w, &w.staff, last).await.unwrap();
+    assert_eq!(created.status, ResignationStatus::Pending);
+    // The switch is the company's: only who reads exit cases sees it.
+    let denied = resignations::settings(&w.eos, &caller(&w.officer))
+        .await
+        .unwrap_err();
+    assert_eq!(denied.code, ErrorCode::Forbidden);
+    w.db.drop_database().await;
+}
+
+/// The whole path: the notice figures are stored and reach the approver, the note reaches nobody but
+/// him and HR, the final approval opens ONE exit case tied to the request both ways, and a decision
+/// delivered again opens no second one.
+#[tokio::test]
+async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() {
+    let w = world().await;
+    switch_on(&w).await;
+    let created = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap();
+    assert_eq!(created.employee_id, w.staff_employee);
+    assert_eq!(created.requested_on, day(2026, 12, 11));
+    assert_eq!(created.reason_note.as_deref(), Some(NOTE));
+    // Art. 75: 30 days under an indefinite contract; 11 to 31 December is 21 days.
+    assert_eq!(
+        (
+            created.notice_required_days,
+            created.notice_given_days,
+            created.notice_shortfall_days
+        ),
+        (30, 21, 9)
+    );
+    assert_eq!(created.exit_case_id, None);
+    let approval = created.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&w.eos.approvals, &caller(&w.owner), approval)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.facts,
+        json!({"last_working_day": "2026-12-31", "reason_code": "OTHER", "notice_required_days": 30,
+            "notice_given_days": 21, "notice_shortfall_days": 9})
+    );
+    assert_eq!(count(&w, CASES).await, 0);
+
+    answer(&w, approval, Decision::Approve).await;
+    let approved = hr_reads(&w, created.id).await;
+    assert_eq!(approved.status, ResignationStatus::Approved);
+    assert_eq!(approved.case_problem, None);
+    assert!(approved.decided_at.is_some());
+    let case_id = approved.exit_case_id.unwrap();
+    assert_eq!(count(&w, CASES).await, 1);
+    let case = eos::exit_cases::get(&w.eos, &caller(&w.hr), case_id)
+        .await
+        .unwrap();
+    assert_eq!(case.employee_id, w.staff_employee);
+    assert_eq!(case.status, ExitCaseStatus::Draft);
+    assert_eq!(case.legal_reason, ExitLegalReason::Resignation);
+    assert_eq!(case.initiated_by, ExitInitiatedBy::Employee);
+    assert_eq!(case.notice_date, day(2026, 12, 11));
+    assert_eq!(case.resignation_submitted_on, Some(day(2026, 12, 11)));
+    assert_eq!(case.last_working_day, day(2026, 12, 31));
+    assert_eq!(
+        (case.notice_required_days, case.notice_given_days),
+        (30, 21)
+    );
+    assert_eq!(case.resignation_request_id, Some(created.id));
+    // The system opened it: the history has one row without an actor.
+    assert_eq!(case.events.len(), 1);
+    assert_eq!(case.events[0].actor_membership_id, None);
+
+    // The same decision delivered again: nothing moves.
+    let mut tx = w.db.app_worker().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO outbox_events (tenant_id, event_type, payload) \
+         SELECT tenant_id, event_type, payload FROM outbox_events \
+         WHERE tenant_id = $1 AND event_type = 'request.approved'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    drain(&w).await;
+    assert_eq!(count(&w, CASES).await, 1);
+    assert_eq!(hr_reads(&w, created.id).await.exit_case_id, Some(case_id));
+
+    // He reads his own with the note; HR's list carries none; the audit and the request never did.
+    let mine = resignations::mine(&w.eos, &caller(&w.staff)).await.unwrap();
+    assert_eq!(mine.items.len(), 1);
+    assert_eq!(mine.items[0].reason_note.as_deref(), Some(NOTE));
+    assert_eq!(approved.reason_note.as_deref(), Some(NOTE));
+    let page = PageRequest::new(None, None).unwrap();
+    let filter = ResignationFilter {
+        status: Some(ResignationStatus::Approved),
+        employee_id: Some(w.staff_employee),
+    };
+    let listed = resignations::list(&w.eos, &caller(&w.hr), filter, &page)
+        .await
+        .unwrap();
+    assert_eq!(listed.items.len(), 1);
+    assert_eq!(listed.items[0].id, created.id);
+    assert_eq!(listed.items[0].reason_note, None);
+    let pending = ResignationFilter {
+        status: Some(ResignationStatus::Pending),
+        employee_id: None,
+    };
+    let none = resignations::list(&w.eos, &caller(&w.hr), pending, &page)
+        .await
+        .unwrap();
+    assert!(none.items.is_empty());
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let written: Vec<String> = sqlx::query_scalar(
+        "SELECT coalesce(before_data::text, '') || coalesce(after_data::text, '') FROM audit_events WHERE tenant_id = $1 \
+         UNION ALL SELECT facts::text FROM approval_requests WHERE tenant_id = $1 \
+         UNION ALL SELECT changes::text FROM exit_case_events WHERE tenant_id = $1",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert!(written.len() >= 4);
+    assert!(written.iter().all(|text| !text.contains(NOTE)));
+
+    // With an open case nothing new is asked; once approved it is not withdrawn.
+    let again = ask(&w, &w.staff, day(2027, 1, 31)).await.unwrap_err();
+    assert_eq!(codes(&again), one("employee_id", "OPEN_CASE"));
+    let late = resignations::withdraw(&w.eos, &caller(&w.staff), &meta(), created.id)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&late), one("status", "NOT_PENDING"));
+    w.db.drop_database().await;
+}
+
+/// A withdrawn request and a refused one open no case. He withdraws until the final approval, also
+/// when the company forbade requesters to cancel their requests of this type.
+#[tokio::test]
+async fn a_withdrawn_or_refused_resignation_opens_no_case() {
+    let w = world().await;
+    set_type(&w, true, false).await;
+    give_chain(&w).await;
+    // A fixed term owes no notice.
+    let first = ask(&w, &w.other, day(2026, 12, 20)).await.unwrap();
+    assert_eq!(
+        (
+            first.notice_required_days,
+            first.notice_given_days,
+            first.notice_shortfall_days
+        ),
+        (0, 10, 0)
+    );
+    let approval = first.approval_request_id.unwrap();
+    // One waits already.
+    let second = ask(&w, &w.other, day(2026, 12, 25)).await.unwrap_err();
+    assert_eq!(second.code, ErrorCode::Conflict);
+    assert_eq!(codes(&second), one("status", "REQUEST_OPEN"));
+    // Somebody else's request does not exist for him.
+    let foreign = resignations::withdraw(&w.eos, &caller(&w.staff), &meta(), first.id)
+        .await
+        .unwrap_err();
+    assert_eq!(foreign.code, ErrorCode::NotFound);
+
+    let withdrawn = resignations::withdraw(&w.eos, &caller(&w.other), &meta(), first.id)
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status, ResignationStatus::Withdrawn);
+    assert_eq!(
+        approval_status(&w, approval).await,
+        RequestStatus::Cancelled
+    );
+    drain(&w).await;
+    assert_eq!(
+        hr_reads(&w, first.id).await.status,
+        ResignationStatus::Withdrawn
+    );
+    assert_eq!(count(&w, CASES).await, 0);
+    let twice = resignations::withdraw(&w.eos, &caller(&w.other), &meta(), first.id)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&twice), one("status", "NOT_PENDING"));
+
+    // A new one may follow; the approver refuses it.
+    let next = ask(&w, &w.other, day(2026, 12, 25)).await.unwrap();
+    answer(&w, next.approval_request_id.unwrap(), Decision::Reject).await;
+    let refused = hr_reads(&w, next.id).await;
+    assert_eq!(refused.status, ResignationStatus::Rejected);
+    assert_eq!(refused.exit_case_id, None);
+    assert_eq!(count(&w, CASES).await, 0);
+
+    // The approval request of a third one is cancelled from the approvals side: CANCELLED, no case.
+    let third = ask(&w, &w.other, day(2026, 12, 28)).await.unwrap();
+    approvals::requests::cancel(
+        &w.eos.approvals,
+        &caller(&w.owner),
+        &meta(),
+        third.approval_request_id.unwrap(),
+        &approvals::requests::CancelInput { comment: None },
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    assert_eq!(
+        hr_reads(&w, third.id).await.status,
+        ResignationStatus::Cancelled
+    );
+    assert_eq!(count(&w, CASES).await, 0);
+    assert_eq!(count(&w, REQUESTS).await, 3);
+
+    // A decided request keeps its status (the database's own guard).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let error = sqlx::query("UPDATE resignation_requests SET status = 'APPROVED' WHERE id = $1")
+        .bind(first.id)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    let sqlx::Error::Database(error) = error else {
+        panic!("unexpected error {error}");
+    };
+    assert_eq!(error.code().as_deref(), Some("23514"));
+    w.db.drop_database().await;
+}
+
+/// Who may do what, the input checks, an exit case HR opened meanwhile, and another company.
+#[tokio::test]
+async fn refusals_an_open_case_at_approval_and_isolation() {
+    let w = world().await;
+    switch_on(&w).await;
+    // No employee file: nothing to resign from.
+    let unlinked = ask(&w, &w.unlinked, day(2026, 12, 31)).await.unwrap_err();
+    assert_eq!(unlinked.code, ErrorCode::ValidationFailed);
+    assert_eq!(codes(&unlinked), one("employee_id", "NOT_LINKED"));
+    let past = ask(&w, &w.staff, day(2026, 12, 10)).await.unwrap_err();
+    assert_eq!(codes(&past), one("last_working_day", "IN_THE_PAST"));
+    let silent = ResignationRequestInput {
+        last_working_day: day(2026, 12, 31),
+        reason_code: ResignationReason::Other,
+        reason_note: None,
+    };
+    let no_note = resignations::create(&w.eos, &caller(&w.staff), &meta(), &silent)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&no_note), one("reason_note", "REQUIRED"));
+    assert_eq!(count(&w, REQUESTS).await, 0);
+
+    // HR opens an exit case of its own while the request waits: the approval opens no second one.
+    let created = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap();
+    let by_hr = eos::exit_cases::create(
+        &w.eos,
+        &caller(&w.hr),
+        &meta(),
+        &ExitCaseInput {
+            employee_id: w.staff_employee,
+            initiated_by: ExitInitiatedBy::Employer,
+            legal_reason: ExitLegalReason::EmployerWithNotice,
+            notice_date: day(2026, 12, 1),
+            last_working_day: day(2026, 12, 31),
+            internal_reason: None,
+            rehire_eligible: None,
+            resignation_submitted_on: None,
+            deferred_until: None,
+            deferral_reason: None,
+            objection_heard_on: None,
+            consent_on: None,
+            art87_case: None,
+            art87_date: None,
+            notice_days: None,
+            takeover_employee_id: None,
+            access_ends: None,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(by_hr.resignation_request_id, None);
+    answer(&w, created.approval_request_id.unwrap(), Decision::Approve).await;
+    let approved = hr_reads(&w, created.id).await;
+    assert_eq!(approved.status, ResignationStatus::Approved);
+    assert_eq!(approved.exit_case_id, None);
+    assert_eq!(
+        approved.case_problem,
+        Some(ResignationCaseProblem::OpenCase)
+    );
+    assert_eq!(count(&w, CASES).await, 1);
+    let page = PageRequest::new(None, None).unwrap();
+    let cases = eos::exit_cases::list(&w.eos, &caller(&w.hr), ExitCaseFilter::default(), &page)
+        .await
+        .unwrap();
+    assert_eq!(cases.items[0].id, by_hr.id);
+    assert_eq!(cases.items[0].resignation_request_id, None);
+
+    // Reading the company's requests needs `eos.exit.read`: not an HR officer, not the employee.
+    for who in [&w.officer, &w.staff] {
+        let list = resignations::list(&w.eos, &caller(who), ResignationFilter::default(), &page)
+            .await
+            .unwrap_err();
+        assert_eq!(list.code, ErrorCode::Forbidden);
+        let get = resignations::get(&w.eos, &caller(who), created.id)
+            .await
+            .unwrap_err();
+        assert_eq!(get.code, ErrorCode::Forbidden);
+    }
+    // Another company sees none of it.
+    let foreign = resignations::get(&w.eos, &caller(&w.stranger), created.id)
+        .await
+        .unwrap_err();
+    assert_eq!(foreign.code, ErrorCode::NotFound);
+    let theirs = resignations::list(
+        &w.eos,
+        &caller(&w.stranger),
+        ResignationFilter::default(),
+        &page,
+    )
+    .await
+    .unwrap();
+    assert!(theirs.items.is_empty());
+    let all = resignations::list(
+        &w.eos,
+        &caller(&w.owner),
+        ResignationFilter::default(),
+        &page,
+    )
+    .await
+    .unwrap();
+    assert_eq!(all.items.len(), 1);
+    w.db.drop_database().await;
+}

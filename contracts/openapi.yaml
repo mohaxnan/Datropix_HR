@@ -20079,6 +20079,168 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   # --- end T-0152 S1 ---------------------------------------------------------------------------
+  # --- T-0257 S1: resignation requests (own section, additive) ----------------------------------
+  /v1/me/resignation-requests:
+    get:
+      tags:
+        - me
+      operationId: listMyResignationRequests
+      responses:
+        "200":
+          description: "The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyResignationRequests"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - me
+      operationId: createMyResignationRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResignationRequestInput"
+        required: true
+      responses:
+        "201":
+          description: "The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/resignation-requests/{request_id}/withdraw:
+    post:
+      tags:
+        - me
+      operationId: withdrawMyResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-settings:
+    get:
+      tags:
+        - eos
+      operationId: getResignationSettings
+      responses:
+        "200":
+          description: "Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests:
+    get:
+      tags:
+        - eos
+      operationId: listResignationRequests
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+              - WITHDRAWN
+              - CANCELLED
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests/{request_id}:
+    get:
+      tags:
+        - eos
+      operationId: getResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- end T-0257 S1 ---------------------------------------------------------------------------
 components:
   securitySchemes:
     session:
@@ -48238,6 +48400,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SettlementStatus"
             - type: "null"
+        resignation_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
         cancel_reason:
           oneOf:
             - $ref: "#/components/schemas/ExitCancelReason"
@@ -48429,3 +48595,138 @@ components:
           description: Up to 500 characters.
       additionalProperties: false
     # --- end T-0152 S1 -------------------------------------------------------------------------
+    # --- T-0257 S1: resignation requests (own section, additive) --------------------------------
+    ResignationReason:
+      type: string
+      description: Why he resigns (his own choice from a short list).
+      enum: [BETTER_OPPORTUNITY, PERSONAL, FAMILY, RELOCATION, STUDY, WORK_CONDITIONS, OTHER]
+    ResignationStatus:
+      type: string
+      description: PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+      enum: [PENDING, APPROVED, REJECTED, WITHDRAWN, CANCELLED]
+    ResignationCaseProblem:
+      type: string
+      description: "Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one."
+      enum: [OPEN_CASE]
+    ResignationRequest:
+      type: object
+      description: A resignation request.
+      required:
+        - id
+        - employee_id
+        - requested_on
+        - last_working_day
+        - reason_code
+        - reason_note
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - status
+        - approval_request_id
+        - exit_case_id
+        - case_problem
+        - decided_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        requested_on:
+          $ref: "#/components/schemas/CivilDate"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: His own words; null in lists.
+        notice_required_days:
+          type: integer
+          format: int32
+          description: "The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75)."
+        notice_given_days:
+          type: integer
+          format: int32
+          description: "`last_working_day − requested_on + 1`."
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0. Information for the approver."
+        status:
+          $ref: "#/components/schemas/ResignationStatus"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The approval request that decides it.
+        exit_case_id:
+          type: [string, "null"]
+          format: uuid
+          description: The exit case the approval opened.
+        case_problem:
+          oneOf:
+            - $ref: "#/components/schemas/ResignationCaseProblem"
+            - type: "null"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    ResignationRequestPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    MyResignationRequests:
+      type: object
+      description: The caller's own resignation requests.
+      required: [available, items]
+      properties:
+        available:
+          type: boolean
+          description: The company takes resignation requests (switched on, with a chain) and the caller has an employee file.
+        items:
+          type: array
+          description: Newest first, at most 20.
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+    ResignationSettings:
+      type: object
+      description: Where the company stands with resignation requests.
+      required: [request_type_id, enabled, active_chains, available]
+      properties:
+        request_type_id:
+          type: string
+          format: uuid
+          description: "The approvals request type: switch it on and give it a chain there."
+        enabled:
+          type: boolean
+        active_chains:
+          type: integer
+          format: int32
+          description: Active chains of the type.
+        available:
+          type: boolean
+          description: "Switched on and given a chain: employees can send a request."
+    ResignationRequestInput:
+      type: object
+      description: A new resignation request (for oneself).
+      required: [last_working_day, reason_code]
+      properties:
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: Up to 500 characters; required with OTHER.
+      additionalProperties: false
+    # --- end T-0257 S1 -------------------------------------------------------------------------

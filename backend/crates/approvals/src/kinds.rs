@@ -330,6 +330,26 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         task_event: None,
         decision: decided("discipline.violation.decided"),
     },
+    // The employee's own resignation (T-0257 slice 1): approved, it opens an exit case. Its module is
+    // `exit`, not `eos`: a resignation moves no money, the settlement that follows is its own kind.
+    // The company switches it on itself (`config::ensure_optional_builtin_type`).
+    RequestKindDescriptor {
+        code: "resignation",
+        module: "exit",
+        money: false,
+        pay_facts: None,
+        share_fact: None,
+        condition_facts: &[
+            "last_working_day",
+            "reason_code",
+            "notice_required_days",
+            "notice_given_days",
+            "notice_shortfall_days",
+        ],
+        record_type: None,
+        task_event: None,
+        decision: decided("eos.resignation.decided"),
+    },
 ];
 
 const LOAN_APPROVED: TaskEvent = TaskEvent {
@@ -453,7 +473,7 @@ mod tests {
     #[test]
     fn decision_jobs_hear_the_decisions_once_each() {
         let decisions = decision_jobs();
-        assert_eq!(decisions.len(), 8);
+        assert_eq!(decisions.len(), 9);
         let returned: Vec<&str> = decisions
             .iter()
             .filter(|decision| decision.on_returned)
