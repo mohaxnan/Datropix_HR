@@ -435,24 +435,29 @@ macro_rules! account_complete_sql {
 }
 pub(crate) use account_complete_sql;
 
+macro_rules! read_sql {
+    () => {
+        "SELECT e.salary_destination, e.iban_enc IS NOT NULL AS has_iban, e.payroll_card_number_enc, \
+                e.foreign_account_enc, e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, \
+                e.gosi_registered_wage, e.gosi_registered_wage_on \
+         FROM employees e WHERE e.tenant_id = $1 AND e.id = $2"
+    };
+}
+const READ: &str = read_sql!();
+const READ_FOR_UPDATE: &str = concat!(read_sql!(), " FOR UPDATE");
+
 async fn read(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
     employee_id: Uuid,
     for_update: bool,
 ) -> Result<PayrollDetails, AppError> {
-    let sql = if for_update {
-        "SELECT e.salary_destination, e.iban_enc IS NOT NULL AS has_iban, e.payroll_card_number_enc, \
-                e.foreign_account_enc, e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, \
-                e.gosi_registered_wage, e.gosi_registered_wage_on \
-         FROM employees e WHERE e.tenant_id = $1 AND e.id = $2 FOR UPDATE"
+    let query = if for_update {
+        sqlx::query(READ_FOR_UPDATE)
     } else {
-        "SELECT e.salary_destination, e.iban_enc IS NOT NULL AS has_iban, e.payroll_card_number_enc, \
-                e.foreign_account_enc, e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, \
-                e.gosi_registered_wage, e.gosi_registered_wage_on \
-         FROM employees e WHERE e.tenant_id = $1 AND e.id = $2"
+        sqlx::query(READ)
     };
-    let row = sqlx::query(sql)
+    let row = query
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(employee_id)
         .fetch_optional(&mut **tx)
@@ -571,7 +576,7 @@ mod tests {
             ..input(SalaryDestination::PayrollCard)
         };
         assert_eq!(
-            codes(validate(&short).unwrap_err()),
+            codes(validate(&short).err().unwrap()),
             [("payroll_card_number".into(), "INVALID_FORMAT".into())]
         );
     }
@@ -584,7 +589,7 @@ mod tests {
             ..input(SalaryDestination::BankAccountKsa)
         };
         assert_eq!(
-            codes(validate(&mixed).unwrap_err()),
+            codes(validate(&mixed).err().unwrap()),
             [
                 ("payroll_card_number".into(), "NOT_FOR_DESTINATION".into()),
                 ("foreign_bank_name".into(), "NOT_FOR_DESTINATION".into()),
@@ -607,14 +612,22 @@ mod tests {
         assert_eq!(ok.bic.as_deref(), Some("WESTGB2L"));
         assert!(validate(&foreign("000123456789", None)).is_ok());
         assert_eq!(
-            codes(validate(&foreign("GB82WEST12345698765433", Some("WEST"))).unwrap_err()),
+            codes(
+                validate(&foreign("GB82WEST12345698765433", Some("WEST")))
+                    .err()
+                    .unwrap()
+            ),
             [
                 ("foreign_account".into(), "INVALID_FORMAT".into()),
                 ("foreign_bank_bic".into(), "INVALID_FORMAT".into()),
             ]
         );
         assert_eq!(
-            codes(validate(&foreign("SA0380000000608010167519", None)).unwrap_err()),
+            codes(
+                validate(&foreign("SA0380000000608010167519", None))
+                    .err()
+                    .unwrap()
+            ),
             [("foreign_account".into(), "SAUDI_IBAN".into())]
         );
     }
@@ -626,7 +639,7 @@ mod tests {
             ..input(SalaryDestination::Cash)
         };
         assert_eq!(
-            codes(validate(&half).unwrap_err()),
+            codes(validate(&half).err().unwrap()),
             [("gosi_registered_wage_on".into(), "BOTH_OR_NONE".into())]
         );
     }
