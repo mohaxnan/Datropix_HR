@@ -1444,6 +1444,19 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"kind": "PUNCH_CORRECTION", "policy_ids": [policy, default_policy]})),
             ADMINS,
         ),
+        // T-0237 slice 2: who would be named by two policies if this one were saved. Nothing is stored.
+        case(
+            "POST",
+            "/v1/time/policies/conflicts",
+            "/v1/time/policies/conflicts".into(),
+            Some(json!({
+                "kind": "PUNCH_CORRECTION", "name": "Matrix preview", "applies_to_all": false,
+                "employee_ids": [employee],
+                "punch_correction": {"monthly_requests": null, "submit_within_days": null},
+                "overtime": null, "excuse": null, "expected_version": null
+            })),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/time/policies/effective",
@@ -5640,6 +5653,7 @@ async fn time_ids(
             starts_at: hour(10),
             ends_at: hour(11),
             reason: "Matrix absence".into(),
+            reason_kind: None,
         },
     )
     .await
@@ -5791,6 +5805,7 @@ async fn time_ids(
         applies_to_all: true,
         org_unit_ids: Vec::new(),
         employee_ids: Vec::new(),
+        group_ids: Vec::new(),
         overtime: None,
         excuse: (kind == attendance::policies::TimePolicyKind::Excuse)
             .then(attendance::policies::ExcuseRules::builtin),

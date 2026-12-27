@@ -555,6 +555,9 @@ pub struct ShortAbsencePreviewQuery {
     pub starts_at: Option<Timestamp>,
     #[param(value_type = Option<Timestamp>)]
     pub ends_at: Option<Timestamp>,
+    /// PERSONAL when left out: the excuse policy limits each reason kind separately.
+    #[param(inline)]
+    pub reason_kind: Option<attendance::policies::ExcuseReasonKind>,
 }
 
 #[utoipa::path(
@@ -591,7 +594,7 @@ pub async fn list_short_absences(
     operation_id = "submitShortAbsence",
     request_body = ShortAbsenceInput,
     responses(
-        (status = 201, description = "The short absence, PENDING in its approval chain. 400 `work_date` TOO_FAR_AHEAD / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE / OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave). 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops above its limit.", body = ShortAbsence),
+        (status = 201, description = "The short absence, PENDING in its approval chain. 400 `work_date` TOO_FAR_AHEAD / NOT_A_WORK_DAY; `starts_at` OUTSIDE_WORK_DATE / OUTSIDE_WORK_HOURS; `ends_at` BEFORE_START / OUTSIDE_WORK_DATE / WHOLE_DAY (ask for a leave). 409 `starts_at` OVERLAPS; `minutes` MONTHLY_LIMIT when the company stops above its limit. By the employee's excuse policy (T-0237): 400 `employee_id` NO_POLICY; `starts_at` KIND_NOT_ALLOWED; `reason_kind` REASON_NOT_ALLOWED; `work_date` TOO_FAR_BACK; 409 `minutes` OVER_DAILY_MINUTES / OVER_MONTHLY_MINUTES; `reason_kind` OVER_MONTHLY_REQUESTS (the message says what is left; personal and work requests are counted apart).", body = ShortAbsence),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -614,7 +617,7 @@ pub async fn submit_short_absence(
     operation_id = "previewShortAbsence",
     params(ShortAbsencePreviewQuery),
     responses(
-        (status = 200, description = "The work periods of the day, the company's limit, and whether the request would be accepted. Nothing is stored. 400 `ends_at` REQUIRED when only one of the two times is given.", body = ShortAbsencePreview),
+        (status = 200, description = "The work periods of the day, the company's limit, and whether the request would be accepted. With hours: the kind they make, the employee's excuse policy with what is left of the reason kind, `policy_problem`, and `day_effect` (the minutes of the day before and after an approval, and the month so far). Nothing is stored. 400 `ends_at` REQUIRED when only one of the two times is given.", body = ShortAbsencePreview),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -644,6 +647,7 @@ pub async fn preview_short_absence(
         employee_id: query.employee_id,
         work_date: query.work_date,
         hours,
+        reason_kind: query.reason_kind.unwrap_or_default(),
     };
     Ok(ApiJson(
         attendance::short_absence::preview(&time_module(&state), &caller, &query).await?,
@@ -657,7 +661,7 @@ pub async fn preview_short_absence(
     operation_id = "getShortAbsence",
     params(ShortAbsencePath),
     responses(
-        (status = 200, description = "The short absence.", body = ShortAbsence),
+        (status = 200, description = "The short absence. While it is PENDING, `effect` is counted now: what approving it changes on the day, and the month so far.", body = ShortAbsence),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

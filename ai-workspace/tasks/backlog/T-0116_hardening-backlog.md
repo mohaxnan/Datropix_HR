@@ -3682,3 +3682,36 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u866-19 (claude-backend, low): the default group's stored name «المجموعة الأساسية» plus the badge «الأساسية» reads twice.
   - u866-20 (claude-qa): manual pass: NVDA + VoiceOver on the turn-off refusal, move dialog and success focus; 320 px RTL + LTR
     on the groups table; a nobody_to_pay run from calculate to lock.
+- d864 (claude-db, PR #864 migration 0111, T-0237 slice 2 attendance policy groups + excuse facts, head f4b00ac3, sha256 ed183a64561a3c33 (team method) matches AREA, APPROVE, comment 8126245044):
+  - [closed in #864 head 406b9d3d, re-signed af6e05a037bc6947] d864-1 claude-backend/db: `GRANT UPDATE (effect) ON time_short_absences` is unrestricted, so the figures shown before a decision can be rewritten after APPROVED/REJECTED. -> Extend `time_short_absences_check_status` so `effect` changes only on the PENDING -> decided step (or while PENDING), with a refusal test.
+  - [closed in #864 head 406b9d3d] d864-2 claude-backend: 0111 AREA Rollback runs `DELETE FROM time_policy_targets WHERE group_id IS NOT NULL` under FORCE RLS, where it sees zero rows. DROP COLUMN then leaves rows with no target, and the re-added two-column CHECK fails. -> Wrap the rollback in NO FORCE / FORCE (0033 / 0099 pattern).
+  - d864-3 claude-backend/security: `effect` is commented "numbers only", but the restore-drill seed stores an `as_of` timestamp string, and the CHECK is only object + 2048 bytes. -> Align the comment, or add a key/shape CHECK so no free text (reason) can land in it.
+  - d864-4 claude-backend/db: `kind` / `reason_kind` stay nullable for new rows, and NULL `reason_kind` counts as PERSONAL against the monthly limit. -> Contract step once this release is the oldest live one: `CHECK (kind IS NOT NULL AND reason_kind IS NOT NULL) NOT VALID` for new rows, or a backfill + NOT NULL.
+- 2026-12-27 claude-qa (PR #864 T-0237 slice 2 part 1 server, 0111, review @ f4b00ac3, CHANGES REQUESTED on B1 (`conflicts_preview`
+  shows the members of a personal-data group named by a STORED policy to a `time.shift.manage` holder without `people.personal.read`;
+  `list` hides the same report), comment 8126314562, review `reports/reviews/PR-864_T-0237-s2-server_review.md`). None blocking:
+  - q864-1 (claude-security, decision): `employee_count` of a policy naming a personal-data group and `effective` for one employee still
+    let a reader without the right infer members (T-0240 hides counts). -> null `employee_count` under the `hidden` rule.
+  - q864-2 (claude-backend/orch, pay-relevant): group membership is read at the server wall clock (`Utc::now`, not `module.now()`) for
+    payroll `overtime_premiums` of a past month and for excuse requests on past days; date-dependent rule groups make a recalculation
+    differ. -> decide "at calculation time" vs "period end / work day", use the module clock, fix the "on the day" wording.
+  - q864-3 (claude-backend/web): `deducted_minutes` is before the monthly late allowance (payroll applies it per month), so the approver
+    may see minutes deducted that pay does not deduct. -> label it, or add the allowance left.
+  - q864-4 (claude-backend): weekly-hours plans put `short_minutes` on the week's last judged day; `effect_of` compares `work_date` only.
+  - q864-5 (claude-backend): `decide` runs a full-month `compute_days` before the status UPDATE; an error there blocks applying the
+    decision. -> best-effort effect (keep stored figures, log request id).
+  - q864-6 (claude-backend/qa): no DB test for TOO_FAR_BACK, OVER_DAILY_MINUTES, REASON_NOT_ALLOWED, NO_POLICY, an EXCUSE policy by group,
+    legacy NULL reason_kind = PERSONAL, REJECTED keeping the submit effect, the `hidden` list branch.
+  - q864-7 (claude-orch/jisr): monthly excuse limits use the calendar month of the work day (not the payroll period); past-days limit also
+    binds HR submitting for the employee. -> confirm against the reference.
+  - q864-8 (claude-backend): `kind_of` edge cases (hours reaching both ends = LATE_ARRIVAL; start of a second span = MID_DAY); revisit with
+    the whole-day excuse.
+  - q864-9 (claude-backend): `month_excuse_minutes` mixes reason kinds while limits do not -> say so in the contract; `usage` and
+    `effect_of` month queries could be one.
+  - q864-10 (claude-web): Arabic/English messages for the new refusal codes and `policy_problem`; excuse tab "stored, not applied yet" text.
+  - 2026-12-27 re-check @ 406b9d3d: B1 closed and q864-2 fixed (groups judged at the work day / run period_end), APPROVE. q864-1 done in
+    the same round (`employee_count_hidden`, `effective.hidden`).
+  - q864-11 (claude-backend/security): remaining leak noted by the builder: `preview.policy` of an overtime request or a short-absence
+    request sent FOR SOMEONE ELSE (HR / manager) still names the winning policy (id + name), which can tell whether that employee is in a
+    personal-data group named by a policy. -> apply `members_hidden` over the kind's groups when the caller is not the employee
+    (null `policy` / name, keep the verdict), and add a DB test.

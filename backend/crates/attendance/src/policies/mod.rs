@@ -1,7 +1,8 @@
 //! Named attendance policies (card T-0237, migration 0066): overtime, excuse, punch correction and (T-0242, migration
 //! 0072) punch location, whose rules and per-employee override live in [`crate::punch_location`]. Each kind is
-//! an ordered list; a policy covers everybody, or chosen org units (with their sub-units) and employees. When an
-//! employee is covered by several policies of a kind, the one with the lowest position wins ([`winner`]).
+//! an ordered list; a policy covers everybody, or chosen org units (with their sub-units), employee groups
+//! (slice 2, migration 0111: whoever the group's rules name on the date asked about) and employees. When an employee is covered by several
+//! policies of a kind, the one with the lowest position wins ([`winner`]); [`conflicts`] names those employees.
 //!
 //! - A kind without any policy behaves as before the policies existed ([`Resolved::Builtin`]): overtime paid at
 //!   the legal rate, no limits, no conditions. The first list or create of a kind writes that default as a real
@@ -10,13 +11,14 @@
 //!   wage). A multiplier `m` pays the hourly wage plus `(m − 1)` × the hourly basic wage, so 1.5 is the legal
 //!   minimum and a lower one is refused ([`LEGAL_MULTIPLIER_BP`]); migration 0066 checks it again.
 //! - Readers: overtime requests (limits, conditions), punch corrections (monthly cap, window), payroll (the
-//!   premium of the OVERTIME line, [`overtime_premiums`]). Excuse policies are kept and resolved; short
-//!   absences read them in slice 2.
+//!   premium of the OVERTIME line, [`overtime_premiums`]), short absences (the excuse policy: kinds, reasons and
+//!   the limits of each reason, [`excuse_for`] + [`excuse_verdict`]).
 
 pub mod manage;
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, FieldError};
 use people::directory::EmployeeFacts;
@@ -36,8 +38,10 @@ pub const MAX_MULTIPLIER_BP: i32 = 50_000;
 const WHOLE_BP: i32 = 10_000;
 /// Policies of one kind a company can have.
 pub const MAX_POLICIES: i64 = 200;
-/// Org units or employees one policy can name.
+/// Org units, employees or groups one policy can name (each).
 pub const MAX_TARGETS: usize = 500;
+/// Employees a conflict report lists; the count is always whole.
+pub const MAX_CONFLICTS_LISTED: usize = 200;
 const MINUTES_A_DAY: i64 = 24 * 60;
 
 // --- kinds and rules ------------------------------------------------------------------------------
@@ -209,6 +213,53 @@ impl ExcuseReasons {
     }
 }
 
+/// Why he asks to be away: the excuse policy limits each separately.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ExcuseReasonKind {
+    #[default]
+    Personal,
+    Work,
+}
+
+impl ExcuseReasonKind {
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            ExcuseReasonKind::Personal => "PERSONAL",
+            ExcuseReasonKind::Work => "WORK",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        [ExcuseReasonKind::Personal, ExcuseReasonKind::Work]
+            .into_iter()
+            .find(|kind| kind.db_value() == value)
+    }
+}
+
+impl ExcuseKind {
+    pub const ALL: [ExcuseKind; 4] = [
+        ExcuseKind::FullDay,
+        ExcuseKind::LateArrival,
+        ExcuseKind::EarlyLeave,
+        ExcuseKind::MidDay,
+    ];
+
+    pub const fn db_value(self) -> &'static str {
+        match self {
+            ExcuseKind::FullDay => "FULL_DAY",
+            ExcuseKind::LateArrival => "LATE_ARRIVAL",
+            ExcuseKind::EarlyLeave => "EARLY_LEAVE",
+            ExcuseKind::MidDay => "MID_DAY",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.db_value() == value)
+    }
+}
+
 /// Limits for one reason; null = no limit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -246,6 +297,14 @@ pub struct ExcuseRules {
 }
 
 impl ExcuseRules {
+    /// The limits of one reason; None = that reason has none. Whether the reason is allowed: [`excuse_verdict`].
+    pub fn limits_of(&self, reason: ExcuseReasonKind) -> Option<ExcuseReasonLimits> {
+        match reason {
+            ExcuseReasonKind::Personal => self.personal,
+            ExcuseReasonKind::Work => self.work,
+        }
+    }
+
     /// Before policies: every kind, both reasons, no limits.
     pub fn builtin() -> Self {
         ExcuseRules {
@@ -407,6 +466,10 @@ pub(crate) struct PolicyRow {
     pub applies_to_all: bool,
     pub org_unit_ids: Vec<Uuid>,
     pub employee_ids: Vec<Uuid>,
+    /// The employee groups it names (migration 0111).
+    pub group_ids: Vec<Uuid>,
+    /// The members of those groups on the date [`load_kind`] was asked about (membership is never stored).
+    pub group_members: HashSet<Uuid>,
     pub rules: Value,
     /// PUNCH_LOCATION only: the policy of everybody no policy covers (T-0242).
     pub is_default: bool,
@@ -416,15 +479,16 @@ pub(crate) struct PolicyRow {
 }
 
 impl PolicyRow {
-    fn covers(&self, employee: Uuid, units: &[Uuid]) -> bool {
+    pub(crate) fn covers(&self, employee: Uuid, units: &[Uuid]) -> bool {
         self.applies_to_all
             || self.employee_ids.contains(&employee)
+            || self.group_members.contains(&employee)
             || units.iter().any(|unit| self.org_unit_ids.contains(unit))
     }
 }
 
-/// The policy that wins for an employee: the first one, by position, that covers him or one of his units
-/// (`units` = his unit followed by every unit above it). `policies` are in position order.
+/// The policy that wins for an employee: the first one, by position, that covers him, a group he is in or one of
+/// his units (`units` = his unit followed by every unit above it). `policies` are in position order.
 pub(crate) fn winner<'a>(
     policies: &'a [PolicyRow],
     employee: Uuid,
@@ -433,6 +497,48 @@ pub(crate) fn winner<'a>(
     policies
         .iter()
         .find(|policy| policy.covers(employee, units))
+}
+
+/// An employee more than one policy of a kind names: only the highest one applies to him.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimePolicyConflict {
+    pub employee_id: Uuid,
+    /// The policy that applies to him: the highest in the list that covers him.
+    pub winner_policy_id: Uuid,
+    /// The other policies that name him (by org unit, group or as an employee), in position order. They do not
+    /// apply to him. A policy for everybody below the winner is not listed: it is the rule for everybody else.
+    pub other_policy_ids: Vec<Uuid>,
+}
+
+/// The employees among `people` (id + unit chain) that more than one policy names, by employee id. A policy for
+/// everybody counts only as the winner: below a policy that names him it is the fallback, not a conflict; above
+/// one, the named policy never applies to him, which is what HR must see. `policies` are in position order.
+pub(crate) fn conflicts(
+    policies: &[PolicyRow],
+    people: &[(Uuid, &[Uuid])],
+) -> Vec<TimePolicyConflict> {
+    let mut found: Vec<TimePolicyConflict> = people
+        .iter()
+        .filter_map(|(employee, units)| {
+            let mut covering = policies
+                .iter()
+                .filter(|policy| policy.covers(*employee, units));
+            let winner = covering.next()?;
+            let others: Vec<Uuid> = covering
+                .filter(|policy| !policy.applies_to_all)
+                .map(|policy| policy.id)
+                .collect();
+            let conflict = TimePolicyConflict {
+                employee_id: *employee,
+                winner_policy_id: winner.id,
+                other_policy_ids: others,
+            };
+            (!conflict.other_policy_ids.is_empty()).then_some(conflict)
+        })
+        .collect();
+    found.sort_by_key(|conflict| conflict.employee_id);
+    found
 }
 
 /// The policy of a kind for one employee.
@@ -496,12 +602,25 @@ fn resolve<T: for<'de> Deserialize<'de>>(
 pub(crate) async fn load_kind(
     tx: &mut TenantTx,
     kind: TimePolicyKind,
+    on: NaiveDate,
+) -> Result<Vec<PolicyRow>, AppError> {
+    load_kind_for(tx, kind, None, on).await
+}
+
+/// [`load_kind`] when only one employee is asked about: the groups are read for him alone, so
+/// [`PolicyRow::group_members`] holds nobody else.
+pub(crate) async fn load_kind_for(
+    tx: &mut TenantTx,
+    kind: TimePolicyKind,
+    only: Option<Uuid>,
+    on: NaiveDate,
 ) -> Result<Vec<PolicyRow>, AppError> {
     let rows: Vec<PolicyRecord> = sqlx::query_as(
         "SELECT p.id, p.kind, p.name, p.position, p.applies_to_all, p.rules, p.is_default, p.version, p.created_at, \
                 p.updated_at, \
                 coalesce(array_agg(t.org_unit_id) FILTER (WHERE t.org_unit_id IS NOT NULL), '{}') AS org_unit_ids, \
-                coalesce(array_agg(t.employee_id) FILTER (WHERE t.employee_id IS NOT NULL), '{}') AS employee_ids \
+                coalesce(array_agg(t.employee_id) FILTER (WHERE t.employee_id IS NOT NULL), '{}') AS employee_ids, \
+                coalesce(array_agg(t.group_id) FILTER (WHERE t.group_id IS NOT NULL), '{}') AS group_ids \
          FROM time_policies p \
          LEFT JOIN time_policy_targets t ON t.tenant_id = p.tenant_id AND t.policy_id = p.id \
          WHERE p.tenant_id = $1 AND p.kind = $2 \
@@ -512,7 +631,43 @@ pub(crate) async fn load_kind(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read time policies"))?;
-    rows.into_iter().map(PolicyRecord::into_row).collect()
+    let mut policies = rows
+        .into_iter()
+        .map(PolicyRecord::into_row)
+        .collect::<Result<Vec<_>, _>>()?;
+    fill_group_members(tx, &mut policies, only, on).await?;
+    Ok(policies)
+}
+
+/// Who is in the groups the policies name on the date `on` (`only`: just that employee): the work day of a
+/// request, the last day of a pay month, today for a list. The group's date rules (service months, probation) are
+/// judged at `on`; the employee's record and the named people are read as they stand now (people keeps no dated
+/// membership). One read of the people for all the groups; none when no policy names a group.
+pub(crate) async fn fill_group_members(
+    tx: &mut TenantTx,
+    policies: &mut [PolicyRow],
+    only: Option<Uuid>,
+    on: NaiveDate,
+) -> Result<(), AppError> {
+    let mut groups: Vec<Uuid> = policies
+        .iter()
+        .flat_map(|policy| policy.group_ids.iter().copied())
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let members = people::groups::resolve::resolve(tx, &groups, only, on).await?;
+    for policy in policies {
+        policy.group_members = policy
+            .group_ids
+            .iter()
+            .filter_map(|group| members.get(group))
+            .flat_map(|people| people.iter().map(|(employee, _)| *employee))
+            .collect();
+    }
+    Ok(())
 }
 
 #[derive(sqlx::FromRow)]
@@ -529,6 +684,7 @@ struct PolicyRecord {
     updated_at: chrono::DateTime<chrono::Utc>,
     org_unit_ids: Vec<Uuid>,
     employee_ids: Vec<Uuid>,
+    group_ids: Vec<Uuid>,
 }
 
 impl PolicyRecord {
@@ -542,6 +698,8 @@ impl PolicyRecord {
             applies_to_all: self.applies_to_all,
             org_unit_ids: self.org_unit_ids,
             employee_ids: self.employee_ids,
+            group_ids: self.group_ids,
+            group_members: HashSet::new(),
             rules: self.rules,
             is_default: self.is_default,
             version: self.version,
@@ -564,19 +722,134 @@ pub(crate) async fn overtime_for(
     tx: &mut TenantTx,
     employee: Uuid,
     units: &[Uuid],
+    on: NaiveDate,
 ) -> Result<Resolved<OvertimeRules>, AppError> {
-    let policies = load_kind(tx, TimePolicyKind::Overtime).await?;
+    let policies = load_kind_for(tx, TimePolicyKind::Overtime, Some(employee), on).await?;
     resolve(&policies, employee, units, OvertimeRules::builtin())
+}
+
+/// The excuse policy of one employee for the work day `on` (short absences, slice 2).
+pub(crate) async fn excuse_for(
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    on: NaiveDate,
+) -> Result<Resolved<ExcuseRules>, AppError> {
+    let units = chains(tx, std::slice::from_ref(employee)).await?;
+    let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
+    let policies = load_kind_for(tx, TimePolicyKind::Excuse, Some(employee.id), on).await?;
+    resolve(&policies, employee.id, chain, ExcuseRules::builtin())
+}
+
+// --- the excuse policy read by a request ------------------------------------------------------------
+
+/// What one request asks of the excuse policy.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExcuseAsk {
+    pub kind: ExcuseKind,
+    pub reason: ExcuseReasonKind,
+    pub minutes: i64,
+    /// How many days before today the work day is (0 = today or later).
+    pub days_back: i64,
+}
+
+/// What the employee already has of the same reason, waiting or approved, without this request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ExcuseUsage {
+    /// Requests for days of the calendar month of the work day.
+    pub month_requests: i64,
+    pub month_minutes: i64,
+    /// Minutes on the work day itself.
+    pub day_minutes: i64,
+}
+
+/// Why the excuse policy refuses a request.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ExcusePolicyProblem {
+    /// The company has excuse policies and none covers him.
+    NoPolicy,
+    /// His policy does not allow this kind (late arrival, early leave, middle of the day).
+    KindNotAllowed,
+    /// His policy does not allow this reason (personal / work).
+    ReasonNotAllowed,
+    /// The work day is further back than the policy lets a request of this reason reach.
+    TooFarBack,
+    /// More minutes on the day than the policy allows for this reason.
+    OverDailyMinutes,
+    /// More requests in the month than the policy allows for this reason.
+    OverMonthlyRequests,
+    /// More minutes in the month than the policy allows for this reason.
+    OverMonthlyMinutes,
+}
+
+/// What is left of each limit of the reason before this request; null = that limit is not set.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ExcuseRemaining {
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub monthly_requests: Option<i64>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub monthly_minutes: Option<i64>,
+    /// Of the work day.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub daily_minutes: Option<i64>,
+}
+
+/// What is left of the limits of one reason, never below zero.
+pub fn excuse_remaining(limits: Option<ExcuseReasonLimits>, used: ExcuseUsage) -> ExcuseRemaining {
+    let limits = limits.unwrap_or_default();
+    let left = |limit: Option<i64>, used: i64| limit.map(|limit| (limit - used).max(0));
+    ExcuseRemaining {
+        monthly_requests: left(limits.monthly_requests, used.month_requests),
+        monthly_minutes: left(limits.monthly_minutes, used.month_minutes),
+        daily_minutes: left(limits.daily_minutes, used.day_minutes),
+    }
+}
+
+/// The first reason the rules refuse the request, in the order a person fixes them: the kind, the reason, how
+/// far back, then the day, the month's count and the month's minutes. A limit itself is allowed. `used` is of
+/// the SAME reason: personal and work requests never count against each other.
+pub fn excuse_verdict(
+    rules: &ExcuseRules,
+    ask: ExcuseAsk,
+    used: ExcuseUsage,
+) -> Option<ExcusePolicyProblem> {
+    if !rules.kinds.contains(&ask.kind) {
+        return Some(ExcusePolicyProblem::KindNotAllowed);
+    }
+    let allowed = match ask.reason {
+        ExcuseReasonKind::Personal => rules.reasons.personal(),
+        ExcuseReasonKind::Work => rules.reasons.work(),
+    };
+    if !allowed {
+        return Some(ExcusePolicyProblem::ReasonNotAllowed);
+    }
+    let limits = rules.limits_of(ask.reason)?;
+    let over = |limit: Option<i64>, with_this: i64| limit.is_some_and(|limit| with_this > limit);
+    if over(limits.past_days, ask.days_back) {
+        Some(ExcusePolicyProblem::TooFarBack)
+    } else if over(limits.daily_minutes, used.day_minutes + ask.minutes) {
+        Some(ExcusePolicyProblem::OverDailyMinutes)
+    } else if over(limits.monthly_requests, used.month_requests + 1) {
+        Some(ExcusePolicyProblem::OverMonthlyRequests)
+    } else if over(limits.monthly_minutes, used.month_minutes + ask.minutes) {
+        Some(ExcusePolicyProblem::OverMonthlyMinutes)
+    } else {
+        None
+    }
 }
 
 /// The punch-correction policy of one employee.
 pub(crate) async fn punch_correction_for(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
+    on: NaiveDate,
 ) -> Result<Resolved<PunchCorrectionRules>, AppError> {
     let units = chains(tx, std::slice::from_ref(employee)).await?;
     let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let policies = load_kind(tx, TimePolicyKind::PunchCorrection).await?;
+    let policies =
+        load_kind_for(tx, TimePolicyKind::PunchCorrection, Some(employee.id), on).await?;
     resolve(
         &policies,
         employee.id,
@@ -586,12 +859,16 @@ pub(crate) async fn punch_correction_for(
 }
 
 /// The part of the hourly basic wage paid on top of the hourly wage for overtime, per employee, from the
-/// overtime policy that covers him now (payroll, T-0237). Without a policy: the legal 50 %.
+/// overtime policy that covers him (payroll, T-0237). Without a policy: the legal 50 %. `on` = the last day of
+/// the pay month: a group a policy names is judged at that date ([`fill_group_members`]), so a month calculated
+/// again later does not follow a group rule that only holds since. The policies, their order and the org units
+/// are the ones of now, as before.
 pub async fn overtime_premiums(
     tx: &mut TenantTx,
     employees: &[EmployeeFacts],
+    on: NaiveDate,
 ) -> Result<HashMap<Uuid, i32>, AppError> {
-    let policies = load_kind(tx, TimePolicyKind::Overtime).await?;
+    let policies = load_kind(tx, TimePolicyKind::Overtime, on).await?;
     if policies.is_empty() {
         return Ok(employees.iter().map(|e| (e.id, LEGAL_PREMIUM_BP)).collect());
     }
@@ -621,6 +898,8 @@ mod tests {
             applies_to_all: all,
             org_unit_ids: units.to_vec(),
             employee_ids: employees.to_vec(),
+            group_ids: Vec::new(),
+            group_members: HashSet::new(),
             rules: serde_json::to_value(OvertimeRules::builtin()).unwrap(),
             is_default: false,
             version: 1,
@@ -849,5 +1128,168 @@ mod tests {
         assert_eq!(stored["money"]["multiplier_bp"], 15_000);
         let back: OvertimeRules = serde_json::from_value(stored).unwrap();
         assert_eq!(back, OvertimeRules::builtin());
+    }
+
+    #[test]
+    fn an_employee_named_by_two_policies_is_a_conflict_and_the_higher_one_wins() {
+        let (in_group, in_both, alone) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let (team, group) = (Uuid::from_u128(50), Uuid::from_u128(60));
+        let mut by_group = row(1, false, &[], &[]);
+        by_group.group_ids = vec![group];
+        by_group.group_members = HashSet::from([in_group, in_both]);
+        let by_unit = row(2, false, &[team], &[]);
+        let everybody = row(3, true, &[], &[]);
+        let chain: &[Uuid] = &[team];
+        let no_unit: &[Uuid] = &[];
+        let people = vec![(alone, no_unit), (in_both, chain), (in_group, no_unit)];
+        // A member of the group gets the group's policy.
+        assert_eq!(
+            winner(&[by_group.clone(), everybody.clone()], in_group, &[]).map(|p| p.position),
+            Some(1)
+        );
+        assert_eq!(
+            winner(&[by_group.clone(), everybody.clone()], alone, &[]).map(|p| p.position),
+            Some(3)
+        );
+        // In the group and in the unit: the higher policy wins, and he is reported with the winner named. The
+        // policy for everybody below is the fallback of the others, not a conflict.
+        let list = [by_group.clone(), by_unit.clone(), everybody.clone()];
+        assert_eq!(
+            conflicts(&list, &people),
+            vec![TimePolicyConflict {
+                employee_id: in_both,
+                winner_policy_id: by_group.id,
+                other_policy_ids: vec![by_unit.id],
+            }]
+        );
+        // The other order: the unit's policy wins for him.
+        let list = [by_unit.clone(), by_group.clone(), everybody.clone()];
+        assert_eq!(conflicts(&list, &people)[0].winner_policy_id, by_unit.id);
+        // A policy for everybody ABOVE the named ones: they never apply, and HR is told for each person.
+        let list = [everybody.clone(), by_group.clone(), by_unit.clone()];
+        let found = conflicts(&list, &people);
+        assert_eq!(
+            found.iter().map(|c| c.employee_id).collect::<Vec<_>>(),
+            vec![in_group, in_both]
+        );
+        assert!(found.iter().all(|c| c.winner_policy_id == everybody.id));
+        assert_eq!(found[1].other_policy_ids, vec![by_group.id, by_unit.id]);
+        // One policy each: nothing to report.
+        assert!(conflicts(&[by_group, everybody], &people).is_empty());
+    }
+
+    fn ask(kind: ExcuseKind, reason: ExcuseReasonKind, minutes: i64) -> ExcuseAsk {
+        ExcuseAsk {
+            kind,
+            reason,
+            minutes,
+            days_back: 0,
+        }
+    }
+
+    #[test]
+    fn the_excuse_policy_limits_each_reason_alone() {
+        let personal = ExcuseReasonLimits {
+            monthly_requests: Some(2),
+            monthly_minutes: Some(180),
+            daily_minutes: Some(120),
+            past_days: Some(3),
+        };
+        let rules = ExcuseRules {
+            kinds: vec![ExcuseKind::LateArrival, ExcuseKind::MidDay],
+            reasons: ExcuseReasons::PersonalAndWork,
+            personal: Some(personal),
+            work: None,
+            whole_lateness_over_grace: false,
+        };
+        let late = |minutes| ask(ExcuseKind::LateArrival, ExcuseReasonKind::Personal, minutes);
+        let none = ExcuseUsage::default();
+        assert_eq!(
+            excuse_verdict(&rules, late(120), none),
+            None,
+            "the limit itself is allowed"
+        );
+        assert_eq!(
+            excuse_verdict(&rules, late(121), none),
+            Some(ExcusePolicyProblem::OverDailyMinutes)
+        );
+        assert_eq!(
+            excuse_verdict(
+                &rules,
+                ask(ExcuseKind::EarlyLeave, ExcuseReasonKind::Personal, 30),
+                none
+            ),
+            Some(ExcusePolicyProblem::KindNotAllowed)
+        );
+        // Two personal requests of 60 minutes this month: a third is one too many, whatever its length.
+        let used = ExcuseUsage {
+            month_requests: 2,
+            month_minutes: 120,
+            day_minutes: 0,
+        };
+        assert_eq!(
+            excuse_verdict(&rules, late(10), used),
+            Some(ExcusePolicyProblem::OverMonthlyRequests)
+        );
+        assert_eq!(
+            excuse_remaining(rules.personal, used),
+            ExcuseRemaining {
+                monthly_requests: Some(0),
+                monthly_minutes: Some(60),
+                daily_minutes: Some(120),
+            }
+        );
+        // One request of 150 minutes on other days: 31 more are over the month's minutes, 30 are not.
+        let used = ExcuseUsage {
+            month_requests: 1,
+            month_minutes: 150,
+            day_minutes: 0,
+        };
+        assert_eq!(
+            excuse_verdict(&rules, late(31), used),
+            Some(ExcusePolicyProblem::OverMonthlyMinutes)
+        );
+        assert_eq!(excuse_verdict(&rules, late(30), used), None);
+        // Work reasons have no limit here: what was used for personal reasons is not theirs, and the caller
+        // counts each reason alone.
+        let work = ask(ExcuseKind::MidDay, ExcuseReasonKind::Work, 600);
+        assert_eq!(excuse_verdict(&rules, work, none), None);
+        assert_eq!(
+            excuse_remaining(rules.work, none),
+            ExcuseRemaining::default()
+        );
+        // Four days back, three allowed.
+        let old = ExcuseAsk {
+            days_back: 4,
+            ..late(10)
+        };
+        assert_eq!(
+            excuse_verdict(&rules, old, none),
+            Some(ExcusePolicyProblem::TooFarBack)
+        );
+        // A policy for work reasons only refuses a personal one.
+        let work_only = ExcuseRules {
+            reasons: ExcuseReasons::WorkOnly,
+            personal: None,
+            ..rules
+        };
+        assert_eq!(
+            excuse_verdict(&work_only, late(10), none),
+            Some(ExcusePolicyProblem::ReasonNotAllowed)
+        );
+        // Before policies: everything is allowed.
+        assert_eq!(
+            excuse_verdict(&ExcuseRules::builtin(), late(1_000), used),
+            None
+        );
+        for kind in ExcuseKind::ALL {
+            assert_eq!(serde_json::to_value(kind).unwrap(), kind.db_value());
+            assert_eq!(ExcuseKind::from_db(kind.db_value()), Some(kind));
+        }
+        for reason in [ExcuseReasonKind::Personal, ExcuseReasonKind::Work] {
+            assert_eq!(serde_json::to_value(reason).unwrap(), reason.db_value());
+            assert_eq!(ExcuseReasonKind::from_db(reason.db_value()), Some(reason));
+        }
     }
 }
