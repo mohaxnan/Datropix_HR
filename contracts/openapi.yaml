@@ -280,6 +280,13 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: day_part
+          in: query
+          description: "Ask as a half-day request of the one day `start_date` = `end_date` (T-0253): `days_x100` 50 and `half_day` with the clock times from the employee's shift, or the 400 on `day_part` a submit would give."
+          required: false
+          schema:
+            type: string
+            enum: [ FIRST_HALF, SECOND_HALF ]
       responses:
         "200":
           description: How many days a leave of the type counts between the dates.
@@ -1476,6 +1483,9 @@ paths:
         lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
         `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
         before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
+        `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
+        `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
+        attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
         `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -9324,6 +9334,8 @@ paths:
       summary: What a short absence would do, before it is sent. Nothing is stored.
       description: |
         The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+        With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
+        and `day_effect` (the minutes of the day before and after an approval, and the month so far).
         400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
       parameters:
         - name: employee_id
@@ -9350,6 +9362,13 @@ paths:
           required: false
           schema:
             $ref: "#/components/schemas/Timestamp"
+        - name: reason_kind
+          in: query
+          description: "PERSONAL when left out: the excuse policy limits each reason kind separately."
+          required: false
+          schema:
+            type: string
+            enum: [PERSONAL, WORK]
       responses:
         "200":
           description: The work periods of the day, the company's limit, and whether the request would be accepted.
@@ -9688,6 +9707,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/TimePolicyList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/policies/conflicts:
+    post:
+      tags: [time]
+      operationId: previewTimePolicyConflicts
+      summary: Who would be named by more than one policy of the kind if this policy were saved. Nothing is stored.
+      description: |
+        Needs `time.shift.manage` (company-wide). The body is the policy as it would be saved: a new one (it takes the
+        place a new policy gets), or with `policy_id` the changed one (its position stays). Nothing is refused for a
+        conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
+        saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
+        The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
+        reads personal data you may not see; 404 for an unknown `policy_id`. When a SAVED policy of the kind names
+        such a group, the answer is `hidden` = true with nobody counted or listed, as on the list.
+      parameters:
+        - name: policy_id
+          in: query
+          description: The policy being changed; omit for a new one.
+          required: false
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TimePolicyInput"
+      responses:
+        "200":
+          description: The employees more than one policy of the kind would name, each with the policy that wins.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimePolicyConflicts"
         default:
           description: Any error, in the standard error format.
           content:
@@ -20385,11 +20444,45 @@ components:
       type: string
       description: Which days of a leave count.
       enum: [ CALENDAR, WORKING ]
+    DayPart:
+      type: string
+      description: Which half of the work day a half-day leave takes (T-0253).
+      enum: [ FIRST_HALF, SECOND_HALF ]
+    HalfDay:
+      type: object
+      description: The half of a day a request is for, with its clock times (local time of the shift).
+      required: [ day_part, start_time, end_time, starts_next_day, ends_next_day ]
+      properties:
+        day_part:
+          $ref: "#/components/schemas/DayPart"
+        start_time:
+          type: string
+          description: "`HH:MM`."
+        end_time:
+          type: string
+          description: "`HH:MM`."
+        starts_next_day:
+          type: boolean
+          description: The half starts on the day after the leave date (the second half of a night shift).
+        ends_next_day:
+          type: boolean
+          description: The half ends on the day after the leave date, midnight included.
     DayCountResult:
       type: object
       description: How many days a leave of a type counts.
       required: [ leave_type_code, day_count, calendar_days, working_days, days ]
       properties:
+        days_x100:
+          type: integer
+          format: int64
+          description: |-
+            Hundredths of a day a request for these dates takes from a balance (T-0253): `days` x 100, or 50 when asked
+            with `day_part`. Always sent.
+        half_day:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HalfDay"
+          description: "With `day_part`: the half and its clock times from the employee's shift of that day. Left out otherwise."
         calendar_days:
           type: integer
           format: int64
@@ -22245,6 +22338,10 @@ components:
       description: What taking an approved leave back would do. Nothing is changed.
       required: [ leave_request_id, employee_id, leave_type_code, start_date, end_date, days, balance, pay_runs, refusal ]
       properties:
+        days_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the leave took (T-0253): `days` x 100, or 50 for a half day. Always sent."
         leave_request_id:
           type: string
           format: uuid
@@ -22287,6 +22384,19 @@ components:
       type: object
       required: [ id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days, pay_breakdown, status, approval_request_id, requested_by_membership_id, note, decided_at, created_at ]
       properties:
+        days_x100:
+          type: integer
+          format: int64
+          description: |-
+            Hundredths of a day the request takes from a balance (T-0253): `days` x 100, or 50 for a half day (`days` is
+            then 1, the counted date). Always sent.
+        half_day:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HalfDay"
+          description: |-
+            The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
+            Left out for a request of whole days.
         approval_request_id:
           type: [ string, "null" ]
           format: uuid
@@ -22371,6 +22481,20 @@ components:
       description: A new leave request.
       required: [ leave_type_code, start_date, end_date ]
       properties:
+        day_part:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DayPart"
+          description: |-
+            Half-day leave (T-0253): the first or the second half of the one day `start_date` = `end_date`; omit or null =
+            whole days. It takes half a day from the balance; the half's clock times come from the employee's published
+            shift of that day (one work period: cut at its midpoint; two periods: the first and the second) and are kept
+            with the request. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
+            `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NEEDS_FULL_PAY (the
+            type is not paid in full), NO_SHIFT_THAT_DAY
+            (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
+            MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date`
+            OVERLAPS; the two halves of one day are two requests and make one day.
         employee_id:
           type: [ string, "null" ]
           format: uuid
@@ -22452,6 +22576,11 @@ components:
         first version starts later, that one).
       required: [ id, code, effective_from, name_ar, name_en, enabled, balance_rule, day_count, annual_days, annual_days_after, threshold_years, pay_tiers, pay_bp, min_days, max_days, once_per_employment, min_service_days, gender ]
       properties:
+        half_day_allowed:
+          type: boolean
+          description: |-
+            A request of this type may be for the first or the second half of one work day (T-0253), when the company
+            setting `leave.half_day_enabled` is on too. Always sent.
         paper_choice_open:
           type: boolean
           description: |-
@@ -22655,6 +22784,13 @@ components:
       description: A new version of a leave type (a law or policy change from `effective_from` on).
       required: [ effective_from, name_ar, name_en, enabled, balance_rule, day_count, pay_bp, once_per_employment, min_service_days ]
       properties:
+        half_day_allowed:
+          type: boolean
+          description: |-
+            true = a request may be for half a day (T-0253). Omit = as the version before. Only the annual leave and a
+            company type, without an event date and paid in full: otherwise 400 `half_day_allowed` NOT_ALLOWED (a
+            statutory type other than annual, a type with pay tiers or an event date) or NEEDS_FULL_PAY (`pay_bp` below
+            10000).
         annual_days:
           type: [ integer, "null" ]
           format: int32
@@ -22752,6 +22888,11 @@ components:
         with `enabled` false and is never deleted.
       required: [ code, name_ar, name_en, effective_from, day_count, pay_bp, once_per_employment, min_service_days, event_rule, private, self_service ]
       properties:
+        half_day_allowed:
+          type: boolean
+          description: |-
+            true = a request may be for half a day (T-0253); needs `event_rule` NONE and `pay_bp` 10000 (400
+            `half_day_allowed` NOT_ALLOWED / NEEDS_FULL_PAY). Default false.
         code:
           type: string
           description: "`co_` and then 1–27 of `a-z`, `0-9`, `_`. 409 DUPLICATE when the company has the code already."
@@ -22890,6 +23031,9 @@ components:
       description: A leave type the employee may ask for (T-0178).
       required: [ code, name_ar, name_en, event_rule, day_count, law_ref ]
       properties:
+        half_day:
+          type: boolean
+          description: "May be asked for half a day (T-0253): the company setting is on and the type allows it. Always sent."
         code:
           type: string
         day_count:
@@ -26658,6 +26802,7 @@ components:
       enum:
         - REQUEST_TYPE_AUDIENCE
         - LEAVE_TYPE_AUDIENCE
+        - TIME_POLICY_TARGET
     GroupUse:
       type: object
       description: One setting that names the group.
@@ -32374,7 +32519,108 @@ components:
         reason:
           type: string
           description: 1–500 characters.
+        reason_kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonKind"
+            - type: "null"
+          description: PERSONAL when left out. The employee's excuse policy limits each reason kind separately.
       additionalProperties: false
+    ExcuseReasonKind:
+      type: string
+      description: "Why he asks to be away: the excuse policy limits each separately."
+      enum: [PERSONAL, WORK]
+    ExcusePolicyProblem:
+      type: string
+      description: >-
+        Why the employee's excuse policy refuses a request. NO_POLICY = the company has excuse policies and none covers
+        him; KIND_NOT_ALLOWED / REASON_NOT_ALLOWED = his policy does not allow this kind (late arrival, early leave,
+        middle of the day) or this reason kind; TOO_FAR_BACK = the work day is further back than the policy lets a request
+        of this reason kind reach; OVER_DAILY_MINUTES / OVER_MONTHLY_REQUESTS / OVER_MONTHLY_MINUTES = above a limit of
+        this reason kind (waiting and approved requests count; personal and work requests are counted apart).
+      enum: [NO_POLICY, KIND_NOT_ALLOWED, REASON_NOT_ALLOWED, TOO_FAR_BACK, OVER_DAILY_MINUTES, OVER_MONTHLY_REQUESTS, OVER_MONTHLY_MINUTES]
+    ExcuseRemaining:
+      type: object
+      description: What is left of each limit of the reason kind before this request; null = that limit is not set.
+      required: [monthly_requests, monthly_minutes, daily_minutes]
+      properties:
+        monthly_requests:
+          type: [integer, "null"]
+          format: int64
+        monthly_minutes:
+          type: [integer, "null"]
+          format: int64
+        daily_minutes:
+          type: [integer, "null"]
+          format: int64
+          description: Of the work day.
+    ShortAbsenceExcusePolicy:
+      type: object
+      description: The excuse policy that applies to the employee and what it leaves of the reason kind asked for.
+      required: [policy_id, name, remaining]
+      properties:
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: "Null: the company has no excuse policy yet (nothing is limited)."
+        name:
+          type: [string, "null"]
+        remaining:
+          $ref: "#/components/schemas/ExcuseRemaining"
+          description: What is left for this reason kind before this request.
+    ShortAbsenceDayFigures:
+      type: object
+      description: The minutes of one day that count against him.
+      required: [absent, late_minutes, early_leave_minutes, short_minutes, allowed_minutes, deducted_minutes]
+      properties:
+        absent:
+          type: boolean
+          description: "No punch at all on a work day: the day is an absence, whatever is approved inside it."
+        late_minutes:
+          type: integer
+          format: int64
+        early_leave_minutes:
+          type: integer
+          format: int64
+        short_minutes:
+          type: integer
+          format: int64
+          description: Scheduled minutes not worked.
+        allowed_minutes:
+          type: integer
+          format: int64
+          description: "Minutes that approved short absences cover: allowed, and not in the three numbers above."
+        deducted_minutes:
+          type: integer
+          format: int64
+          description: >-
+            Of the late, early-leave and short minutes, those the company's attendance rules take from pay (each only when
+            its rule deducts; before the month's late allowance). Minutes, not money: payroll prices them.
+    ShortAbsenceDayEffect:
+      type: object
+      description: What approving a short absence changes, in minutes.
+      required: [before, after, month_excuse_minutes, month_late_minutes, as_of]
+      properties:
+        before:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayFigures"
+            - type: "null"
+          description: The day as it is counted without this request; null while the day is not over (nothing is counted yet).
+        after:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayFigures"
+            - type: "null"
+          description: The day with this request approved; null while the day is not over.
+        month_excuse_minutes:
+          type: integer
+          format: int64
+          description: Minutes of his other short absences in the month of the day, waiting or approved.
+        month_late_minutes:
+          type: integer
+          format: int64
+          description: His late minutes in the month of the day so far (days that are over), without this request.
+        as_of:
+          $ref: "#/components/schemas/Timestamp"
+          description: "When these figures were counted: when it was asked for, and again when the approval was applied."
     ShortAbsence:
       type: object
       description: Hours away inside one work day.
@@ -32429,6 +32675,28 @@ components:
           description: WITHDRAWN only.
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseKind"
+            - type: "null"
+          description: >-
+            What the hours are on the schedule of the day (never FULL_DAY: a whole day is a leave). Null on a request from
+            before policies were read. `kind`, `reason_kind`, `policy_id` and `effect` are always sent.
+        reason_kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseReasonKind"
+            - type: "null"
+        policy_id:
+          type: [string, "null"]
+          format: uuid
+          description: The excuse policy that was read when it was asked for; null when the company had none.
+        effect:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayEffect"
+            - type: "null"
+          description: >-
+            What an approval changes. PENDING read alone (`getShortAbsence`): counted now. Otherwise as kept: when it was
+            asked for, and for an approved one when the approval was applied.
     ShortAbsenceWithdrawal:
       type: object
       description: Who took an approved short absence back, when and why.
@@ -32526,6 +32794,32 @@ components:
           description: Why sending it would be refused; null = it would be accepted.
         effect:
           $ref: "#/components/schemas/ShortAbsenceEffect"
+        kind:
+          oneOf:
+            - $ref: "#/components/schemas/ExcuseKind"
+            - type: "null"
+          description: >-
+            What the hours are on the schedule of the day: from its start = LATE_ARRIVAL, to its end = EARLY_LEAVE,
+            otherwise MID_DAY; null without hours. The fields from here are always sent.
+        reason_kind:
+          $ref: "#/components/schemas/ExcuseReasonKind"
+        policy:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceExcusePolicy"
+            - type: "null"
+          description: >-
+            His excuse policy and what is left of this reason kind; null when it is no work day for him, or when the
+            company has excuse policies and none covers him.
+        policy_problem:
+          oneOf:
+            - $ref: "#/components/schemas/ExcusePolicyProblem"
+            - type: "null"
+          description: "Why his excuse policy would refuse it; null = it allows it. Beside `problem`: either one refuses."
+        day_effect:
+          oneOf:
+            - $ref: "#/components/schemas/ShortAbsenceDayEffect"
+            - type: "null"
+          description: What an approval would change; null without hours that cover scheduled time.
     SheetShortAbsence:
       type: object
       description: A short absence on the day of a row.
@@ -32883,7 +33177,7 @@ components:
           description: "1 = the top of the list: it wins over every policy below it."
         applies_to_all:
           type: boolean
-          description: "Covers every employee; then `org_unit_ids` and `employee_ids` are empty."
+          description: "Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty."
         org_unit_ids:
           type: array
           items:
@@ -32895,6 +33189,15 @@ components:
           items:
             type: string
             format: uuid
+        group_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            Employee groups it covers: whoever the group's rules name on the date asked about (the work day of a
+            request, the last day of a pay month, today on this screen), over the employee's record as it stands
+            now. Always sent.
         overtime:
           oneOf:
             - $ref: "#/components/schemas/OvertimeRules"
@@ -32918,7 +33221,12 @@ components:
         employee_count:
           type: integer
           format: int64
-          description: "Active employees for whom it wins today."
+          description: "Active employees for whom it wins today. 0 when `employee_count_hidden`."
+        employee_count_hidden:
+          type: boolean
+          description: >-
+            True: a policy of the kind names a group that reads personal data you may not see, so no policy of the
+            kind says how many it covers. Always sent.
         version:
           type: integer
           format: int32
@@ -32936,6 +33244,48 @@ components:
           items:
             $ref: "#/components/schemas/TimePolicy"
           description: "In position order: the first one that covers an employee wins."
+        conflicts:
+          $ref: "#/components/schemas/TimePolicyConflicts"
+          description: The employees more than one policy of the kind names. Always sent.
+    TimePolicyConflict:
+      type: object
+      description: "An employee more than one policy of a kind names: only the highest one applies to him."
+      required: [employee_id, winner_policy_id, other_policy_ids]
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        winner_policy_id:
+          type: string
+          format: uuid
+          description: "The policy that applies to him: the highest in the list that covers him."
+        other_policy_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            The other policies that name him (by org unit, group or as an employee), in position order. They do not apply
+            to him. A policy for everybody below the winner is not listed: it is the rule for everybody else.
+    TimePolicyConflicts:
+      type: object
+      description: >-
+        The active employees more than one policy of a kind names. Nothing is refused for it: the policy higher in the
+        list applies, and this says for whom.
+      required: [count, items, hidden]
+      properties:
+        count:
+          type: integer
+          format: int64
+          description: How many employees.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/TimePolicyConflict"
+          description: The first 200 of them, by employee id.
+        hidden:
+          type: boolean
+          description: "True: a policy names a group that reads personal data you may not see, so nobody is counted or listed."
     TimePolicyInput:
       type: object
       description: A new policy, or the whole of a changed one.
@@ -32954,12 +33304,20 @@ components:
           items:
             type: string
             format: uuid
-          description: "Without `applies_to_all`: at least one org unit or employee (up to 500 each)."
+          description: "Without `applies_to_all`: at least one org unit, employee or group (up to 500 each)."
         employee_ids:
           type: array
           items:
             type: string
             format: uuid
+        group_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: >-
+            Employee groups (`/v1/people/groups`): the policy covers whoever the group's rules name on the date asked about (up to 500). A group
+            that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY.
         overtime:
           oneOf:
             - $ref: "#/components/schemas/OvertimeRules"
@@ -33266,6 +33624,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EffectivePunchCorrectionPolicy"
             - type: "null"
+        hidden:
+          type: boolean
+          description: >-
+            True: a policy names a group that reads personal data you may not see, so the three are null and say
+            nothing. Never true for your own policies. Always sent.
     SheetOvertimeRequest:
       type: object
       description: An overtime request on the day of a row.
@@ -46315,6 +46678,10 @@ components:
         - available_x100
         - taken_in_period_days
       properties:
+        taken_in_period_x100:
+          type: integer
+          format: int64
+          description: "What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent."
         adjustment_x100:
           type: integer
           format: int64
@@ -46344,7 +46711,7 @@ components:
         taken_in_period_days:
           type: integer
           format: int64
-          description: Days of APPROVED requests of this type that start in the period.
+          description: "Whole days of APPROVED requests of this type that start in the period: `taken_in_period_x100` without the part of a day."
         used_x100:
           type: integer
           format: int64
@@ -46359,6 +46726,10 @@ components:
         - available_x100
         - taken_in_period_days
       properties:
+        taken_in_period_x100:
+          type: integer
+          format: int64
+          description: "What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent."
         available_x100:
           type: integer
           format: int64

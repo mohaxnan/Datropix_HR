@@ -3,7 +3,8 @@
 
 use attendance::policies::TimePolicyKind;
 use attendance::policies::manage::{
-    self, EffectiveTimePolicies, TimePolicy, TimePolicyInput, TimePolicyList, TimePolicyOrderInput,
+    self, EffectiveTimePolicies, TimePolicy, TimePolicyConflicts, TimePolicyInput, TimePolicyList,
+    TimePolicyOrderInput,
 };
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -37,6 +38,14 @@ pub struct TimePolicyKindQuery {
 pub struct TimePolicyVersionQuery {
     /// The `version` you read.
     pub expected_version: i32,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct TimePolicyConflictsQuery {
+    /// The policy being changed; omit for a new one.
+    pub policy_id: Option<Uuid>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -182,6 +191,31 @@ pub async fn order_time_policies(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         manage::order(&module(&state), &caller, &meta, &input).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/time/policies/conflicts",
+    tag = "time",
+    operation_id = "previewTimePolicyConflicts",
+    params(TimePolicyConflictsQuery),
+    request_body = TimePolicyInput,
+    responses(
+        (status = 200, description = "The employees more than one policy of the kind would name if this policy were saved (as a new one, or in place of `policy_id`), each with the policy that wins. Nothing is stored and nothing is refused for a conflict. A policy not saved yet has the nil id. Needs `time.shift.manage`. The 400 refusals of create; 400 `group_ids` UNKNOWN_ID; 403 for a group that reads personal data you may not see; 404 for an unknown `policy_id`.", body = TimePolicyConflicts),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_time_policy_conflicts(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiQuery(query): ApiQuery<TimePolicyConflictsQuery>,
+    ApiJson(input): ApiJson<TimePolicyInput>,
+) -> Result<ApiJson<TimePolicyConflicts>, ApiError> {
+    let caller = caller(&state, principal);
+    let id = query.policy_id;
+    Ok(ApiJson(
+        manage::conflicts_preview(&module(&state), &caller, id, &input).await?,
     ))
 }
 

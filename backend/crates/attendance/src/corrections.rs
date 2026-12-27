@@ -129,7 +129,7 @@ async fn check_policy(
     employee: &EmployeeFacts,
     date: NaiveDate,
 ) -> Result<(), AppError> {
-    let resolved = crate::policies::punch_correction_for(tx, employee).await?;
+    let resolved = crate::policies::punch_correction_for(tx, employee, date).await?;
     let Some(rules) = resolved.rules().copied() else {
         return Ok(());
     };

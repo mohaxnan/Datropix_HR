@@ -3358,22 +3358,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/v1/payroll/calculation-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getPayrollCalculationSettings"];
-        put: operations["setPayrollCalculationSettings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -3707,22 +3691,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updatePayGroup"];
-        trace?: never;
-    };
-    "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get: operations["getPayGroupCalculationSettings"];
-        put: operations["setPayGroupCalculationSettings"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
         trace?: never;
     };
     "/v1/payroll/pay-groups/{pay_group_id}/members": {
@@ -7101,6 +7069,9 @@ export interface paths {
          *     lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
          *     `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
          *     before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
+         *     `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
+         *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
+         *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
          *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
@@ -7489,6 +7460,32 @@ export interface paths {
          *     instead); 409 `expected_version` STALE_VERSION.
          */
         delete: operations["deleteTimePolicy"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/policies/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who would be named by more than one policy of the kind if this policy were saved. Nothing is stored.
+         * @description Needs `time.shift.manage` (company-wide). The body is the policy as it would be saved: a new one (it takes the
+         *     place a new policy gets), or with `policy_id` the changed one (its position stays). Nothing is refused for a
+         *     conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
+         *     saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
+         *     The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
+         *     reads personal data you may not see; 404 for an unknown `policy_id`. When a SAVED policy of the kind names
+         *     such a group, the answer is `hidden` = true with nobody counted or listed, as on the list.
+         */
+        post: operations["previewTimePolicyConflicts"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -8453,6 +8450,8 @@ export interface paths {
         /**
          * What a short absence would do, before it is sent. Nothing is stored.
          * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+         *     With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
+         *     and `day_effect` (the minutes of the day before and after an approval, and the month so far).
          *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
          */
         get: operations["previewShortAbsence"];
@@ -9459,34 +9458,6 @@ export interface components {
             items: components["schemas"]["BusinessUnit"][];
             /** @description True when the reader may read only some employees: managers and counts cover only those. */
             limited: boolean;
-        };
-        /** @description The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1). */
-        CalculationSettings: {
-            day_basis: components["schemas"]["DayBasis"];
-            /** @description `day_basis` is not stated here: a pay group follows the company default, the company the built-in value. */
-            day_basis_inherited: boolean;
-            /** @description The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED). */
-            offered_day_bases: components["schemas"]["DayBasis"][];
-            /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
-            offered_prorations: components["schemas"]["Proration"][];
-            /**
-             * Format: uuid
-             * @description The pay group these are the settings of; null = the company default.
-             */
-            pay_group_id: string | null;
-            proration: components["schemas"]["Proration"];
-            /** @description `proration` is not stated here: a pay group follows the company default, the company the built-in value. */
-            proration_inherited: boolean;
-        };
-        /**
-         * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
-         *     out is not stated (inherited).
-         */
-        CalculationSettingsInput: {
-            /** @description One of `offered_day_bases`, or null. */
-            day_basis?: null | components["schemas"]["DayBasis"];
-            /** @description One of `offered_prorations`, or null. */
-            proration?: null | components["schemas"]["Proration"];
         };
         /**
          * @description Which calendar the source document used.
@@ -10660,14 +10631,6 @@ export interface components {
             unpaid_break_minutes?: number | null;
         };
         /**
-         * @description What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
-         *     share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
-         *     minutes. DAYS_30 = 30 days, whatever the month (the built-in value); CALENDAR_DAYS = the days of the month,
-         *     28 to 31. Overtime always divides by 30.
-         * @enum {string}
-         */
-        DayBasis: "DAYS_30" | "CALENDAR_DAYS";
-        /**
          * @description Which days of a leave count.
          * @enum {string}
          */
@@ -10691,6 +10654,14 @@ export interface components {
              * @description The days this type counts (calendar or working days).
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day a request for these dates takes from a balance (T-0253): `days` x 100, or 50 when asked
+             *     with `day_part`. Always sent.
+             */
+            days_x100?: number;
+            /** @description With `day_part`: the half and its clock times from the employee's shift of that day. Left out otherwise. */
+            half_day?: null | components["schemas"]["HalfDay"];
             leave_type_code: string;
             /** @description A request for these days is not taken without a paper. */
             paper_required?: boolean;
@@ -10698,13 +10669,10 @@ export interface components {
             working_days: number;
         };
         /**
-         * @description The day rules a run is calculated with (T-0251 S1): taken from the payroll calculation settings when the run
-         *     was opened, and kept.
+         * @description Which half of the work day a half-day leave takes (T-0253).
+         * @enum {string}
          */
-        DayRules: {
-            day_basis: components["schemas"]["DayBasis"];
-            proration: components["schemas"]["Proration"];
-        };
+        DayPart: "FIRST_HALF" | "SECOND_HALF";
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
         /** @description Body of deactivate. */
@@ -11095,6 +11063,8 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             excuse: components["schemas"]["EffectiveExcusePolicy"] | null;
+            /** @description True: a policy names a group that reads personal data you may not see, so the three are null and say nothing. Never true for your own policies. Always sent. */
+            hidden?: boolean;
             overtime: components["schemas"]["EffectiveOvertimePolicy"] | null;
             punch_correction: components["schemas"]["EffectivePunchCorrectionPolicy"] | null;
         };
@@ -12549,6 +12519,16 @@ export interface components {
          * @enum {string}
          */
         ExcuseKind: "FULL_DAY" | "LATE_ARRIVAL" | "EARLY_LEAVE" | "MID_DAY";
+        /**
+         * @description Why the employee's excuse policy refuses a request. NO_POLICY = the company has excuse policies and none covers him; KIND_NOT_ALLOWED / REASON_NOT_ALLOWED = his policy does not allow this kind (late arrival, early leave, middle of the day) or this reason kind; TOO_FAR_BACK = the work day is further back than the policy lets a request of this reason kind reach; OVER_DAILY_MINUTES / OVER_MONTHLY_REQUESTS / OVER_MONTHLY_MINUTES = above a limit of this reason kind (waiting and approved requests count; personal and work requests are counted apart).
+         * @enum {string}
+         */
+        ExcusePolicyProblem: "NO_POLICY" | "KIND_NOT_ALLOWED" | "REASON_NOT_ALLOWED" | "TOO_FAR_BACK" | "OVER_DAILY_MINUTES" | "OVER_MONTHLY_REQUESTS" | "OVER_MONTHLY_MINUTES";
+        /**
+         * @description Why he asks to be away: the excuse policy limits each separately.
+         * @enum {string}
+         */
+        ExcuseReasonKind: "PERSONAL" | "WORK";
         /** @description Limits for one reason; null = no limit. */
         ExcuseReasonLimits: {
             /**
@@ -12574,6 +12554,18 @@ export interface components {
         };
         /** @enum {string} */
         ExcuseReasons: "PERSONAL_AND_WORK" | "PERSONAL_ONLY" | "WORK_ONLY";
+        /** @description What is left of each limit of the reason kind before this request; null = that limit is not set. */
+        ExcuseRemaining: {
+            /**
+             * Format: int64
+             * @description Of the work day.
+             */
+            daily_minutes: number | null;
+            /** Format: int64 */
+            monthly_minutes: number | null;
+            /** Format: int64 */
+            monthly_requests: number | null;
+        };
         ExcuseRules: {
             /** @description At least one, each once. */
             kinds: components["schemas"]["ExcuseKind"][];
@@ -13294,10 +13286,22 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
+        };
+        /** @description The half of a day a request is for, with its clock times (local time of the shift). */
+        HalfDay: {
+            day_part: components["schemas"]["DayPart"];
+            /** @description `HH:MM`. */
+            end_time: string;
+            /** @description The half ends on the day after the leave date, midnight included. */
+            ends_next_day: boolean;
+            /** @description `HH:MM`. */
+            start_time: string;
+            /** @description The half starts on the day after the leave date (the second half of a night shift). */
+            starts_next_day: boolean;
         };
         /**
          * @description Who is on the salary handover sheet (card T-0168): everyone in the run, one department with those under
@@ -13855,6 +13859,11 @@ export interface components {
              * @description The counted days that come back.
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the leave took (T-0253): `days` x 100, or 50 for a half day. Always sent.
+             */
+            days_x100?: number;
             /** Format: uuid */
             employee_id: string;
             end_date: components["schemas"]["CivilDate"];
@@ -14074,6 +14083,12 @@ export interface components {
              * @description Counted days (calendar or working days per the type).
              */
             days: number;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes from a balance (T-0253): `days` x 100, or 50 for a half day (`days` is
+             *     then 1, the counted date). Always sent.
+             */
+            days_x100?: number;
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             employee_id: string;
@@ -14084,6 +14099,11 @@ export interface components {
              *     Always sent.
              */
             event_date?: null | components["schemas"]["CivilDate"];
+            /**
+             * @description The half of the day and its clock times, read from the employee's shift when the request was sent (T-0253).
+             *     Left out for a request of whole days.
+             */
+            half_day?: null | components["schemas"]["HalfDay"];
             /** Format: uuid */
             id: string;
             /** @description The type's code; `private` for a private type outside the employee and the holders of `leave.paper.open` (T-0178). */
@@ -14113,6 +14133,18 @@ export interface components {
         };
         /** @description A new leave request. */
         LeaveRequestInput: {
+            /**
+             * @description Half-day leave (T-0253): the first or the second half of the one day `start_date` = `end_date`; omit or null =
+             *     whole days. It takes half a day from the balance; the half's clock times come from the employee's published
+             *     shift of that day (one work period: cut at its midpoint; two periods: the first and the second) and are kept
+             *     with the request. 400 on `day_part`: NOT_ONE_DAY (the two dates differ), HALF_DAY_DISABLED (company setting
+             *     `leave.half_day_enabled` off), NOT_ALLOWED_FOR_TYPE (the type's `half_day_allowed` false), NEEDS_FULL_PAY (the
+             *     type is not paid in full), NO_SHIFT_THAT_DAY
+             *     (a rest day, a holiday, or no published schedule), SHIFT_WITHOUT_FIXED_TIMES (an open pattern),
+             *     MORE_THAN_TWO_PERIODS. The same half twice, or a half on a day of a whole-day leave: 409 `start_date`
+             *     OVERLAPS; the two halves of one day are two requests and make one day.
+             */
+            day_part?: null | components["schemas"]["DayPart"];
             /**
              * Format: uuid
              * @description The employee; omit for yourself (your user must be linked to an employee).
@@ -14183,9 +14215,14 @@ export interface components {
             pending_x100: number;
             /**
              * Format: int64
-             * @description Days of APPROVED requests of this type that start in the period.
+             * @description Whole days of APPROVED requests of this type that start in the period: `taken_in_period_x100` without the part of a day.
              */
             taken_in_period_days: number;
+            /**
+             * Format: int64
+             * @description What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent.
+             */
+            taken_in_period_x100?: number;
             /** Format: int64 */
             used_x100: number;
         };
@@ -14256,6 +14293,11 @@ export interface components {
             floor?: null | components["schemas"]["LeaveTypeFloor"];
             /** @description `MALE` / `FEMALE` when only one may take it. */
             gender: string | null;
+            /**
+             * @description A request of this type may be for the first or the second half of one work day (T-0253), when the company
+             *     setting `leave.half_day_enabled` is on too. Always sent.
+             */
+            half_day_allowed?: boolean;
             /** Format: uuid */
             id: string;
             /** @description The article the type comes from, for example `Art. 151(1)`. */
@@ -14333,6 +14375,11 @@ export interface components {
             day_count: components["schemas"]["DayCount"];
             effective_from: components["schemas"]["CivilDate"];
             event_rule: components["schemas"]["EventRule"];
+            /**
+             * @description true = a request may be for half a day (T-0253); needs `event_rule` NONE and `pay_bp` 10000 (400
+             *     `half_day_allowed` NOT_ALLOWED / NEEDS_FULL_PAY). Default false.
+             */
+            half_day_allowed?: boolean;
             /**
              * Format: int32
              * @description 1–366 counted days per request; null = no limit.
@@ -14456,6 +14503,11 @@ export interface components {
             name_en: string;
             /** Format: int64 */
             taken_in_period_days: number;
+            /**
+             * Format: int64
+             * @description What the APPROVED requests that start in the period took, in hundredths of a day (T-0253: a half day takes 50). `taken_in_period_days` is this figure without the part of a day. Always sent.
+             */
+            taken_in_period_x100?: number;
         };
         /** @description A new version of a leave type (a law or policy change from `effective_from` on). */
         LeaveTypeVersionInput: {
@@ -14483,6 +14535,13 @@ export interface components {
              */
             event_window_days?: number | null;
             gender?: string | null;
+            /**
+             * @description true = a request may be for half a day (T-0253). Omit = as the version before. Only the annual leave and a
+             *     company type, without an event date and paid in full: otherwise 400 `half_day_allowed` NOT_ALLOWED (a
+             *     statutory type other than annual, a type with pay tiers or an event date) or NEEDS_FULL_PAY (`pay_bp` below
+             *     10000).
+             */
+            half_day_allowed?: boolean;
             /** @description 1–60 characters; null = none. Omit = as the version before. */
             law_ref?: string | null;
             /** Format: int32 */
@@ -17146,12 +17205,6 @@ export interface components {
             approved_at: components["schemas"]["Timestamp"] | null;
             calculated_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
-            /**
-             * @description What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
-             *     from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and
-             *     kept: a later change of the settings reaches the runs opened after it. Always sent.
-             */
-            day_rules?: components["schemas"]["DayRules"];
             deduction_total: components["schemas"]["Money"];
             /** Format: int32 */
             employee_count: number;
@@ -18411,14 +18464,6 @@ export interface components {
          * @enum {string}
          */
         ProbationPause: "EID_AL_FITR" | "EID_AL_ADHA" | "NATIONAL_DAY" | "FOUNDING_DAY" | "SICK_LEAVE";
-        /**
-         * @description How the fixed components of a month worked in part (joined or left inside it) are paid (T-0251 S1); a full
-         *     month is always paid in full. CALENDAR_DAYS = employed days over the days of the month (the built-in value);
-         *     DAY_BASIS = employed days at the wage of a day of the day basis, never more than the full amount (with 30
-         *     days, 16 employed days pay 16 / 30 in every month).
-         * @enum {string}
-         */
-        Proration: "CALENDAR_DAYS" | "DAY_BASIS";
         PublishCheck: {
             changes: components["schemas"]["FormChange"][];
             /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
@@ -18804,6 +18849,8 @@ export interface components {
              */
             earliest_start_date?: null | components["schemas"]["CivilDate"];
             event_rule: components["schemas"]["EventRule"];
+            /** @description May be asked for half a day (T-0253): the company setting is on and the type allows it. Always sent. */
+            half_day?: boolean;
             /** @description The last day a request of this type may start; null = no limit. Always sent. */
             latest_start_date?: null | components["schemas"]["CivilDate"];
             law_ref: string | null;
@@ -21832,11 +21879,15 @@ export interface components {
             approval_request_id: string | null;
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description What an approval changes. PENDING read alone (`getShortAbsence`): counted now. Otherwise as kept: when it was asked for, and for an approved one when the approval was applied. */
+            effect?: components["schemas"]["ShortAbsenceDayEffect"] | null;
             /** Format: uuid */
             employee_id: string;
             ends_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
+            /** @description What the hours are on the schedule of the day (never FULL_DAY: a whole day is a leave). Null on a request from before policies were read. `kind`, `reason_kind`, `policy_id` and `effect` are always sent. */
+            kind?: components["schemas"]["ExcuseKind"] | null;
             /**
              * Format: int64
              * @description The company's monthly limit at that time; null = no limit.
@@ -21854,7 +21905,13 @@ export interface components {
             month_minutes: number;
             /** @description `month_minutes` is above the limit. */
             over_limit: boolean;
+            /**
+             * Format: uuid
+             * @description The excuse policy that was read when it was asked for; null when the company had none.
+             */
+            policy_id?: string | null;
             reason: string;
+            reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
             /** Format: uuid */
             requested_by_membership_id: string | null;
             starts_at: components["schemas"]["Timestamp"];
@@ -21863,11 +21920,65 @@ export interface components {
             withdrawal: components["schemas"]["ShortAbsenceWithdrawal"] | null;
             work_date: components["schemas"]["CivilDate"];
         };
+        /** @description What approving a short absence changes, in minutes. */
+        ShortAbsenceDayEffect: {
+            /** @description The day with this request approved; null while the day is not over. */
+            after: components["schemas"]["ShortAbsenceDayFigures"] | null;
+            /** @description When these figures were counted: when it was asked for, and again when the approval was applied. */
+            as_of: components["schemas"]["Timestamp"];
+            /** @description The day as it is counted without this request; null while the day is not over (nothing is counted yet). */
+            before: components["schemas"]["ShortAbsenceDayFigures"] | null;
+            /**
+             * Format: int64
+             * @description Minutes of his other short absences in the month of the day, waiting or approved.
+             */
+            month_excuse_minutes: number;
+            /**
+             * Format: int64
+             * @description His late minutes in the month of the day so far (days that are over), without this request.
+             */
+            month_late_minutes: number;
+        };
+        /** @description The minutes of one day that count against him. */
+        ShortAbsenceDayFigures: {
+            /** @description No punch at all on a work day: the day is an absence, whatever is approved inside it. */
+            absent: boolean;
+            /**
+             * Format: int64
+             * @description Minutes that approved short absences cover: allowed, and not in the three numbers above.
+             */
+            allowed_minutes: number;
+            /**
+             * Format: int64
+             * @description Of the late, early-leave and short minutes, those the company's attendance rules take from pay (each only when its rule deducts; before the month's late allowance). Minutes, not money: payroll prices them.
+             */
+            deducted_minutes: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /**
+             * Format: int64
+             * @description Scheduled minutes not worked.
+             */
+            short_minutes: number;
+        };
         /**
          * @description What an approval does on that day. SHEET = the month is open, its sheet does not count the hours; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself.
          * @enum {string}
          */
         ShortAbsenceEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED";
+        /** @description The excuse policy that applies to the employee and what it leaves of the reason kind asked for. */
+        ShortAbsenceExcusePolicy: {
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description Null: the company has no excuse policy yet (nothing is limited).
+             */
+            policy_id: string | null;
+            /** @description What is left for this reason kind before this request. */
+            remaining: components["schemas"]["ExcuseRemaining"];
+        };
         /** @description A new short absence. */
         ShortAbsenceInput: {
             /**
@@ -21878,6 +21989,8 @@ export interface components {
             ends_at: components["schemas"]["Timestamp"];
             /** @description 1–500 characters. */
             reason: string;
+            /** @description PERSONAL when left out. The employee's excuse policy limits each reason kind separately. */
+            reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
             /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
             starts_at: components["schemas"]["Timestamp"];
             /** @description The work day: past, or at most 62 days ahead. */
@@ -21895,9 +22008,13 @@ export interface components {
         };
         /** @description The day, the company's limit, and whether the request would be accepted. */
         ShortAbsencePreview: {
+            /** @description What an approval would change; null without hours that cover scheduled time. */
+            day_effect?: components["schemas"]["ShortAbsenceDayEffect"] | null;
             effect: components["schemas"]["ShortAbsenceEffect"];
             /** Format: uuid */
             employee_id: string;
+            /** @description What the hours are on the schedule of the day: from its start = LATE_ARRIVAL, to its end = EARLY_LEAVE, otherwise MID_DAY; null without hours. The fields from here are always sent. */
+            kind?: components["schemas"]["ExcuseKind"] | null;
             /**
              * Format: int64
              * @description Null = no limit.
@@ -21919,8 +22036,13 @@ export interface components {
             over_limit: boolean;
             /** @description The work periods of the day; one wide window when the pattern has no fixed times. Empty when it is no work day for him. */
             periods: components["schemas"]["ShortAbsencePeriod"][];
+            /** @description His excuse policy and what is left of this reason kind; null when it is no work day for him, or when the company has excuse policies and none covers him. */
+            policy?: components["schemas"]["ShortAbsenceExcusePolicy"] | null;
+            /** @description Why his excuse policy would refuse it; null = it allows it. Beside `problem`: either one refuses. */
+            policy_problem?: components["schemas"]["ExcusePolicyProblem"] | null;
             /** @description Why sending it would be refused; null = it would be accepted. */
             problem: components["schemas"]["ShortAbsenceProblem"] | null;
+            reason_kind?: components["schemas"]["ExcuseReasonKind"];
             work_date: components["schemas"]["CivilDate"];
         };
         /**
@@ -22900,16 +23022,20 @@ export interface components {
         TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE" | "RESIGNATION_ART_87" | "ART_77_UNLAWFUL" | "PROBATION" | "MUTUAL_AGREEMENT" | "CLOSURE";
         /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
         TimePolicy: {
-            /** @description Covers every employee; then `org_unit_ids` and `employee_ids` are empty. */
+            /** @description Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty. */
             applies_to_all: boolean;
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int64
-             * @description Active employees for whom it wins today.
+             * @description Active employees for whom it wins today. 0 when `employee_count_hidden`.
              */
             employee_count: number;
+            /** @description True: a policy of the kind names a group that reads personal data you may not see, so no policy of the kind says how many it covers. Always sent. */
+            employee_count_hidden?: boolean;
             employee_ids: string[];
             excuse: components["schemas"]["ExcuseRules"] | null;
+            /** @description Employee groups it covers: whoever the group's rules name on the date asked about (the work day of a request, the last day of a pay month, today on this screen), over the employee's record as it stands now. Always sent. */
+            group_ids?: string[];
             /** Format: uuid */
             id: string;
             /** @description PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per company. Always sent. */
@@ -22934,6 +23060,30 @@ export interface components {
              */
             version: number;
         };
+        /** @description An employee more than one policy of a kind names: only the highest one applies to him. */
+        TimePolicyConflict: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The other policies that name him (by org unit, group or as an employee), in position order. They do not apply to him. A policy for everybody below the winner is not listed: it is the rule for everybody else. */
+            other_policy_ids: string[];
+            /**
+             * Format: uuid
+             * @description The policy that applies to him: the highest in the list that covers him.
+             */
+            winner_policy_id: string;
+        };
+        /** @description The active employees more than one policy of a kind names. Nothing is refused for it: the policy higher in the list applies, and this says for whom. */
+        TimePolicyConflicts: {
+            /**
+             * Format: int64
+             * @description How many employees.
+             */
+            count: number;
+            /** @description True: a policy names a group that reads personal data you may not see, so nobody is counted or listed. */
+            hidden: boolean;
+            /** @description The first 200 of them, by employee id. */
+            items: components["schemas"]["TimePolicyConflict"][];
+        };
         /** @description A new policy, or the whole of a changed one. */
         TimePolicyInput: {
             applies_to_all: boolean;
@@ -22945,13 +23095,15 @@ export interface components {
              * @description Required to change: the `version` you read. Ignored on create.
              */
             expected_version?: number | null;
+            /** @description Employee groups (`/v1/people/groups`): the policy covers whoever the group's rules name on the date asked about (up to 500). A group that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY. */
+            group_ids?: string[];
             /** @description PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default). */
             is_default?: boolean | null;
             /** @description Cannot change once created. */
             kind: components["schemas"]["TimePolicyKind"];
             /** @description 1–100 characters, unique among the policies of the kind. */
             name: string;
-            /** @description Without `applies_to_all`: at least one org unit or employee (up to 500 each). */
+            /** @description Without `applies_to_all`: at least one org unit, employee or group (up to 500 each). */
             org_unit_ids?: string[];
             /** @description Required for OVERTIME, otherwise absent. */
             overtime?: components["schemas"]["OvertimeRules"] | null;
@@ -22966,6 +23118,8 @@ export interface components {
          */
         TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
         TimePolicyList: {
+            /** @description The employees more than one policy of the kind names. Always sent. */
+            conflicts?: components["schemas"]["TimePolicyConflicts"];
             /** @description In position order: the first one that covers an employee wins. */
             items: components["schemas"]["TimePolicy"][];
         };
@@ -28909,6 +29063,8 @@ export interface operations {
     countLeaveDays: {
         parameters: {
             query: {
+                /** @description Ask as a half-day request of the one day `start_date` = `end_date` (T-0253): `days_x100` 50 and `half_day` with the clock times from the employee's shift, or the 400 on `day_part` a submit would give. */
+                day_part?: "FIRST_HALF" | "SECOND_HALF";
                 /** @description Whose balance to give with an ACCRUAL type (`leave.read` on him, as his balances); omit for your own (T-0252). */
                 employee_id?: string;
                 end_date: string;
@@ -31697,68 +31853,6 @@ export interface operations {
             };
         };
     };
-    getPayrollCalculationSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis and the proration the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CalculationSettings"];
-                };
-            };
-            /** @description Any error, in the standard error format. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    setPayrollCalculationSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CalculationSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations`. Needs payroll.component.manage. Audited with the old and the new value. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CalculationSettings"];
-                };
-            };
-            /** @description Any error, in the standard error format. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -32606,72 +32700,6 @@ export interface operations {
             };
         };
     };
-    getPayGroupCalculationSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pay_group_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The payroll calculation settings of one pay group (T-0251 S1): the values its next run will take, each marked as inherited when the group states nothing (it then follows the company default), and the values that can be chosen. 404 unknown group. Needs payroll.run.read. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CalculationSettings"];
-                };
-            };
-            /** @description Any error, in the standard error format. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
-    setPayGroupCalculationSettings: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                pay_group_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CalculationSettingsInput"];
-            };
-        };
-        responses: {
-            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["CalculationSettings"];
-                };
-            };
-            /** @description Any error, in the standard error format. */
-            default: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorResponse"];
-                };
-            };
-        };
-    };
     placePayGroupMember: {
         parameters: {
             query?: never;
@@ -32722,7 +32750,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
+            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -42433,6 +42461,42 @@ export interface operations {
             };
         };
     };
+    previewTimePolicyConflicts: {
+        parameters: {
+            query?: {
+                /** @description The policy being changed; omit for a new one. */
+                policy_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimePolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The employees more than one policy of the kind would name, each with the policy that wins. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicyConflicts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEffectiveTimePolicies: {
         parameters: {
             query: {
@@ -44404,6 +44468,8 @@ export interface operations {
                 /** @description Omit for yourself. */
                 employee_id?: string;
                 ends_at?: components["schemas"]["Timestamp"];
+                /** @description PERSONAL when left out: the excuse policy limits each reason kind separately. */
+                reason_kind?: "PERSONAL" | "WORK";
                 /** @description Together with `ends_at`. */
                 starts_at?: components["schemas"]["Timestamp"];
                 work_date: string;

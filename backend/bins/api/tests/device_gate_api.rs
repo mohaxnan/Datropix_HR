@@ -319,6 +319,7 @@ async fn block_punch_and_block_app_refuse_what_they_say_and_never_a_browser() {
             applies_to_all: true,
             org_unit_ids: Vec::new(),
             employee_ids: Vec::new(),
+            group_ids: Vec::new(),
             overtime: None,
             excuse: None,
             punch_correction: None,

@@ -11,7 +11,9 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Notice, NotSet, TableRegion } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
-import { myOfferedTypes } from './leaveModel';
+import { HalfDayLine } from './HalfDayUi';
+import { requestX100 } from './halfDayModel';
+import { formatDaysX100, myOfferedTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveRequest, LeaveStatus, RequestableLeaveType } from './leaveTypes';
 import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
@@ -187,6 +189,7 @@ export function LeaveRequestTable({
                 {employeeName ? <td data-label={t('col.employee')} className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
                 <th scope="row" className={leaveThClasses}>
                   {typeName(request.leave_type_code)}
+                  <HalfDayLine request={request} />
                   {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
                   <div className="mt-1 font-normal empty:hidden">
                     <LeavePaperCell
@@ -199,7 +202,7 @@ export function LeaveRequestTable({
                 </th>
                 <td data-label={t('col.from')} className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
                 <td data-label={t('col.to')} className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-                <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+                <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(requestX100(request))}</td>
                 <td data-label={t('col.status')} className={leaveTdClasses}>
                   <LeaveStatusBadge status={request.status} />
                 </td>

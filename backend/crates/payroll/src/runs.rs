@@ -1866,8 +1866,9 @@ pub(crate) async fn months_of(
     let mut month_read =
         attendance_month::read(module, tx, run, &facts, &crew, &settings, basis).await?;
     let own_work_days = attendance::book::work_days_per_week(tx, &facts, to).await?;
-    // The overtime hour of each employee follows his overtime policy (T-0237).
-    let premiums = attendance::policies::overtime_premiums(tx, &facts).await?;
+    // The overtime hour of each employee follows his overtime policy (T-0237); a group a policy names is judged
+    // at the last day of the month, so the month prices the same when it is calculated again later.
+    let premiums = attendance::policies::overtime_premiums(tx, &facts, to).await?;
     let mut unpaid = leave::payroll::unpaid_days(tx, &ids, from, to).await?;
     // Sick days below full pay (Art. 117, T-0169), only inside the employment of each employee.
     let employed: Vec<(Uuid, NaiveDate, NaiveDate)> = employees

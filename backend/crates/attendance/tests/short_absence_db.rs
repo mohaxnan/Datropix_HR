@@ -8,6 +8,11 @@ mod sheet_world;
 use access::testing::{member_with_role, tenant_with_roles};
 use access::{DefaultRole, Principal};
 use approvals::requests::{CancelInput, Decision, DecisionInput};
+use attendance::policies::manage::{self, TimePolicyInput, TimePolicyOrderInput};
+use attendance::policies::{
+    ExcuseKind, ExcusePolicyProblem, ExcuseReasonKind, ExcuseReasonLimits, ExcuseReasons,
+    ExcuseRemaining, ExcuseRules, TimePolicyKind,
+};
 use attendance::sheet::{
     SheetDifferenceCause, SheetDifferenceStatus, SheetItem, SheetItemState, SheetItemType,
 };
@@ -36,6 +41,7 @@ fn input(employee: Option<Uuid>, day: u32, from: u32, to: u32) -> ShortAbsenceIn
         starts_at: at(day, from),
         ends_at: at(day, to),
         reason: "  Synthetic appointment  ".into(),
+        reason_kind: None,
     }
 }
 
@@ -58,6 +64,7 @@ async fn preview(
         employee_id: employee,
         work_date: CivilDate::from_naive(nov(day)),
         hours: hours.map(|(from, to)| (at(day, from), at(day, to))),
+        reason_kind: ExcuseReasonKind::Personal,
     };
     short_absence::preview(&w.module, &caller(who), &query)
         .await
@@ -409,4 +416,236 @@ async fn the_monthly_limit_warns_or_stops() {
     let error = one.and(two).unwrap_err();
     refused(&error, ErrorCode::Conflict, "MONTHLY_LIMIT");
     w.db.drop_database().await;
+}
+
+// --- T-0237 slice 2: the excuse policy and the figures before the decision ---------------------------
+
+/// An excuse policy for STAFF alone, above the default one.
+async fn excuse_policy(w: &World, rules: ExcuseRules) -> Uuid {
+    let input = TimePolicyInput {
+        kind: TimePolicyKind::Excuse,
+        name: "Synthetic excuses".into(),
+        applies_to_all: false,
+        org_unit_ids: Vec::new(),
+        employee_ids: vec![w.staff_employee],
+        group_ids: Vec::new(),
+        overtime: None,
+        excuse: Some(rules),
+        punch_correction: None,
+        punch_location: None,
+        is_default: None,
+        expected_version: None,
+    };
+    let meta = RequestMeta::default();
+    let policy = manage::create(&w.module, &caller(&w.owner), &meta, &input)
+        .await
+        .unwrap();
+    let listed = manage::list(&w.module, &caller(&w.hr), TimePolicyKind::Excuse)
+        .await
+        .unwrap();
+    let mut ids: Vec<Uuid> = vec![policy.id];
+    ids.extend(
+        listed
+            .items
+            .iter()
+            .map(|item| item.id)
+            .filter(|id| *id != policy.id),
+    );
+    let order = TimePolicyOrderInput {
+        kind: TimePolicyKind::Excuse,
+        policy_ids: ids,
+    };
+    manage::order(&w.module, &caller(&w.owner), &meta, &order)
+        .await
+        .unwrap();
+    policy.id
+}
+
+fn of_kind(mut input: ShortAbsenceInput, reason: ExcuseReasonKind) -> ShortAbsenceInput {
+    input.reason_kind = Some(reason);
+    input
+}
+
+#[tokio::test]
+async fn the_excuse_policy_limits_each_reason_kind_alone_and_says_what_is_left() {
+    let w = world().await;
+    let policy = excuse_policy(
+        &w,
+        ExcuseRules {
+            kinds: vec![ExcuseKind::LateArrival, ExcuseKind::MidDay],
+            reasons: ExcuseReasons::PersonalAndWork,
+            personal: Some(ExcuseReasonLimits {
+                monthly_requests: Some(1),
+                monthly_minutes: Some(120),
+                daily_minutes: None,
+                past_days: None,
+            }),
+            work: None,
+            whole_lateness_over_grace: false,
+        },
+    )
+    .await;
+
+    // Before asking: the kind the hours make, his policy and what is left of personal requests.
+    let seen = preview(&w, &w.staff, None, 2, Some((8, 9))).await;
+    assert_eq!(seen.kind, Some(ExcuseKind::LateArrival));
+    assert_eq!(seen.reason_kind, ExcuseReasonKind::Personal);
+    assert_eq!((seen.problem, seen.policy_problem), (None, None));
+    let his = seen.policy.unwrap();
+    assert_eq!(his.policy_id, Some(policy));
+    assert_eq!(his.name.as_deref(), Some("Synthetic excuses"));
+    assert_eq!(
+        his.remaining,
+        ExcuseRemaining {
+            monthly_requests: Some(1),
+            monthly_minutes: Some(120),
+            daily_minutes: None,
+        }
+    );
+
+    let personal = of_kind(input(None, 2, 8, 9), ExcuseReasonKind::Personal);
+    let first = send(&w, &w.staff, &personal).await.unwrap();
+    assert_eq!(first.kind, Some(ExcuseKind::LateArrival));
+    assert_eq!(first.reason_kind, Some(ExcuseReasonKind::Personal));
+    assert_eq!(first.policy_id, Some(policy));
+
+    // A second personal request in the month is one too many, and the refusal says what is left.
+    let second = of_kind(input(None, 3, 8, 9), ExcuseReasonKind::Personal);
+    let error = send(&w, &w.staff, &second).await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "OVER_MONTHLY_REQUESTS");
+    assert!(
+        error.message.contains("0 requests of the month are left"),
+        "{error:?}"
+    );
+    let seen = preview(&w, &w.staff, None, 3, Some((8, 9))).await;
+    assert_eq!(
+        seen.policy_problem,
+        Some(ExcusePolicyProblem::OverMonthlyRequests)
+    );
+    assert_eq!(seen.policy.unwrap().remaining.monthly_minutes, Some(60));
+
+    // A work reason has its own count: the personal request does not use it up.
+    let work = of_kind(input(None, 3, 8, 9), ExcuseReasonKind::Work);
+    let for_work = send(&w, &w.staff, &work).await.unwrap();
+    assert_eq!(for_work.reason_kind, Some(ExcuseReasonKind::Work));
+    // And the personal count is still what it was.
+    let seen = preview(&w, &w.staff, None, 4, Some((8, 9))).await;
+    assert_eq!(seen.policy.unwrap().remaining.monthly_requests, Some(0));
+
+    // Leaving early is a kind this policy does not allow.
+    let early = of_kind(input(None, 4, 16, 17), ExcuseReasonKind::Work);
+    let error = send(&w, &w.staff, &early).await.unwrap_err();
+    refused(&error, ErrorCode::ValidationFailed, "KIND_NOT_ALLOWED");
+
+    // A refused request changes nothing: two rows, the two that were accepted.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let stored: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM time_short_absences WHERE tenant_id = $1 AND employee_id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff_employee)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(stored, 2);
+
+    // Somebody the policy does not name keeps the default one: no limit.
+    let other = manage::effective(&w.module, &caller(&w.hr), w.manager_employee)
+        .await
+        .unwrap()
+        .excuse
+        .unwrap();
+    assert_ne!(other.policy_id, Some(policy));
+    assert_eq!(other.rules, ExcuseRules::builtin());
+}
+
+#[tokio::test]
+async fn the_figures_shown_before_the_decision_are_the_figures_after_it() {
+    let w = world().await;
+    set(&w, settings::LATE_DEDUCTION, json!("MINUTE_RATE")).await;
+
+    // The 2nd: 40 minutes late, all of them deducted. Approving 08:00-09:00 allows them.
+    let seen = preview(&w, &w.staff, None, 2, Some((8, 9))).await;
+    let shown = seen.day_effect.unwrap();
+    let (before, after) = (shown.before.unwrap(), shown.after.unwrap());
+    assert!(!before.absent && !after.absent);
+    assert_eq!((before.late_minutes, before.allowed_minutes), (40, 0));
+    assert_eq!(before.deducted_minutes, 40);
+    assert_eq!((after.late_minutes, after.allowed_minutes), (0, 40));
+    assert_eq!(after.deducted_minutes, 0);
+    assert_eq!(shown.month_excuse_minutes, 0);
+    assert_eq!(shown.month_late_minutes, 40);
+
+    // The request keeps what was shown; whoever decides reads the same, counted again.
+    let asked = send(&w, &w.staff, &input(None, 2, 8, 9)).await.unwrap();
+    let kept = asked.effect.unwrap();
+    assert_eq!((kept.before, kept.after), (shown.before, shown.after));
+    let waiting = read(&w, asked.id).await.effect.unwrap();
+    assert_eq!((waiting.before, waiting.after), (shown.before, shown.after));
+    assert_eq!(
+        waiting.month_excuse_minutes, 0,
+        "its own minutes are not other excuses"
+    );
+
+    // Approved: the decision keeps the same figures, and the day is counted as the preview said.
+    approve(&w, &asked).await;
+    let decided = read(&w, asked.id).await.effect.unwrap();
+    assert_eq!((decided.before, decided.after), (shown.before, shown.after));
+    // Decided: the kept figures are fixed. The database refuses to write them again (d864-1, trigger of 0111).
+    {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let again = sqlx::query(
+            "UPDATE time_short_absences SET effect = '{}'::jsonb WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(asked.id)
+        .execute(&mut *tx)
+        .await;
+        assert!(
+            again.is_err(),
+            "the figures of a decided request do not change"
+        );
+    }
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let staff = people::directory::employee_facts(&mut tx, w.staff_employee)
+        .await
+        .unwrap()
+        .unwrap();
+    let days = attendance::report::compute(&w.module, &mut tx, &[staff], nov(1), nov(30))
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let days = &days[&w.staff_employee];
+    let day = days
+        .iter()
+        .find(|day| day.date == nov(2))
+        .unwrap()
+        .settled();
+    assert_eq!(
+        (
+            day.late_minutes,
+            day.early_leave_minutes,
+            day.short_minutes,
+            day.excused_minutes
+        ),
+        (
+            after.late_minutes,
+            after.early_leave_minutes,
+            after.short_minutes,
+            after.allowed_minutes
+        )
+    );
+    // The month after the approval: the late minutes shown before, less what the approval allowed.
+    let month_late: i64 = days.iter().map(|day| day.settled().late_minutes).sum();
+    assert_eq!(
+        month_late,
+        shown.month_late_minutes - before.late_minutes + after.late_minutes
+    );
+
+    // A day that is not over has nothing counted yet: the month so far is still shown.
+    w.clock.set(instant(2, 7, 0));
+    let ahead = preview(&w, &w.staff, None, 3, Some((8, 9))).await;
+    let ahead = ahead.day_effect.unwrap();
+    assert_eq!((ahead.before, ahead.after), (None, None));
 }

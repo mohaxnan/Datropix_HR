@@ -290,6 +290,13 @@ INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_co
 SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-01', DATE '2026-03-02', 2, '[{"days": 2, "pay_bp": 10000}]',
        'APPROVED', now()
 FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0253 S1 (migration 0112): a half-day request per employee, waiting for approval. `days_x100` is a generated
+-- column (50 for a half day): a restore must bring it back from `day_part` and `days`.
+INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, days,
+                            pay_breakdown, day_part, part_start_minute, part_end_minute)
+SELECT e.tenant_id, e.id, t.id, t.code, DATE '2026-03-10', DATE '2026-03-10', 1, '[{"days": 1, "pay_bp": 10000}]',
+       'FIRST_HALF', 480, 720
+FROM employees AS e JOIN leave_types AS t ON t.tenant_id = e.tenant_id WHERE e.tenant_id = :'tenant'::uuid;
 -- T-0252 S1 (migration 0081): the default annual entitlement (26 days, 30 after 3 years), held by every synthetic employee.
 INSERT INTO leave_entitlements (tenant_id, name_ar, name_en, days_per_year, upgrade_after_years, upgrade_days, is_default)
 VALUES (:'tenant'::uuid, 'استحقاق اصطناعي', 'Synthetic entitlement', 26, 3, 30, true);
@@ -331,9 +338,13 @@ INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, re
 SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0207 (migration 0051): hours away inside a work day, approved.
-INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason)
+-- T-0237 slice 2 (migration 0111): its kind, its reason kind and the figures shown before the decision.
+INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason,
+                                 kind, reason_kind, effect)
 SELECT tenant_id, id, DATE '2026-03-05', TIMESTAMPTZ '2026-03-05 05:00Z', TIMESTAMPTZ '2026-03-05 06:00Z', 60, 60,
-       'Synthetic absence'
+       'Synthetic absence', 'LATE_ARRIVAL', 'PERSONAL',
+       '{"before": null, "after": null, "month_excuse_minutes": 0, "month_late_minutes": 0,
+         "as_of": "2026-03-05T05:00:00.000Z"}'::jsonb
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 -- T-0207 slice 2 (migration 0064): overtime asked for, approved.
@@ -397,6 +408,10 @@ WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC';
 INSERT INTO employee_group_managers (tenant_id, group_id, employee_id)
 SELECT e.tenant_id, g.id, e.id FROM employees e JOIN employee_groups g ON g.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC' LIMIT 1;
+-- T-0237 slice 2 (migration 0111): the synthetic overtime policy also covers the synthetic list.
+INSERT INTO time_policy_targets (tenant_id, policy_id, group_id)
+SELECT p.tenant_id, p.id, g.id FROM time_policies p JOIN employee_groups g ON g.tenant_id = p.tenant_id
+WHERE p.tenant_id = :'tenant'::uuid AND p.kind = 'OVERTIME' AND g.kind = 'STATIC';
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);

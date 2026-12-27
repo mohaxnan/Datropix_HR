@@ -478,7 +478,7 @@ async fn check_policy(
     (date, minutes): (NaiveDate, Option<i64>),
     day: Option<&DayFacts>,
 ) -> Result<(Option<OvertimePolicyProblem>, Option<OvertimeRequestPolicy>), AppError> {
-    let resolved = crate::policies::overtime_for(tx, employee, units).await?;
+    let resolved = crate::policies::overtime_for(tx, employee, units, date).await?;
     let Some(rules) = resolved.rules().copied() else {
         return Ok((Some(OvertimePolicyProblem::NoPolicy), None));
     };

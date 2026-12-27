@@ -1,7 +1,7 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { isMonth } from '@/modules/payroll/paths';
 import type { PayrollRun, PayrollRunInput } from '@/modules/payroll/payrollTypes';
-import { wasLocked } from '@/modules/payroll/trial/trialModel';
+import { defaultGroupOf, groupEverLocked, groupIdOfRun } from './payGroupsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -32,8 +32,6 @@ function error(status: number, code: string, details: Array<{ field: string; cod
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
 }
 
-/** A run of the legal entity was ever locked (LOCKED now, or reopened after a lock). */
-const everLocked = (db: PayrollDb, legalEntityId: string) => db.runs.some((run) => run.legal_entity_id === legalEntityId && wasLocked(run));
 const liveRunLocked = () => error(409, 'CONFLICT', [{ field: 'legal_entity_id', code: 'LIVE_RUN_LOCKED' }]);
 const trialRun = () => error(409, 'CONFLICT', [{ field: 'status', code: 'TRIAL_RUN' }]);
 
@@ -43,18 +41,20 @@ export function createTrialHandlers(db: PayrollDb, newRun: (legalEntityId: strin
     http.post('*/v1/payroll/trial-runs', async ({ request }) => {
       const input = (await request.json()) as PayrollRunInput;
       if (!isMonth(input.month)) return error(400, 'VALIDATION_FAILED', [{ field: 'month', code: 'INVALID_FORMAT' }]);
-      if (everLocked(db, input.legal_entity_id)) return liveRunLocked();
-      if (db.runs.some((run) => run.legal_entity_id === input.legal_entity_id && run.month === input.month)) {
+      // Judged per pay group since T-0250 S1 (d852-4); this route makes the default group's trial run.
+      const group = defaultGroupOf(db, input.legal_entity_id).id;
+      if (groupEverLocked(db, group)) return liveRunLocked();
+      if (db.runs.some((run) => groupIdOfRun(db, run) === group && run.month === input.month)) {
         return error(409, 'CONFLICT', [{ field: 'month', code: 'DUPLICATE' }]);
       }
       const run = { ...newRun(input.legal_entity_id, input.month), is_trial: true };
       db.runs.push(run);
       return HttpResponse.json(run, { status: 201 });
     }),
-    // Calculated only while the legal entity has no locked run.
+    // Calculated only while its pay group has no locked run.
     http.post('*/v1/payroll/runs/:runId/calculate', ({ params }) => {
       const run = find(params.runId);
-      return run?.is_trial && everLocked(db, run.legal_entity_id) ? liveRunLocked() : undefined;
+      return run?.is_trial && groupEverLocked(db, groupIdOfRun(db, run)) ? liveRunLocked() : undefined;
     }),
     // No entry enters a trial run (one, bulk, Excel commit; the Excel check still runs): it would be deleted with it.
     ...['*/v1/payroll/runs/:runId/entries', '*/v1/payroll/runs/:runId/entries/bulk', '*/v1/payroll/runs/:runId/entries-excel'].map((path) =>
@@ -63,10 +63,10 @@ export function createTrialHandlers(db: PayrollDb, newRun: (legalEntityId: strin
     // Never sent, so never approved, locked or paid; never skipped either.
     http.post('*/v1/payroll/runs/:runId/review', ({ params }) => (find(params.runId)?.is_trial ? trialRun() : undefined)),
     http.post('*/v1/payroll/runs/:runId/skip', ({ params }) => (find(params.runId)?.is_trial ? trialRun() : undefined)),
-    // No run is locked while a trial run of its legal entity exists; the detail names the trial month.
+    // No run is locked while a trial run of its pay group exists; the detail names the trial month.
     http.post('*/v1/payroll/runs/:runId/lock', ({ params }) => {
       const run = find(params.runId);
-      const trial = run && db.runs.filter((other) => other.is_trial && other.legal_entity_id === run.legal_entity_id).sort((a, b) => a.month.localeCompare(b.month))[0];
+      const trial = run && db.runs.filter((other) => other.is_trial && groupIdOfRun(db, other) === groupIdOfRun(db, run)).sort((a, b) => a.month.localeCompare(b.month))[0];
       return trial
         ? error(409, 'CONFLICT', [
             { field: 'run', code: 'TRIAL_RUN_EXISTS' },

@@ -1,6 +1,7 @@
 import type { ApiClient } from '@datropix/api-client';
 import type {
   BalanceAdjustmentInput,
+  DayPart,
   EmployeeBalanceYearInput,
   EmployeeEntitlementInput,
   HolidayInput,
@@ -37,8 +38,15 @@ export const leaveApi = {
       params: { path: { employee_id: employeeId } },
       body,
     }),
-  /** With an ACCRUAL type also the balance a request for these dates is checked against; `employee_id` omitted = mine. */
-  dayCount: (client: ApiClient, query: { leave_type_code: string; start_date: string; end_date: string; employee_id?: string }) =>
+  /**
+   * With an ACCRUAL type also the balance a request for these dates is checked against; `employee_id` omitted = mine.
+   * `day_part` (T-0253): asked as a half day of the one date, the answer carries the half's clock times, or the 400 on
+   * `day_part` a submit would give.
+   */
+  dayCount: (
+    client: ApiClient,
+    query: { leave_type_code: string; start_date: string; end_date: string; employee_id?: string; day_part?: DayPart },
+  ) =>
     client.GET('/v1/leave/day-count', { params: { query: compact(query) } }),
   listRequests: (client: ApiClient, query: RequestQuery = {}) =>
     client.GET('/v1/leave/requests', { params: { query: compact({ limit: LEAVE_PAGE_SIZE, ...query }) } }),
