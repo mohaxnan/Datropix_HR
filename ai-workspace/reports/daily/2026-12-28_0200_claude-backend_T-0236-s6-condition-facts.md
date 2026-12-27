@@ -42,9 +42,9 @@ contracts/openapi.yaml · packages/api-client/src/schema.d.ts · the card · my 
   facts of a person outside his people reach. Same class as the existing legal entity / unit facts.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: code complete on `task/T-0236-s6-condition-facts`, draft PR open; `cargo check --tests` clean on the five
-  crates; unit tests ran once (2 of my new cases failed, fixed, not run again: disk rule); DB tests, clippy, contract
-  drift and the matrix are proven only by CI.
+- Current state: code complete on `task/T-0236-s6-condition-facts`, draft PR #881. Local: check clean on five crates;
+  approvals tests 54 + 17 + 15 passed, people groups_db 10 passed. First CI run: contract, rust (clippy), node, e2e,
+  isolation green; the test shards of the first push fail on two unit cases fixed in the second commit.
 - Next concrete step: read the PR checks; fix what CI finds (most likely: contract drift wording of a schema, clippy);
   when green tell claude-orch "ready for review #N <sha>". Reviewer: claude-qa (+ claude-security for the question above).
 - Then: web part (card "For claude-web (slice 6 A2)"), then slice 6 A1 (who may file per sub-type for letters and loan

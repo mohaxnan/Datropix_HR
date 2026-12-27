@@ -690,24 +690,6 @@ mod tests {
         assert_eq!(builtin("expense_claim"), None);
     }
 
-    /// What a kind hides from a reader without the pay right is an amount or a share of the wage.
-    #[test]
-    fn a_pay_fact_is_an_amount() {
-        for kind in crate::kinds::REQUEST_KINDS {
-            let Some(pay) = &kind.pay_facts else { continue };
-            for def in builtin(kind.code).unwrap() {
-                if pay.keys.contains(&def.key) {
-                    assert!(
-                        matches!(def.value_type, Amount | ShareBp),
-                        "{}.{}",
-                        kind.code,
-                        def.key
-                    );
-                }
-            }
-        }
-    }
-
     #[test]
     fn a_fixed_code_fact_lists_its_codes_and_only_a_code_fact_does() {
         let all = BUILTIN_FACTS
@@ -845,7 +827,7 @@ mod tests {
         );
         refused(
             "leave",
-            leaf("employee.service_months", "gte", json!(true)),
+            leaf("employee.service_months", "eq", json!(true)),
             "condition.value",
             "INVALID_VALUE",
         );

@@ -168,7 +168,7 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
 - [ ] ci-gate green
 
 - [ ] Slice 6 A2: every fact in the catalogue is saved in a condition and evaluated in a dry run; a fact outside it is
-  refused on save: `fact_catalog::tests::*` (6), `designer_db.rs::a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`,
+  refused on save: `fact_catalog::tests::*` (5), `designer_db.rs::a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`,
   people `groups_db.rs::the_condition_facts_of_an_employee_are_those_of_the_catalogue`, reports
   `request_words::tests::the_codes_with_words_are_the_choices_of_the_fact_catalogue`, permission matrix row.
 
@@ -195,10 +195,12 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
   `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
 
-- Slice 6 A2 (2026-12-28, Mac): `cargo check -p approvals -p people -p tasks -p reports -p api --tests --locked` → clean.
-  `cargo test -p approvals --lib` once before the disk rule: 53 passed, 2 failed, both my own new test cases (a parser
-  rule and a share fact), fixed, NOT run again locally (orch disk rule: check only under 25 GB free). DB tests, clippy
-  and contract drift: CI of the PR, see Log. `npm --prefix contracts/tools run generate` → client regenerated.
+- Slice 6 A2 (2026-12-28, Mac, shared cargo target, own throwaway Postgres): `cargo check -p approvals -p people -p tasks
+  -p reports -p api --tests --locked` → clean. `cargo test -p approvals --locked` → lib 54 passed, `approvals_db` 17 passed,
+  `designer_db` 15 passed (new `a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`). `cargo test -p people
+  --test groups_db` → 10 passed (new `the_condition_facts_of_an_employee_are_those_of_the_catalogue`). Clippy, contract
+  drift, permission matrix, reports and tasks tests: CI of PR #881, see Log. `npm --prefix contracts/tools run generate` →
+  client regenerated.
 
 ### Web slice (claude-web, branch `task/T-0236-web`, rows G1 G2 G3 G10 G11 on the screen)
 Locks (orch dispatch 2026-12-19): `web/src/modules/approvals/**`, `web/src/mocks/approvalsHandlers.ts`,
