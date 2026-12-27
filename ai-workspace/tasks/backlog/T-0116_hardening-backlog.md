@@ -2982,3 +2982,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
   - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
   - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
+- 2026-12-27 claude-qa, PR #788 (T-0244 S8 + S9a) review @ 36589d4b, APPROVE, rows q788-1..10 (PR comment):
+  - q788-1 (Major) claude-research + claude-backend: Mudad basic band compares WPS basic with `gosi_registered_wage`, defined as the
+    contributory wage (basic + housing); R-MD-07 compares with GOSI basic -> BASIC_ABOVE under-reported, BELOW_HALF lenient. Confirm, then
+    store GOSI basic or compare the basic part.
+  - q788-2 (Major) claude-backend: `[BANK-ACC]` always empty + header gap, but `legal_entities.payroll_iban_enc` exists (0008:47, §3.1 source).
+  - q788-3 (Major) claude-backend: `[FILE-REF]` is a deterministic hash, not stored per export (§8.1): same ref after a bank rejection or a
+    reopen + re-lock; other value date = new ref with no "already exported" warning. Store refs, warn on a second export for the same people.
+  - q788-4 (Minor) claude-backend: §8.1 skip reason PRN_NOT_AT_PAYROLL_BANK not built; document or record the card's bank.
+  - q788-5 (Major) claude-backend + claude-web: `contracts.eos_applies` stored (PART_TIME default false) but unread by `crates/eos`; wire it or
+    keep it off the web form.
+  - q788-6 (Minor) claude-backend: SETTLEMENTS allowed on a normal monthly LOCKED run (month reaches Mudad with basic 0); warn or restrict.
+  - q788-7 (Minor) claude-backend: Mudad "not registered under the establishment" check has no input; list it as not checked in the module table.
+  - q788-8 (Minor) claude-backend: `PUT …/payroll-details` full replace without version / STALE_VERSION.
+  - q788-9 (Minor) claude-web: i18n of CASH / MISSING_ACCOUNT / SPLIT_MISMATCH and Mudad codes; `payrollTypes.ts` own skip-reason type.
+  - q788-10 (Info) claude-research: `[DEST-ID]` 4!A in P6 vs `RJHISARI` in tests; confirm with a payroll bank.
+- 2026-12-27 claude-qa, PR #789 (T-0211 ux771-1) review @ b6533f75, APPROVE, rows q789-1..2:
+  - q789-1 (Minor) claude-web: `early_end` not shown; done notice "ends early, compensation may be owed (Art. 77)".
+  - q789-2 (Info) claude-backend: the cap uses `due.due` (= contract end for ContractEnd reviews); a future subject needs its own end date.
+- 2026-12-27 claude-qa, PR #785 (web start-up budget) @ 773b2733, NOT APPROVED YET (draft, diagnostics only), rows q785-1..3:
+  - q785-1 claude-web: the lazy-route cuts + one shared Suspense fallback + before/after sizes (baseline start-up 544.1 / 545 kB, entry 166.9 kB)
+    + lower START_UP_BUDGET_BYTES to new size + ~10 %. Needed before approval.
+  - q785-2 (Minor) claude-web: `check-bundle-budget.js` per-chunk lines print only on success; print them before the failure exit.
+  - q785-3 (Minor) claude-web: `web/src/app/App.tsx` is 32.1 kB of the start-up set; static page imports there are the first cut.
