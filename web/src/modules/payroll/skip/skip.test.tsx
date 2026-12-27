@@ -83,8 +83,8 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     expect(dialog.getByText(NOT_ADDED)).toBeInTheDocument();
     expect(dialog.getByText(/تتأخر شهرًا واحدًا أقساطُ السلف/)).toBeInTheDocument();
     expect(dialog.getByText(/ولو لموظف واحد/)).toBeInTheDocument();
-    // Attendance differences of the skipped month are taken by no other run today (B1).
-    expect(dialog.getByText(/فلا يأخذها أي مسير آخر/)).toBeInTheDocument();
+    // 0105: the next run takes the attendance differences of a skipped month too.
+    expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
 
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(dialog.getByText('اكتب سبب التخطّي.')).toBeInTheDocument();
@@ -307,7 +307,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(await dialog.findByRole('checkbox', { name: PAID })).not.toBeChecked();
     expect(dialog.getByRole('alert', { name: /أجر مستحق في حساب هذا الشهر/ })).toBeInTheDocument();
-    expect(api.draft.status).toBe('DRAFT');
+    expect(api.draft.status).toBe('CALCULATED');
     await user.click(dialog.getByRole('checkbox', { name: PAID }));
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     await waitFor(() => expect(api.draft.status).toBe('SKIPPED'));
