@@ -1783,7 +1783,9 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
 
 /// T-0121: `/v1/payroll/*`. Company-wide (scope ALL): reads `payroll.run.read` (owner, hr_admin,
 /// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
-/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated.
+/// (owner, hr_admin); the entries (single, bulk, change, delete, Excel, the names offered while typing)
+/// `payroll.run.edit_amounts` (owner, hr_admin; T-0244 S3, a role with only one of the two is tested in
+/// crates/payroll tests/edit_amounts_db.rs). Order matters: the entry is deleted before the draft is calculated.
 fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;
@@ -1947,7 +1949,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
-            format!("/v1/payroll/runs/{draft}/entries"),
+            // T-0244 S3: the place on the screen goes into the audit row.
+            format!("/v1/payroll/runs/{draft}/entries?source=TABLE_CELL"),
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
@@ -1969,7 +1972,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            format!("/v1/payroll/runs/{draft}/entries/{entry}?source=TABLE_CELL"),
             Some(json!({"expected_version": 1, "note": "Corrected"})),
             ADMINS,
         ),
@@ -1977,7 +1980,9 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2"),
+            format!(
+                "/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2&source=ENTRY_LIST"
+            ),
             None,
             ADMINS,
         ),

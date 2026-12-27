@@ -150,8 +150,29 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
+- S3 server (claude-backend, branch task/T-0244-s3-cell-right, migration 0099, SQL hash `d6952fbb09635d07`): right
+  `payroll.run.edit_amounts` (name of this card; requires `payroll.run.read`, not scoped, sensitive; default HR_ADMIN
+  (+ OWNER), as `payroll.run.manage`; template PayrollMaker includes it). Needs it: POST / PATCH / DELETE entries, `…/entries/bulk`,
+  the four Excel steps, the files of an entry (change; open stays `payroll.run.read`), `GET /v1/payroll/entry-names`.
+  `payroll.run.manage` keeps create / calculate / send / delete run / company names / corrections / payments. 0099: catalog
+  row, `payroll.run.manage` description narrowed, every `role_permissions` row of manage gets a sibling edit_amounts grant
+  with the same reach (all tenants, all roles; FORCE RLS lifted for the file's transaction only, 0033 pattern).
+  Audit `source` (in `after`; a delete has `after = {source}`): `TABLE_CELL` / `ENTRY_LIST` from the optional query
+  `?source=` of POST / PATCH / DELETE (left out = ENTRY_LIST), `BULK` for bulk, `EXCEL` for the file. Query, not a body
+  field: the delete has no body, and the input structs stay as they are (no test literal churn). Library: `add_entry_from`
+  / `update_entry_from` / `delete_entry_from` take the source; `add_entry` / `update_entry` / `delete_entry` = ENTRY_LIST.
+- S3 tests: `crates/payroll/tests/edit_amounts_db.rs` (manage without edit_amounts: 403 on single (both places), bulk,
+  change, delete, Excel begin, names, nothing written; still calculates and sends; edit_amounts without manage: writes,
+  403 on calculate; audit (action, source) rows exactly; other company 404 on every write; migration from 0098: manage
+  roles (default ASSIGNED, company role TEAM) get it with the same reach, a read-only role does not, FORCE back on);
+  `entry_import_db.rs` (3 rows `source` EXCEL); permission matrix POST / PATCH / DELETE with `?source=` (roles unchanged:
+  ADMINS); `catalog.rs` template test. Contract + client regenerated (node generator, junction, lint clean). Local
+  compile / test: not run (no local cargo); CI is the build.
+
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
+- 2026-12-27 claude-backend: built S3 server (branch task/T-0244-s3-cell-right, migration 0099 reserved by claude-orch).
+  Web part (send `?source=TABLE_CELL` from CellEntriesDialog, hide entry edits without `payroll.run.edit_amounts`) is for claude-web.

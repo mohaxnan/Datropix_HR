@@ -344,6 +344,8 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!(remembered(&w).await, 1);
     // One audit row per entry and one for the file; no name and no note in any.
     assert_eq!(audited(&w, "payroll.entry.create").await, 3);
+    // T-0244 S3: each says it came from an Excel file.
+    assert_eq!(audited(&w, r#""source": "EXCEL""#).await, 3);
     assert_eq!(audited(&w, "payroll.entry_file.save").await, 1);
     assert_eq!(audited(&w, NAME).await + audited(&w, NOTE).await, 0);
 
