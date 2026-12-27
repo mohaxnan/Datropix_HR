@@ -266,11 +266,13 @@ impl DeliverHandler {
         // s752-4: the member's choice as it is now. An optional kind he has muted, or any optional kind once
         // he switched e-mail off, is left out (also of an HR resend). A move to a digest does not take back a
         // notice already queued for him: the digest would not carry it any more.
+        // The test mail and a digest are not touched (a test mail has no kinds at all).
+        let is_notice = purpose == EmailPurpose::Notice;
         let kinds: Vec<_> = kinds
             .into_iter()
-            .filter(|(kind, _)| purpose != EmailPurpose::Notice || !declined(&preferences, *kind))
+            .filter(|(kind, _)| !is_notice || !declined(&preferences, *kind))
             .collect();
-        if kinds.is_empty() {
+        if is_notice && kinds.is_empty() {
             finish(tx, outbox_id, EmailStatus::Skipped, "KIND_OFF").await?;
             return Ok(Step::Ended);
         }

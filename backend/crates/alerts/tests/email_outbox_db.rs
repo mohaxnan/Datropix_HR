@@ -736,10 +736,10 @@ async fn a_choice_made_after_the_collector_is_followed_at_the_send() {
     notice(&w, NotificationKind::ApprovalWaiting, &both).await;
     notice(&w, NotificationKind::LetterReady, &both).await;
     assert_eq!(collect(&w).await.mails, 4);
-    choose(&w, &off, EmailMode::Off, &[], "ar").await;
-    choose(&w, &muting, EmailMode::Instant, &["LETTER_READY"], "ar").await;
-    choose(&w, &daily, EmailMode::Daily, &[], "ar").await;
-    choose(&w, &both, EmailMode::Instant, &["LETTER_READY"], "ar").await;
+    choose(&w, &off, EmailMode::Off, &[], "AR").await;
+    choose(&w, &muting, EmailMode::Instant, &["LETTER_READY"], "AR").await;
+    choose(&w, &daily, EmailMode::Daily, &[], "AR").await;
+    choose(&w, &both, EmailMode::Instant, &["LETTER_READY"], "AR").await;
     let script = Script::answering(&[]);
     deliver(&w, &script).await;
     let after = rows(&w, &w.tenant).await;
@@ -761,10 +761,10 @@ async fn a_choice_made_after_the_collector_is_followed_at_the_send() {
     assert_eq!(script.sent().len(), 3);
 
     // All of an OFF member's mail was optional: nothing goes.
-    choose(&w, &off, EmailMode::Instant, &[], "ar").await;
+    choose(&w, &off, EmailMode::Instant, &[], "AR").await;
     notice(&w, NotificationKind::LetterReady, &off).await;
     collect(&w).await;
-    choose(&w, &off, EmailMode::Off, &[], "ar").await;
+    choose(&w, &off, EmailMode::Off, &[], "AR").await;
     let script = Script::answering(&[]);
     deliver(&w, &script).await;
     assert_eq!(script.sent().len(), 0);
