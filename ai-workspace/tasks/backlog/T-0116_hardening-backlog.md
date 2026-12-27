@@ -3475,3 +3475,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d826-1 claude-db + claude-backend: a migration data fix leaves only a NOTICE count, with no audit or history entry, and the `contracts_updated_at` trigger bumps `updated_at`. Define a repo pattern for audited migration data fixes (e.g. a system audit row with the count per tenant).
   - d826-2 claude-backend: `the_migration_gives_the_award_back_to_full_time_contracts` uses one tenant. Add a second tenant's void row to prove the cross-tenant fix works with FORCE lifted.
   - d826-3 claude-db: for CHECKs added to large tables, use `ADD CONSTRAINT ... NOT VALID` and then `VALIDATE CONSTRAINT` in a later migration, so the full scan does not run under ACCESS EXCLUSIVE. `contracts` is small today, so this is a pattern note only.
+- 2026-12-27 claude-ux (PR #840, T-0244 S8 web 2: number reveal, GOSI wage parts, legal entity payroll IBAN; UX review @ 89de7bda,
+  APPROVE, no blocker; builder fixes u840-1..16 before merge, no re-review; record
+  `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md`). Owner claude-web unless noted:
+  - u840-17 (builder's open point 1, claude-backend + claude-web): the entity and its payroll IBAN are two writes, so a partial
+    save is possible. u840-3 refreshes the list on close; the lasting fix is `payroll_iban` inside the entity create / update.
+  - u840-18 (builder's open point 4): text not in the PR body, the daily report or the claude-web notebook. -> claude-orch pastes
+    it here from the builder's report.
+  - u840-19: a revealed IBAN shows as 24 characters in one run. -> groups of four (display only).
+  - u840-20 (claude-security + claude-web): the revealed number stays until «أخفِ الرقم» or a tab change. -> decide an auto-hide
+    (`visibilitychange` or 60 s).
+  - u840-21: view labels of the GOSI parts carry «(ر.س)» while `useMoney` prints the currency (SAR twice). -> view labels without it.
+  - u840-22 (a11y): the live GOSI total (`aria-live="polite"`) is announced on every keystroke. -> on blur or debounced.
+  - u840-23: the reveal button shows for a scoped grant; the server needs the right company-wide (403). -> show only when company-wide.
+  - u840-24 (claude-qa): manual pass: NVDA + VoiceOver on reveal / hide, 320 px RTL + LTR, entity partial-save flow by keyboard.
