@@ -3033,3 +3033,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
     them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
     only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
+- 2026-12-27 claude-ux (PR #800, T-0264 S3 web: the new hire's file step by step at `/prehire`; review @ 83c57279, APPROVE).
+  Copy fixes u800-1 to u800-5 go to the builder before merge. None of these blocks. Owner claude-web unless noted:
+  - u800-6 (High, not new in #800): «تسجيل الخروج» in `PrehireShell` is an in-app move (`navigate`), so `beforeunload`
+    does not fire, and entries typed but not saved are lost with no warning. Steps make unsaved entries more common
+    (Previous and links keep entries in memory). → ask before signing out while `unsaved`, or save first.
+  - u800-7: `Button` has `whitespace-nowrap`. At 320 px with 200 % text, «حفظ والعودة إلى المراجعة» and «إرسال ملفي للموارد
+    البشرية» can overflow (1.4.4 / 1.4.10). → `whitespace-normal h-auto min-h-(--control-height)` on the step buttons.
+  - u800-8: a refused save whose field is on no step (a server 400 such as NOT_ON_FORM after HR changed the form) shows
+    no message on a data step: `refusal` is set, `here` is empty and `otherStep` is null. On the review the box shows
+    its title with an empty list. → fall back to `space.problems` + «تحميل من جديد».
+  - u800-9: errors in this step and in another one show only «تحقق من الحقول المعلّمة». After he fixes this step, the next
+    save is refused for the other step. → add the `problemElsewhere` line in the same box.
+  - u800-10: a "missing" link to a paper focuses the step h2, not that paper's upload box. `controlOf` finds no `name`.
+    → give the `Attachments` input of each paper an id / name `papers.<id>`.
+  - u800-11: the paper states in the step list do not change while he is on the papers step (`Attachments` without
+    `onFilesChange`). The spec allows it. Also, Send pressed before the review's paper read returns uses the older states
+    (the server decides again). → use `onFilesChange`, or wait for the read in `askToSend`.
+  - u800-12: a link in the list to the step already open pushes the same address again and moves no focus. → skip
+    (or replace) when the id is the current one.
+  - u800-13 claude-qa: a manual pass is still to do: 320 px RTL and LTR, 200 % text, keyboard only, a screen reader on
+    step change (no browser in the UX session).
