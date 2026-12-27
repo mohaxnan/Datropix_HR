@@ -1,0 +1,102 @@
+# T-0253 — Half-day leave
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
+| Deliverable | An employee can take the first or second half of a working day as leave; balance, attendance and payroll agree |
+| Role | claude-db → claude-backend → claude-web |
+| Owner | claude-backend (S1 server, PR #865) · S2 and S3 not claimed |
+| Status | ACTIVE: S1 server in review (PR #865, migration 0112); S2 (attendance + payroll read) and S3 (screens) open |
+| Priority | P1 |
+| Size | L (3 slices) |
+| Depends on | T-0254 S2 (day count from the employee's own schedule), T-0248 S2, T-0237 (attendance policies); shares `backend/crates/leave/**` |
+| Reviewer | claude-qa (each slice) · claude-db signs the migration |
+| Branch | task/T-0253-<slice> |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+Leave is whole days only today. After this card the company may switch on half-day leave. The employee picks one day and
+"first half" or "second half"; the half's times come from his shift on that day; the balance counts 0.5 day; attendance
+shows the half and does not treat it as late or early leave. This card takes over T-0248 S6 row 10 (hours stay with the
+excuse policy, T-0237).
+
+## Slices (each slice = one PR)
+
+### S1 — table and server
+- Company switch "half-day leave" (off by default), and per leave type "may be taken as a half day".
+- A request can be for one day with part = FIRST_HALF / SECOND_HALF. Day counts and balances move from whole days to
+  half-day precision everywhere they are stored and summed (migration checked by claude-db; no rounding loss).
+- The half's start and end come from the employee's shift that day (split at the shift midpoint, or at the break if the
+  pattern has one). No shift that day = refused with a clear reason.
+- Two halves of the same day by one employee = one full day; overlap rules treat halves correctly.
+
+### S2 — attendance and payroll read
+- The day shows "half-day leave (first / second)"; the expected work window is the other half only, so no late, early
+  leave or absence is raised for the leave half.
+- Unpaid half-day leave deducts half a day; paid half-day leave changes nothing in pay.
+
+### S3 — screens
+- Request dialog: "half day" choice with first / second and the resulting times shown; team calendar and lists show the half.
+- Settings: the company switch and the per-type switch.
+
+## Scope
+- In: the three slices, for annual and company leave types that allow it.
+- Out (do NOT do here): hourly leave (excuse policy, T-0237); half days on event-based statutory leave (maternity, death,
+  marriage, Hajj, exam) unless the law check says otherwise.
+
+## Files / areas locked
+- `backend/migrations/` (one new migration; number reserved by claude-orch)
+- `backend/crates/leave/**`, `backend/crates/attendance/**` (S2 read only), `backend/crates/payroll/**` (S2 read only)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/leave/**`, `web/src/modules/time/**` (the day label), mocks and i18n files
+- Added for S1 (2026-12-27, no other active card held them): `backend/crates/tenancy/src/settings.rs` (the company switch),
+  `backend/crates/reports/src/leave.rs` (taken days in hundredths), `backend/bins/api/src/routes/leave.rs` (the day-count
+  parameter), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (one half-day row), and the struct literals of the
+  changed inputs in the tests of discipline, payroll, reports, today and the api permission matrix
+
+## Acceptance criteria
+- [ ] Switch off = no change anywhere; existing leave, attendance and payroll tests green without change.
+- [ ] A first-half request on a 08:00–16:00 shift covers 08:00–12:00, takes 0.5 day from the balance, and a punch at 12:00 is not late.
+- [ ] Two half-day requests on one day equal one day; a half day overlapping a full-day leave is refused.
+- [ ] Unpaid half day deducts exactly half the daily wage (money test); balances with halves sum without rounding drift over a year.
+- [ ] No shift on the day → refused; a type that does not allow halves → refused.
+- [ ] Screens in ar / en, phone width; mocks answer like the server; contract first, client regenerated.
+
+## S1 as built (claude-backend, PR #865, branch `task/T-0253-s1`, migration 0112)
+- Company switch = setting `leave.half_day_enabled` (off by default). Type switch = `leave_types.half_day_allowed` per version.
+- Request: `day_part` FIRST_HALF / SECOND_HALF on ONE date. The window comes from the employee's published shift of the day
+  (`leave::half_day::window_of`): one work period is cut at its midpoint; two periods (split day) are the two halves; no shift,
+  an open pattern and three periods are refused with a reason. Stored on the request as minutes from the midnight of the date
+  (`part_start_minute`, `part_end_minute`).
+- Half-day precision: `leave_requests.days_x100` (generated: 50 for a half, else `days` x 100) is the one figure read by the
+  balance, pending, year ends, late-approval correction, yearly limit, cancel and the leave report. `days` stays the counted dates.
+- Overlap: a half against a whole-day leave or the same half = 409; the other half is a second request (two halves = one day).
+- Decisions taken in S1 (claude-backend; say so if they should differ):
+  1. Until S2, a type may allow half days only when it is paid in full (`half_day_allowed` NEEDS_FULL_PAY otherwise): payroll does
+     not read the half yet, so no pay may depend on it. **S2 lifts this** together with the unpaid half-day deduction.
+  2. Only the annual leave and company types, without pay tiers and without an event date (card scope).
+  3. A day of three work periods is refused (two breaks, no single place to cut). A day of one period is cut at the midpoint of
+     its span: the pattern keeps only the length of the unpaid break, not its place.
+  4. Attendance still treats the date of a half-day leave as a whole leave day until S2 (nothing is raised for the worked half).
+- Rows closed: none yet (roadmap L6 closes with S3, when the function is on the screen; QUALITY A.9).
+
+## Evidence (filled by owner before moving to review/)
+- Test command + result: nothing run locally (under 1 GB RAM free; CI only). CI of PR #865: see the Log line of 2026-12-27.
+- New tests: `backend/crates/leave/tests/half_day_db.rs` (6 tests, real PostgreSQL), unit tests in
+  `backend/crates/leave/src/half_day.rs` (5) and `law.rs` (`half_days_sum_without_drift_over_a_year`, `days_text_shows_halves`).
+- Acceptance criteria covered by S1: switch off = no change (`half_days_need_the_company_switch_and_the_type_switch`); first half of
+  08:00-16:00 = 08:00-12:00 and 0.5 day (`a_first_half_takes_the_morning_of_the_shift_and_half_a_day_of_the_balance`); two halves =
+  one day, half over a whole-day leave refused (same test and `a_half_day_on_a_day_of_whole_day_leave_is_refused`); no shift and a
+  type that does not allow halves refused (`a_day_without_a_shift_to_cut_is_refused_with_its_reason`,
+  `only_types_paid_in_full_without_tiers_or_events_allow_half_days`); no drift over a year (`law.rs`). NOT covered (S2 / S3): the
+  punch at 12:00 not late, the unpaid half-day money test, the screens.
+- Screenshots / logs: none (no screen in S1).
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-07). Nothing built or run.
+- 2026-12-27 claude-backend: claimed; S1 server built on `task/T-0253-s1`, PR #865, migration 0112 (stripped sha256 `f2420cb8...5011`,
+  claude-db sign-off pending). Contract first, client regenerated. Dependencies checked: T-0254 S2 merged (#723); T-0248 S2 merged
+  (#628 and later); T-0237 is active (slice 2 holds migration 0111) and is needed by S2 of this card, not by S1. No earlier PR for
+  T-0253. No lawyer answer needed for S1.
