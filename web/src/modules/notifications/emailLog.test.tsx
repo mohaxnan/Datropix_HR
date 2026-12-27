@@ -21,6 +21,7 @@ import {
   KNOWN_RESULTS,
   NO_LOG_FILTERS,
   explainDelivery,
+  logFiltersFromSearch,
   mayResend,
   reasonKey,
   resendMustWait,
@@ -316,6 +317,25 @@ describe('mail log page (S4)', () => {
     await user.click(screen.getByRole('button', { name: 'عرض' }));
     expect(await screen.findByText('تاريخ البداية بعد تاريخ النهاية.')).toBeInTheDocument();
     expect(seen.slice(reads).some((line) => line.startsWith('GET /v1/alerts/email/log'))).toBe(false);
+  });
+
+  it('opens on the status named in the URL: the E10 notice links to the failed mails (T-0173)', async () => {
+    expect(logFiltersFromSearch('?status=FAILED')).toEqual({ ...NO_LOG_FILTERS, status: 'FAILED' });
+    // Anything that is not a status of the contract is dropped, never sent to the server.
+    expect(logFiltersFromSearch('?status=failed')).toEqual(NO_LOG_FILTERS);
+    expect(logFiltersFromSearch('?status=<b>')).toEqual(NO_LOG_FILTERS);
+    expect(logFiltersFromSearch('')).toEqual(NO_LOG_FILTERS);
+
+    window.history.replaceState(null, '', '/admin/email/log?status=FAILED');
+    try {
+      const { client, seen } = mockApi(configuredEmailDb(demoEmailLog()));
+      renderScreen(<EmailLogPage />, { client, permissions: HR });
+      await mailOf('منى سالم', 'لم تُرسل');
+      expect(screen.getByLabelText('الحالة')).toHaveValue('FAILED');
+      expect(seen.filter((line) => line.startsWith('GET /v1/alerts/email/log?'))).toEqual(['GET /v1/alerts/email/log?limit=50&status=FAILED']);
+    } finally {
+      window.history.replaceState(null, '', '/');
+    }
   });
 
   it('says when no mail matches, and when there is none yet', async () => {

@@ -89,6 +89,8 @@ export const PERMISSION = {
   payrollRunManage: 'payroll.run.manage',
   payrollRunLock: 'payroll.run.lock',
   payrollRunExport: 'payroll.run.export',
+  /** Reopen a LOCKED run (T-0244 S2): no default role holds it. */
+  payrollRunReopen: 'payroll.run.reopen',
   payrollComponentManage: 'payroll.component.manage',
   /** The payroll report and, with payrollRunRead, the salary handover sheet. */
   payrollReportRead: 'reports.payroll.read',

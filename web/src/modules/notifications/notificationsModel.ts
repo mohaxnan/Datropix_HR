@@ -9,6 +9,7 @@ import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import type { AlertSettings, Notification } from './notificationsApi';
+import { NOTIFICATIONS_PATHS, emailLogWithStatus } from './paths';
 
 /** The kinds this build knows how to write. Anything else (a newer API) gets the generic sentence. */
 export const KNOWN_KINDS = [
@@ -81,6 +82,8 @@ export const KNOWN_KINDS = [
   'CUSTODY_CHARGE_OBJECTED',
   'CUSTODY_CHARGE_DECIDED',
   'CUSTODY_REQUEST_CLOSED',
+  // T-0173 E10: to who manages the company's e-mail: notice mails are not getting out (`state` AUTH_FAILED / FAILING).
+  'EMAIL_DELIVERY_FAILING',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -100,8 +103,12 @@ function profile(employeeId: string, tab?: ProfileTab): string {
  * and VIOLATION_DECIDED go to the employee's OWN user → his own pages (`/me/…`, `…/mine`), never an HR
  * screen he has no permission for. BANK_ACCOUNT_CHANGED and the daily-scan alerts go to HR → the HR
  * screens. `managesCustody`: an HR reader of CUSTODY_UNACKNOWLEDGED opens the employee's custody tab.
+ * `managesEmail` (`alerts.email.manage`): only then does EMAIL_DELIVERY_FAILING link (e-mail settings or mail log, both need it).
  */
-export function notificationHref(n: Notification, { managesCustody = false }: { managesCustody?: boolean } = {}): string | null {
+export function notificationHref(
+  n: Notification,
+  { managesCustody = false, managesEmail = false }: { managesCustody?: boolean; managesEmail?: boolean } = {},
+): string | null {
   const employeeId = n.employee?.id ?? null;
   switch (n.entity_type) {
     case 'APPROVAL_REQUEST':
@@ -156,6 +163,11 @@ export function notificationHref(n: Notification, { managesCustody = false }: { 
     case 'LEAVE_REQUEST':
       // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
       return '/leave/mine';
+    case 'EMAIL_SENDING':
+      // T-0173 E10 (spec 17 §5.7). A reader who lost the right gets no link. AUTH_FAILED: the e-mail settings, where the
+      // sentence tells him to fix the sign-in (orch 2026-12-27); any other state: the failed mails, with their reasons.
+      if (!managesEmail) return null;
+      return n.params.state === 'AUTH_FAILED' ? NOTIFICATIONS_PATHS.email : emailLogWithStatus('FAILED');
     default:
       return null;
   }
@@ -274,6 +286,9 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };
+    case 'EMAIL_DELIVERY_FAILING':
+      // The server refused the sign-in: the sentence sends him to the e-mail settings. Any other state: the general one.
+      return { key: p.state === 'AUTH_FAILED' ? 'kind.EMAIL_DELIVERY_FAILING_AUTH' : 'kind.EMAIL_DELIVERY_FAILING' };
     case 'LOAN_CONSENT_ANSWERED':
       return { key: p.decision === 'AGREED' || p.decision === 'REFUSED' ? `kind.LOAN_CONSENT_ANSWERED_${p.decision}` : 'kind.LOAN_CONSENT_ANSWERED' };
     case 'VIOLATION_DECIDED':

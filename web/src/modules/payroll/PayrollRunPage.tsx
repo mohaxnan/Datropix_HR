@@ -6,6 +6,7 @@ import {
   DownloadIcon,
   FileSpreadsheetIcon,
   LockIcon,
+  LockOpenIcon,
   PlusIcon,
   SendIcon,
   Trash2Icon,
@@ -13,7 +14,7 @@ import {
   UsersIcon,
 } from 'lucide-react';
 import type { ApiClient } from '@datropix/api-client';
-import { Fragment, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
@@ -91,6 +92,7 @@ import {
   CorrectedNote,
   EntryValue,
 } from './payrollUi';
+import { reopenedSinceSent } from './reopen/reopenModel';
 import { useReturnToRow } from './returnToRow';
 import { RunSummary } from './RunSummary';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
@@ -129,6 +131,10 @@ import {
 } from './tableView';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
+
+/** Only for a locked or a reopened run, and only with their rights (T-0244 S2): their own chunks. */
+const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
+const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
 
 type Tab = 'employees' | 'entries';
 
@@ -321,6 +327,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           void reread(null);
         }}
       />
+      {(run.reopen_count ?? 0) > 0 ? (
+        <Suspense fallback={null}>
+          <ReopenHistory run={run} />
+        </Suspense>
+      ) : null}
       <RunActions
         stops={stops}
         run={run}
@@ -483,6 +494,7 @@ function RunActions({
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
   const [deleting, setDeleting] = useState(false);
+  const [reopening, setReopening] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
@@ -655,6 +667,12 @@ function RunActions({
         {bank.busy ? t('run.preparing') : t('run.wps')}
       </Button>
     ) : null,
+    run.status === 'LOCKED' && permissions.can(PERMISSION.payrollRunReopen) ? (
+      <Button key="reopen" type="button" variant="outline" disabled={!!busy} onClick={() => setReopening(true)}>
+        <LockOpenIcon aria-hidden="true" />
+        {t('reopen.button')}
+      </Button>
+    ) : null,
     mayManage && isDeletable(run) ? (
       <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
         <Trash2Icon aria-hidden="true" />
@@ -666,7 +684,8 @@ function RunActions({
   return (
     <section aria-label={t('run.actions')} className="mb-6 flex flex-col gap-3">
       <ReturnNotice run={run} returned={returned} mayManage={mayManage} />
-      <ApprovalProgress request={request} />
+      {/* Reopened and not sent since: the request on the run approved the version that was reopened. */}
+      {reopenedSinceSent(run) ? null : <ApprovalProgress request={request} />}
       {run.status === 'REVIEWED' && !stuck && returned.kind !== 'rejected' && returned.kind !== 'loading' ? (
         <InlineMessage tone="info" role="status">
           {t('run.waitingApproval')}{' '}
@@ -704,6 +723,22 @@ function RunActions({
       <CalculateFailure failure={calculateFailure} />
       {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
       {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {reopening ? (
+        <Suspense fallback={null}>
+          <ReopenRunDialog
+            run={run}
+            onClose={() => setReopening(false)}
+            onReopened={(next) => {
+              setReopening(false);
+              onChanged(next, t('reopen.done'));
+            }}
+            onRefused={() => {
+              setReopening(false);
+              void rereadRun();
+            }}
+          />
+        </Suspense>
+      ) : null}
       {deleting ? (
         <DeleteRunDialog
           run={run}
