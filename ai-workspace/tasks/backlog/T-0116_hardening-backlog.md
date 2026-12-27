@@ -3715,3 +3715,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     request sent FOR SOMEONE ELSE (HR / manager) still names the winning policy (id + name), which can tell whether that employee is in a
     personal-data group named by a policy. -> apply `members_hidden` over the kind's groups when the caller is not the employee
     (null `policy` / name, keep the verdict), and add a DB test.
+- 2026-12-27 claude-qa (PR #868 T-0251 S1 payroll calculation settings per pay group + u866-14, migration 0114, review @ 62b60a74,
+  APPROVE, no blocker, comment 8127409219). Defaults byte-identical, snapshot/freeze, tenant binding and rights checked. None blocking:
+  - q868-1 (claude-backend): `oldest_unrun_month` (MEMBER_MONTH_UNRUN and `refuse_off`) counts member-months outside the employment
+    (after he left, before he was hired), so an idle group, or onboarding placements "from January", must create + skip each such month.
+    Friction, not wrong pay. -> bound the range by employment, or a multi-month skip.
+  - q868-2 (claude-backend): `place` checks MONTH_OPENED only in `[from, next move)`; if the new group already has a run at/after the next
+    move, the placement is accepted and the group's next run is refused MEMBER_MONTH_UNRUN for a month it can never create
+    (EARLIER_THAN_LATEST); "run or skip" cannot be followed (way out: re-place into a group that has not run yet). -> refuse when the new
+    group has any live run at or after `from`; say "can no longer be created" in the 409.
+  - q868-3 (claude-backend, with q852-6): the default group's implicit members (no member rows) are not covered; the default group can
+    still jump months (already so before the PR).
+  - q868-4 (claude-backend/qa): no test that a trial run is not refused, a SKIPPED month counts as run, a member's next move ends his
+    range, or a member who left.
+  - q868-5 (low): `calculation_settings::set` runs `offered()` before `caller.require`, so a caller without `payroll.component.manage`
+    gets 400 NOT_OFFERED instead of 403 for a value not offered. -> check the right first.
+  - q868-6 (claude-backend, gate): before a second day basis / proration is offered, `days_line` (corrections), the sick-leave review,
+    `attendance_difference` (`DayRules::default()`) and the payslip day divisor must read `run.day_rules`; keep the DB test pin
+    `offered_* == [built-in]` until then and until the law check of the day basis.
+  - q868-7 (claude-research/orch): `DAY_BASIS` proration pays a full month once employed days reach the divisor (30: joined on the 2nd of
+    a 31-day month = full month); confirm in the law check before offering it.

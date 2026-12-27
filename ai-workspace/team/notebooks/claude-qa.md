@@ -1754,3 +1754,5 @@
   0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.
 - 2026-12-27 review #847 (T-0244 S5 follow-ups); one round; block only on isolation / auth / data loss / wrong pay; PR comment +
   records PR records/claude-qa-pr847; no local cargo / npm.
+- 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
+  8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
