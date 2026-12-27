@@ -1051,3 +1051,7 @@
   paper move, QUARANTINED and left-behind papers, tests.
 - Lesson: when a new screen shows data that already has a split read right (T-0200 personal), check the new path against that
   right and its view audit, not only against the right of the screen's owner (drafts = employee.write).
+
+## 7x. 2026-12-27 — PR #776 T-0244 S2 re-check (my findings only)
+- APPROVE @ 0aa5ada1 (comment 8109304373). s776-1: later runs of the entity row-locked FOR UPDATE before `in_the_way`; the two-transaction test tells the old and new order apart. s776-2: export stamps `wps_exported_at` under the run lock, reopen needs `acknowledge_bank_file`, trigger sets `reopened_at`. s776-3/5 closed with tests. s776-4 stays in T-0116.
+- Lesson: a race fix is proved only by a test that would pass with the old order failing. Hold the other row in an open tx and wait on `pg_stat_activity` lock waits before committing.
