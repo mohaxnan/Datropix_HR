@@ -195,7 +195,12 @@ describe('role page: permission tree (spec 06 §2.1)', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'مشرف الفرع' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'توسيع الكل' }));
     expect(screen.getByText('طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب')).toBeInTheDocument();
-    expect(screen.getByText(/^بدونها لا يستطيع أحد تسجيل إجازة يقع تاريخ بدايتها خارج المدة/)).toBeInTheDocument();
+    const note = screen.getByText(/^بدونها لا يستطيع أحد تسجيل إجازة يقع تاريخ بدايتها خارج المدة/);
+    expect(note).toBeInTheDocument();
+    // u708-7: the note is read with the box it is about, and with no other.
+    const box = screen.getByRole('checkbox', { name: /^طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب/ });
+    expect(box).toHaveAccessibleDescription(note.textContent!);
+    expect(screen.getAllByRole('checkbox').filter((other) => other.hasAttribute('aria-describedby'))).toEqual([box]);
     // Only that permission carries a note.
     expect(screen.getAllByText(/^بدونها/)).toHaveLength(1);
   });

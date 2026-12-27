@@ -220,11 +220,11 @@
       },
       "leave_balance_year": {
         "label": "Annual leave balance year",
-        "desc": "The day the balance year starts; the year-end rule applies at its end. An employee can have an own year, set on the employee's file, \"Leave\" tab. Year ends already recorded stay as they are. After a change, the current year of every employee on the company's year ends on the first day of the new year, and the year-end rule applies then."
+        "desc": "The day the balance year starts; the year-end rule applies at its end. An employee can have their own year, set on the employee's file, \"Leave\" tab. Year ends already recorded stay as they are. After a change, the current year of every employee on the company's year ends on the first year start under the new setting, and the year-end rule applies then."
       },
       "leave_balance_year_start": {
         "label": "First day of the balance year",
-        "desc": "Every employee's balance year starts on this day each year. Shown when \"From a day the company sets\" is chosen.",
+        "desc": "Every employee's balance year starts on this day each year. Used with \"From a day the company sets\".",
         "error": {
           "INVALID_VALUE": "Choose a day every year has (February up to 28)."
         }
@@ -235,7 +235,7 @@
       },
       "leave_annual_carry_over_max_days": {
         "label": "Annual leave carried over (max days)",
-        "desc": "Unused annual leave days moved to the next balance year at most (0–366). The rest lapses. Shown when the year end is \"Carry up to the cap\"."
+        "desc": "Unused annual leave days moved to the next balance year at most (0–366). The rest lapses. Used with \"Carry up to the cap\" at the year end."
       },
       "today_show_birthdays": {
         "label": "Show birthdays on the Today board",
@@ -387,16 +387,16 @@
         "label": "Earliest start of a leave request",
         "desc": "How many days before the day of the request a leave may start. \"No limit\" is the default; 0 means not before the day of the request. A leave type may set its own value.",
         "error": {
-          "INVALID_VALUE": "Type a whole number from 0 to 3650, or choose \"No limit\".",
-          "OUT_OF_RANGE": "Type a whole number from 0 to 3650, or choose \"No limit\"."
+          "INVALID_VALUE": "The number is a whole number from 0 to 3650, or \"No limit\".",
+          "OUT_OF_RANGE": "The number is a whole number from 0 to 3650, or \"No limit\"."
         }
       },
       "leave_request_max_future_days": {
         "label": "Latest start of a leave request",
         "desc": "How many days after the day of the request a leave may start. \"No limit\" is the default; 0 means not after the day of the request. A leave type may set its own value.",
         "error": {
-          "INVALID_VALUE": "Type a whole number from 0 to 3650, or choose \"No limit\".",
-          "OUT_OF_RANGE": "Type a whole number from 0 to 3650, or choose \"No limit\"."
+          "INVALID_VALUE": "The number is a whole number from 0 to 3650, or \"No limit\".",
+          "OUT_OF_RANGE": "The number is a whole number from 0 to 3650, or \"No limit\"."
         }
       },
       "leave_half_day_enabled": {
@@ -954,7 +954,7 @@
       "people_employee_write": "Add and edit employees",
       "time_shift_manage": "Manage shifts",
       "leave_type_manage": "Manage leave types",
-      "leave_request_outside_window": "Request leave outside the allowed date window",
+      "leave_request_outside_window": "Request leave for an employee outside the allowed date window, with a reason",
       "payroll_component_manage": "Manage pay components",
       "eos_rule_manage": "Manage end-of-service rules",
       "approvals_type_manage": "Manage request types",

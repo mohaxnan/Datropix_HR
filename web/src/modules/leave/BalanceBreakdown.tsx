@@ -12,15 +12,22 @@ import { dayWords, formatDaysX100 } from './leaveModel';
 import type { LeaveBalanceBreakdown, LeaveTierLeft } from './leaveTypes';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
-/** "+21", "−5" (true minus sign), kept left-to-right inside Arabic text; the opening balance shows no plus. */
+/**
+ * "+21", "−5" (true minus sign), kept left-to-right inside Arabic text; the opening balance shows no plus. Screen
+ * readers often skip both signs, so the sign is said in a word for them and the mark itself is hidden (u683-3).
+ */
 function Signed({ line }: { line: BreakdownLine }) {
+  const { t } = useLeaveTranslation();
   const text = formatDaysX100(Math.abs(line.x100));
   const sign = line.x100 < 0 ? '\u2212' : line.key === 'opening' || line.x100 === 0 ? '' : '+';
   return (
-    <bdi dir="ltr" className="tabular-nums">
-      {sign}
-      {text}
-    </bdi>
+    <>
+      {sign ? <span className="sr-only">{t(sign === '+' ? 'breakdown.plus' : 'breakdown.minus')} </span> : null}
+      <bdi dir="ltr" className="tabular-nums">
+        {sign ? <span aria-hidden="true">{sign}</span> : null}
+        {text}
+      </bdi>
+    </>
   );
 }
 

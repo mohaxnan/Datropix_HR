@@ -232,6 +232,8 @@ function PermissionRow({
             id={`${id}-check`}
             type="checkbox"
             className="size-4 shrink-0 accent-primary"
+            // u708-7: what switching it off does to the company is read with the box.
+            aria-describedby={note ? `${id}-note` : undefined}
             checked={granted}
             disabled={!editable}
             onChange={(event) => onChange(event.target.checked ? DEFAULT_REACH : null)}
@@ -262,7 +264,11 @@ function PermissionRow({
         </div>
       </div>
       {granted && permission.sensitive ? <p className="text-xs text-warning-fg">{t('sensitiveNote')}</p> : null}
-      {note ? <p className="text-xs text-muted-foreground">{note}</p> : null}
+      {note ? (
+        <p id={`${id}-note`} className="text-xs text-muted-foreground">
+          {note}
+        </p>
+      ) : null}
       {missing.length > 0 ? (
         <p className="text-xs text-muted-foreground">{t('tree.requiresMissing', { list: missing.map(label).join('، ') })}</p>
       ) : null}
