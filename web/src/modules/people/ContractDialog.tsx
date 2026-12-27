@@ -15,6 +15,7 @@ import {
   contractValues,
   emptyContractValues,
   emptyKindValues,
+  eosFixed,
   kindServerErrors,
   kindValues,
   toContractInput,
@@ -205,9 +206,10 @@ export function ContractDialog({
           <input
             type="checkbox"
             name="eos_applies"
-            aria-describedby={eosHint}
+            aria-describedby={`${eosHint} ${eosHint}-unused`}
             className="size-4 accent-primary"
             checked={kind.eos_applies}
+            disabled={eosFixed(kind.employment_kind)}
             onChange={(event) => {
               const checked = event.target.checked;
               setKind((prev) => ({ ...prev, eos_applies: checked, eosChosen: true }));
@@ -215,7 +217,11 @@ export function ContractDialog({
           />
           {t('contractForm.field.eos_applies')}
         </label>
-        <p id={eosHint} className="text-xs text-muted-foreground">{t(kind.employment_kind === 'PART_TIME' ? 'contractForm.hint.eosPartTime' : 'contractForm.hint.eos')}</p>
+        <p id={eosHint} className="text-xs text-muted-foreground">{t(eosHintKey(kind))}</p>
+        <p id={`${eosHint}-unused`} className="text-xs text-muted-foreground">
+          {t('profile.contract.eosNotUsed')}
+        </p>
+        {kindErrors.eos_applies ? <p className="text-xs font-medium text-danger-fg">{t(kindErrors.eos_applies)}</p> : null}
       </div>
       <fieldset className="flex flex-col gap-4">
         <legend className="mb-1 text-sm font-medium">{t('contractForm.salary')}</legend>
@@ -230,4 +236,9 @@ export function ContractDialog({
       </fieldset>
     </FormDialog>
   );
+}
+
+/** Full time: the box is fixed and says why (Labor Law Arts. 84 and 8); part time: ticked only if the contract grants it. */
+function eosHintKey(kind: { employment_kind: EmploymentKind }): string {
+  return eosFixed(kind.employment_kind) ? 'contractForm.hint.eosFullTime' : 'contractForm.hint.eosPartTime';
 }

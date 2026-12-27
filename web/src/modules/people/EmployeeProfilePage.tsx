@@ -34,7 +34,7 @@ import { nationalityName } from './nationalities';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { Contract, Employee, IdentityDocument } from './peopleTypes';
-import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
+import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, masked, tdClasses, thClasses, useBilingual } from './peopleUi';
 import { usePeopleTranslation } from './usePeopleTranslation';
 
 const tabTriggerClasses =
@@ -71,11 +71,6 @@ export function initialTab(search: string): Tab {
 }
 
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
-
-/** Shows only the last 4 characters of a sensitive number (the full value stays in the edit form). */
-function masked(value: string | null) {
-  return value ? <Ltr>{`••••••${value.slice(-4)}`}</Ltr> : null;
-}
 
 /** `/people/employees/<id>` — one employee's record in tabs; each tab loads on its own. */
 export function EmployeeProfilePage({ id }: { id: string }) {
@@ -691,6 +686,8 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
               { label: t('profile.contract.total'), value: <strong>{money(contract.total_salary)}</strong> },
             ]}
           />
+          {/* Until the EOS calculation reads eos_applies (q788-5, T-0116 u822-21): say so under every contract. */}
+          <p className="text-sm text-muted-foreground">{t('profile.contract.eosNotUsed')}</p>
           {/* The server's comparison with the legal entity's usual day (T-0244 S8): a warning, never a refusal. */}
           {contract.hours_warning ? (
             <InlineMessage tone="warning" role="status">

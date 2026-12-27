@@ -23,6 +23,13 @@ describe('kind of employment rules (T-0244 S8, as contracts.rs)', () => {
     expect(withKind(chosen, 'PART_TIME').eos_applies).toBe(true);
   });
 
+  it('full time: the award always applies (Labor Law Arts. 84 and 8), whatever was chosen before', () => {
+    const off = { ...withKind(emptyKindValues(), 'PART_TIME'), eos_applies: false, eosChosen: true };
+    expect(withKind(off, 'FULL_TIME').eos_applies).toBe(true);
+    expect(toKindInput({ ...emptyKindValues(), eos_applies: false }).eos_applies).toBe(true);
+    expect(kindServerErrors([{ field: 'eos_applies', code: 'EOS_REQUIRED_FULL_TIME' }])).toEqual({ eos_applies: 'people:contractForm.error.eosFullTime' });
+  });
+
   it('part time only on a fixed term; work days 1–7', () => {
     const partTime = withKind(emptyKindValues(), 'PART_TIME');
     expect(validateKind(partTime, 'INDEFINITE')).toEqual({ contract_type: 'people:contractForm.error.partTimeFixed' });
@@ -51,8 +58,13 @@ describe('the contract dialog with the kind of employment', () => {
     await user.click(await screen.findByRole('tab', { name: 'Contract' }));
     await user.click(await screen.findByRole('button', { name: 'Add contract' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Add contract' }));
+    const eos = dialog.getByRole('checkbox', { name: 'The end-of-service award applies under the contract' });
+    expect(eos).toBeChecked();
+    expect(eos).toBeDisabled();
+    expect(eos).toHaveAccessibleDescription(/a contract term cannot remove it.*doesn't read this choice yet/);
     await user.selectOptions(dialog.getByLabelText(/^Full or part time/), 'PART_TIME');
-    expect(dialog.getByRole('checkbox', { name: 'The end-of-service award applies' })).not.toBeChecked();
+    expect(eos).not.toBeChecked();
+    expect(eos).toBeEnabled();
     await user.type(dialog.getByLabelText(/Basic salary/), '4000');
     await user.click(dialog.getByRole('button', { name: 'Save' }));
     expect(dialog.getByLabelText(/^Contract type/)).toHaveAccessibleDescription(/A part-time contract is always fixed term/);
@@ -70,6 +82,7 @@ describe('the contract dialog with the kind of employment', () => {
     // 30 hours over 5 days is not below half of 8 hours a day: a warning, never a refusal.
     expect(screen.getByText(/The hours are not less than half the company's usual working day/)).toBeInTheDocument();
     expect(screen.getAllByText('Part time').length).toBeGreaterThan(0);
-    expect(screen.getByText("Doesn't apply")).toBeInTheDocument();
+    expect(screen.getByText("Doesn't apply under the contract")).toBeInTheDocument();
+    expect(screen.getAllByText(/The end-of-service calculation doesn't read this choice yet/).length).toBeGreaterThan(0);
   });
 });

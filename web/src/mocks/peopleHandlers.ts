@@ -257,6 +257,10 @@ function toContract(employeeId: string, id: string, input: ContractInput, create
   if (kind === 'PART_TIME' && input.contract_type !== 'FIXED') {
     return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'PART_TIME_FIXED_ONLY' }]);
   }
+  // Coming server rule (orch decision on u822-21): the award can't be switched off for full time.
+  if (kind === 'FULL_TIME' && input.eos_applies === false) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'eos_applies', code: 'EOS_REQUIRED_FULL_TIME' }]);
+  }
   const eos = input.eos_applies ?? (before && kind === before.employment_kind ? before.eos_applies : kind === 'FULL_TIME');
   const workDays = input.work_days_per_week ?? null;
   const now = new Date().toISOString();

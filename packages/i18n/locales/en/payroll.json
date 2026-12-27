@@ -713,7 +713,7 @@
     },
     "reference": "File reference:",
     "gaps": "The file's header still lacks what the bank needs:",
-    "gapFix": "Record it in the legal entity",
+    "gapFix": "Record it under legal entities",
     "gap": {
       "PAYROLL_BANK": "The payroll bank (SARIE code) of the legal entity.",
       "BANK_ESTABLISHMENT_ID": "The establishment ID the bank gave the company.",
@@ -2461,7 +2461,7 @@
       "EN": "English"
     },
     "next": "Next",
-    "nextText": "Upload the file to your bank. When the bank has paid, it returns a stamped file: upload that one to Mudad.",
+    "nextText": "Hand the file to the payroll bank. When the bank has paid, it returns a stamped file: upload that file to Mudad.",
     "error": {
       "valueDateRequired": "Enter the payment date.",
       "valueDateFormat": "Enter a date such as 2026-12-31.",
@@ -2478,7 +2478,7 @@
     "failed": "The check could not be loaded.",
     "outdated": "The run changed after it was calculated: calculate it again, then check.",
     "inFile": "Employees the bank file would pay: {{n}}",
-    "nothing": "No finding: Mudad should accept every row of this file.",
+    "nothing": "No findings in the checks the system can run. Mudad may still show others when it matches the bank file with GOSI.",
     "level": {
       "ERROR": "Rows Mudad will refuse — employees: {{n}}",
       "VIOLATION": "Labor rule violations to justify — employees: {{n}}",
@@ -2531,6 +2531,7 @@
         "NET_NOT_POSITIVE": "Open the payslip",
         "SPLIT_MISMATCH": "Open the payslip"
       }
-    }
+    },
+    "wageTypeHint": "Pick what you will pick in the bank file: the check depends on it."
   }
 }

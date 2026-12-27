@@ -85,7 +85,7 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
     const gaps = [...document.querySelectorAll('[data-header-gap]')].map((node) => node.getAttribute('data-header-gap'));
     expect(gaps).toEqual(['BANK_ESTABLISHMENT_ID', 'ESTABLISHMENT_ACCOUNT', 'MHRSD_ESTABLISHMENT_NUMBER']);
     const establishment = document.querySelector('[data-header-gap="BANK_ESTABLISHMENT_ID"]') as HTMLElement;
-    expect(within(establishment).getByRole('link', { name: 'سجّله في المنشأة' })).toHaveAttribute('href', '/admin/company?tab=entities');
+    expect(within(establishment).getByRole('link', { name: 'سجّله في الكيانات النظامية' })).toHaveAttribute('href', '/admin/company?tab=entities');
     const account = document.querySelector('[data-header-gap="ESTABLISHMENT_ACCOUNT"]') as HTMLElement;
     expect(within(account).queryByRole('link')).toBeNull();
     expect(account).toHaveTextContent('لا يمكن تسجيله في النظام حاليًا');
@@ -194,9 +194,10 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
     for (const slip of api.slips) setDetails(api.people, slip.employee_id, { gosi_registered_wage: 1, gosi_registered_wage_on: '2026-01-01' });
     const { user } = await openCheck(api);
     expect(await screen.findByText(/^الموظفون الذين يصرف لهم ملف البنك/)).toBeInTheDocument();
+    expect(screen.getByLabelText(/^ما يصرفه الملف/)).toHaveAccessibleDescription('اختر ما ستختاره في ملف البنك: الفحص يتغيّر به.');
     await user.selectOptions(screen.getByLabelText(/^ما يصرفه الملف/), 'SETTLEMENTS');
     // Settlements carry no basic pay: neither GOSI band applies.
-    expect(await screen.findByText('لا ملاحظات: يُتوقع أن يقبل مُدد كل سطور هذا الملف.')).toBeInTheDocument();
+    expect(await screen.findByText('لا ملاحظات في الفحوص التي يقدر عليها النظام. قد يُظهر مُدد ملاحظات أخرى بعد أن يطابق ملف البنك مع التأمينات.')).toBeInTheDocument();
     expect(api.queries).toEqual(['?wage_type=WAGES', '?wage_type=SETTLEMENTS']);
   });
 

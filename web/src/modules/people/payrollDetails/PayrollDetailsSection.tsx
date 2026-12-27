@@ -11,7 +11,7 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { useMoney } from '../ContractDialog';
 import { FormDialog } from '../FormDialog';
 import { PEOPLE_PATHS } from '../paths';
-import { DetailList, Ltr } from '../peopleUi';
+import { DetailList, Ltr, masked } from '../peopleUi';
 import { usePeopleTranslation } from '../usePeopleTranslation';
 import {
   DESTINATION_FIELDS,
@@ -26,6 +26,9 @@ import {
   accountGap,
   detailsServerErrors,
   detailsValues,
+  droppedNumber,
+  keptNumbers,
+  lastFour,
   toDetailsInput,
   validateDetails,
 } from './payrollDetailsModel';
@@ -37,8 +40,8 @@ const save = (client: ReturnType<typeof useApiClient>, employeeId: string, body:
 
 /**
  * Where the salary of one employee goes (bank account in the Kingdom, payroll card, account abroad or cash) and his GOSI
- * facts (T-0244 S8), in his file's Pay tab. The numbers are shown as the server sends them to a reader with
- * `people.employee.read`; they stay in this section's state only and are never logged or stored in the browser.
+ * facts (T-0244 S8), in his file's Pay tab. The card and foreign account numbers are shown masked to the last 4 (the
+ * reveal comes with #818); they stay in this section's state only and are never logged or stored in the browser.
  */
 export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   const { t } = usePeopleTranslation();
@@ -54,7 +57,7 @@ export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   else if (details.state.status === 'failed') {
     body = <ApiFailureState failure={details.state.failure} onRetry={details.reload} headingLevel={3} />;
   } else {
-    body = <DetailsView details={details.state.data} employeeId={employeeId} />;
+    body = <DetailsView details={details.state.data} employeeId={employeeId} mayWrite={mayWrite} />;
   }
 
   return (
@@ -102,7 +105,7 @@ export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   );
 }
 
-function DetailsView({ details, employeeId }: { details: PayrollDetails; employeeId: string }) {
+function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetails; employeeId: string; mayWrite: boolean }) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
   const money = useMoney();
@@ -110,12 +113,26 @@ function DetailsView({ details, employeeId }: { details: PayrollDetails; employe
   const gap = accountGap(details);
   const account: Array<{ label: string; value: ReactNode }> =
     destination === 'BANK_ACCOUNT_KSA'
-      ? [{ label: t('payrollDetails.field.iban'), value: details.has_iban ? t('payrollDetails.ibanOnFile') : null }]
+      ? [
+          {
+            label: t('payrollDetails.field.iban'),
+            value: details.has_iban ? (
+              <span className="inline-flex flex-wrap items-center gap-2">
+                {t('payrollDetails.ibanOnFile')}
+                {mayWrite ? (
+                  <Link href={PEOPLE_PATHS.editEmployee(employeeId, 'iban')} className="font-medium text-primary underline underline-offset-4">
+                    {t('payrollDetails.changeIban')}
+                  </Link>
+                ) : null}
+              </span>
+            ) : null,
+          },
+        ]
       : destination === 'PAYROLL_CARD'
-        ? [{ label: t('payrollDetails.field.payroll_card_number'), value: details.payroll_card_number ? <Ltr>{details.payroll_card_number}</Ltr> : null }]
+        ? [{ label: t('payrollDetails.field.payroll_card_number'), value: masked(details.payroll_card_number) }]
         : destination === 'FOREIGN_BANK_ACCOUNT'
           ? [
-              { label: t('payrollDetails.field.foreign_account'), value: details.foreign_account ? <Ltr>{details.foreign_account}</Ltr> : null },
+              { label: t('payrollDetails.field.foreign_account'), value: masked(details.foreign_account) },
               { label: t('payrollDetails.field.foreign_bank_bic'), value: details.foreign_bank_bic ? <Ltr>{details.foreign_bank_bic}</Ltr> : null },
               { label: t('payrollDetails.field.foreign_bank_name'), value: details.foreign_bank_name },
             ]
@@ -172,6 +189,9 @@ function DetailsDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const destination = values.salary_destination;
   const shown = DESTINATION_FIELDS[destination];
+  const dropped = droppedNumber(details, destination);
+  const cardLast4 = lastFour(details, 'payroll_card_number');
+  const foreignLast4 = lastFour(details, 'foreign_account');
 
   function set(field: DetailsField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
@@ -184,7 +204,7 @@ function DetailsDialog({
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values)));
+    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values, keptNumbers(details))));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
@@ -195,6 +215,8 @@ function DetailsDialog({
     setFailure(outcome.failure);
     return Object.keys(fieldErrors).length > 0;
   }
+
+  const withKeep = (hint: string, last4: string | null) => (last4 ? `${hint} ${t('payrollDetails.hint.keepNumber', { last4 })}` : hint);
 
   const text = (
     field: DetailsField,
@@ -243,16 +265,22 @@ function DetailsDialog({
           </Select>
         )}
       </Field>
+      {dropped ? (
+        <div data-drop={dropped}>
+          <InlineMessage tone="warning">
+            {t(dropped === 'payroll_card_number' ? 'payrollDetails.dropCard' : 'payrollDetails.dropForeign')}
+          </InlineMessage>
+        </div>
+      ) : null}
       {destination === 'BANK_ACCOUNT_KSA' ? (
         <p className="text-sm text-muted-foreground">
-          {t(details.has_iban ? 'payrollDetails.ibanKept' : 'payrollDetails.ibanMissing')}{' '}
-          <Link href={PEOPLE_PATHS.editEmployee(employeeId, 'iban')} className="font-medium text-primary underline underline-offset-4">
-            {t('payrollDetails.changeIban')}
-          </Link>
+          {t(details.has_iban ? 'payrollDetails.ibanKept' : 'payrollDetails.ibanMissing')} {t('payrollDetails.ibanWhere')}
         </p>
       ) : null}
-      {shown.includes('payroll_card_number') ? text('payroll_card_number', { hint: t('payrollDetails.hint.card'), inputMode: 'numeric' }) : null}
-      {shown.includes('foreign_account') ? text('foreign_account', { hint: t('payrollDetails.hint.foreignAccount') }) : null}
+      {shown.includes('payroll_card_number')
+        ? text('payroll_card_number', { hint: withKeep(t('payrollDetails.hint.card'), cardLast4), inputMode: 'numeric' })
+        : null}
+      {shown.includes('foreign_account') ? text('foreign_account', { hint: withKeep(t('payrollDetails.hint.foreignAccount'), foreignLast4) }) : null}
       {shown.includes('foreign_bank_bic') ? text('foreign_bank_bic', { hint: t('payrollDetails.hint.bic') }) : null}
       {shown.includes('foreign_bank_name') ? text('foreign_bank_name', { hint: t('payrollDetails.hint.bankName'), ltr: false }) : null}
       <fieldset className="flex flex-col gap-4">

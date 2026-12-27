@@ -77,6 +77,7 @@ describe('Mudad pre-check grouping', () => {
     expect(findingFix(finding({ code: 'GOSI_WAGE_UNKNOWN' }), RUN)!.label).toBe('mudad.fix.gosiWage');
     expect(findingFix(finding({ code: 'CASH_NOT_EXEMPT' }), RUN)!.href).toBe('/admin/settings/payroll?focus=payroll.cash_exemption_reference');
     expect(findingFix(finding({ code: 'OVER_30_DAYS_SINCE_LAST_WAGE' }), RUN)!.href).toBe('/payroll/open-payments');
+    expect(findingFix(finding({ code: 'PAID_TWICE' }), RUN)).toEqual({ href: `/payroll/runs/${RUN}/payslips/${E1}`, label: 'mudad.fix.payslip' });
     expect(findingFix(finding({ code: 'NOT_IN_FILE', skip_reason: 'NO_IBAN' }), RUN)).toEqual({
       href: `/people/employees/${E1}/edit?field=iban`,
       label: 'mudad.fix.skip.NO_IBAN',

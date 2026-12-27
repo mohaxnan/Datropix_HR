@@ -8,7 +8,7 @@ import { createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollDetailsSection } from './PayrollDetailsSection';
-import { type DetailsValues, accountGap, detailsServerErrors, toDetailsInput, validateDetails } from './payrollDetailsModel';
+import { type DetailsValues, accountGap, detailsServerErrors, droppedNumber, toDetailsInput, validateDetails } from './payrollDetailsModel';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -45,14 +45,11 @@ const values = (over: Partial<DetailsValues> = {}): DetailsValues => ({
 beforeEach(() => window.history.replaceState(null, '', '/people/employees/x'));
 
 describe('payroll details form rules (as people::payroll_details)', () => {
-  it('sends only the account of the chosen destination, numbers compacted, empty as null', () => {
+  it('sends only the account of the chosen destination, numbers compacted, never a number as null', () => {
     const input = toDetailsInput(values({ salary_destination: 'PAYROLL_CARD', payroll_card_number: CARD, foreign_account: FOREIGN_IBAN }));
     expect(input).toEqual({
       salary_destination: 'PAYROLL_CARD',
       payroll_card_number: '12345678901234567890',
-      foreign_account: null,
-      foreign_bank_bic: null,
-      foreign_bank_name: null,
       gosi_prior_periods: null,
       gosi_registered_wage: null,
       gosi_registered_wage_on: null,
@@ -62,6 +59,26 @@ describe('payroll details form rules (as people::payroll_details)', () => {
       gosi_registered_wage: 900050,
       gosi_registered_wage_on: '2026-11-01',
     });
+  });
+
+  it('an empty number field keeps the number on file: sent back while the server still returns it, else left out', () => {
+    const card = values({ salary_destination: 'PAYROLL_CARD' });
+    expect(toDetailsInput(card)).not.toHaveProperty('payroll_card_number');
+    expect(toDetailsInput(card, { payroll_card_number: '12345678901234567890' }).payroll_card_number).toBe('12345678901234567890');
+    const abroad = toDetailsInput(values({ salary_destination: 'FOREIGN_BANK_ACCOUNT' }), { payroll_card_number: '12345678901234567890' });
+    expect(abroad).not.toHaveProperty('payroll_card_number');
+    expect(abroad).not.toHaveProperty('foreign_account');
+    expect(Object.values(abroad)).not.toContain(undefined);
+  });
+
+  it('warns only when leaving a destination that holds a number', () => {
+    const base = { employee_id: ID, has_iban: false, account_complete: true, foreign_bank_bic: null, foreign_bank_name: null, gosi_prior_periods: null, gosi_registered_wage: null, gosi_registered_wage_on: null };
+    const card = { ...base, salary_destination: 'PAYROLL_CARD' as const, payroll_card_number: '12345678901234567890', foreign_account: null };
+    expect(droppedNumber(card, 'PAYROLL_CARD')).toBeNull();
+    expect(droppedNumber(card, 'BANK_ACCOUNT_KSA')).toBe('payroll_card_number');
+    expect(droppedNumber({ ...card, payroll_card_number: null }, 'CASH')).toBeNull();
+    const abroad = { ...base, salary_destination: 'FOREIGN_BANK_ACCOUNT' as const, payroll_card_number: null, foreign_account: FOREIGN_IBAN };
+    expect(droppedNumber(abroad, 'PAYROLL_CARD')).toBe('foreign_account');
   });
 
   it.each([
@@ -105,13 +122,13 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: READER });
     expect(await screen.findByText('حساب بنكي في المملكة')).toBeInTheDocument();
     expect(screen.getByText('مسجّل')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'تغيير' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تعديل جهة الصرف' })).toBeNull();
   });
 
   it('changes to a payroll card: checks the 20 digits first, then saves only that number', async () => {
     const api = setup();
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
-    await user.click(await screen.findByRole('button', { name: 'تغيير' }));
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.selectOptions(dialog.getByLabelText(/^يُصرف الراتب إلى/), 'PAYROLL_CARD');
     const number = dialog.getByLabelText(/^رقم بطاقة الراتب/);
@@ -123,17 +140,19 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     await user.clear(number);
     await user.type(number, CARD);
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByText('حُفظت.')).toBeInTheDocument();
-    expect(api.puts[0]).toMatchObject({ salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890', foreign_account: null });
+    expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
+    expect(api.puts[0]).toMatchObject({ salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    expect(api.puts[0]).not.toHaveProperty('foreign_account');
     expect(storedDetails(api.db, ID).payroll_card_number).toBe('12345678901234567890');
-    // Shown as the server sends it.
-    expect(screen.getByText('12345678901234567890')).toBeInTheDocument();
+    // Masked to the last 4; the full number never reaches the screen.
+    expect(screen.getByText('••••••7890')).toBeInTheDocument();
+    expect(screen.queryByText('12345678901234567890')).toBeNull();
   });
 
   it('an account abroad needs its own fields; a Saudi IBAN there is refused with the way to put it right', async () => {
     const api = setup();
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
-    await user.click(await screen.findByRole('button', { name: 'تغيير' }));
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.selectOptions(dialog.getByLabelText(/^يُصرف الراتب إلى/), 'FOREIGN_BANK_ACCOUNT');
     expect(dialog.getByLabelText(/^رمز السويفت للبنك في الخارج/)).toBeInTheDocument();
@@ -146,14 +165,15 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     await user.type(account, FOREIGN_IBAN);
     await user.type(dialog.getByLabelText(/^رمز السويفت/), 'WESTGB2L');
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByText('حُفظت.')).toBeInTheDocument();
-    expect(api.puts[0]).toMatchObject({ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: FOREIGN_IBAN, foreign_bank_bic: 'WESTGB2L', payroll_card_number: null });
+    expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
+    expect(api.puts[0]).toMatchObject({ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: FOREIGN_IBAN, foreign_bank_bic: 'WESTGB2L' });
+    expect(api.puts[0]).not.toHaveProperty('payroll_card_number');
   });
 
   it('cash without the company exemption: the server refusal (409) under the choice', async () => {
     const api = setup();
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
-    await user.click(await screen.findByRole('button', { name: 'تغيير' }));
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
     const choice = dialog.getByLabelText(/^يُصرف الراتب إلى/);
     await user.selectOptions(choice, 'CASH');
@@ -172,12 +192,12 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
     expect(await screen.findByText(/رقم حساب هذه الطريقة ناقص/)).toBeInTheDocument();
     expect(screen.getByText('له مدد في التأمينات قبل ذلك')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'تغيير' }));
+    await user.click(screen.getByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
     expect(dialog.getByLabelText(/^الأجر المسجل في التأمينات/)).toHaveValue('7000');
     await user.type(dialog.getByLabelText(/^رقم بطاقة الراتب/), CARD);
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByText('حُفظت.')).toBeInTheDocument();
+    expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
     expect(api.puts[0]).toMatchObject({ gosi_prior_periods: true, gosi_registered_wage: 700000, gosi_registered_wage_on: '2026-10-01' });
   });
 
@@ -187,8 +207,46 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     localStorage.clear();
     sessionStorage.clear();
     renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: READER });
-    expect(await screen.findByText('12345678901234567890')).toBeInTheDocument();
+    expect(await screen.findByText('••••••7890')).toBeInTheDocument();
     const stored = [...Object.values(localStorage), ...Object.values(sessionStorage)].join('|');
     expect(stored).not.toContain('12345678901234567890');
+  });
+
+  it('saving the GOSI wage alone keeps the card number on file; the form never shows it', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    const number = dialog.getByLabelText(/^رقم بطاقة الراتب/);
+    expect(number).toHaveValue('');
+    expect(number).toHaveAccessibleDescription(/اتركه فارغًا ليبقى الرقم المسجّل \(ينتهي بـ 7890\)/);
+    await user.type(dialog.getByLabelText(/^الأجر المسجل في التأمينات/), '6000');
+    await user.type(dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/), '2026-11-01');
+    await user.click(dialog.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
+    // The number on file is sent back, never as null (null would clear it).
+    expect(api.puts[0]).toMatchObject({ payroll_card_number: '12345678901234567890', gosi_registered_wage: 600000 });
+    expect(storedDetails(api.db, ID).payroll_card_number).toBe('12345678901234567890');
+    expect(storedDetails(api.db, ID).gosi_registered_wage).toBe(600000);
+  });
+
+  it('warns that moving off the card removes its number, and keeps the IBAN link out of the dialog', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.queryByText('عند الحفظ يُحذف رقم بطاقة الراتب المسجّل.')).toBeNull();
+    await user.selectOptions(dialog.getByLabelText(/^يُصرف الراتب إلى/), 'BANK_ACCOUNT_KSA');
+    expect(dialog.getByText('عند الحفظ يُحذف رقم بطاقة الراتب المسجّل.')).toBeInTheDocument();
+    expect(dialog.getByText(/يُغيَّر الآيبان من بيانات الموظف، بعد حفظ هذه النافذة أو إغلاقها/)).toBeInTheDocument();
+    expect(dialog.queryByRole('link', { name: 'غيّر الآيبان' })).toBeNull();
+  });
+
+  it('offers the IBAN change next to «مسجّل» to a writer only', async () => {
+    const api = setup();
+    renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
+    expect(await screen.findByRole('link', { name: 'غيّر الآيبان' })).toBeInTheDocument();
   });
 });

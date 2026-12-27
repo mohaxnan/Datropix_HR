@@ -100,6 +100,7 @@ export function findingFix(finding: MudadFinding, runId: string): { href: string
   switch (finding.code) {
     case 'NOT_SPLIT':
     case 'DEDUCTIONS_OVER_HALF':
+    case 'PAID_TWICE':
       return { href: PAYROLL_PATHS.payslip(runId, id), label: 'mudad.fix.payslip' };
     case 'BASIC_ABOVE_GOSI_WAGE':
     case 'BASIC_BELOW_HALF_GOSI_WAGE':
@@ -107,7 +108,6 @@ export function findingFix(finding: MudadFinding, runId: string): { href: string
       return { href: PEOPLE_PATHS.employeePay(id), label: 'mudad.fix.gosiWage' };
     case 'CASH_NOT_EXEMPT':
       return { href: CASH_EXEMPTION_PATH, label: 'mudad.fix.cashExemption' };
-    case 'PAID_TWICE':
     case 'OVER_30_DAYS_SINCE_LAST_WAGE':
       return { href: PAYROLL_PATHS.openSalaries, label: 'mudad.fix.openSalaries' };
     case 'NOT_IN_FILE': {

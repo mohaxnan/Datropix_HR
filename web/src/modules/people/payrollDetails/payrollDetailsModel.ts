@@ -50,11 +50,41 @@ export type DetailsErrors = Partial<Record<DetailsField, string>>;
 
 const priorOf = (value: boolean | null): PriorPeriods => (value === null ? 'DERIVE' : value ? 'YES' : 'NO');
 
+/** The two sealed numbers: the form never shows them; an empty field keeps the one on file. */
+export type SealedField = 'payroll_card_number' | 'foreign_account';
+export const SEALED_FIELDS: readonly SealedField[] = ['payroll_card_number', 'foreign_account'];
+
+/** The numbers on file, to send back when HR leaves the field empty (the server reads a missing key as "clear" until #818). */
+export type KeptNumbers = Partial<Record<SealedField, string>>;
+export function keptNumbers(details: PayrollDetails): KeptNumbers {
+  const kept: KeptNumbers = {};
+  for (const field of SEALED_FIELDS) {
+    const value = details[field];
+    if (value) kept[field] = value;
+  }
+  return kept;
+}
+
+/** The last 4 characters of a number on file, or null when there is none. */
+export function lastFour(details: PayrollDetails, field: SealedField): string | null {
+  const value = details[field];
+  return value ? value.slice(-4) : null;
+}
+
+/** The number the saved destination holds that a change to `next` would remove on save (u822-4). */
+export function droppedNumber(details: PayrollDetails, next: SalaryDestination): SealedField | null {
+  if (details.salary_destination === next) return null;
+  if (details.salary_destination === 'PAYROLL_CARD' && details.payroll_card_number) return 'payroll_card_number';
+  if (details.salary_destination === 'FOREIGN_BANK_ACCOUNT' && details.foreign_account) return 'foreign_account';
+  return null;
+}
+
 export function detailsValues(details: PayrollDetails): DetailsValues {
   return {
     salary_destination: details.salary_destination,
-    payroll_card_number: details.payroll_card_number ?? '',
-    foreign_account: details.foreign_account ?? '',
+    // Never prefilled: the form shows only the last 4 in a hint, and an empty field keeps the number on file.
+    payroll_card_number: '',
+    foreign_account: '',
     foreign_bank_bic: details.foreign_bank_bic ?? '',
     foreign_bank_name: details.foreign_bank_name ?? '',
     gosi_prior_periods: priorOf(details.gosi_prior_periods),
@@ -106,23 +136,34 @@ export function validateDetails(values: DetailsValues): DetailsErrors {
   return errors;
 }
 
-/** The request body (a full replace): only the account fields of the chosen destination; empty = null. */
-export function toDetailsInput(values: DetailsValues): PayrollDetailsInput {
+/**
+ * The request body: only the account fields of the chosen destination. A sealed number is never sent as null: when HR
+ * leaves it empty, the number on file (`kept`) is sent back while the server still returns it, else the key is left out
+ * (with #818 a missing key keeps it). Moving to another destination drops the old one's fields on the server.
+ */
+export function toDetailsInput(values: DetailsValues, kept: KeptNumbers = {}): PayrollDetailsInput {
   const destination = values.salary_destination;
-  const text = (value: string) => value.trim() || null;
-  const number = (value: string) => compact(value) || null;
   const wage = values.gosi_registered_wage.trim();
   const on = toLatinDigits(values.gosi_registered_wage_on.trim());
-  return {
+  const input: PayrollDetailsInput = {
     salary_destination: destination,
-    payroll_card_number: destination === 'PAYROLL_CARD' ? number(values.payroll_card_number) : null,
-    foreign_account: destination === 'FOREIGN_BANK_ACCOUNT' ? number(values.foreign_account) : null,
-    foreign_bank_bic: destination === 'FOREIGN_BANK_ACCOUNT' ? number(values.foreign_bank_bic) : null,
-    foreign_bank_name: destination === 'FOREIGN_BANK_ACCOUNT' ? text(values.foreign_bank_name) : null,
     gosi_prior_periods: values.gosi_prior_periods === 'DERIVE' ? null : values.gosi_prior_periods === 'YES',
     gosi_registered_wage: wage ? parseRiyals(wage) : null,
     gosi_registered_wage_on: on || null,
   };
+  for (const field of SEALED_FIELDS) {
+    if (!DESTINATION_FIELDS[destination].includes(field)) continue;
+    const typed = compact(values[field]);
+    const value = typed || kept[field];
+    if (value) input[field] = value;
+  }
+  if (destination === 'FOREIGN_BANK_ACCOUNT') {
+    const bic = compact(values.foreign_bank_bic);
+    if (bic) input.foreign_bank_bic = bic;
+    const name = values.foreign_bank_name.trim();
+    if (name) input.foreign_bank_name = name;
+  }
+  return input;
 }
 
 const FIELDS: ReadonlySet<string> = new Set<DetailsField>([

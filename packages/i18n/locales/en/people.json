@@ -343,8 +343,9 @@
       "employmentKind": "Full or part time",
       "workDays": "Working days a week",
       "eos": "End-of-service award",
-      "eosYes": "Applies",
-      "eosNo": "Doesn't apply"
+      "eosYes": "Applies under the contract",
+      "eosNo": "Doesn't apply under the contract",
+      "eosNotUsed": "The end-of-service calculation doesn't read this choice yet: it computes the award for every contract under the Labor Law."
     },
     "history": {
       "caption": "Employment history",
@@ -545,7 +546,7 @@
       "other_allowances": "Other allowances",
       "employment_kind": "Full or part time",
       "work_days_per_week": "Working days a week",
-      "eos_applies": "The end-of-service award applies"
+      "eos_applies": "The end-of-service award applies under the contract"
     },
     "hint": {
       "hours": "1 to 72 hours.",
@@ -554,8 +555,8 @@
       "employmentKind": "As the written contract says. Part time is a fixed-term contract only.",
       "workDays": "1 to 7. Used to compare the hours with the company's usual working day.",
       "workDaysPartTime": "1 to 7. Needed to check that the hours are less than half the usual working day.",
-      "eos": "Ticked by default for full time.",
-      "eosPartTime": "Not ticked by default for part time. Tick it only if the contract grants the award."
+      "eosPartTime": "Not ticked by default for part time. Tick it only if the contract grants the award.",
+      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it."
     },
     "error": {
       "beforeStart": "This date is before the start date.",
@@ -564,7 +565,8 @@
       "money": "Enter an amount, e.g. 8000 or 8000.50.",
       "nonSaudiFixed": "A non-Saudi's contract is always fixed term (Art. 37). Choose fixed term.",
       "partTimeFixed": "A part-time contract is always fixed term. Choose fixed term.",
-      "workDays": "Enter a number from 1 to 7."
+      "workDays": "Enter a number from 1 to 7.",
+      "eosFullTime": "End-of-service award is the worker's right under the Labor Law (Arts. 84 and 8); a contract term cannot remove it."
     },
     "warning": {
       "PART_TIME_HOURS_NOT_BELOW_HALF": "The hours are not less than half the company's usual working day, so this may not count as part time. Check the hours or the kind.",
@@ -2565,12 +2567,12 @@
   },
   "payrollDetails": {
     "title": "Where the salary goes",
-    "about": "The bank file and the payroll read this. Account numbers are personal data: shown only to readers of the employee file.",
+    "about": "The payroll run and the bank file use this. Account numbers are personal data: only people allowed to read the employee file see them.",
     "loading": "Loading where the salary goes…",
-    "edit": "Change",
+    "edit": "Edit salary destination",
     "editTitle": "Where the salary goes",
     "editAbout": "Choose how he is paid and enter the account of that choice. GOSI facts are below.",
-    "saved": "Saved.",
+    "saved": "Salary destination saved.",
     "gosi": "GOSI",
     "field": {
       "salary_destination": "Salary goes to",
@@ -2601,7 +2603,8 @@
       "bic": "8 or 11 characters, e.g. ABCDGB2L.",
       "bankName": "Name and branch only. Never put an account or ID number here: this field is shown as written.",
       "prior": "Decides which GOSI scheme applies to a Saudi employee. Leave it to the hire date when unknown.",
-      "wage": "The contributory wage GOSI shows for him. Enter it with the date it was confirmed."
+      "wage": "The contributory wage GOSI shows for him. Enter it with the date it was confirmed.",
+      "keepNumber": "Leave empty to keep the number on file (ends in {{last4}})."
     },
     "prior": {
       "DERIVE": "Decide from the hire date",
@@ -2627,6 +2630,9 @@
       "BOTH_OR_NONE": "Enter the registered wage and its date together, or neither.",
       "NOT_FOR_DESTINATION": "This field doesn't belong to the chosen way of payment.",
       "CASH_NOT_EXEMPT": "Cash needs the company's recorded exemption from paying through a bank. Record it in the payroll settings first."
-    }
+    },
+    "dropCard": "Saving removes the payroll card number on file.",
+    "dropForeign": "Saving removes the account abroad on file, with its SWIFT code and bank name.",
+    "ibanWhere": "The IBAN is changed in the employee details, after you save or close this window."
   }
 }

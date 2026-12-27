@@ -47,7 +47,7 @@ export function MudadCheckSection({ run, outdated }: { run: Pick<PayrollRun, 'id
       {open ? (
         <div className="flex flex-col gap-4 border-t border-border px-4 py-4">
           <p className="text-sm text-muted-foreground">{t('mudad.about')}</p>
-          <Field label={t('bankFile.wageType')} className="max-w-xs">
+          <Field label={t('bankFile.wageType')} hint={t('mudad.wageTypeHint')} className="max-w-xs">
             {(control) => (
               <Select {...control} name="mudad_wage_type" value={wageType} onChange={(event) => setWageType(event.target.value as WageType)}>
                 {WAGE_TYPES.map((type) => (
@@ -112,7 +112,7 @@ function MudadFindings({ check, runId }: { check: MudadCheckData; runId: string 
           <section key={level} data-mudad-level={level} aria-labelledby={`mudad-${level}`}>
             <InlineMessage tone={LEVEL_TONE[level]}>
               <h3 id={`mudad-${level}`} className="font-semibold">
-                {t(`mudad.level.${level}`, { count: peopleAt(findings) })}
+                {t(`mudad.level.${level}`, { n: peopleAt(findings) })}
               </h3>
               <p className="text-sm">{t(`mudad.levelHelp.${level}`)}</p>
             </InlineMessage>
