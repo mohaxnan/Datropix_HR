@@ -265,6 +265,11 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `api/src/routes/operations.rs`, worker wiring test; db `TENANT_TABLES` (140) + platform seed; restore-drill seed.
   Local compile / test: not run (no local cargo, machine limit); rustfmt run on every changed Rust file; contract lint +
   client generation run (node). CI: see the PR.
+- S5 web (claude-web, branch task/T-0244-s5-web, PR #831): `web/src/modules/payroll/skip/` (skip dialog with reason 10-300 and
+  the hint that the skipped month's wage is not added to the next run, skipped block with taking the skip back, refusal sentences),
+  the reason in the run list, the new-run EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED sentences, mock `mocks/payrollSkipHandlers.ts`,
+  tests `skip/skip.test.tsx` + `skip/skipModel.test.ts`; plus u810-8 (reopen refusal focus). CI green on 14cbbbc2 (node, e2e, guards). Not built: the
+  "paid outside" confirmation and the released-items list (they wait for the server PR).
 
 ## Log
 - 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:
