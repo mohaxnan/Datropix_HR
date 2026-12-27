@@ -457,6 +457,11 @@ pub async fn export(
     run_id: Uuid,
     input: &WpsFileInput,
 ) -> Result<WpsFile, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_EXPORT).await?;
     let today = saudi_today(module);
     let value_date = input.value_date.map_or(today, |date| date.as_naive());
     if value_date < today {
@@ -464,11 +469,6 @@ pub async fn export(
     }
     let wage_type = input.wage_type.unwrap_or_default();
     let language = input.language.unwrap_or_default();
-    let mut tx = module
-        .database()
-        .begin_tenant(&caller.principal.tenant)
-        .await?;
-    caller.require(&mut tx, RUN_EXPORT).await?;
     let run = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::not_found)?;
