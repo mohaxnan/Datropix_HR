@@ -67,7 +67,7 @@ function checkReason(reason: string): string | null {
 
 function checkReference(reference: string): string | null {
   const trimmed = reference.trim();
-  return !trimmed ? 'form.required' : length(trimmed) > REFERENCE_MAX ? 'form.tooLong' : null;
+  return !trimmed ? 'form.required' : length(trimmed) > REFERENCE_MAX ? 'holds.error.referenceTooLong' : null;
 }
 
 export function validateHold(values: HoldValues): { errors: HoldErrors; body?: SalaryHoldInput } {
@@ -106,7 +106,7 @@ export function holdServerErrors(failure: Pick<ApiFailure, 'code' | 'details'>):
     else if (code === 'ALREADY_HELD') whole = 'holds.error.alreadyHeld';
     else if (code === 'MONTH_SENT') errors.from_month = 'holds.error.monthSent';
     else if (field === 'from_month') errors.from_month = 'holds.error.month';
-    else if (field === 'document_reference') errors.reference = code === 'TOO_LONG' ? 'form.tooLong' : 'form.required';
+    else if (field === 'document_reference') errors.reference = code === 'TOO_LONG' ? 'holds.error.referenceTooLong' : 'form.required';
     else if (field === 'share_bp') errors.share = 'holds.error.share';
     else if (field === 'month_amount') errors.amount = code === 'ONE_OF_TWO' ? 'holds.error.oneOfTwo' : 'holds.error.amountRange';
     else if (field === 'reason') errors.reason = 'holds.error.reasonLength';
@@ -155,7 +155,7 @@ export function releaseServerErrors(failure: Pick<ApiFailure, 'code' | 'details'
     else if (code === 'ALREADY_RELEASED') whole = 'holds.error.alreadyReleased';
     else if (code === 'HELD_RUN_SENT') whole = 'holds.error.heldRunSent';
     else if (code === 'TOO_MANY_CORRECTIONS') whole = 'holds.error.tooManyCorrections';
-    else if (field === 'cancel_reference') errors.cancel_reference = code === 'TOO_LONG' ? 'form.tooLong' : code === 'NOT_ALLOWED' ? 'holds.error.cancelNotAllowed' : 'form.required';
+    else if (field === 'cancel_reference') errors.cancel_reference = code === 'TOO_LONG' ? 'holds.error.referenceTooLong' : code === 'NOT_ALLOWED' ? 'holds.error.cancelNotAllowed' : 'form.required';
     else if (field === 'reason') errors.reason = 'holds.error.reasonLength';
   }
   return { errors, whole };

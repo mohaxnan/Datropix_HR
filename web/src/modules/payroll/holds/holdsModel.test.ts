@@ -53,7 +53,7 @@ describe('the hold form (as holds.rs checks it)', () => {
       reason: 'form.required',
     });
     expect(validateHold({ ...filled, reference: 'x'.repeat(121), from_month: '2027-13', share: '120', reason: 'short' }).errors).toEqual({
-      reference: 'form.tooLong',
+      reference: 'holds.error.referenceTooLong',
       from_month: 'holds.error.month',
       share: 'holds.error.share',
       reason: 'holds.error.reasonLength',
@@ -65,7 +65,7 @@ describe('the hold form (as holds.rs checks it)', () => {
     const one = (field: string, code: string, status = 'VALIDATION_FAILED') => holdServerErrors(failure(status, [{ field, code }]));
     expect(one('from_month', 'INVALID_FORMAT').errors).toEqual({ from_month: 'holds.error.month' });
     expect(one('document_reference', 'REQUIRED').errors).toEqual({ reference: 'form.required' });
-    expect(one('document_reference', 'TOO_LONG').errors).toEqual({ reference: 'form.tooLong' });
+    expect(one('document_reference', 'TOO_LONG').errors).toEqual({ reference: 'holds.error.referenceTooLong' });
     expect(one('share_bp', 'OUT_OF_RANGE').errors).toEqual({ share: 'holds.error.share' });
     expect(one('month_amount', 'ONE_OF_TWO').errors).toEqual({ amount: 'holds.error.oneOfTwo' });
     expect(one('month_amount', 'OUT_OF_RANGE').errors).toEqual({ amount: 'holds.error.amountRange' });
@@ -90,7 +90,7 @@ describe('the release (as holds.rs checks it)', () => {
     const one = (field: string, code: string, status = 'CONFLICT') => releaseServerErrors(failure(status, [{ field, code }]));
     expect(one('reason', 'LENGTH', 'VALIDATION_FAILED').errors).toEqual({ reason: 'holds.error.reasonLength' });
     expect(one('cancel_reference', 'REQUIRED', 'VALIDATION_FAILED').errors).toEqual({ cancel_reference: 'form.required' });
-    expect(one('cancel_reference', 'TOO_LONG', 'VALIDATION_FAILED').errors).toEqual({ cancel_reference: 'form.tooLong' });
+    expect(one('cancel_reference', 'TOO_LONG', 'VALIDATION_FAILED').errors).toEqual({ cancel_reference: 'holds.error.referenceTooLong' });
     expect(one('cancel_reference', 'NOT_ALLOWED', 'VALIDATION_FAILED').errors).toEqual({ cancel_reference: 'holds.error.cancelNotAllowed' });
     expect(one('employee_id', 'OWN_PAYSLIP', 'FORBIDDEN').whole).toBe('holds.error.ownRelease');
     expect(one('status', 'ALREADY_RELEASED').whole).toBe('holds.error.alreadyReleased');
@@ -106,7 +106,7 @@ describe('the release (as holds.rs checks it)', () => {
       'holds.error.employeeNotFound', 'holds.error.own', 'holds.error.alreadyHeld', 'holds.error.monthSent', 'holds.error.month',
       'holds.error.share', 'holds.error.oneOfTwo', 'holds.error.amountRange', 'holds.error.reasonLength', 'holds.error.debtKind',
       'holds.error.holdNotFound', 'holds.error.ownRelease', 'holds.error.alreadyReleased', 'holds.error.heldRunSent',
-      'holds.error.tooManyCorrections', 'holds.error.cancelNotAllowed', 'warning.SALARY_HOLD_LIMITED',
+      'holds.error.tooManyCorrections', 'holds.error.cancelNotAllowed', 'holds.error.referenceTooLong', 'warning.SALARY_HOLD_LIMITED',
       ...EXCLUSION_REASONS.flatMap((reason) => [`exclusions.reason.${reason}`, `exclusions.explain.${reason}`]),
     ];
     for (const locale of ['ar', 'en'] as const) {

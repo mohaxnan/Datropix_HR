@@ -85,7 +85,10 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     const held = within(await region('Salary held by court order (1)'));
     expect(held.getByText(/A court-order hold kept back his whole net/)).toBeVisible();
     expect(held.getByRole('link', { name: /^Open the hold/ })).toHaveAttribute('href', `/people/employees/${api.a.id}?tab=pay`);
-    expect(held.getByText(/^Held:/)).toBeVisible();
+    // The figure is the payslip's net, named so (u811-1).
+    const slip = api.payroll.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.a.id)!;
+    expect(held.getByText(/^Net:/)).toHaveTextContent(formatSar(slip.net_amount));
+    expect(held.queryByText(/^Held:/)).toBeNull();
     // Once: one reason per person.
     expect(held.getAllByRole('listitem')).toHaveLength(1);
     expect(await region('One employee this run does not pay')).toBeVisible();

@@ -91,7 +91,8 @@ function ReasonGroup({ reason, count, people, runId }: { reason: ExclusionReason
                   {person.employee.employee_code}
                 </bdi>
                 <span className="block text-xs text-muted-foreground">
-                  {t(reason === 'SALARY_HELD' ? 'exclusions.held' : 'exclusions.net')} <Sar halalas={person.net_amount} unit />
+                  {/* The net of his payslip in this run, for every reason (what a hold kept is not in the list: u811-17). */}
+                  {t('exclusions.net')} <Sar halalas={person.net_amount} unit />
                 </span>
               </p>
               {fix ? (

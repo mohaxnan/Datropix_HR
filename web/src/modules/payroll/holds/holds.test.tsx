@@ -52,8 +52,8 @@ async function fillHold(dialog: HTMLElement, user: ReturnType<typeof renderScree
 
 async function openRelease(api: ReturnType<typeof setup>) {
   const view = api.show();
-  await view.user.click(await screen.findByRole('button', { name: 'Release the hold' }));
-  return { ...view, dialog: await screen.findByRole('dialog', { name: 'Release the salary hold' }) };
+  await view.user.click(await screen.findByRole('button', { name: 'End the hold' }));
+  return { ...view, dialog: await screen.findByRole('dialog', { name: 'End the salary hold' }) };
 }
 
 beforeEach(() => window.history.replaceState(null, '', '/'));
@@ -141,7 +141,7 @@ describe('holding a salary on a court order', () => {
     api.show(grantedPermissions(READ));
     expect(await screen.findByText('Court document 44/1447')).toBeVisible();
     expect(screen.queryByRole('button', { name: 'Hold salary by court order' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Release the hold' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'End the hold' })).toBeNull();
   });
 
   it('nothing at all for a reader the server refuses', async () => {
@@ -177,25 +177,25 @@ describe('releasing a hold', () => {
     expect(kept).toBeGreaterThan(0);
     const { user, dialog } = await openRelease(api);
     expect(within(dialog).getByRole('radio', { name: /^Stop the hold from the next unsent month/ })).toBeChecked();
-    expect(within(dialog).getByText(/What earlier months already held stays held for the court or the creditor/)).toBeVisible();
+    expect(within(dialog).getByText(/What sent or locked months held stays held for the court or the creditor/)).toBeVisible();
     // No cancel reference for a plain release.
     expect(within(dialog).queryByLabelText(/^Number of the cancelling court document/)).toBeNull();
     const again = await within(dialog).findByRole('list', { name: 'Calculated again without the hold' });
     expect(again).toHaveTextContent(monthLabel(MONTH));
     expect(again).toHaveTextContent(formatSar(kept));
 
-    await user.type(within(dialog).getByLabelText(/^Reason for the release/), 'The court lifted the order');
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The court lifted the order');
     await user.click(within(dialog).getByRole('button', { name: 'Stop the hold' }));
-    expect(await within(dialog).findByText('The hold is stopped. What sent months held stays held.')).toBeVisible();
+    expect(await within(dialog).findByText('The hold is stopped. What sent months held stays for the court or the creditor, and nothing of it is given back.')).toBeVisible();
     const runs = within(dialog).getByRole('list', { name: 'Runs to calculate again' });
     expect(runs).toHaveTextContent(monthLabel(MONTH));
     expect(runs).toHaveTextContent(formatSar(kept));
-    expect(within(dialog).queryByRole('list', { name: 'Given back' })).toBeNull();
+    expect(within(dialog).queryByRole('list', { name: 'To be paid in his next run' })).toBeNull();
     expect(holdsOf(api.db).releases).toEqual([{ reason: 'The court lifted the order', give_back: false }]);
     expect(api.run.needs_recalculation).toBe(true);
 
     await user.click(within(dialog).getByRole('button', { name: 'Done' }));
-    expect(await screen.findByText('The hold is released.')).toBeVisible();
+    expect(await screen.findByText('The hold has ended. What sent months held stays for the court.')).toBeVisible();
     expect(await screen.findByText(/^Stopped on .*, before any month was sent\.$/)).toBeVisible();
     expect(screen.getByRole('button', { name: 'Hold salary by court order' })).toBeVisible();
   });
@@ -212,16 +212,16 @@ describe('releasing a hold', () => {
     expect(back).toHaveTextContent(monthLabel(MONTH));
     expect(back).toHaveTextContent(formatSar(kept));
 
-    await user.type(within(dialog).getByLabelText(/^Reason for the release/), 'The appeal court annulled it');
-    await user.click(within(dialog).getByRole('button', { name: 'Release and give back' }));
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The appeal court annulled it');
+    await user.click(within(dialog).getByRole('button', { name: 'End and give back' }));
     const reference = within(dialog).getByLabelText(/^Number of the cancelling court document/);
     expect(reference).toHaveAttribute('aria-invalid', 'true');
     expect(holdsOf(api.db).releases).toHaveLength(0);
 
     await user.type(reference, '9/1448');
-    await user.click(within(dialog).getByRole('button', { name: 'Release and give back' }));
-    expect(await within(dialog).findByText('The hold is released and what locked months held is given back.')).toBeVisible();
-    const given = within(dialog).getByRole('list', { name: 'Given back' });
+    await user.click(within(dialog).getByRole('button', { name: 'End and give back' }));
+    expect(await within(dialog).findByText('The hold has ended. What locked months held is now a correction that his next run pays.')).toBeVisible();
+    const given = within(dialog).getByRole('list', { name: 'To be paid in his next run' });
     expect(given).toHaveTextContent(monthLabel(MONTH));
     expect(given).toHaveTextContent(formatSar(kept));
     expect(holdsOf(api.db).releases).toEqual([{ reason: 'The appeal court annulled it', give_back: true, cancel_reference: '9/1448' }]);
@@ -235,10 +235,10 @@ describe('releasing a hold', () => {
     Object.assign(api.run, { status: 'APPROVED' });
     const { user, dialog } = await openRelease(api);
     await user.click(within(dialog).getByRole('radio', { name: /^The order was cancelled/ }));
-    expect(await within(dialog).findByText(`The run of ${monthLabel(MONTH)} was sent for approval and is not locked: the release will be refused until it is locked.`)).toBeVisible();
+    expect(await within(dialog).findByText(`The run of ${monthLabel(MONTH)} was sent for approval and is not locked: ending the hold will be refused until it is locked.`)).toBeVisible();
     await user.type(within(dialog).getByLabelText(/^Number of the cancelling court document/), '9/1448');
-    await user.type(within(dialog).getByLabelText(/^Reason for the release/), 'The appeal court annulled it');
-    await user.click(within(dialog).getByRole('button', { name: 'Release and give back' }));
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The appeal court annulled it');
+    await user.click(within(dialog).getByRole('button', { name: 'End and give back' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent(/A held month was sent for approval and is not locked yet.*Lock that run first/);
     expect(holdsOf(api.db).holds[0]!.released_at).toBeNull();
   });
@@ -248,8 +248,8 @@ describe('releasing a hold', () => {
     const created = await api.order();
     const { user, dialog } = await openRelease(api);
     await holdsApi.release(api.client, api.person.id, created.data!.id, { reason: 'Released elsewhere first', give_back: false });
-    await user.type(within(dialog).getByLabelText(/^Reason for the release/), 'The court lifted the order');
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The court lifted the order');
     await user.click(within(dialog).getByRole('button', { name: 'Stop the hold' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This hold was released already. Load the page again to see how.');
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('This hold has ended already. Load the page again to see how.');
   });
 });

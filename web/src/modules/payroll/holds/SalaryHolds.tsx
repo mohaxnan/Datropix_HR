@@ -248,10 +248,10 @@ export function SalaryHoldsSection({ employeeId, name }: { employeeId: string; n
         <ReleaseHoldDialog
           employeeId={employeeId}
           hold={releasing}
-          onClose={(released) => {
+          onClose={(ended) => {
             setReleasing(null);
-            if (released) {
-              setNotice(t('holds.release.done'));
+            if (ended) {
+              setNotice(t(ended === 'GIVE_BACK' ? 'holds.release.doneNoticeGiveBack' : 'holds.release.doneNoticeStop'));
               reload();
             }
           }}

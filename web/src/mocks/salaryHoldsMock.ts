@@ -100,7 +100,8 @@ export function exclusionsOf(db: PayrollDb, run: PayrollRun, facts: (slip: Paysl
     if (!reason) continue;
     const hold = reason === 'SALARY_HELD' ? holdFor(db, slip.employee_id, run.month) : undefined;
     const list = people.get(reason) ?? [];
-    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: reason === 'SALARY_HELD' ? held : slip.net_amount });
+    // The net of the payslip for every reason, as exclusions.rs (zero when a hold kept it all).
+    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: slip.net_amount });
     people.set(reason, list);
   }
   const groups = REASONS.flatMap((reason) => {

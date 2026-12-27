@@ -128,9 +128,9 @@ function ReleaseResult({ result }: { result: SalaryHoldRelease }) {
 /**
  * Ends a court-order hold. "Stop" (the default) only stops it: what sent or locked months kept stays for the court.
  * "The order was cancelled" gives the locked months back, and needs the reference of the cancelling document.
- * `onClose(true)` once the hold was released.
+ * `onClose(mode)` once the hold has ended, `onClose(null)` when nothing was sent.
  */
-export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: string; hold: SalaryHold; onClose: (released: boolean) => void }) {
+export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: string; hold: SalaryHold; onClose: (ended: ReleaseMode | null) => void }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const [values, setValues] = useState<ReleaseValues>(EMPTY_RELEASE);
@@ -145,7 +145,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !(key in part))));
     setWhole(null);
   };
-  const err = (key: keyof ReleaseValues) => (errors[key] ? t(errors[key]!, { ...REASON }) : undefined);
+  const err = (key: keyof ReleaseValues) => (errors[key] ? t(errors[key]!, { ...REASON, max_reference: REFERENCE_MAX }) : undefined);
 
   useEffect(() => {
     let live = true;
@@ -184,7 +184,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
         saving={false}
         failure={null}
         hasErrors={false}
-        onClose={() => onClose(true)}
+        onClose={() => onClose(result.hold.cancel_reference !== null ? 'GIVE_BACK' : 'STOP')}
         onSubmit={() => false}
         hideSubmit
         dismissLabel={t('holds.release.close')}
@@ -201,7 +201,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
       saving={saving}
       failure={failure}
       hasErrors={Object.values(errors).some(Boolean)}
-      onClose={() => onClose(false)}
+      onClose={() => onClose(null)}
       onSubmit={submit}
       submitLabel={t(values.mode === 'GIVE_BACK' ? 'holds.release.saveGiveBack' : 'holds.release.saveStop')}
       submitVariant={values.mode === 'GIVE_BACK' ? 'destructive' : 'default'}
@@ -237,7 +237,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
           )}
         </Field>
       ) : null}
-      <Field label={t('holds.release.reason')} hint={t('holds.reasonHint', REASON)} required error={err('reason')}>
+      <Field label={t('holds.release.reason')} hint={t(values.mode === 'GIVE_BACK' ? 'holds.release.reasonHintGiveBack' : 'holds.reasonHint', REASON)} required error={err('reason')}>
         {(control) => (
           <textarea {...control} className={textareaClasses} rows={3} maxLength={REASON.max} value={values.reason} onChange={({ target }) => set({ reason: target.value })} />
         )}

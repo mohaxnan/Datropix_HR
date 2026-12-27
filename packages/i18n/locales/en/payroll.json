@@ -2236,7 +2236,7 @@
     "effect": {
       "part": "Each run of these months holds only this part, as a deduction line, and pays him the rest as usual.",
       "limit": "Together with everything else deducted, the hold never goes past half of the wage due (Art. 93), nor past the limit of the debt kind. When less fits, the payslip says so.",
-      "release": "The hold stays until you release it."
+      "release": "The hold stays until you end it."
     },
     "save": "Hold the salary",
     "saved": "The salary hold is recorded. Calculate the open runs again.",
@@ -2244,7 +2244,7 @@
     "shareOf": "{{share}}% of the wage due",
     "state": {
       "held": "Held from {{month}}",
-      "cancelled": "Released on {{date}}: the order was cancelled (document {{reference}}). What locked months held was given back.",
+      "cancelled": "Ended on {{date}}: the order was cancelled (document {{reference}}). What locked months held became corrections that his next run pays.",
       "stopped": "Stopped on {{date}}. Held from {{from}} to {{to}}; what those months held stays held for the court.",
       "stoppedBefore": "Stopped on {{date}}, before any month was sent."
     },
@@ -2261,52 +2261,55 @@
       "amountRange": "Write an amount above zero.",
       "employeeNotFound": "This employee was not found. He may have been deleted; go back to the list of employees.",
       "own": "This is your own salary. Somebody else records a hold on it.",
-      "alreadyHeld": "This employee's salary is held already. Release that hold first, then record the new one.",
+      "alreadyHeld": "This employee's salary is held already. End that hold first, then record the new one.",
       "monthSent": "The run of this month, or of a later month, was sent for approval already. Hold the salary from a later month.",
       "holdNotFound": "This hold was not found. Load the page again.",
-      "ownRelease": "This is your own salary. Somebody else releases the hold.",
-      "alreadyReleased": "This hold was released already. Load the page again to see how.",
-      "heldRunSent": "A held month was sent for approval and is not locked yet, so it cannot be given back. Lock that run first (or have it returned and calculated again), then release.",
+      "ownRelease": "This is your own salary. Somebody else ends the hold.",
+      "alreadyReleased": "This hold has ended already. Load the page again to see how.",
+      "heldRunSent": "A held month was sent for approval and is not locked yet, so it cannot be given back. Lock that run first (or have it returned and calculated again), then end the hold.",
       "tooManyCorrections": "A held month has the most corrections a payslip may have, so it cannot be given back. Settle the corrections of that payslip first.",
-      "cancelNotAllowed": "The reference of a cancelling document is sent only when the order was cancelled."
+      "cancelNotAllowed": "The reference of a cancelling document is sent only when the order was cancelled.",
+      "referenceTooLong": "Write at most {{max_reference}} characters."
     },
     "release": {
-      "open": "Release the hold",
-      "title": "Release the salary hold",
+      "open": "End the hold",
+      "title": "End the salary hold",
       "lead": "Court document {{reference}}. Choose what happened.",
-      "how": "Why is it released?",
+      "how": "How should the hold end?",
       "mode": {
         "STOP": "Stop the hold from the next unsent month",
         "GIVE_BACK": "The order was cancelled: give back what was held"
       },
       "modeHint": {
-        "STOP": "Months not sent yet are calculated again without the hold. What earlier months already held stays held for the court or the creditor: nothing of it is given back.",
+        "STOP": "Months not sent yet are calculated again without the hold. What sent or locked months held stays held for the court or the creditor, and nothing of it is given back.",
         "GIVE_BACK": "Only when the court cancelled or annulled the order. What each locked month held becomes a correction of that month, which his next run pays once."
       },
       "cancelReference": "Number of the cancelling court document",
       "cancelReferenceHint": "The document that cancelled or annulled the order. Only payroll staff see it.",
-      "reason": "Reason for the release",
+      "reason": "Reason for ending the hold",
       "saveStop": "Stop the hold",
-      "saveGiveBack": "Release and give back",
+      "saveGiveBack": "End and give back",
       "reading": "Reading the held months…",
-      "unread": "The held months could not be read here. The answer after the release says what was done with each one.",
+      "unread": "The held months could not be read here. The answer after ending the hold says what was done with each one.",
       "nothingHeld": "No payslip has held anything yet.",
-      "asNow": "From his payslips as they are now (the answer after the release is what counts):",
-      "blocked": "The run of {{month}} was sent for approval and is not locked: the release will be refused until it is locked.",
+      "asNow": "From his payslips as they are now (the answer after ending the hold is what counts):",
+      "blocked": "The run of {{month}} was sent for approval and is not locked: ending the hold will be refused until it is locked.",
       "willGiveBack": "Will be given back",
       "noneToGiveBack": "No locked month held anything: nothing will be given back.",
       "staysHeld": "Stays held for the court",
       "willRecalculate": "Calculated again without the hold",
       "total": "Total",
-      "doneStop": "The hold is stopped. What sent months held stays held.",
-      "doneGiveBack": "The hold is released and what locked months held is given back.",
-      "givenBack": "Given back",
+      "doneStop": "The hold is stopped. What sent months held stays for the court or the creditor, and nothing of it is given back.",
+      "doneGiveBack": "The hold has ended. What locked months held is now a correction that his next run pays.",
+      "givenBack": "To be paid in his next run",
       "givenBackHint": "Each amount is a correction of its month; his next run pays it once.",
-      "noneGivenBack": "No locked month had held anything, so nothing was given back.",
+      "noneGivenBack": "No locked month had held anything, so there is nothing to pay back.",
       "recalculate": "Runs to calculate again",
       "recalculateHint": "Calculate these runs again: then they hold nothing.",
       "close": "Done",
-      "done": "The hold is released."
+      "reasonHintGiveBack": "{{min}} to {{max}} characters. It is also the reason of each correction that pays a held month back.",
+      "doneNoticeStop": "The hold has ended. What sent months held stays for the court.",
+      "doneNoticeGiveBack": "The hold has ended. His next run pays back what locked months held."
     }
   },
   "exclusions": {
@@ -2332,7 +2335,6 @@
       "NET_ZERO": "Nothing is left to pay after the deductions. Check the deductions on his payslip.",
       "NET_NEGATIVE": "The deductions are more than his pay. Check the deductions on his payslip before sending."
     },
-    "held": "Held:",
     "net": "Net:",
     "fix": {
       "hold": "Open the hold",
