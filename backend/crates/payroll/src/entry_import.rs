@@ -31,8 +31,8 @@ use tokio::sync::Semaphore;
 use uuid::Uuid;
 
 use crate::entry_names::{self, EntryItem, KnownName, Remembered, match_key};
-use crate::runs::{self, EntryKind, PayrollRun, RunEntry, RunEntryInput};
-use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, name_join};
+use crate::runs::{self, EntryKind, EntrySource, PayrollRun, RunEntry, RunEntryInput};
+use crate::{Payroll, RUN_EDIT_AMOUNTS, conflict, field_error, invalid, name_join};
 use workbook::{Cell, Cells, Column, RowOut, SheetRow};
 
 pub use workbook::{MAX_FILE, MAX_ROWS, too_large};
@@ -156,7 +156,7 @@ pub struct EntryFileSaved {
     pub refused: i64,
 }
 
-/// Needs `payroll.run.manage`; 404 unknown run; 409 RUN_NOT_OPEN. The API asks it before it receives the
+/// Needs `payroll.run.edit_amounts`; 404 unknown run; 409 RUN_NOT_OPEN. The API asks it before it receives the
 /// file, so the file of someone who may not send one is not read.
 pub async fn begin(module: &Payroll, caller: &Caller<'_>, run_id: Uuid) -> Result<(), AppError> {
     let (tx, _) = open_run(module, caller, run_id, false).await?;
@@ -164,7 +164,7 @@ pub async fn begin(module: &Payroll, caller: &Caller<'_>, run_id: Uuid) -> Resul
     Ok(())
 }
 
-/// Needs `payroll.run.manage`; 404 unknown run; 409 RUN_NOT_OPEN. One row per employee of the run and
+/// Needs `payroll.run.edit_amounts`; 404 unknown run; 409 RUN_NOT_OPEN. One row per employee of the run and
 /// the names in use. Audited (the number of employees).
 pub async fn template(
     module: &Payroll,
@@ -205,7 +205,7 @@ pub async fn template(
     render(&run, rows, names, "template").await
 }
 
-/// Needs `payroll.run.manage`; 404 unknown run; 409 RUN_NOT_OPEN. Writes nothing.
+/// Needs `payroll.run.edit_amounts`; 404 unknown run; 409 RUN_NOT_OPEN. Writes nothing.
 pub async fn check(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -241,7 +241,7 @@ pub async fn check(
     })
 }
 
-/// Needs `payroll.run.manage`; 404 unknown run; 409 RUN_NOT_OPEN, and `check` CHANGED when the READY rows
+/// Needs `payroll.run.edit_amounts`; 404 unknown run; 409 RUN_NOT_OPEN, and `check` CHANGED when the READY rows
 /// are not those the check showed. All READY rows or none; a repeat saves nothing and answers 0.
 pub async fn save(
     module: &Payroll,
@@ -273,7 +273,16 @@ pub async fn save(
     }
     for ready in judged.into_iter().filter_map(|row| row.ready) {
         let item = runs::stored_item(&mut tx, caller, ready.input.kind, ready.item).await?;
-        runs::insert_entry(&mut tx, caller, meta, run_id, &ready.input, &item).await?;
+        runs::insert_entry(
+            &mut tx,
+            caller,
+            meta,
+            run_id,
+            &ready.input,
+            &item,
+            EntrySource::Excel,
+        )
+        .await?;
     }
     runs::mark_stale(&mut tx, &run).await?;
     audit::record(
@@ -295,7 +304,7 @@ pub async fn save(
     Ok(result)
 }
 
-/// Needs `payroll.run.manage`; 404 unknown run; 409 RUN_NOT_OPEN. The refused rows as they were typed,
+/// Needs `payroll.run.edit_amounts`; 404 unknown run; 409 RUN_NOT_OPEN. The refused rows as they were typed,
 /// each with its reason in Arabic; the corrected file is sent like any other. Writes nothing.
 pub async fn refused(
     module: &Payroll,
@@ -333,7 +342,7 @@ async fn open_run(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let run = if lock {
         runs::lock_status(&mut tx, run_id).await?
     } else {

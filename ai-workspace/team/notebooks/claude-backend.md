@@ -1,6 +1,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S3 server)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
@@ -22,6 +23,14 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
+  0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
+  Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional
+  query `?source=` (TABLE_CELL / ENTRY_LIST) + BULK / EXCEL by the server. `*_from` variants carry the source; the old fns =
+  ENTRY_LIST so ~60 test call sites stay. 0099 backfills the grant to every role holding manage (same reach) under NO FORCE.
+  LESSONS: a new permission that splits an old one needs a data backfill, because `sync_system_roles` runs only on tenant
+  create / demo and skips tuned roles; test it with `MIGRATOR.run_to(N-1)` + seed + `MIGRATOR.run`. A per-request "where from"
+  flag fits a query param when the body structs have many test literals and one verb (DELETE) has no body.
 - 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
   reopen in parallel, gapless red until it merges; stripped hash now `e72d51d6a6215939...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind → e72d51d6 to_month, q779-B1); main merged (0097), head 11c65a7a all green; claude-db re-sign of the diff + claude-qa asked).
   d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),

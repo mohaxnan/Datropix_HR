@@ -3864,7 +3864,7 @@ export interface paths {
         /**
          * @description Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
          *     rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
          *     them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
          *     answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
@@ -3893,7 +3893,7 @@ export interface paths {
          *     Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
          *     refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
          *     BOTH_FILLED). Files with the minutes column only stay valid.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
          *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
          *     REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
@@ -3918,7 +3918,7 @@ export interface paths {
          * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
          *     the last column. Corrected, it is checked and saved like any other file. Send the file before or after
          *     saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         post: operations["downloadRefusedPayrollEntries"];
         delete?: never;
@@ -3939,7 +3939,7 @@ export interface paths {
          *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
          *     row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
          *     4 for whole hours) or in the minutes column.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         get: operations["downloadPayrollEntryTemplate"];
         put?: never;
@@ -30826,7 +30826,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited. */
+            /** @description The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30892,7 +30892,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference. */
+            /** @description The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -31128,7 +31128,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage. */
+            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31435,7 +31435,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31695,7 +31695,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
+            /** @description The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31903,7 +31903,10 @@ export interface operations {
     };
     createPayrollEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -31916,7 +31919,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. */
+            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source`. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -32080,6 +32083,8 @@ export interface operations {
             query: {
                 /** @description The `version` of the entry that the person saw. */
                 expected_version: number;
+                /** @description As for createPayrollEntry. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
             };
             header?: never;
             path: {
@@ -32090,7 +32095,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited. */
+            /** @description Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -32110,7 +32115,10 @@ export interface operations {
     };
     updatePayrollEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
+            };
             header?: never;
             path: {
                 entry_id: string;
@@ -32124,7 +32132,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited. */
+            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Needs payroll.run.edit_amounts. Audited with `source`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32159,7 +32167,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. */
+            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source` BULK. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -32598,7 +32606,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited. */
+            /** @description The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage and payroll.run.edit_amounts. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
