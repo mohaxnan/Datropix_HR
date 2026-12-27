@@ -183,6 +183,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'تخطّي هذا الشهر' })).toBeNull();
     // No entry form on a trial run, and one line says why.
     expect(screen.getByText(/^لا تُدخل بنود في المسير التجريبي/)).toBeInTheDocument();
 
