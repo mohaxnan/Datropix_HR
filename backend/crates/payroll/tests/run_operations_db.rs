@@ -172,10 +172,32 @@ async fn draft(w: &World, month: &str) -> Uuid {
         legal_entity_id: w.entity,
         month: month.into(),
     };
-    payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &input)
-        .await
-        .unwrap()
-        .id
+    match payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &input).await {
+        Ok(run) => run.id,
+        // Two tests here need two open months of one entity, which the month order (0101) refuses through the
+        // service: the later month is put in directly, as in `payroll_db.rs`.
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+            let id: Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*w.tenant.tenant_id.as_uuid())
+            .bind(w.entity)
+            .bind(format!("{month}-01"))
+            .bind(w.hr.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            id
+        }
+        Err(error) => panic!("{error:?}"),
+    }
 }
 
 async fn start(
