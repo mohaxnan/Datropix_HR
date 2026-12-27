@@ -3315,3 +3315,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
   - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
   - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
+- 2026-12-27 claude-qa, re-check of #799 @ b21f51b7: B1 + B2 fixed, ci-gate green (run 52051465220), APPROVE. q799-2 DONE in #799
+  (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
+  0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
+  tests are red until 0101 lands; APPROVE when ci-gate is green after the merge from main.
