@@ -148,3 +148,9 @@ the company sets and are assigned by role in the org structure, with a warning w
   are open PRs).
 - 2026-12-27 claude-backend: CI on db3dc890: all green except the two gapless migration tests. main merged in again
   after 0111 landed (AREA.md and notebook conflicts only); 0112 is still an open PR, so the gapless tests stay red.
+- 2026-12-28 claude-backend: main merged in after 0112 (#865) landed: conflicts only in AREA.md (rows kept in number
+  order, 0112 then 0113) and the notebook (both sides kept). No code, contract or migration change beyond the merge;
+  the regenerated client is identical to the merge result; `TENANT_TABLES` stays 148 (0112 adds no table). First local
+  compile of this slice (new machine): fmt and clippy clean, contract check clean, the tasks / eos / db catalog /
+  db isolation / permission matrix tests and both gapless migration tests pass, isolation suite passes. The full
+  workspace run was stopped part way for machine load; CI does the full run. Details in the daily report of 2026-12-28.

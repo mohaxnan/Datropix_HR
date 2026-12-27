@@ -62,6 +62,7 @@ fn dates(list: &[(u32, u32)]) -> Option<Vec<CivilDate>> {
 
 fn annual(employee: Option<Uuid>, start: CivilDate, end: CivilDate) -> LeaveRequestInput {
     LeaveRequestInput {
+        day_part: None,
         outside_window_reason: None,
         employee_id: employee,
         leave_type_code: "annual".into(),
