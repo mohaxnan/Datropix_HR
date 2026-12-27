@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
@@ -27,6 +28,24 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW (draft) T-0251 S1 server PR #868 (branch task/T-0251-s1-server from main acc0f16f, worktree
+  .claude/worktrees/t0251-s1-server, migration 0114 given by orch incl. the claude-db part; 0111-0113 open, gapless red until
+  they merge; stripped sha256 `e2ce5ba5b139fcd6...`). `payroll::calculation_settings` (company default = `pay_group_id` NULL
+  or one pay group, value not stated = inherited group -> company -> built in; `get` / `set`, read payroll.run.read, change
+  payroll.component.manage, audit `payroll.calculation_setting.update` in NO_INPUT_ACTIONS), routes
+  `/v1/payroll/calculation-settings` and `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (GET / PUT),
+  `calc::DayRules { day_basis, proration }` on `EmployeeMonth.rules` and `PayrollRun.day_rules`. A run takes the values
+  when it is INSERTed (trigger `payroll_runs_take_settings`, after `_attach_group` by name) and keeps them (`_keep_settings`,
+  no column grant). ONLY the built-in values are offered (`OFFERED_*` consts, 400 NOT_OFFERED): the card's law check of the day
+  basis is not written. Not built: the readers outside `calculate` (corrections `days_line`, sick_review, attendance_difference,
+  work_days.day_divisor), WORKING_DAYS, the screen, q852 per-entity readers.
+  LESSONS: "versioned by month" for a calculation choice = snapshot columns on the run filled by a BEFORE INSERT trigger from
+  the settings table: every writer of runs (service, DB functions, raw test fixtures) is covered and no reader needs a date
+  lookup. A new field on `EmployeeMonth` = 5 literals in the payroll crate (calc tests use `..month()`); on `PayrollRun` = 6
+  literals incl. `reports/src/handover.rs`. A company row and group rows in one table = `UNIQUE NULLS NOT DISTINCT` +
+  `ON CONFLICT ON CONSTRAINT`; the registry INSERT then uses a NEW group each time, the platform seed the company row.
+  rustfmt sorts `pub mod` lines: put a new module in order. An enum variant named like another type (`Proration::DayBasis`)
+  compiles but reads badly in docs: link the type with a full path if it ever confuses rustdoc.
 - 2026-12-27 IN REVIEW (draft) T-0250 S1 pay groups PR #852 (branch task/T-0250-s1-pay-groups from main dab32391, agent worktree,
   migration 0110 given by orch incl. the claude-db part; 0107-0109 open, gapless red until they merge). `payroll::pay_groups`
   (default group per legal entity made on first use, dated membership, `crew()` = who a run pays, `RunTarget` Entity|Group,

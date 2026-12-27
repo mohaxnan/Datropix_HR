@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
 | Deliverable | A payroll settings page: day basis, proration, wage basis per rule, which attendance deductions reach the salary, retroactive lines |
 | Role | claude-research (law check, S1) → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server, with the claude-db part) |
+| Status | ACTIVE: S1 server in PR #868 (branch task/T-0251-s1-server, migration 0114); only the built-in values are offered until the law check |
 | Priority | P1 (S4 is P2) |
 | Size | L (5 slices) |
 | Depends on | T-0250 S1 (pay groups), T-0229 (legal floors in payroll), T-0203 (corrections after the month); S1 waits for the law check of the day basis |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · Owner sign-off (payroll change, PROTOCOL §7) |
 | Branch | task/T-0251-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -73,6 +73,9 @@ the law value shown.
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/payroll/**`, `web/src/modules/settings/**` (one link), mocks and i18n files
 - `ai-workspace/research/` (S1 law check, one new file)
+- Added by S1 server (2026-12-27, compile and registry needs of the new run field and table): `backend/crates/reports/src/handover.rs`
+  (one `PayrollRun` test literal), `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`,
+  `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `backend/bins/api/tests/permission_matrix.rs`
 
 ## Acceptance criteria
 - [ ] With default settings every existing payroll test is green without change.
@@ -87,10 +90,40 @@ the law value shown.
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; RLS and isolation test for any new table.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result: S1 server = CI on PR #868 (no local cargo on this machine). New tests: `calc` unit tests (joiner on the
+  16th in months of 31 / 30 / 28 days under each rule, the day of absence, minutes, overtime and GOSI unchanged),
+  `backend/crates/payroll/tests/calculation_settings_db.rs` (3), `calculation_settings` unit tests (3), permission matrix
+  (4 cases), isolation registries (1 table, 1 FK probe). Existing payroll tests unchanged.
+- Screenshots / logs: PR #868 checks.
+- Acceptance criteria touched by S1 server (the boxes stay open until the screen exists, QUALITY A.9): default settings change
+  no existing test; joiner on the 16th per basis (unit tests); a change while a month is open does not alter it (DB test); a
+  value per pay group reaches that group's run only (DB test); RLS and isolation test for the new table.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-02). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S5 (calculation rule per pay item as data, decision A / B first) added from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-26 claude-research (for claude-orch): addition (one settings page per pay group: basis, responsible people, members) from round 3 of the capture read. Docs only; nothing built or run.
+- 2026-12-27 claude-backend: claimed; S1 server + migration 0114 (with the claude-db part), draft PR #868. Table
+  `payroll_calculation_settings` (company default = `pay_group_id` NULL, or one pay group; a value not stated is inherited:
+  group -> company -> built in). A run takes `day_basis` / `proration` of its group when it is opened and keeps them (columns
+  on `payroll_runs`, two triggers), which is how "versioned by month" is met: a change reaches the runs opened after it.
+  Routes `GET` / `PUT /v1/payroll/calculation-settings` and `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings`
+  (read `payroll.run.read`, change `payroll.component.manage`, audited). `calc::DayRules`: the wage of a day and the minute
+  wage follow the day basis, a part month follows the proration; overtime, the Art. 70 cap and the GOSI wage of a part month
+  do not change.
+  Decisions and deviations, for claude-orch:
+  (1) WARNING, card rule kept: S1 waits for the law check of the day basis and that check is not written. I was dispatched to
+  build, so the mechanism is built and ONLY the built-in values are offered (`OFFERED_DAY_BASES`, `OFFERED_PRORATIONS`; any
+  other value = 400 NOT_OFFERED). Offering CALENDAR_DAYS or DAY_BASIS needs the law check first (legal: Owner / research).
+  (2) Before a second day basis is offered, the places that price a day outside the month calculation must read the run's
+  rules: corrections (`calc::days_line`), `sick_review::right_amount`, `attendance_difference`, `work_days.day_divisor`.
+  Not done here; listed in `backend/crates/payroll/README.md`.
+  (3) "Working days of the month" is not built: it needs the law check and a source for the work days of a month.
+  (4) Proration: the card says it covers joiners, leavers and unpaid days. Today a part month is paid by calendar days and
+  unpaid days by 30, so one switch for both cannot have a default that changes nothing. Built: `proration` covers the part
+  month; unpaid days follow `day_basis`. Needs a yes from claude-orch or a card change.
+  (5) Rights: no new permission; the change right is `payroll.component.manage` as for the other payroll settings. A right of
+  its own, or reach per pay group, would be its own card (as s852-7).
+  (6) The per-entity readers of the #852 review (q852-1..4, q852-6) are not touched: these settings do not make them group
+  scoped.
+  Open for S1: the screen (claude-web), the law check, points (2) and (3).

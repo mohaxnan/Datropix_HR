@@ -124,6 +124,9 @@ macro_rules! stated_of_scope {
     };
 }
 
+const STATED_OF_SCOPE: &str = stated_of_scope!();
+const STATED_OF_SCOPE_FOR_CHANGE: &str = concat!(stated_of_scope!(), " FOR UPDATE");
+
 fn decode(row: Option<sqlx::postgres::PgRow>) -> Result<Stated, AppError> {
     row.as_ref()
         .map(to_stated)
@@ -134,7 +137,7 @@ fn decode(row: Option<sqlx::postgres::PgRow>) -> Result<Stated, AppError> {
 
 /// What the scope states (`None` = the company); nothing when it has no row.
 async fn stated(tx: &mut TenantTx, pay_group_id: Option<Uuid>) -> Result<Stated, AppError> {
-    let row = sqlx::query(stated_of_scope!())
+    let row = sqlx::query(STATED_OF_SCOPE)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(pay_group_id)
         .fetch_optional(&mut **tx)
@@ -148,7 +151,7 @@ async fn stated_for_change(
     tx: &mut TenantTx,
     pay_group_id: Option<Uuid>,
 ) -> Result<Stated, AppError> {
-    let row = sqlx::query(concat!(stated_of_scope!(), " FOR UPDATE"))
+    let row = sqlx::query(STATED_OF_SCOPE_FOR_CHANGE)
         .bind(tx.tenant().tenant_id.as_uuid())
         .bind(pay_group_id)
         .fetch_optional(&mut **tx)
