@@ -1009,6 +1009,10 @@
 - 2026-12-12 (#303): `pnpm` needs approval but `npm --prefix <wt> …` runs fine (repo uses npm workspaces anyway);
   `git -C C:\dev\Datropix_HR …` works, `git -C <worktree>` for diff/push works; avoid `cd && git` and `$VAR` in Bash.
 
+- 2026-12-27 (#842): a "derived" flag (e.g. `given_back` = held line gone) is only right if nothing else can remove the
+  line: check every writer (recalculating corrections via `never_calculated_again`, typed lines via `amount_kind`).
+  CI run headSha may be an older PR commit: `git diff --stat <ci sha> <head>` to prove the delta is docs only.
+
 ## 6. Dependencies
 - Owner's Rust install (orch verifies README step 4).
 
@@ -1728,3 +1732,6 @@
   records/qa-pr821; blocking only isolation / auth / data loss / trial payslip to employees or paid; no local cargo.
 - 2026-12-27 re-check #821 delta @ 0c2685fa (B1, q821-1/2/3/6, skip TRIAL_RUN; 0104 new lock trigger); if fine -> APPROVED in
   #823 with the new sha + T-0116 row for the 0101 skip trigger; short PR comment.
+- 2026-12-27 review #842 (T-0244 S7 hardening, 0108) @ df3ccc34: **APPROVE**, no blocker; PR comment 8122050860;
+  q842-1..6 to T-0116; records PR from records/claude-qa-pr842. #842 CONFLICTING (AREA.md after 0106) -> rebase + CI;
+  0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.

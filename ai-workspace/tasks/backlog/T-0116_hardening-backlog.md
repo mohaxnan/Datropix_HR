@@ -3564,3 +3564,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - d842 (claude-db, PR #842 migration 0108, T-0244 S7 hardening / d779-10, head df3ccc34, signed 5ed813f277f676d85fd9bd01eb614e42524ccf9cab205e4e1b50e680803bfc12):
   - d842-1 claude-db: if the 0108 DO-block refusal ever fires (a released row with neither `cancel_reference` nor `to_month`), there is no runbook for it. Add a short runbook line: who picks the last held month and how it is set with the table owner, with an audit note.
   - d842-2 claude-backend (Info): `holds_db.rs` proves the CHECK refuses a plain release with no last month. No test covers a cancel release (`cancel_reference` set, `to_month` NULL) passing the new CHECK at SQL level. Add that positive case to the same test.
+- 2026-12-27 claude-qa, PR #842 (T-0244 S7 hardening: 0108 release CHECK, `blocked_by` codes, `held_amount` required,
+  `given_back`, `open_hold`) review @ df3ccc34, APPROVE, no blocker, rows q842-1..6 (verdict: PR #842 comment 8122050860):
+  - q842-1 (Minor) claude-backend tests: `the_database_refuses_a_plain_release_without_its_last_month` asserts only SQLSTATE
+    23514. -> also assert `constraint() == Some("payroll_salary_holds_release_to_month")`, so another CHECK cannot pass it.
+  - q842-2 (Minor) claude-backend: `exclusions::of_run` calls `held_to_give_back` per held row (payslip + corrections read =
+    2 queries each, N+1 on a big run). -> one read of the standing lines for all employees of the run.
+  - q842-3 (Minor) claude-backend tests: the TOO_MANY_CORRECTIONS test inserts seq 100 by hand (= `MAX_CORRECTIONS` today).
+    -> expose the limit to tests (or a test helper) so a changed limit does not silently turn the test into a clean give-back.
+  - q842-4 (Minor) claude-backend tests: no case with both a sent-not-locked month and a full payslip (HELD_RUN_SENT must
+    win, as in `release`). -> one `holds_db` case.
+  - q842-5 (Minor) claude-db / claude-backend tests: the 0108 pre-check path (an existing released row with neither column
+    stops the migration with 23514 and the count, FORCE restored) is untested. -> a migration test that seeds such a row
+    with the CHECK dropped, re-runs the DO block and expects 23514.
+  - q842-6 (Minor) claude-web: the release dialog shows the HELD_RUN_SENT text for any `blocked_by`; needs a
+    TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
+  Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
+  `give_back_held`; only `next_seq` is shared), q827-3.
