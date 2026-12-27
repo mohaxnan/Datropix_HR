@@ -15,6 +15,8 @@
 //!   A payroll run that reaches LOCKED is also the catalog event PAYROLL_RUN_LOCKED (T-0150): the rules open
 //!   the task to pay it, and the state PAID proves it. A run that opens again after it was PAID comes with
 //!   its own `source_ref`, so it gets a new task, about the one employee it names;
+//!   A settlement that says [`EXIT_CONFIRMED`] is the catalog event EOS_CASE_OPENED (T-0258): the ONE exit
+//!   plan that fits the leaver opens its tasks, with the exit case as their source;
 //! - [`TASK_CLOSED`] (published by the close of a rule's task, T-0199) → the receivers of the result are
 //!   told, then the lines that come after this one open, when their condition holds for the request,
 //!   the employee and the result. They are read from the run's own plan, so editing a rule changes
@@ -35,6 +37,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use crate::actions::close;
+use crate::exit_plans::EXIT_EVENT;
 use crate::model::{
     TaskAssigneeKind, TaskAssigneeSpec, TaskClosure, TaskDueKind, TaskEventKind, TaskPriority,
     TaskProofMode, TaskRecordLink, TaskRecordType, TaskRuleLine, TaskRuleMismatch,
@@ -51,6 +54,11 @@ use crate::time::add_days;
 pub const APPLY_JOB: JobKind = JobKind::from_static("tasks.rule.apply");
 /// A record reached a state (published by the owning module in the same transaction; A3).
 pub const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
+/// The state of an end-of-service settlement that says: its exit case was confirmed (published by the
+/// eos module with `source_ref` = the exit case and `employee_id` = the leaver; T-0258). The exit plan
+/// that fits the leaver opens its tasks, once per case; the same record with `cancelled: true` and that
+/// `source_ref` ends the open ones.
+pub const EXIT_CONFIRMED: &str = "EXIT_CONFIRMED";
 /// A rule's task closed as done (published by this crate in the same transaction; T-0199).
 pub const TASK_CLOSED: EventType = EventType::from_static("task.closed");
 /// Who may be told one result (CHECK of migration 0045).
@@ -168,7 +176,13 @@ pub async fn apply(job: &JobContext, now: DateTime<Utc>) -> Result<Applied, JobF
                     .map_err(failed)?
             };
             if event.cancelled {
-                let source = request.then_some(event.record_id);
+                // A request is its own source; another record may name the source of its tasks (an exit
+                // case, whose tasks hang on its settlement).
+                let source = if request {
+                    Some(event.record_id)
+                } else {
+                    event.source_ref
+                };
                 applied.cancelled += cancel_source(&mut tx, source, Some(link), now)
                     .await
                     .map_err(failed)?
@@ -244,7 +258,31 @@ pub(crate) fn module_of_event(event: &str) -> Option<Option<&'static str>> {
 
 /// The catalog event that a record state fires, if any.
 fn record_event(record_type: TaskRecordType, state: &str) -> Option<&'static str> {
-    (record_type == TaskRecordType::PayrollRun && state == "LOCKED").then_some("PAYROLL_RUN_LOCKED")
+    match (record_type, state) {
+        (TaskRecordType::PayrollRun, "LOCKED") => Some("PAYROLL_RUN_LOCKED"),
+        (TaskRecordType::EosSettlement, EXIT_CONFIRMED) => Some(EXIT_EVENT),
+        _ => None,
+    }
+}
+
+/// The rules that act on a record event. An exit runs ONE plan, the one that fits the leaver
+/// ([`crate::exit_plans`]); every other event runs each enabled rule of its code.
+async fn rules_of_record_event(
+    tx: &mut TenantTx,
+    code: &str,
+    event: &StateEvent,
+    today: chrono::NaiveDate,
+) -> Result<Vec<RuleRow>, AppError> {
+    if code != EXIT_EVENT {
+        return crate::rules::enabled_rules(tx, code).await;
+    }
+    let Some(employee) = event.employee_id else {
+        return Ok(Vec::new());
+    };
+    Ok(crate::exit_plans::rule_of_leaver(tx, employee, today)
+        .await?
+        .into_iter()
+        .collect())
 }
 
 /// Opens the tasks of the rules on a record event. Returns the number of new tasks.
@@ -263,7 +301,7 @@ async fn on_record_event(
     let source_ref = event.source_ref.unwrap_or(link.id);
     let context = Context::of_record(tx, event, now).await?;
     let mut created = 0;
-    for rule in crate::rules::enabled_rules(tx, code).await? {
+    for rule in rules_of_record_event(tx, code, event, context.today).await? {
         match context.verdict(&rule) {
             Verdict::Matches => {}
             Verdict::OtherType => continue,

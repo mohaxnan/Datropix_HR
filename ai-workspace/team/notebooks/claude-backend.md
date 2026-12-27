@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
@@ -28,6 +29,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
+  open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
+  An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
+  default). Choice for a leaver in tasks::exit_plans::choose: named > audience rules > everyone > default. eos::exit_cases
+  confirm/cancel publish record.state_changed (EOS_SETTLEMENT, EXIT_CONFIRMED / EXIT_CANCELLED, source_ref = case id); the
+  engine opens the plan once per case and ends its tasks on cancel. Rules API refuses the exit event (USE_EXIT_PLANS).
+  Permission reused: tasks.rule.manage. Nothing seeded. OPEN: per-case changes (ad-hoc task, remove/reassign, "no plan",
+  reason + audit; AC S1-2), GroupUseKind for the plan audience (people files held by T-0240/#852), web, S2-S4.
+  Lesson: the card said "one seeded exit plan exists"; it never did in code. Check a card's premise against main before design.
+  Lesson: result_to on a line is read only for request events; on record events it would be dropped silently, so refuse it.
 - 2026-12-27 IN REVIEW T-0253 S1 server PR #865 (branch task/T-0253-s1, worktree `.claude/worktrees/be-t0253`, migration 0112 given
   by orch; 0111 = T-0237 slice 2 is open, gapless red until it merges; stripped sha256 `f2420cb82b264d42...`; claude-db sign-off
   needed: `days_x100` is a STORED generated column = one rewrite of `leave_requests`). Half-day leave: setting
@@ -1809,3 +1820,42 @@
   `df -m ~` between crates. A forged decision event (`INSERT INTO outbox_events` as app_worker in the other tenant)
   is a cheap way to prove a decision job cannot cross companies.
   A new request kind also goes into `bins/api/tests/money_types.rs` (`all_builtin_types`).
+
+- 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
+  (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
+  member choice at send / suppression hash). Lessons: many T-0116 rows are already fixed on main without a mark, so read the
+  code and `git log -S` before taking a row. Mac: local Postgres 17 runs as the login user, so DB tests need
+  `TEST_DATABASE_ADMIN_URL=postgres://<login>@localhost:5432/postgres` (the default URL's `postgres` role does not exist).
+  Disk rule from orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, only
+  `cargo check -p` / `clippy -p` while free space is low, never `--workspace`; CI proves the tests. A follow-up check on a
+  full-replace PUT (a date not in the future) must let the stored value pass, else an old row blocks every other field.
+  `now()` in a claim is the transaction start, so a row queued with `next_attempt_at = now()` in an earlier transaction is due.
+- 2026-12-28 T-0264 S4 server (branch task/T-0264-s4-server, no migration): invitation tracker = people decides per row
+  (`people::invitations`), identity owns invitations (`invite_standings_in`, read only), the api composes; a cross-module
+  list with counters passes the other module's facts into SQL as `unnest` arrays instead of joining its table. Employee ↔
+  company invitation match = work e-mail only (personal e-mail has no blind index); S5 = migration 0121
+  (`user_invites.employee_id` + link on accept). On the Mac: own worktree target only, `CARGO_PROFILE_DEV_DEBUG=0
+  CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`, `TEST_DATABASE_ADMIN_URL=postgres://<local user>@127.0.0.1:5432/postgres`;
+  an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
+  believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
+  `npm --prefix contracts/tools run check -- --server-json file`.
+- 2026-12-28 T-0265 S1a (branch task/T-0265-s1, no migration; Attendance operations area on the Mac): punch reminders =
+  four tenancy settings (`time.punch_reminder.*_minutes`, 0 = off; a key in `tenancy::settings::SETTINGS` needs no migration,
+  only the array length and the contract text) + `attendance::punch_reminders` (per-minute job, 10-minute look-back, dedupe
+  key `PUNCH_REMINDER:<employee>:<date>.<STATE>`) + the schedule kept in step by a hook in the api settings route
+  (`routes/tenancy.rs`, beside `leave::years::settings_changed`). A new NotificationKind needs no migration and no web edit
+  (the web shows `kind.UNKNOWN` + a bell); it needs the enum line in the contract and `generate`. Cut a slice so the part
+  without a migration merges alone: reserved numbers behind 9 open PRs keep the gapless test red for days. Mac rules of
+  claude-orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, `cargo check/clippy -p`
+  only while the disk is under 25 GB, never `--workspace`; `npm ci` in `contracts/tools` works on the Mac (no junction trick).
+  NEXT: S1b = own mute of reminders 1 and 3 (migration 0122, one table, `/v1/me/punch-reminders`); S2 = claude-web.
+  Other cards of the area: T-0256 S4/S5 need `sheet/**` (locked by other sessions), T-0262 S3/S4 free, T-0266 waits for the
+  Owner's device decision + ADR.
+- 2026-12-28 T-0265 S1a = PR #883, green on 4f4c5827. A new ATTENDANCE setting key must also be added to the two ordered key
+  lists of `tenancy/tests/tenancy_db.rs` (`setting_rights_follow_the_key_group...`): run `cargo test -p tenancy` for any new key.
+  Rules of claude-orch on the Mac (final): `source ~/dev/BUILD-LIMITS.env`, own target per worktree (never a shared
+  `CARGO_TARGET_DIR`: another branch's binary gives a false green), `-p` tests only, `rm -rf backend/target` after the push;
+  a full `--workspace` run only under `mkdir ~/dev/_fulltest.lock`. DB tests: no compose server on the Mac; start an own
+  throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
+  after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
+  notification kind).

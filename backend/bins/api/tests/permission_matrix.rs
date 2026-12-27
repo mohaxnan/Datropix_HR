@@ -307,6 +307,18 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
+/// T-0258 S1: an exit plan is changed by id, and the match is asked about an employee; an unknown id is a 404 for
+/// everyone. `tasks.rule.manage` for each of them (403 for an HR officer, a manager and an employee), the 404 for
+/// another company's plan or employee and every 409 are tested in crates/tasks tests/exit_plans_db.rs.
+const EXIT_PLAN_OWNED: [(&str, &str); 6] = [
+    ("GET", "/v1/exit-plans/{plan_id}"),
+    ("PUT", "/v1/exit-plans/{plan_id}"),
+    ("POST", "/v1/exit-plans/{plan_id}/status"),
+    ("POST", "/v1/exit-plans/{plan_id}/default"),
+    ("POST", "/v1/exit-plans/{plan_id}/duplicate"),
+    ("GET", "/v1/exit-plan-match"),
+];
+
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
 const REMIND_ONCE: [(&str, &str); 3] = [
@@ -445,6 +457,19 @@ fn tasks_cases() -> Vec<Case> {
             Some(json!({
                 "event_code": "REQUEST_APPROVED", "name_ar": "قاعدة تجريبية", "name_en": "Synthetic rule",
                 "lines": [{"title": "Synthetic follow-up", "assignee": {"kind": "SUBJECT"},
+                           "due": {"kind": "AFTER_EVENT", "days": 3}}]
+            })),
+            ADMINS,
+        ),
+        // T-0258 S1: exit plans follow `tasks.rule.manage`.
+        case("GET", "/v1/exit-plans", "/v1/exit-plans", None, ADMINS),
+        case(
+            "POST",
+            "/v1/exit-plans",
+            "/v1/exit-plans",
+            Some(json!({
+                "name_ar": "خطة خروج تجريبية", "name_en": "Synthetic exit plan",
+                "lines": [{"title": "Synthetic clearance", "assignee": {"kind": "SUBJECT_MANAGER"},
                            "due": {"kind": "AFTER_EVENT", "days": 3}}]
             })),
             ADMINS,
@@ -4158,6 +4183,40 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/counts?employment_state=ACTIVE".into(),
             None,
         ),
+        // T-0264 S4: the invitation tracker. Reading follows the employee list. The bulk actions need the read
+        // right and `people.employee.write` (drafts) or `platform.role.assign` (employees): an id that is no
+        // row answers 200 NOT_FOUND, so every HR role passes here; what each role may do with a real row is in
+        // tests/invitations_api.rs (fake Keycloak).
+        case(
+            "GET",
+            "/v1/people/invitations",
+            "/v1/people/invitations?state=WAITING".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/invitations/counts",
+            "/v1/people/invitations/counts".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/send",
+            "/v1/people/invitations/send".into(),
+            Some(json!({"ids": [Uuid::now_v7()], "role_codes": ["employee"]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/resend",
+            "/v1/people/invitations/resend".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/cancel",
+            "/v1/people/invitations/cancel".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
+        ),
         case(
             "GET",
             "/v1/people/employee-views",
@@ -6245,6 +6304,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
+        .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())

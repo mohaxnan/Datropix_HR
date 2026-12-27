@@ -931,3 +931,166 @@ async fn the_migration_gives_the_award_back_to_full_time_contracts() {
     assert!(flag(full.id));
     assert!(!flag(part.id));
 }
+
+/// T-0116 s845-2: neither reveal of an identity number answers for another company's employee, nor for a
+/// document under an employee it does not belong to: 404, and nothing is audited.
+#[tokio::test]
+async fn an_identity_reveal_never_crosses_a_company_or_an_employee() {
+    use people::documents::{self, DocumentType, IdentityDocumentInput};
+    use people::identity_numbers::{self, IdentityNumberField, IdentityNumberRevealInput};
+
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let b = company(&db, "B", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let other = Caller {
+        principal: b.principal,
+        access: &AllowAll,
+    };
+    let other_ctx = ctx_of(&db, &keys, &other);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let colleague = employees::create(
+        &ctx,
+        &meta(),
+        &EmployeeInput {
+            national_id: Some("1000000002".to_owned()),
+            iban: None,
+            ..employee("E2", a.legal_entity)
+        },
+    )
+    .await
+    .unwrap();
+    let document = documents::create(
+        &ctx,
+        &meta(),
+        person.id,
+        &IdentityDocumentInput {
+            document_type: DocumentType::Passport,
+            number: "A1234567".into(),
+            issue_date: None,
+            expiry_date: None,
+            issue_place: None,
+        },
+    )
+    .await
+    .unwrap();
+    let national_id = IdentityNumberRevealInput {
+        field: IdentityNumberField::NationalId,
+    };
+
+    // The owner company reads both whole.
+    let shown = identity_numbers::reveal(&ctx, &meta(), person.id, &national_id)
+        .await
+        .unwrap();
+    assert_eq!(shown.value.as_deref(), Some("1000000001"));
+    let shown = identity_numbers::reveal_document(&ctx, &meta(), person.id, document.id)
+        .await
+        .unwrap();
+    assert_eq!(shown.number, "A1234567");
+
+    // Another company, with every right of its own: 404 for both.
+    let error = identity_numbers::reveal(&other_ctx, &meta(), person.id, &national_id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = identity_numbers::reveal_document(&other_ctx, &meta(), person.id, document.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    // The document under a colleague of the same company, and an unknown employee: 404.
+    let error = identity_numbers::reveal_document(&ctx, &meta(), colleague.id, document.id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = identity_numbers::reveal(&ctx, &meta(), Uuid::now_v7(), &national_id)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // Only the two answered reveals were audited; the refused ones left nothing in either company.
+    for (tenant, expected) in [(&a.tenant, 2_i64), (&b.tenant, 0)] {
+        let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
+        let audited: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM audit_events WHERE action = 'people.employee.identity_number.reveal'",
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+        assert_eq!(audited, expected);
+    }
+    db.drop_database().await;
+}
+
+/// T-0116 u822-17: the day a GOSI wage was registered is never after today (Saudi date); a date already stored
+/// may be sent back as it is.
+#[tokio::test]
+async fn the_gosi_wage_date_is_never_in_the_future() {
+    let db = TestDb::create().await;
+    let a = company(&db, "A", 8).await;
+    let keys = Keyring::new(Arc::new(LocalKek::for_tests(7)));
+    let caller = Caller {
+        principal: a.principal,
+        access: &AllowAll,
+    };
+    let ctx = ctx_of(&db, &keys, &caller);
+    let person = employees::create(&ctx, &meta(), &employee("E1", a.legal_entity))
+        .await
+        .unwrap();
+    let today: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
+            .fetch_one(db.migrator())
+            .await
+            .unwrap();
+    let on = |day: chrono::NaiveDate| PayrollDetailsInput {
+        gosi_registered_wage: Some(Money::from_halalas(700_000)),
+        gosi_registered_wage_on: Some(CivilDate::from_naive(day)),
+        ..details(SalaryDestination::BankAccountKsa)
+    };
+    let tomorrow = today.succ_opt().unwrap();
+    let error = payroll_details::update(&ctx, &meta(), person.id, &on(tomorrow))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(
+        field_code(&error),
+        ("gosi_registered_wage_on".to_owned(), "IN_FUTURE".to_owned())
+    );
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &on(today))
+        .await
+        .unwrap();
+    assert_eq!(
+        saved.gosi_registered_wage_on,
+        Some(CivilDate::from_naive(today))
+    );
+
+    // A future date written before this rule does not block the next save of the same record.
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET gosi_registered_wage_on = $2 WHERE id = $1")
+        .bind(person.id)
+        .bind(tomorrow)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let kept = PayrollDetailsInput {
+        gosi_prior_periods: Some(true),
+        ..on(tomorrow)
+    };
+    let saved = payroll_details::update(&ctx, &meta(), person.id, &kept)
+        .await
+        .unwrap();
+    assert_eq!(saved.gosi_prior_periods, Some(true));
+    db.drop_database().await;
+}

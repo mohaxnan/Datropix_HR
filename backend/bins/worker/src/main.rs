@@ -342,6 +342,16 @@ fn registry(
         },
         JobOptions::default(),
     )?;
+    // Punch reminders (T-0265): what fell due in the last minutes, to the employees who check in themselves
+    // (every minute per company while a reminder is on, idempotent).
+    registry.register_job(
+        attendance::punch_reminders::REMIND_JOB,
+        attendance::punch_reminders::RemindHandler {
+            calendar: Arc::new(leave::calendar::LeaveCalendar),
+            clock: Arc::new(kernel::SystemClock),
+        },
+        JobOptions::default(),
+    )?;
     // Leave year ends (T-0252 S3): one line per ACCRUAL balance and passed year end, what was carried and what lapsed
     // (daily per company, idempotent).
     registry.register_job(

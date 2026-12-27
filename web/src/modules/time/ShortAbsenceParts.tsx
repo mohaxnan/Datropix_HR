@@ -1,15 +1,15 @@
 import { CircleCheckIcon, CircleMinusIcon, CircleXIcon, ClockIcon, type LucideIcon, Undo2Icon } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, FormDialog, useMyMembershipId } from '@/modules/approvals/approvalsUi';
-import { WITHDRAW_REASON, mayWithdraw } from './shortAbsenceModel';
+import { WITHDRAW_REASON, figureRows, leftOfLimit, mayWithdraw, remainingLimits, staysAbsent } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
-import type { ShortAbsence, ShortAbsenceStatus } from './timeTypes';
-import { ClockRange, useMyEmployee } from './timeUi';
+import type { ExcusePolicyProblem, ExcuseRemaining, ShortAbsence, ShortAbsenceDayEffect, ShortAbsenceExcusePolicy, ShortAbsenceStatus } from './timeTypes';
+import { ClockRange, useDuration, useMonthLabel, useMyEmployee } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
 const LOOK: Record<ShortAbsenceStatus, { tone: 'info' | 'success' | 'danger' | 'muted'; icon: LucideIcon }> = {
@@ -59,6 +59,123 @@ export function WithdrawalNote({ absence, words = 'short' }: { absence: Pick<Sho
       <p>{t(me !== null && withdrawal.withdrawn_by_membership_id === me ? `${words}.withdrawn.byYou` : `${words}.withdrawn.at`, { date })}</p>
       <p className="break-words">{t('short.withdrawn.reason', { reason: withdrawal.reason })}</p>
     </>
+  );
+}
+
+/**
+ * Why the employee's excuse policy refuses the request (T-0237 slice 2). A limit refusal also says what is left of
+ * that limit before this request; `remaining` is the preview's, null when it could not be read.
+ */
+export function ExcuseProblemMessage({ problem, remaining }: { problem: ExcusePolicyProblem; remaining: ExcuseRemaining | null | undefined }) {
+  const { t } = useTimeTranslation();
+  const duration = useDuration();
+  const left = leftOfLimit(problem, remaining);
+  return (
+    <InlineMessage tone="danger" role="alert">
+      <p>{t(`short.policy.problem.${problem}`)}</p>
+      {left ? (
+        <p className="mt-1 font-medium">
+          {left.value === 0
+            ? t(`short.policy.nothingLeft.${problem}`)
+            : t(`short.policy.leftNow.${problem}`, left.unit === 'minutes' ? { value: duration(left.value) } : { n: left.value })}
+        </p>
+      ) : null}
+    </InlineMessage>
+  );
+}
+
+/** The excuse policy the request is checked against: its name and what it leaves of this kind of reason. */
+export function ExcusePolicyFacts({ policy }: { policy: ShortAbsenceExcusePolicy }) {
+  const { t } = useTimeTranslation();
+  const duration = useDuration();
+  // No policy id: the company has no excuse policy yet, so nothing is limited and there is nothing to name.
+  if (policy.policy_id === null) return null;
+  const limits = remainingLimits(policy.remaining);
+  return (
+    <section aria-label={t('short.policy.title')} className="flex flex-col gap-1 rounded-card border border-border bg-muted px-3 py-2 text-sm">
+      {policy.name ? <p className="font-medium">{t('short.policy.name', { name: policy.name })}</p> : null}
+      {limits.length === 0 ? (
+        <p>{t('short.policy.noLimits')}</p>
+      ) : (
+        <>
+          <p>{t('short.policy.before')}</p>
+          <ul className="list-disc ps-5">
+            {limits.map(({ limit, unit, value }) => (
+              <li key={limit}>{t(`short.policy.left.${limit}`, unit === 'minutes' ? { value: duration(value) } : { n: value })}</li>
+            ))}
+          </ul>
+          <p className="text-xs text-muted-foreground">{t('short.policy.apart')}</p>
+        </>
+      )}
+    </section>
+  );
+}
+
+/**
+ * What approving a short absence changes, in minutes (T-0237 slice 2): the day without the request and with it
+ * approved, and the month so far. The requester reads it before sending, the approver before deciding; on a decided
+ * request these are the figures kept with the decision. Minutes only: payroll prices what is deducted.
+ */
+export function DayEffectFigures({ effect, month }: { effect: ShortAbsenceDayEffect; month: string }) {
+  const { t } = useTimeTranslation();
+  const duration = useDuration();
+  const monthLabel = useMonthLabel();
+  const dates = useDateFormatters();
+  const headingId = useId();
+  const rows = figureRows(effect);
+  const label = { late_minutes: 'late', early_leave_minutes: 'early', short_minutes: 'short', allowed_minutes: 'allowed', deducted_minutes: 'deducted' } as const;
+  return (
+    <section aria-labelledby={headingId} className="flex flex-col gap-2 rounded-input border border-border p-3 text-sm">
+      <h3 id={headingId} className="font-semibold">
+        {t('short.figures.title')}
+      </h3>
+      {rows ? (
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-start">
+            <thead>
+              <tr className="border-b border-border text-xs text-muted-foreground">
+                <th scope="col" className="py-1 pe-3 text-start font-medium">
+                  {t('short.figures.item')}
+                </th>
+                <th scope="col" className="py-1 pe-3 text-start font-medium">
+                  {t('short.figures.before')}
+                </th>
+                <th scope="col" className="py-1 text-start font-medium">
+                  {t('short.figures.after')}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(({ figure, before, after }) => (
+                <tr key={figure} className="border-b border-border last:border-b-0">
+                  <th scope="row" className="py-1 pe-3 text-start font-normal">
+                    {t(`short.figures.${label[figure]}`)}
+                  </th>
+                  <td className="py-1 pe-3">{duration(before)}</td>
+                  <td className="py-1 font-semibold">{duration(after)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p>{t('short.figures.notOver')}</p>
+      )}
+      {staysAbsent(effect) ? <InlineMessage tone="warning">{t('short.figures.absent')}</InlineMessage> : null}
+      <dl className="grid grid-cols-1 gap-x-6 gap-y-2 sm:grid-cols-2">
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('short.figures.monthExcuse', { month: monthLabel(month) })}</dt>
+          <dd>{duration(effect.month_excuse_minutes)}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">{t('short.figures.monthLate', { month: monthLabel(month) })}</dt>
+          <dd>{duration(effect.month_late_minutes)}</dd>
+        </div>
+      </dl>
+      <p className="text-xs text-muted-foreground">
+        {t('short.figures.minutesNote')} {t('short.figures.asOf', { date: dates.instant(effect.as_of) })}
+      </p>
+    </section>
   );
 }
 

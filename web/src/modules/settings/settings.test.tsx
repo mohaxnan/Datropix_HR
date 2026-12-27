@@ -1,10 +1,13 @@
 import type { Schemas } from '@datropix/api-client';
 import { adminResources } from '@datropix/i18n/admin';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { http } from 'msw';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
 import { allSettings, auditEvent, fields, setting } from '@/test/adminFixtures';
 import { grantedPermissions } from '@/lib/permissions';
+import { createMockApiClient } from '@/mocks/mockApiClient';
+import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeApi';
 import { integerInput } from './SettingControl';
 import { historyRows } from './SettingsHistory';
@@ -288,7 +291,7 @@ describe('section page (spec 08 §2.2)', () => {
     expect(within(past).queryByRole('textbox')).toBeNull();
     // Nobody passes the window without the right, said where the window is set.
     expect(
-      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave outside the allowed date window”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
+      within(past).getByText(/^Nobody can pass this window unless their role holds “Request leave for an employee outside the allowed date window, with a reason”\. .+ at least one role holds this right before leave outside it needs recording\.$/),
     ).toBeInTheDocument();
 
     await user.click(within(past).getByRole('radio', { name: 'A number of days' }));
@@ -324,10 +327,60 @@ describe('section page (spec 08 §2.2)', () => {
     const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client });
     const future = await screen.findByRole('group', { name: 'أبعد بداية لطلب الإجازة' });
     await user.click(within(future).getByRole('radio', { name: 'عدد أيام محدد' }));
-    await user.type(within(future).getByRole('textbox', { name: 'عدد الأيام' }), '4000');
+    // u708-13: the value is said with the plural form its number takes.
+    const days = within(future).getByRole('textbox', { name: 'عدد الأيام' });
+    for (const [typed, said] of [
+      ['2', 'حتى يومين بعد يوم الطلب'],
+      ['5', 'حتى 5 أيام بعد يوم الطلب'],
+      ['30', 'حتى 30 يومًا بعد يوم الطلب'],
+    ] as const) {
+      await user.clear(days);
+      await user.type(days, typed);
+      expect(within(future).getByText(said)).toBeInTheDocument();
+    }
+    await user.clear(days);
+    await user.type(days, '4000');
     await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
     await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حفظ/ }));
-    expect(await within(future).findByText('اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».')).toBeInTheDocument();
+    expect(await within(future).findByText('العدد عدد صحيح من 0 إلى 3650، أو «بلا حد».')).toBeInTheDocument();
+  });
+
+  it.each([
+    [
+      'ar',
+      'إجازة نصف يوم',
+      'حفظ التغييرات',
+      /^حفظ/,
+      'لا يمكن تفعيل إجازة نصف اليوم الآن. الحضور والرواتب لا يقرآن نصف اليوم بعد، فسيُحسب النصف الآخر من اليوم إجازة أيضًا. يمكن تفعيلها بعد تحديث الحضور.',
+    ],
+    [
+      'en',
+      'Half-day leave',
+      'Save changes',
+      'Save 1 change',
+      'Half-day leave cannot be switched on yet. Attendance and payroll do not read half days yet, so the other half of the day would count as leave too. It can be switched on after the attendance update.',
+    ],
+  ] as const)('half-day leave cannot be switched on before attendance reads it, and the reason is said under it (T-0253, %s)', async (locale, label, save, confirm, sentence) => {
+    // The mock server's own answer (as tenancy while `HALF_DAY_ATTENDANCE_READY` is false): 400 `changes[0].value` HALF_DAY_NEEDS_S2.
+    const sent: unknown[] = [];
+    const client = createMockApiClient([
+      http.patch('*/v1/tenancy/settings', async ({ request }) => {
+        sent.push(await request.clone().json());
+      }),
+      ...createSettingsHandlers(),
+    ]);
+    const { user } = renderScreen(<SettingsSectionPage def={def('leave')} />, { client, locale });
+    const box = await screen.findByRole('checkbox', { name: label });
+    expect(box).not.toBeChecked();
+    await user.click(box);
+    await user.click(screen.getByRole('button', { name: save }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: confirm }));
+    expect(await screen.findByText(sentence)).toBeInTheDocument();
+    expect(sent).toEqual([{ changes: [{ key: 'leave.half_day_enabled', value: true }] }]);
+    expect(box).toHaveAccessibleDescription(new RegExp(sentence.slice(0, 30)));
+    // Nothing was saved: the company still takes whole days only.
+    const read = await client.GET('/v1/tenancy/settings');
+    expect(read.data?.settings.find((one) => one.key === 'leave.half_day_enabled')?.value).toBe(false);
   });
 
   it('a first day typed for a company day is not sent once the company day is given up (T-0252 S3)', async () => {

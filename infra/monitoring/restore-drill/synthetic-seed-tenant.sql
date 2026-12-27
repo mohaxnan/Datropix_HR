@@ -626,6 +626,9 @@ INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id)
 SELECT r.tenant_id, r.id, 0, 'OPENED', t.id
 FROM task_rule_runs AS r JOIN tasks AS t ON t.tenant_id = r.tenant_id
 WHERE r.tenant_id = :'tenant'::uuid;
+-- T-0258 S1 (migration 0113): an exit plan on the synthetic rule (a draft for everyone).
+INSERT INTO exit_plans (tenant_id, rule_id)
+SELECT tenant_id, id FROM task_rules WHERE tenant_id = :'tenant'::uuid;
 -- T-0111 files (migration 0040): metadata only; the encrypted bytes live in object storage, outside this drill.
 INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, uploaded_by_membership_id)
 SELECT tenant_id, 'synthetic_record', gen_random_uuid(), 'synthetic.pdf', 'application/pdf', 10,

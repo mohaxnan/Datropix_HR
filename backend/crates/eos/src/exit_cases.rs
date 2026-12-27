@@ -6,13 +6,18 @@
 //! transaction. Free texts (internal reason, deferral reason, cancel note) are never logged, never
 //! audited and never in a history row; the internal reason is not in lists.
 //!
-//! Not in this slice: the money lines of notice and Art. 77 (S2), the clearance gate and the exit
-//! plan (S3), closing access and the handover on the last day (S4), the leaver sheet (S5).
+//! Confirming a case, and cancelling a confirmed one, tell the task engine in the same transaction
+//! (`announce`, T-0258): the exit plan that fits the leaver opens its tasks, a cancel ends the open ones.
+//! This module knows nothing of plans or tasks.
+//!
+//! Not in this slice: the money lines of notice and Art. 77 (S2), the clearance gate (S3), closing
+//! access and the handover on the last day (S4), the leaver sheet (S5).
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
+use jobs::{DomainEvent, EventType};
 use kernel::{AppError, CivilDate, PageInfo, PageRequest, Timestamp};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -26,6 +31,9 @@ use crate::exit_rules::{
 };
 use crate::settlements::{self, SETTLEMENT_CANCELLED, SettlementStatus};
 use crate::{EXIT_MANAGE, EXIT_READ, Eos, conflict, field_error, invalid, query_failed};
+
+/// The state change of a record, as the task engine reads it (`tasks::engine::RECORD_STATE_CHANGED`).
+const RECORD_STATE_CHANGED: EventType = EventType::from_static("record.state_changed");
 
 pub const EXIT_CASE_CREATED: Action = Action::new("eos.exit_case.create");
 pub const EXIT_CASE_UPDATED: Action = Action::new("eos.exit_case.update");
@@ -1369,6 +1377,32 @@ pub async fn update(
     Ok(updated)
 }
 
+/// Tells the task engine that the exit case was confirmed (the exit plan that fits the leaver opens its
+/// tasks, once per case) or, with `cancelled`, that it was cancelled (its open tasks end). The tasks hang on
+/// the settlement and name the case as their source (`tasks::engine::EXIT_CONFIRMED`, T-0258). Ids and
+/// codes only; published in the transaction of the change, so the two never part.
+async fn announce(
+    tx: &mut TenantTx,
+    case_id: Uuid,
+    employee_id: Uuid,
+    settlement_id: Uuid,
+    cancelled: bool,
+) -> Result<(), AppError> {
+    let state = if cancelled {
+        "EXIT_CANCELLED"
+    } else {
+        "EXIT_CONFIRMED"
+    };
+    let payload = json!({
+        "record_type": "EOS_SETTLEMENT", "record_id": settlement_id, "state": state,
+        "cancelled": cancelled, "source_ref": case_id, "employee_id": employee_id,
+    });
+    jobs::publish(tx, DomainEvent::new(RECORD_STATE_CHANGED, payload))
+        .await
+        .map_err(|_| AppError::internal())?;
+    Ok(())
+}
+
 /// Needs `eos.exit.manage`. DRAFT → IN_PROGRESS. 404; 409 STALE_VERSION, NOT_DRAFT; 400 the dates
 /// the reason needs (R8 Art. 80 objection date, mutual consent, Art. 87 case); 409 `employee_id`
 /// LAST_ADMIN when he is the company's only active owner (R11: another member must hold it first);
@@ -1426,6 +1460,7 @@ pub async fn confirm(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("confirm exit case"))?;
+    announce(&mut tx, id, stored.employee_id, settlement_id, false).await?;
     let changes = json!({
         "status": {"from": ExitCaseStatus::Draft, "to": ExitCaseStatus::InProgress},
         "settlement_id": {"from": null, "to": settlement_id},
@@ -1518,7 +1553,13 @@ pub async fn cancel(
             ));
         }
     }
-    if let Some((settlement_id, status)) = settlements::of_exit_case(&mut tx, id).await? {
+    let settlement = settlements::of_exit_case(&mut tx, id).await?;
+    // A confirmed case told the task engine to open its exit plan: tell it that the case is off.
+    let announced = settlement
+        .as_ref()
+        .map(|(settlement_id, _)| *settlement_id)
+        .filter(|_| stored.status == ExitCaseStatus::InProgress);
+    if let Some((settlement_id, status)) = settlement {
         match status {
             SettlementStatus::Draft => {
                 settlements::cancel_draft_in(&mut tx, settlement_id).await?;
@@ -1564,6 +1605,9 @@ pub async fn cancel(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("cancel exit case"))?;
+    if let Some(settlement_id) = announced {
+        announce(&mut tx, id, stored.employee_id, settlement_id, true).await?;
+    }
     let mut changes = json!({
         "status": {"from": stored.status, "to": ExitCaseStatus::Cancelled},
         "cancel_reason": {"from": null, "to": input.reason},

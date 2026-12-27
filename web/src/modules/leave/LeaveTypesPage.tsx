@@ -11,7 +11,7 @@ import { dayWords, payPercent } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveType } from './leaveTypes';
 import { audienceKind, groupTypes } from './leaveTypesModel';
-import { leaveTdClasses, leaveThClasses } from './leaveUi';
+import { leaveTdClasses, leaveThClasses, useLawSourceText } from './leaveUi';
 import { CompanyTypeDialog, TypeVersionDialog } from './LeaveTypeDialogs';
 import { SickPaperQuestion } from './SickPaperQuestion';
 import { useLeaveTranslation } from './useLeaveTranslation';
@@ -115,14 +115,18 @@ function TypesTable({
   const pick = usePick();
   const dates = useDateFormatters();
 
+  const lawSourceText = useLawSourceText();
+  /** "5 days" with the plural form its number takes (u635-4). */
+  const days = (n: number) => t('common.days', { ...dayWords(n) });
+
   const entitlement = (type: LeaveType) => {
     if (type.balance_rule === 'ACCRUAL') {
       return type.annual_days_after && type.threshold_years
-        ? t('types.accrualAfter', { days: type.annual_days, after: type.annual_days_after, years: type.threshold_years })
-        : t('types.accrual', { days: type.annual_days ?? 0 });
+        ? t('types.accrualAfter', { days: days(type.annual_days ?? 0), after: days(type.annual_days_after), years: type.threshold_years })
+        : t('types.accrual', { days: days(type.annual_days ?? 0) });
     }
     if (type.balance_rule === 'SICK_TIERS') {
-      return (type.pay_tiers ?? []).map((tier) => t('types.tier', { days: t('common.days', { ...dayWords(tier.days) }), pay: payPercent(tier.pay_bp) })).join(' · ');
+      return (type.pay_tiers ?? []).map((tier) => t('types.tier', { days: days(tier.days), pay: payPercent(tier.pay_bp) })).join(' · ');
     }
     return t('types.noBalance');
   };
@@ -147,16 +151,17 @@ function TypesTable({
         <tbody>
           {types.map((type) => {
             const limits = [
-              type.min_days ? t('types.min', { n: type.min_days }) : null,
-              type.max_days ? t('types.max', { n: type.max_days }) : null,
-              type.max_days_per_year ? t('types.maxPerYear', { n: type.max_days_per_year }) : null,
+              type.min_days ? t('types.min', { days: days(type.min_days) }) : null,
+              type.max_days ? t('types.max', { days: days(type.max_days) }) : null,
+              type.max_days_per_year ? t('types.maxPerYear', { days: days(type.max_days_per_year) }) : null,
               type.once_per_employment ? t('types.once') : null,
-              type.min_service_days ? t('types.service', { n: type.min_service_days }) : null,
+              type.min_service_days ? t('types.service', { days: days(type.min_service_days) }) : null,
               type.gender ? t(`types.gender.${type.gender}`) : null,
               typeof type.paper_after_days !== 'number' ? null : type.paper_after_days === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: type.paper_after_days }),
               type.event_rule === 'REQUIRED' ? t('types.eventRequired') : type.event_rule === 'OPTIONAL' ? t('types.eventOptional') : null,
               type.self_service === false ? t('types.hrOnly') : null,
               type.private ? t('types.privateShort') : null,
+              type.half_day_allowed ? t('types.halfDay.short') : null,
             ].filter(Boolean);
             const name = pick(type.name_ar, type.name_en);
             return (
@@ -174,7 +179,7 @@ function TypesTable({
                 </td>
                 <td className={leaveTdClasses}>{limits.length ? limits.join(' · ') : <NotSet />}</td>
                 <td className={leaveTdClasses}>
-                  {company ? t(`types.audience.${audienceKind(type.audience, type.audience_hidden ?? false)}`) : type.law_ref ? <Ltr>{type.law_ref}</Ltr> : <NotSet />}
+                  {company ? t(`types.audience.${audienceKind(type.audience, type.audience_hidden ?? false)}`) : type.law_ref ? lawSourceText(type.law_ref) : <NotSet />}
                 </td>
                 <td className={leaveTdClasses}>{type.enabled ? t('types.on') : t('types.off')}</td>
                 <td className={leaveTdClasses}>{dates.civil(type.effective_from)}</td>

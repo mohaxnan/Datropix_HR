@@ -1,6 +1,17 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { REASON_MAX, type Errors, isTimeOfDay, saudiDateOf, saudiTimeOf, toSaudiInstant } from './timeModel';
-import type { ShortAbsence, ShortAbsenceInput, ShortAbsencePeriod, ShortAbsencePreview, ShortAbsenceProblem } from './timeTypes';
+import type {
+  ExcusePolicyProblem,
+  ExcuseReasonKind,
+  ExcuseRemaining,
+  ShortAbsence,
+  ShortAbsenceDayEffect,
+  ShortAbsenceDayFigures,
+  ShortAbsenceInput,
+  ShortAbsencePeriod,
+  ShortAbsencePreview,
+  ShortAbsenceProblem,
+} from './timeTypes';
 
 /** Pure rules of a short absence (T-0207): the hours typed → instants, the month's limit, who may take one back. */
 
@@ -91,17 +102,89 @@ export const REFUSALS: ReadonlySet<string> = new Set([
   'NOT_LINKED',
 ]);
 
-/** A refused request → errors on the fields, and sentences that belong to no field. */
-export function readRefusal(details: ReadonlyArray<{ field: string; code: string }>): { errors: Errors<ShortAbsenceField>; general: string[] } {
+/** A refused request → errors on the fields, sentences that belong to no field, and the refusal of his excuse policy. */
+export function readRefusal(details: ReadonlyArray<{ field: string; code: string }>): {
+  errors: Errors<ShortAbsenceField>;
+  general: string[];
+  policy: ExcusePolicyProblem | null;
+} {
   const errors: Errors<ShortAbsenceField> = {};
   const general: string[] = [];
+  let policy: ExcusePolicyProblem | null = null;
   for (const { field, code } of details) {
+    if (isExcuseProblem(code)) {
+      policy ??= code;
+      continue;
+    }
     const target = FIELD_OF[field];
     if (target) errors[target] = REFUSALS.has(code) ? `time:short.refused.${code}` : INVALID;
     else if (REFUSALS.has(code)) general.push(`time:short.refused.${code}`);
   }
-  return { errors, general };
+  return { errors, general, policy };
 }
+
+// --- the employee's excuse policy (T-0237 slice 2) ------------------------------------------------
+
+export const REASON_KINDS: readonly ExcuseReasonKind[] = ['PERSONAL', 'WORK'];
+
+/**
+ * Where each refusal of the excuse policy is said in the form: at the day, at the hours, at the kind of reason, or
+ * (null) with the figures, because it is about what is left of a limit or about no field at all.
+ */
+export const EXCUSE_PROBLEM_PLACE: Readonly<Record<ExcusePolicyProblem, ShortAbsenceField | 'reason_kind' | null>> = {
+  NO_POLICY: null,
+  KIND_NOT_ALLOWED: 'from',
+  REASON_NOT_ALLOWED: 'reason_kind',
+  TOO_FAR_BACK: 'work_date',
+  OVER_DAILY_MINUTES: null,
+  OVER_MONTHLY_REQUESTS: 'reason_kind',
+  OVER_MONTHLY_MINUTES: null,
+};
+
+export function isExcuseProblem(code: string): code is ExcusePolicyProblem {
+  return Object.hasOwn(EXCUSE_PROBLEM_PLACE, code);
+}
+
+/** The limit a refusal is about, with how it is counted; null for a refusal that is no limit. */
+const LIMIT_OF: Readonly<Partial<Record<ExcusePolicyProblem, { limit: keyof ExcuseRemaining; unit: 'minutes' | 'requests' }>>> = {
+  OVER_DAILY_MINUTES: { limit: 'daily_minutes', unit: 'minutes' },
+  OVER_MONTHLY_REQUESTS: { limit: 'monthly_requests', unit: 'requests' },
+  OVER_MONTHLY_MINUTES: { limit: 'monthly_minutes', unit: 'minutes' },
+};
+
+/**
+ * What is left of the limit a refusal is about, before this request: the sentence that goes with a limit refusal.
+ * Null when the refusal is no limit, or when what is left is not known (the preview could not be read).
+ */
+export function leftOfLimit(
+  problem: ExcusePolicyProblem,
+  remaining: ExcuseRemaining | null | undefined,
+): { unit: 'minutes' | 'requests'; value: number } | null {
+  const about = LIMIT_OF[problem];
+  const value = about && remaining ? remaining[about.limit] : null;
+  return about && value !== null && value !== undefined ? { unit: about.unit, value: Math.max(0, value) } : null;
+}
+
+/** The limits a policy sets for the reason kind, each with what is left before this request (the policy box). */
+export function remainingLimits(remaining: ExcuseRemaining): Array<{ limit: keyof ExcuseRemaining; unit: 'minutes' | 'requests'; value: number }> {
+  return (['monthly_requests', 'monthly_minutes', 'daily_minutes'] as const).flatMap((limit) => {
+    const value = remaining[limit];
+    return value === null ? [] : [{ limit, unit: limit === 'monthly_requests' ? ('requests' as const) : ('minutes' as const), value: Math.max(0, value) }];
+  });
+}
+
+export const DAY_FIGURES = ['late_minutes', 'early_leave_minutes', 'short_minutes', 'allowed_minutes', 'deducted_minutes'] as const;
+export type DayFigure = (typeof DAY_FIGURES)[number];
+
+/** The rows of the before / after table; null while the day is not over (the server counts nothing yet). */
+export function figureRows(effect: Pick<ShortAbsenceDayEffect, 'before' | 'after'>): Array<{ figure: DayFigure; before: number; after: number }> | null {
+  const { before, after } = effect;
+  if (!before || !after) return null;
+  return DAY_FIGURES.map((figure) => ({ figure, before: before[figure], after: after[figure] }));
+}
+
+/** A day without any punch stays an absence whatever is approved inside it. */
+export const staysAbsent = (effect: { after: ShortAbsenceDayFigures | null }): boolean => effect.after?.absent === true;
 
 export interface MonthUse {
   /** Waiting and approved, without this request. */
