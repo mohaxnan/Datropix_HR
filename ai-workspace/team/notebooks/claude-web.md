@@ -1740,6 +1740,16 @@
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
 
+
+## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
+- Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
+  (lazy) instead of downloading at once; the payments page still downloads with the server defaults.
+- `WpsSkipReason` = `Schemas['SkipReason']`; an unknown reason (SALARY_HELD from S7) falls back to `wps.reasonUnknown`.
+- Header gap ESTABLISHMENT_ACCOUNT has no fix link: the entity IBAN is not writable yet (server reports it always).
+- Payroll details: shown as returned, never logged / cached / stored; the mock answers `Cache-Control: no-store`. PUT sends only the
+  chosen destination's fields (server says NOT_FOR_DESTINATION otherwise). Card + foreign numbers unmasked until the server masks them.
+- Contract kind fields live outside CONTRACT_FIELDS (drafts reuse that list). `eos_applies` follows the kind until the user ticks it.
+- Mock has two cash-exemption flags (payroll db and payrollDetailsMock) — join them if a test needs both.
 ## 2026-12-27 — T-0244 S3 web: the amounts right in the run table (IN REVIEW, branch `task/T-0244-s3-web` from 7155b39f)
 - Server (#775, 0099): `payroll.run.edit_amounts` for entry POST / PATCH / DELETE, bulk, Excel, entry files, `GET entry-names`;
   `payroll.run.manage` keeps create / calculate / send / delete run / company names / payments. Both rights: payslip
@@ -1776,3 +1786,14 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+## 2026-12-27 — T-0244 S5 web: skip a payroll month (IN REVIEW, PR #831, branch `task/T-0244-s5-web` from 9b2d2730)
+- Folder `payroll/skip/`: `skipModel.ts` (pure), `SkipRunDialog` + `SkippedRun` (with unskip), both lazy from `PayrollRunPage`.
+  Skip button: manage AND `maySkip` (open, never sent). SKIPPED page: `SkippedRun` replaces `RunSteps`.
+- Server facts: skip body `{reason}` 10-300 (trimmed, chars). 409 `status` RUN_NOT_OPEN / WAS_SENT, `run` HAS_ENTRIES,
+  `month` LATER_RUN_EXISTS. Unskip: 409 `status` NOT_SKIPPED, `month` LATER_RUN_EXISTS, back to DRAFT, moved installments
+  stay. Create: 409 `month` EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED, plus a second detail `{field: 'latest_month:YYYY-MM' |
+  'previous_month:YYYY-MM', code: <status>}`. Skip zeroes the totals and sets `calculated_at` NULL.
+- Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
+- u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
+- Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+

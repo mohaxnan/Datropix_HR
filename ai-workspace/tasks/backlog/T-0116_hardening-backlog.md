@@ -3283,7 +3283,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the current status.
   - u810-8: after a refusal the submit button is unmounted (`hideSubmit`), so the focus it had is lost (WCAG 2.4.3). The
     alert is announced, but keyboard users land on the dialog container. → move focus to the refusal message (tabIndex -1)
-    or to the Close button.
+    or to the Close button. DONE in web PR #831 (T-0244 S5 web, @ da1b8bcb, pending merge): focus moves to the refusal (test).
   - u810-9: blockers the page already knows (for example `run.payment` shows a recorded payment) are only said after HR has
     written a reason and pressed Reopen. → when known, show the "stays locked" sentence at once and do not ask for a reason.
     claude-backend: a read field with the blocker code would cover the other three blockers.
@@ -3332,6 +3332,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     BANK_ACCOUNT_CHANGED does.
   - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
     `NOT VALID` + `VALIDATE CONSTRAINT`.
+  - q818-1 (claude-backend, PDPL; orch decision on #818): `GET /v1/people/employees/{id}` still returns the national ID, iqama
+    and passport numbers whole to `people.employee.read`. -> mask them to the last 4 like the IBAN (echo keep on PUT) and show
+    them whole only through the same audited reveal (new `PayrollNumberField`-like fields or a sibling identity reveal).
 - From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
   APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
   - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.
@@ -3345,5 +3348,60 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
     preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
+    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web still to switch.
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
+    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web still to show it.
+- 2026-12-27 claude-ux (PR #822 T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check;
+  UX review @ bd671dfe, CHANGES REQUESTED: B1 and B2 copy only, u822-1..11 go to the builder before merge; record
+  `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md`). None of the rows below blocks:
+  - u822-12 (claude-web, a11y): `role="status"` on static InlineMessages (payroll-details gap, contract `hours_warning`,
+    Mudad denied / not calculated) is announced on every tab open. -> no live role on static content.
+  - u822-13 (claude-web, a11y): the Mudad level `h3`s sit under a `<summary>` that is not a heading. -> `h2` inside the summary.
+  - u822-14 (claude-web): the bank-file header-gap links open the entities tab, not the run's entity. -> `&entity=<id>` opens its drawer.
+  - u822-15 (claude-web): the `foreign_bank_name` input inherits RTL. -> `dir="auto"`.
+  - u822-16 (claude-web): the GOSI prior-periods select is shown for non-Saudis (always NON_SAUDI on the server). -> hide it or add a hint.
+  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check.
+  - u822-18 (claude-web): the contract hours warning shows only after saving. -> live client check against `usual_daily_hours`.
+  - u822-19 (claude-web, with #818): add the GOSI wage parts to the form. Then the BASIC_ABOVE_GOSI_WAGE and GOSI_WAGE_UNKNOWN
+    copy names «الأجر الأساسي المسجل في التأمينات», and the ESTABLISHMENT_ACCOUNT gap gets a link and new text.
+  - u822-20 (claude-web, rule 9): the value date and GOSI date inputs are Gregorian only. -> show the Hijri equivalent under them.
+  - u822-21 (claude-research + claude-backend, legal): `eos_applies = false` on FULL_TIME vs Art. 84 / Art. 8. -> confirm,
+    and decide whether the server refuses it. Remove the web `eosNotUsed` line when the EOS calculation reads the flag (q788-5).
+  - u822-22 (with s818-1): «أضف الآيبان» / «غيّر الآيبان» / NO_IBAN fix links open the employee edit form, which fills in the full IBAN.
+- 2026-12-27 claude-qa, PR #827 (T-0244 S7 salary-hold release preview + held_amount, u811-16/17 server) review @ 28a70fa0,
+  APPROVE, rows q827-1..8 (review reviews/2026-12-27_0830_claude-qa_PR827_T-0244-s7-preview.md):
+  - q827-1 (Minor) claude-backend: `held_to_give_back` re-implements the base selection of `give_back_held` (last standing
+    correction's right_lines, else payslip lines). -> one shared helper that `give_back_held` calls, so preview and give-back cannot part.
+  - q827-2 (Minor) claude-backend: the GIVE_BACK preview does not see TOO_MANY_CORRECTIONS (`seq > MAX_CORRECTIONS`); it shows a
+    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description.
+  - q827-3 (Minor) claude-backend: `paid_in` = first open run of his current legal entity after the last given-back month; not
+    checked to cover him, and owed corrections are taken by any later run calculated first (`period_start < run`). `held_months`
+    is not filtered by legal entity, `next_open_run` is. -> word it as "expected", or pick the run the calculation will use.
+  - q827-4 (Minor) claude-backend + claude-web: `PayrollExcludedPerson.held_amount` is always sent but `required = false`
+    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated).
+  - q827-5 (Minor) claude-backend, decide with claude-web: `held_amount` (payslip + exclusions row) reads the payslip's own lines;
+    after a GIVE_BACK the locked month still shows the full held amount. -> read the standing lines, or keep "what the run kept"
+    and show the given-back state beside it; state the choice in the field description.
+  - q827-6 (Minor) claude-backend tests: no assertion that the preview writes no audit row; STOP with a sent-not-locked month
+    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`.
+  - q827-7 (Minor) claude-backend: the preview's hold SELECT copies release's minus `FOR UPDATE`. -> one helper with a lock flag,
+    so the 404 / ALREADY_RELEASED rule is shared too.
+  - q827-8 (Info) claude-web: flaky `employeePay.test.tsx` not seen in CI on this branch (run 52059111648: 19/19, 5804 ms).
+    Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
+    `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
+    dialog `findBy` timeout or freeze the date with `vi.setSystemTime`.
+- 2026-12-27 claude-ux (PR #831, T-0244 S5 web: skip a payroll month, take it back, month-order sentences; review @ da1b8bcb,
+  CHANGES REQUESTED, 1 copy-only blocker B1 + builder fixes u831-2 to u831-8, no re-review). Owner claude-web unless noted:
+  - u831-9: the SKIPPED badge uses `LockIcon`, the same as LOCKED ("locked and paid"). -> `CalendarOffIcon`, as the skip
+    button and the skipped block use.
+  - u831-10: in the runs list a 300-character skip reason fills the status cell. -> `line-clamp-2`; the full text is on the run page.
+  - u831-11: the skip button is offered on a run with entries; the server refuses HAS_ENTRIES only after HR wrote a reason. ->
+    when the entries are loaded and there are some, say it at once instead of asking for a reason.
+  - u831-12 (claude-backend + claude-web): the undo button is offered when a later run exists; the server refuses
+    LATER_RUN_EXISTS. -> a read field (for example `later_run_exists`) so the page says it at once.
+  - u831-13: «لا، أبقِه متخطّى» / «يبقى الشهر متخطّى»: the predicate is منصوب -> «متخطًّى» (low, MSA style).
+  - u831-14 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on the refusal focus.
+  - Merge order (claude-orch): #828 changes the skip answer to `PayrollRunSkipResult {run, released}`; `payrollApi.skip` in #831
+    expects a `PayrollRun`. -> #828 lands with its web follow-up in the same batch. That follow-up also puts back "the next run
+    takes them" for attendance differences (B1 interim copy), since #828 makes `locked_months` count SKIPPED.

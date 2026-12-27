@@ -2,7 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
-import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode, sarInputValue } from '@/modules/payroll/payrollModel';
+import { ENTRY_TYPES, OTHER_ENTRY_CODE, isOtherEntryCode } from '@/modules/payroll/payrollModel';
 import type {
   CarriedLine,
   ComparisonItem,
@@ -27,7 +27,6 @@ import type {
   RunEntryUpdate,
   RunTableInput,
   UnpaidDays,
-  WpsFile,
 } from '@/modules/payroll/payrollTypes';
 import { createEntryFileHandlers } from './entryFileHandlers';
 import { type MonthMock, createPayrollMonthHandlers } from './payrollMonthHandlers';
@@ -38,6 +37,8 @@ import { type StoredCorrection, correctionLines, correctionsIn, createCorrection
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
+import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
+import { createSkipHandlers } from './payrollSkipHandlers';
 import { listedName, matchKey, nameRefusal, printedName } from './entryNames';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
@@ -140,6 +141,8 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     reopen_count: 0,
     reopened_at: null,
     wps_exported_at: null,
+    skip_reason: null,
+    skipped_at: null,
   };
 }
 
@@ -860,6 +863,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
     ...runAttendanceHandlers(db),
     ...lawHandlers(db),
     ...createReopenHandlers(db),
+    ...createSkipHandlers(db),
     ...createSalaryHoldHandlers(db, { facts: (slip) => rowFacts(db, slip) }),
     http.get('*/v1/payroll/employees/:employeeId/pay', ({ params }) => {
       const id = String(params.employeeId);
@@ -1069,7 +1073,8 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       if (!run) return error(404, 'NOT_FOUND');
       const slips = db.payslips.get(run.id);
       if (!run.calculated_at || !slips) return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_CALCULATED' }]);
-      return HttpResponse.json(runSummaryOf(db, run, slips));
+      // Withheld like `by_payment_method` (T-0244 S8): only a payroll reader is answered here, so always sent.
+      return HttpResponse.json({ ...runSummaryOf(db, run, slips), ...peopleShares(db, run, slips) });
     }),
     http.get('*/v1/payroll/runs/:runId/payslips', ({ params, request }) => {
       if (!findRun(String(params.runId))) return error(404, 'NOT_FOUND');
@@ -1192,37 +1197,18 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       });
     }),
     ...paymentHandlers(db, rowFacts),
-    http.post('*/v1/payroll/runs/:runId/wps-file', async ({ params, request }) => {
-      const run = findRun(String(params.runId));
-      if (!run) return error(404, 'NOT_FOUND');
-      if (run.status !== 'LOCKED') return error(409, 'CONFLICT', [{ field: 'status', code: 'RUN_NOT_LOCKED' }]);
-      const text = await request.text();
-      const ids = text ? (JSON.parse(text) as { employee_ids?: string[] }).employee_ids : undefined;
-      const slips = (db.payslips.get(run.id) ?? []).filter((slip) => !ids || ids.includes(slip.employee_id));
-      const paid = (slip: Payslip) => paymentOfSlip(db, run, slip)?.status === 'HANDED_OVER';
-      // Goes with a later salary that is not locked yet (T-0150 slice 3): not in this month's file until then.
-      const later = (slip: Payslip) => {
+    // The bank file (WPS) and the Mudad pre-check (T-0244 S9a): `payrollExportMock`.
+    ...createPayrollExportHandlers(db, {
+      findRun,
+      paid: (run, slip) => paymentOfSlip(db, run, slip)?.status === 'HANDED_OVER',
+      later: (run, slip) => {
         const carried = paymentOfSlip(db, run, slip)?.carried;
         return !!carried && db.runs.find((one) => one.id === carried.run_id)?.status !== 'LOCKED';
-      };
-      const included = slips.filter((slip) => slip.net_amount > 0 && !slip.warnings.includes('NO_IBAN') && !paid(slip) && !later(slip));
-      const skipped = slips.filter((slip) => !included.includes(slip));
-      const rows = included.map((slip) => `EDR,${slip.employee_code},SA0000000000000000000000,${sarInputValue(slip.net_amount)}`);
-      const body: WpsFile = {
-        file_name: `WPS_MOCK_${run.month}.csv`,
-        content_type: 'text/csv',
-        content: [`SCR,MOCK,${run.month}`, ...rows].join('\r\n'),
-        record_count: included.length,
-        total_amount: included.reduce((sum, slip) => sum + slip.net_amount, 0),
-        skipped: skipped.map((slip) => ({
-          employee_id: slip.employee_id,
-          employee_code: slip.employee_code,
-          reason: paid(slip) ? 'ALREADY_PAID' : later(slip) ? 'WITH_LATER_SALARY' : 'NO_IBAN',
-        })),
-      };
+      },
       // As `wps.rs`: the export is stamped on the run (a reopening after it asks for `acknowledge_bank_file`).
-      run.wps_exported_at = nowAfter(run.reopened_at);
-      return HttpResponse.json(body);
+      stamp: (run) => {
+        run.wps_exported_at = nowAfter(run.reopened_at);
+      },
     }),
   ];
 }

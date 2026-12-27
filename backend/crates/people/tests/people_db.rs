@@ -212,7 +212,8 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     input.org_unit_id = Some(Some(it.id));
     let created = employees::create(&ctx, &meta(), &input).await.unwrap();
     assert_eq!(created.national_id.as_deref(), Some("1000000001"));
-    assert_eq!(created.iban.as_deref(), Some("SA0000000000000000000001"));
+    // Masked on every read (T-0116 s818-1).
+    assert_eq!(created.iban.as_deref(), Some("********************0001"));
     assert_eq!(created.full_name_en, "Sarah Ahmed Altajribi");
     assert_eq!(created.status, EmployeeStatus::Active);
     assert_eq!(
@@ -313,10 +314,26 @@ async fn employee_lifecycle_encrypts_identity_numbers_and_keeps_history() {
     let mut moved = input.clone();
     moved.org_unit_id = None;
     moved.national_id = Some("1000000009".into());
+    // s818-1: the masked IBAN of a read, sent back, keeps the stored one.
+    moved.iban = created.iban.clone();
     let updated = employees::update(&ctx, &meta(), created.id, &moved, &NothingFollows)
         .await
         .unwrap();
     assert_eq!(updated.national_id.as_deref(), Some("1000000009"));
+    assert_eq!(updated.iban, created.iban);
+    let mut tx = db
+        .app_user()
+        .begin_tenant(&a.principal.tenant)
+        .await
+        .unwrap();
+    let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[created.id])
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(matches!(
+        &bank[&created.id].account,
+        Some(people::payroll::PayAccount::Iban(iban)) if iban == "SA0000000000000000000001"
+    ));
     assert_eq!(updated.org_unit_id, Some(hq.id));
     assert_eq!(updated.position_id, Some(engineer.id));
     let history = events::list(&ctx, created.id).await.unwrap();

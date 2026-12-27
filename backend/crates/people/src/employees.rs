@@ -36,6 +36,7 @@ use crate::events::{self, EmploymentEventType, FieldChange, change};
 use crate::groups;
 use crate::home::PERSONAL_EMAIL;
 use crate::insights::{EmployeeScope, scope_of};
+use crate::payroll_details::{mask, unmask};
 use crate::service_dates::{self, ServiceDates, ServiceDaysChanged};
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
@@ -140,7 +141,8 @@ pub struct EmployeeInput {
     pub iqama_number: Option<String>,
     /// Passport number, 5–20 letters/digits (stored upper case, encrypted).
     pub passport_number: Option<String>,
-    /// Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted.
+    /// Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. On update, the masked value of a
+    /// read sent back unchanged keeps the stored IBAN; null clears it.
     pub iban: Option<String>,
     /// ISO 3166-1 alpha-3 code, e.g. `SAU`.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^[A-Z]{3}$"))]
@@ -177,7 +179,7 @@ pub struct EmployeeInput {
     pub grade_id: Option<Option<Uuid>>,
 }
 
-/// An employee with every field (identity numbers and IBAN decrypted for the reader).
+/// An employee with every field (identity numbers decrypted for the reader; the IBAN masked to its last 4).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Employee {
@@ -204,6 +206,8 @@ pub struct Employee {
     pub iqama_number: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub passport_number: Option<String>,
+    /// Masked: `*` for every character but the last 4 (T-0116 s818-1). The whole number:
+    /// `POST /v1/people/employees/{id}/payroll-details/reveal` (own right, audited).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub iban: Option<String>,
     pub nationality: String,
@@ -1296,8 +1300,13 @@ pub async fn update(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
-    let wanted = input;
-    let input = validate(input)?;
+    // Reads show the IBAN masked (s818-1): the mask sent back unchanged keeps the stored IBAN.
+    let stored_iban = stored_iban(&mut tx, ctx.keyring, id).await?;
+    let wanted = &EmployeeInput {
+        iban: unmask(&input.iban, stored_iban.as_deref()),
+        ..input.clone()
+    };
+    let input = validate(wanted)?;
     follows.before_change(&mut tx).await?;
     let before_indexes = sealed_indexes(&mut tx, id).await?;
     let before = find(&mut tx, ctx.keyring, id, true)
@@ -1750,8 +1759,31 @@ pub(crate) async fn find(
     employee.passport_number = PASSPORT
         .open_opt(keyring, tx, id, passport_enc.as_deref())
         .await?;
-    employee.iban = IBAN.open_opt(keyring, tx, id, iban_enc.as_deref()).await?;
+    // Masked to its last 4 on every read (T-0116 s818-1); the whole IBAN only through the audited reveal
+    // (`payroll_details::reveal`) and the bank file.
+    employee.iban = IBAN
+        .open_opt(keyring, tx, id, iban_enc.as_deref())
+        .await?
+        .as_deref()
+        .map(mask);
     Ok(Some(employee))
+}
+
+/// The whole stored IBAN of row `id` (`None` without one or for an unknown id). Server side only.
+async fn stored_iban(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+) -> Result<Option<String>, AppError> {
+    let sealed: Option<Option<Vec<u8>>> =
+        sqlx::query_scalar("SELECT iban_enc FROM employees WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("read employee iban"))?;
+    IBAN.open_opt(keyring, tx, id, sealed.flatten().as_deref())
+        .await
 }
 
 pub(crate) fn full_name(parts: [Option<&str>; 4]) -> String {

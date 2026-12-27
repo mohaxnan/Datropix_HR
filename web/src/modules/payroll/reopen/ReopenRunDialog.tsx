@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
@@ -8,6 +8,7 @@ import { ReasonField } from '@/modules/people/reviews/ReasonField';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { payrollApi } from '../payrollApi';
 import type { PayrollRun } from '../payrollTypes';
+import { refusalClasses } from '../skip/skipModel';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import {
   CORRECT_INSTEAD,
@@ -54,7 +55,13 @@ export function ReopenRunDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [refusal, setRefusal] = useState<ReopenRefusal | null>(null);
   const bankRef = useRef<HTMLDivElement>(null);
+  const refusalRef = useRef<HTMLDivElement>(null);
   const bankId = useId();
+
+  // The submit button goes with the form (hideSubmit): its focus moves to the refusal message (u810-8, WCAG 2.4.3).
+  useEffect(() => {
+    if (refusal) refusalRef.current?.focus();
+  }, [refusal]);
 
   async function submit(): Promise<boolean> {
     const problem = reasonProblem(reason);
@@ -107,11 +114,13 @@ export function ReopenRunDialog({
       stickyActions
     >
       {refusal ? (
-        <InlineMessage tone="warning" role="alert">
-          <p className="font-semibold">{t('reopen.refusedTitle')}</p>
-          <p className="mt-1">{t(`reopen.refused.${refusal}`)}</p>
-          {CORRECT_INSTEAD.has(refusal) ? <p className="mt-2">{t('reopen.correctInstead')}</p> : null}
-        </InlineMessage>
+        <div ref={refusalRef} tabIndex={-1} className={refusalClasses}>
+          <InlineMessage tone="warning" role="alert">
+            <p className="font-semibold">{t('reopen.refusedTitle')}</p>
+            <p className="mt-1">{t(`reopen.refused.${refusal}`)}</p>
+            {CORRECT_INSTEAD.has(refusal) ? <p className="mt-2">{t('reopen.correctInstead')}</p> : null}
+          </InlineMessage>
+        </div>
       ) : (
         <>
           <section aria-label={t('reopen.effects')} className="flex flex-col gap-3 text-sm">

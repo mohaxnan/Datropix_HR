@@ -161,6 +161,8 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             tenancy::get_legal_entity,
             tenancy::update_legal_entity
         ))
+        // T-0116 q788-2: the payroll IBAN of the WPS header, sealed.
+        .routes(routes!(tenancy::set_legal_entity_payroll_iban))
         .routes(routes!(tenancy::get_settings, tenancy::update_settings))
         .routes(routes!(tenancy::list_feature_flags))
         .routes(routes!(settings::get_settings_hub))
@@ -259,6 +261,8 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             people::get_employee_payroll_details,
             people::update_employee_payroll_details
         ))
+        // T-0116 s788-1: one whole account number, audited.
+        .routes(routes!(people::reveal_employee_payroll_number))
         // T-0211 S1: contract end and probation end, decided by a person.
         .routes(routes!(
             people_reviews::get_contract_end_terms,
@@ -680,6 +684,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_holds::create_salary_hold
         ))
         .routes(routes!(payroll_holds::release_salary_hold))
+        .routes(routes!(payroll_holds::preview_salary_hold_release))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

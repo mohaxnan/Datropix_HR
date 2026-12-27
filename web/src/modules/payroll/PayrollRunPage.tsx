@@ -1,6 +1,7 @@
 import {
   BanknoteIcon,
   CalculatorIcon,
+  CalendarOffIcon,
   ChevronDownIcon,
   ClipboardListIcon,
   DownloadIcon,
@@ -17,7 +18,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -41,7 +42,6 @@ import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
-import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunRequest, type RunReturn, runReturnOf, useRunRequest } from './ReturnedRun';
 import { ApprovalProgress } from './ApprovalProgress';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -131,11 +131,18 @@ import {
   validFilters,
 } from './tableView';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
+import { maySkip } from './skip/skipModel';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a locked or a reopened run, and only with their rights (T-0244 S2): their own chunks. */
 const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** Only for an open run never sent, or a skipped one (T-0244 S5): their own chunks. */
+const SkipRunDialog = lazy(() => import('./skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
+const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
+/** The bank file (WPS) and the Mudad pre-check (T-0244 S9a): their own chunk, loaded when somebody asks. */
+const BankFileDialog = lazy(() => import('./bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
+const MudadCheckSection = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckSection })));
 
 type Tab = 'employees' | 'entries';
 
@@ -304,119 +311,148 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           </Link>
         ) : null}
       </p>
-      <RunSteps run={run} />
-      <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
-      <HalfMoves
-        halves={halves}
-        run={run}
-        onEdited={edited}
-        onDeleted={removed}
-        onStale={() => {
-          void refreshEntries();
-          void reread(null);
-        }}
-      />
-      <SendingStops
-        halves={halves}
-        stops={stops}
-        run={run}
-        entries={items}
-        editable={open && mayEditAmounts}
-        onEdited={edited}
-        onDeleted={removed}
-        onStale={() => {
-          void refreshEntries();
-          void reread(null);
-        }}
-      />
-      {(run.reopen_count ?? 0) > 0 ? (
-        <Suspense fallback={null}>
-          <ReopenHistory run={run} />
-        </Suspense>
-      ) : null}
-      <RunActions
-        stops={stops}
-        run={run}
-        returned={returned}
-        request={request}
-        entityName={entities.name(run.legal_entity_id)}
-        late={late}
-        onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
-        attendance={attendance}
-        onReviewEntries={() => {
-          setTab('entries');
-          requestAnimationFrame(() => {
-            sectionsRef.current?.focus();
-            sectionsRef.current?.scrollIntoView?.({ block: 'start' });
-          });
-        }}
-        calculating={calculating}
-        calculateHere={!refused}
-        outdated={open && changed}
-        calculateFailure={bar ? null : calculateFailure}
-        onCalculate={() => void calculate()}
-        onChanged={(next, message) => {
-          onRun(next);
-          setNotice(message);
-        }}
-      />
-      {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
-      <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
-      <RunTotals run={run} outdated={open && changed} />
-      {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
-      {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
-      {run.calculated_at ? <RunExclusions key={`exclusions-${run.calculated_at}`} run={run} outdated={open && changed} /> : null}
-      {run.warning_count > 0 ? (
-        <InlineMessage tone="warning" role="status" className="mb-4">
-          {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
-        </InlineMessage>
-      ) : null}
-      <EntryFileSection
-        run={run}
-        editable={open && mayEditAmounts}
-        onClosed={fileClosed}
-        onCalculate={() => {
-          // If calculating fails, the bar still says which items are not in the numbers.
-          void refreshEntries();
-          void calculate();
-        }}
-      />
-      <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
-      <div ref={sectionsRef} tabIndex={-1} className="scroll-mt-24 outline-none">
-        <FilterTabs<Tab>
-          label={t('run.sections')}
-          value={tab}
-          onChange={setTab}
-          tabs={[
-            { key: 'employees', label: t('run.tab.employees') },
-            { key: 'entries', label: t('run.tab.entries') },
-          ]}
-        />
-      </div>
-      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />}
-      {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
+      {run.status === 'SKIPPED' ? (
+        // A skipped month has no totals, tabs or steps (u831-6): what it is, the notice, and earlier reopenings.
         <>
-          {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
-            <div className="mb-4">
-              <SheetOvertime attendance={attendance.state.data} open />
-            </div>
+          <Suspense fallback={null}>
+            <SkippedRun
+              run={run}
+              onUnskipped={(next) => {
+                onRun(next);
+                setNotice(t('skip.undo.done'));
+              }}
+              onStale={() => void reread(null)}
+            />
+          </Suspense>
+          <Notice text={notice} />
+          {(run.reopen_count ?? 0) > 0 ? (
+            <Suspense fallback={null}>
+              <ReopenHistory run={run} />
+            </Suspense>
           ) : null}
-          <EntriesPanel month={month} />
+        </>
+      ) : (
+        <>
+          <RunSteps run={run} />
+          <Notice text={notice} />
+          <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
+          <HalfMoves
+            halves={halves}
+            run={run}
+            onEdited={edited}
+            onDeleted={removed}
+            onStale={() => {
+              void refreshEntries();
+              void reread(null);
+            }}
+          />
+          <SendingStops
+            halves={halves}
+            stops={stops}
+            run={run}
+            entries={items}
+            editable={open && mayEditAmounts}
+            onEdited={edited}
+            onDeleted={removed}
+            onStale={() => {
+              void refreshEntries();
+              void reread(null);
+            }}
+          />
+          {(run.reopen_count ?? 0) > 0 ? (
+            <Suspense fallback={null}>
+              <ReopenHistory run={run} />
+            </Suspense>
+          ) : null}
+          <RunActions
+            stops={stops}
+            run={run}
+            returned={returned}
+            request={request}
+            entityName={entities.name(run.legal_entity_id)}
+            late={late}
+            onRefused={(at, people, sheet) => setLate({ step: 'refused', at, people, count: (refused?.count ?? 0) + 1, sheet })}
+            attendance={attendance}
+            onReviewEntries={() => {
+              setTab('entries');
+              requestAnimationFrame(() => {
+                sectionsRef.current?.focus();
+                sectionsRef.current?.scrollIntoView?.({ block: 'start' });
+              });
+            }}
+            calculating={calculating}
+            calculateHere={!refused}
+            outdated={open && changed}
+            calculateFailure={bar ? null : calculateFailure}
+            onCalculate={() => void calculate()}
+            onChanged={(next, message) => {
+              onRun(next);
+              setNotice(message);
+            }}
+          />
+          {/* Above the totals and in none of them (spec 16 §6.3); read again with every new state of the run. */}
+          <CarriedSalaries key={`${run.status}-${run.calculated_at ?? ''}`} run={run} className="mb-4" />
+          <RunTotals run={run} outdated={open && changed} />
+          {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
+          {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
+          {run.calculated_at ? <RunExclusions key={`exclusions-${run.calculated_at}`} run={run} outdated={open && changed} /> : null}
+          {run.warning_count > 0 ? (
+            <InlineMessage tone="warning" role="status" className="mb-4">
+              {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
+            </InlineMessage>
+          ) : null}
+          {run.calculated_at && permissions.can(PERMISSION.payrollRunRead) ? (
+            <Suspense fallback={null}>
+              <MudadCheckSection key={`mudad-${run.calculated_at}`} run={run} outdated={open && changed} />
+            </Suspense>
+          ) : null}
+          <EntryFileSection
+            run={run}
+            editable={open && mayEditAmounts}
+            onClosed={fileClosed}
+            onCalculate={() => {
+              // If calculating fails, the bar still says which items are not in the numbers.
+              void refreshEntries();
+              void calculate();
+            }}
+          />
+          <LegalHintsNote items={items} onShow={tab === 'entries' ? null : () => setTab('entries')} />
+          <div ref={sectionsRef} tabIndex={-1} className="scroll-mt-24 outline-none">
+            <FilterTabs<Tab>
+              label={t('run.sections')}
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { key: 'employees', label: t('run.tab.employees') },
+                { key: 'entries', label: t('run.tab.entries') },
+              ]}
+            />
+          </div>
+          {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />}
+          {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
+            <>
+              {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
+                <div className="mb-4">
+                  <SheetOvertime attendance={attendance.state.data} open />
+                </div>
+              ) : null}
+              <EntriesPanel month={month} />
+            </>
+          )}
+          {bar ? (
+            <UncalculatedBar
+              run={run}
+              changes={changes}
+              mayManage={mayManage}
+              calculating={calculating}
+              failure={calculateFailure}
+              // One bar at a time at the bottom of the window.
+              pinned={tab !== 'employees' || chosen.size === 0}
+              onCalculate={() => void calculate()}
+            />
+          ) : null}
         </>
       )}
-      {bar ? (
-        <UncalculatedBar
-          run={run}
-          changes={changes}
-          mayManage={mayManage}
-          calculating={calculating}
-          failure={calculateFailure}
-          // One bar at a time at the bottom of the window.
-          pinned={tab !== 'employees' || chosen.size === 0}
-          onCalculate={() => void calculate()}
-        />
-      ) : null}
     </LegalHintsProvider>
   );
 }
@@ -492,13 +528,14 @@ function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const bank = useBankFile(run);
+  const [makingBankFile, setMakingBankFile] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
@@ -666,15 +703,21 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
-      <Button key="wps" type="button" variant="outline" disabled={!!busy || bank.busy} onClick={() => void bank.download()}>
+      <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => setMakingBankFile(true)}>
         <DownloadIcon aria-hidden="true" />
-        {bank.busy ? t('run.preparing') : t('run.wps')}
+        {t('run.wps')}
       </Button>
     ) : null,
     run.status === 'LOCKED' && permissions.can(PERMISSION.payrollRunReopen) ? (
       <Button key="reopen" type="button" variant="outline" disabled={!!busy} onClick={() => setReopening(true)}>
         <LockOpenIcon aria-hidden="true" />
         {t('reopen.button')}
+      </Button>
+    ) : null,
+    mayManage && maySkip(run) ? (
+      <Button key="skip" type="button" variant="outline" disabled={!!busy} onClick={() => setSkipping(true)}>
+        <CalendarOffIcon aria-hidden="true" />
+        {t('skip.button')}
       </Button>
     ) : null,
     mayManage && isDeletable(run) ? (
@@ -725,8 +768,11 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
-      {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {makingBankFile ? (
+        <Suspense fallback={null}>
+          <BankFileDialog run={run} onClose={() => setMakingBankFile(false)} />
+        </Suspense>
+      ) : null}
       {reopening ? (
         <Suspense fallback={null}>
           <ReopenRunDialog
@@ -738,6 +784,22 @@ function RunActions({
             }}
             onRefused={() => {
               setReopening(false);
+              void rereadRun();
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {skipping ? (
+        <Suspense fallback={null}>
+          <SkipRunDialog
+            run={run}
+            onClose={() => setSkipping(false)}
+            onSkipped={(next) => {
+              setSkipping(false);
+              onChanged(next, t('skip.done'));
+            }}
+            onRefused={() => {
+              setSkipping(false);
               void rereadRun();
             }}
           />

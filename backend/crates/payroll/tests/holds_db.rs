@@ -18,6 +18,7 @@ use payroll::deduction_limit::CourtDecisionInput;
 use payroll::exclusions::{self, PayrollExclusionReason};
 use payroll::holds::{
     self, SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode, SalaryHoldReleaseInput,
+    SalaryHoldReleaseMode,
 };
 use payroll::payments::{self, SalaryPaymentInput, SalaryPaymentTarget};
 use payroll::runs::{PayrollRunInput, RunStatus};
@@ -375,6 +376,10 @@ async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_t
     calculate(&w, october).await;
     let free = slip(&w, october).await;
     assert_eq!(free.held, 0);
+    let payslip = payroll::payslips::get(&w.module, &caller(&w.hr), october, w.paid)
+        .await
+        .unwrap();
+    assert_eq!(payslip.held_amount, None);
     assert!(free.net > 150_000);
 
     let hold = hold_of(&w, &court_order("2026-10")).await;
@@ -707,6 +712,13 @@ async fn only_a_court_decision_lets_a_hold_take_the_whole_net_and_then_he_is_lef
         .await
         .unwrap();
     assert_eq!(read.groups[0].people[0].hold_id, Some(hold.id));
+    // u811-17: what the hold kept this run, on the exclusions row and on his payslip.
+    let kept = Some(Money::from_halalas(all.held));
+    assert_eq!(read.groups[0].people[0].held_amount, kept);
+    let payslip = payroll::payslips::get(&w.module, &caller(&w.hr), october, w.paid)
+        .await
+        .unwrap();
+    assert_eq!(payslip.held_amount, kept);
     // One of the two, and within range.
     let mut neither = court_order("2026-12");
     neither.share_bp = None;
@@ -856,6 +868,11 @@ async fn another_company_never_finds_the_employee_the_hold_or_the_run() {
     assert_eq!(error_code(result), ErrorCode::NotFound);
     let result = holds::list(&w.module, &caller(&stranger), w.paid).await;
     assert_eq!(error_code(result), ErrorCode::NotFound);
+    for mode in [SalaryHoldReleaseMode::Stop, SalaryHoldReleaseMode::GiveBack] {
+        let result =
+            holds::release_preview(&w.module, &caller(&stranger), w.paid, hold.id, mode).await;
+        assert_eq!(error_code(result), ErrorCode::NotFound);
+    }
     let result = exclusions::of_run(&w.module, &caller(&stranger), october).await;
     assert_eq!(error_code(result), ErrorCode::NotFound);
     // Nothing changed at home.
@@ -889,4 +906,184 @@ async fn a_locked_month_that_a_court_hold_kept_part_of_is_not_reopened() {
         .await
         .unwrap();
     assert_eq!(run.status, RunStatus::Locked);
+}
+
+fn months(list: &[holds::SalaryHoldMonth]) -> Vec<(String, i64)> {
+    list.iter()
+        .map(|m| (m.month.clone(), m.amount.halalas()))
+        .collect()
+}
+
+async fn needs_recalculation(w: &World, run: Uuid) -> bool {
+    payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap()
+        .needs_recalculation
+}
+
+async fn corrections_of_paid(w: &World) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_payslip_corrections WHERE employee_id = $1",
+    )
+    .bind(w.paid)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+/// u811-16: October locked with a quarter kept back, November calculated and open.
+async fn locked_october_open_november(w: &World) -> (holds::SalaryHold, Uuid, Uuid) {
+    let hold = hold_of(w, &court_order("2026-10")).await;
+    let october = draft(w, "2026-10").await;
+    calculate(w, october).await;
+    send(w, october).await;
+    approve_and_lock(w, october).await;
+    let november = draft(w, "2026-11").await;
+    calculate(w, november).await;
+    assert_eq!(slip(w, november).await.held, 150_000);
+    assert!(!needs_recalculation(w, november).await);
+    (hold, october, november)
+}
+
+#[tokio::test]
+async fn the_stop_preview_names_the_months_that_keep_the_hold_and_the_release_does_the_same() {
+    let w = world(false).await;
+    let (hold, _, november) = locked_october_open_november(&w).await;
+    let preview = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::Stop,
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.hold_id, hold.id);
+    assert_eq!(preview.mode, SalaryHoldReleaseMode::Stop);
+    // The last sent month of his legal entity keeps the hold; from the next one nothing is kept.
+    assert_eq!(preview.to_month.as_deref(), Some("2026-10"));
+    assert_eq!(preview.stops_from, "2026-11");
+    assert_eq!(months(&preview.kept), [("2026-10".to_owned(), 150_000)]);
+    assert_eq!(
+        months(&preview.recalculate),
+        [("2026-11".to_owned(), 150_000)]
+    );
+    assert!(preview.given_back.is_empty());
+    assert_eq!(preview.given_back_total, Money::from_halalas(0));
+    assert!(preview.paid_in.is_none());
+    assert!(preview.blocked_by.is_none());
+    // Read only: November is not marked, the hold is still open.
+    assert!(!needs_recalculation(&w, november).await);
+    let list = holds::list(&w.module, &caller(&w.hr), w.paid)
+        .await
+        .unwrap();
+    assert!(list.items[0].released_at.is_none());
+
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &release_input(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(released.hold.to_month, preview.to_month);
+    assert_eq!(released.recalculate, preview.recalculate);
+    assert_eq!(released.given_back, preview.given_back);
+    // An ended hold has nothing to preview.
+    let result = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::Stop,
+    )
+    .await;
+    assert_eq!(
+        code_of(result),
+        (ErrorCode::Conflict, "status ALREADY_RELEASED".into())
+    );
+}
+
+#[tokio::test]
+async fn the_give_back_preview_names_the_total_and_its_months_and_the_release_does_the_same() {
+    let w = world(false).await;
+    let hold = hold_of(&w, &court_order("2026-10")).await;
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    send(&w, october).await;
+    // Sent and not locked: the release would be refused, and the preview says which month blocks it.
+    let preview = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::GiveBack,
+    )
+    .await
+    .unwrap();
+    let blocked = preview.blocked_by.unwrap();
+    assert_eq!(
+        (blocked.run_id, blocked.month.as_str()),
+        (october, "2026-10")
+    );
+    assert!(preview.given_back.is_empty());
+    approve_and_lock(&w, october).await;
+    let november = draft(&w, "2026-11").await;
+    calculate(&w, november).await;
+
+    let preview = holds::release_preview(
+        &w.module,
+        &caller(&w.hr),
+        w.paid,
+        hold.id,
+        SalaryHoldReleaseMode::GiveBack,
+    )
+    .await
+    .unwrap();
+    assert_eq!(preview.mode, SalaryHoldReleaseMode::GiveBack);
+    assert!(preview.to_month.is_none());
+    assert_eq!(preview.stops_from, "2026-10");
+    assert!(preview.blocked_by.is_none());
+    assert!(preview.kept.is_empty());
+    assert_eq!(
+        months(&preview.given_back),
+        [("2026-10".to_owned(), 150_000)]
+    );
+    assert_eq!(preview.given_back_total, Money::from_halalas(150_000));
+    let paid_in = preview.paid_in.clone().unwrap();
+    assert_eq!(
+        (paid_in.run_id, paid_in.month.as_str()),
+        (november, "2026-11")
+    );
+    assert_eq!(
+        months(&preview.recalculate),
+        [("2026-11".to_owned(), 150_000)]
+    );
+    // Read only: no correction, November not marked.
+    assert_eq!(corrections_of_paid(&w).await, 0);
+    assert!(!needs_recalculation(&w, november).await);
+
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &cancelled(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(released.given_back, preview.given_back);
+    assert_eq!(released.recalculate, preview.recalculate);
+    calculate(&w, november).await;
+    assert_eq!(
+        slip(&w, november).await.corrected,
+        preview.given_back_total.halalas()
+    );
 }

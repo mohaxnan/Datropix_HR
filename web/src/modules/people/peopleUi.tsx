@@ -138,6 +138,11 @@ export function Ltr({ children }: { children: ReactNode }) {
   );
 }
 
+/** Shows only the last 4 characters of a sensitive number (the full value never reaches the screen). */
+export function masked(value: string | null | undefined) {
+  return value ? <Ltr>{`••••••${value.slice(-4)}`}</Ltr> : null;
+}
+
 /** A label/value grid for read-only record details. */
 export function DetailList({ items, columns = 3 }: { items: ReadonlyArray<{ label: string; value: ReactNode }>; columns?: 2 | 3 }) {
   return (

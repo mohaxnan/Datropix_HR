@@ -940,6 +940,14 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             Some(legal_entity),
             ADMINS,
         ),
+        // T-0116 q788-2: the payroll IBAN of the WPS header (null keeps the fixture without one).
+        case(
+            "PUT",
+            "/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban",
+            format!("/v1/tenancy/legal-entities/{entity}/payroll-iban"),
+            Some(json!({"payroll_iban": null})),
+            ADMINS,
+        ),
         case(
             "GET",
             "/v1/tenancy/settings",
@@ -2010,6 +2018,16 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "from_month": "2030-01", "reason_code": "COURT_ORDER",
                 "document_reference": "SYN-COURT-2", "debt_kind": "OTHER", "share_bp": 2500, "reason": "Synthetic hold reason"
             })),
+            ADMINS,
+        ),
+        // Before the release below: an ended hold answers 409.
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview",
+            format!(
+                "/v1/payroll/employees/{salary_holder}/salary-holds/{salary_hold}/release-preview?mode=GIVE_BACK"
+            ),
+            None,
             ADMINS,
         ),
         case(
@@ -4184,6 +4202,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/payroll-details"),
             Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
+        // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/payroll-details/reveal",
+                format!("/v1/people/employees/{employee}/payroll-details/reveal"),
+                Some(json!({"field": "IBAN"})),
+            )
+        },
     ];
     cases.extend(employee_file_cases(fixture));
     cases.extend([

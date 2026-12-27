@@ -373,3 +373,53 @@ async fn only_who_may_enter_employees_of_this_company_reaches_a_draft() {
         assert_eq!(answer.unwrap_err().code, ErrorCode::NotFound);
     }
 }
+
+/// T-0116 s818-1: a draft shows its IBAN masked; the mask sent back keeps it and the employee gets the whole one.
+#[tokio::test]
+async fn a_draft_shows_its_iban_masked_and_keeps_it_when_the_mask_comes_back() {
+    let db = TestDb::create().await;
+    let company = company(&db).await;
+    let keyring = keyring();
+    context!(ctx, db, keyring, company.hr);
+
+    let data = EmployeeDraftData {
+        iban: Some("SA0380000000608010167519".into()),
+        ..complete(&company)
+    };
+    let draft = drafts::create(&ctx, &meta(), &data).await.unwrap();
+    assert_eq!(draft.data.iban.as_deref(), Some("********************7519"));
+    let read = drafts::get(&ctx, draft.id).await.unwrap();
+    assert_eq!(read.data.iban, draft.data.iban);
+    // The form sends what it read: nothing changes.
+    let echo = EmployeeDraftUpdate {
+        version: read.version,
+        data: read.data.clone(),
+    };
+    let saved = drafts::update(&ctx, &meta(), draft.id, &echo)
+        .await
+        .unwrap();
+    assert_eq!(saved.data.iban, read.data.iban);
+    drafts::finish(
+        &ctx,
+        &meta(),
+        draft.id,
+        &EmployeeDraftFinish {
+            version: saved.version,
+        },
+    )
+    .await
+    .unwrap();
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = 'NEW-1'")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    let bank = people::payroll::bank_details(&mut tx, Some(&keyring), &[id])
+        .await
+        .unwrap();
+    assert!(matches!(
+        &bank[&id].account,
+        Some(people::payroll::PayAccount::Iban(iban)) if iban == "SA0380000000608010167519"
+    ));
+    tx.rollback().await.unwrap();
+}
