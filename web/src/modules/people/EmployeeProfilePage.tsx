@@ -26,6 +26,7 @@ import { SummaryDialog } from './file/SummaryDialog';
 import { EmployeeFieldsTab } from './fields/EmployeeFieldsTab';
 import { FormDialog } from './FormDialog';
 import { DecisionPapers, papersOfSavedContract } from './job/DecisionPapers';
+import { EndTermsBlock } from './reviews/EndTermsBlock';
 import { jobApi } from './job/jobApi';
 import { JobTab } from './job/JobTab';
 import { HistoryTab } from './job/HistoryTab';
@@ -602,6 +603,7 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
       employeeId={employeeId}
       contract={editing.contract}
       defaultStart={employee.hire_date}
+      saudi={employee.nationality === 'SAU'}
       onClose={() => setEditing(null)}
       onSaved={(saved) => {
         setNotice(t(editing.contract ? 'contractForm.updated' : 'contractForm.created'));
@@ -679,6 +681,7 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
               { label: t('profile.contract.total'), value: <strong>{money(contract.total_salary)}</strong> },
             ]}
           />
+          <EndTermsBlock employeeId={employeeId} contract={contract} mayWrite={mayChangePapers} />
         </section>
       ))}
     </div>

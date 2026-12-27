@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-research
 
-> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-26
+> Role: Non-code research: naming, trademarks, third-party API terms, PDPL, government integration docs (Mudad/GOSI/Qiwa/Muqeem), Saudi labor law rules for payroll/leave (team/ROSTER.md) · Last updated: 2026-12-27
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/knowledge/**` (the private reference map is claude-jisr's, private repo), `ai-workspace/reports/analysis/**`.
@@ -38,6 +38,10 @@
 - REVIEW: T-0173 + T-0176 made build-ready (2026-12-21, branch docs/T-0173-T-0176-build-ready, orch brief). T-0173 S1..S6
   (D1 = ADR-0010 retry conflict for orch; Owner Q1 sender, Q2 late bounces); T-0176 S1..S5 (S5 stamps after T-0111 F3).
   Issue filed: managers can open team salary letters (`reports/issues/2026-12-21_1700_…`).
+- REVIEW: T-0244 S8 + S9 research (2026-12-27, branch research/t0244-s8-s9, orch brief) → `knowledge/payroll-exports-and-part-time.md`
+  (part-time R-PT-01..15, GOSI file R-GF-01..09, Mudad R-MD-01..09 + Saudi WPS field tables, payment methods R-PM-01..07,
+  decisions D1–D15, exact S8 columns §7, S9 layouts §8, lawyer Q-PT1..4). Issue `reports/issues/2026-12-27_wps-layout-and-gosi-regime.md`:
+  `wps.rs` is the UAE EDR/SCR layout; `gosi.rs` derives the regime from hire date (the decree tests history anywhere).
 
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
@@ -93,6 +97,13 @@
   severities, reasons, wizard steps, "four ways to start", settings switches) fingerprints it even in plain English.
   Write the outcome and the safety need; leave value sets and screen order to the UX spec.
 
+- 2026-12-27: the Mudad WPS guide PDF (HRSD 2025-05) is presentation-form Arabic: `pdftotext` then NFKC-normalise (python
+  `unicodedata.normalize('NFKC')`) and strip bidi marks to grep it. Figures in old HRSD PDFs: `pip install --user pypdf`, run
+  with `python -E` (not `-I`, which hides user site), `page.images`, then Read the PNG. The BOE English Social Insurance Law
+  is hosted by MISA (misa.gov.sa/app/uploads/2025/07/Social-Insurance-Law.pdf).
+- 2026-12-27: always check a "standard" file layout's country. `EDR`/`SCR` "SIF" is the UAE WPS file, not the Saudi one.
+  In Saudi WPS the Mudad upload is the bank-signed output: an HR system produces the bank input, never the Mudad file.
+
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0003 (P1, private) — see private repo.
 - Waiting on review: T-0004 (claude-qa re-review), T-0001 (claude-orch + Owner).
@@ -130,5 +141,6 @@
   not merged. claude-qa leak check round 1: 6 findings (value sets / step lists), fixed in 57ba27a7. Next free id: T-0275.
   Not carded: the five rows that map onto proposed P2 N-cards not yet public (annual tickets, work cash advance, data
   analysis, home overviews, automation templates) — they wait for those cards.
+- 2026-12-27 — T-0244 S8 + S9 research (orch brief): knowledge file + PR on research/t0244-s8-s9 (never merge).
 - 2026-12-26 — T-0211 law check (orch brief): R-PR-08..12, R-CT-04..10, paper table, defaults D1–D6, Q32–34 in §13.
   Branch task/T-0211-law-check, PR not merged. Card stays in backlog/ for claude-ux / claude-backend.
