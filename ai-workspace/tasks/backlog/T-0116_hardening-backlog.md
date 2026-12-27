@@ -3033,3 +3033,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
     them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
     only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
+- 2026-12-27 claude-qa, PR #790 (T-0173 E10 EMAIL_DELIVERY_FAILING server) review @ e04f9ce5, APPROVE, rows q790-1..8:
+  - q790-1 (Minor) claude-backend + orch: nothing clears on recovery. The notice is one-shot (no "resolved", no "sending works
+    again"), and the 24 h `created_at` window crosses the Saudi day: after recovery, ONE new FAILED mail (e.g. a 5xx RCPT on one
+    bad address) on the next Saudi day re-raises FAILING while >= 5 old failures are still in the window. Fix: count only FAILED
+    mails after the company's last SENT (or since the last notice), and/or mark open EMAIL_DELIVERY_FAILING notices read when a
+    mail is SENT / HR saves the settings.
+  - q790-2 (Minor) claude-backend: first state of the day wins: a FAILING notice in the morning hides a later AUTH_FAILED (all
+    sending paused) the same Saudi day. Put the state in the discriminator (`<date>-AUTH_FAILED`), at most 2 a day.
+  - q790-3 (Minor) claude-backend + orch: a small company (< 5 non-TEST mails in 24 h) whose server is down is never told FAILING;
+    card "Wrong password or server down: retries per E10, then one notice to HR a day". Option: a CONNECT/TLS failure that used the
+    whole retry chain counts alone, or "all of the last N failed, none SENT".
+  - q790-4 (Info) orch / claude-ux: server down -> the first FAILED comes only after the ~8.6 h retry chain, so the notice is ~8.6 h
+    late (matches the card's "after the last failure"); the §5.7 copy should not promise "now".
+  - q790-5 (Minor) claude-backend: a notice-write error is logged and dropped (job still Ok); if that was the day's last failure
+    (paused company, nothing else queued) nobody is told. Option: the daily scan re-checks paused companies.
+  - q790-6 (Info) claude-backend: every FAILED mail runs transport read + count + permission_holders + insert; a paused company
+    with a big backlog repeats it per SENDING_PAUSED row. Short-circuit on "today's key exists" before reading holders.
+  - q790-7 (Minor) claude-backend tests: the 24 h window is untested (no FAILED row older than 24 h that must not count; dropping
+    the `created_at` filter survives the tests).
+  - q790-8 (Minor) claude-backend tests: the "other company" assertion is weak: the other company has no failures and
+    `failing_notices` already filters `tenant_id = $1`. Stronger: 5 FAILED in company A, `after_failure` as company B -> 0 and no
+    rows for B. (Code is right by reading: explicit `tenant_id` filter + RLS TenantTx.)
