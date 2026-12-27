@@ -1800,3 +1800,5 @@
   records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
 - 2026-12-28 PR #883 (T-0265 S1a punch reminders, server) @ bde851045: one round **APPROVE** when CI is green; q883-1..5 to T-0116;
   records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
+- 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
+  8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
