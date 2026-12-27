@@ -1664,3 +1664,6 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+- 2026-12-27 head dfeb732e (main 6afd7b49 merged): all green except `node` Build `check-bundle-budget`: start-up JS
+  545.2 kB > 545.0 kB. The mail log page is already `lazy()`; the branch only adds a route entry, a path and a hub link to
+  start-up. Never raise the budget: wait for #785 (shell overlays lazy, −96 kB), then merge main → green.
