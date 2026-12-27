@@ -16,6 +16,10 @@
 //! - hours of an approved short absence ([`Away`], T-0207) are taken out first: the minutes he was late
 //!   or left early outside them are judged with the same grace, a check-in is not too late when the
 //!   absence reached up to it, and missing hours shrink by the hours he was really away;
+//! - the hours of a half-day leave ([`DayFacts::leave_half`], T-0253 S2) are taken out the same way and by the
+//!   same code: the day is judged on its other half only. What the leave covers is never counted as excused by a
+//!   short absence, the half takes its share of the scheduled minutes and of the unpaid break, and a half that
+//!   runs to the end of a flexible day moves with that end;
 //! - unpaid breaks are not work time (R-WH-06); a period without a check-out is INCOMPLETE
 //!   (missing punch, no worked minutes) or counted UNTIL_END;
 //! - OPEN: no lateness; DAILY = missing minutes against the required hours (`short_minutes`);
@@ -28,6 +32,7 @@
 //!   exempt, or an OPEN-weekly day without punches), WEEKEND (not a work day / rest day), ABSENT (no
 //!   punch in any period), PRESENT.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use chrono::{
@@ -249,6 +254,19 @@ impl OvertimeMode {
     }
 }
 
+const MINUTES_PER_DAY: i32 = 24 * 60;
+
+/// Why a day has no two halves (T-0253).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NoHalves {
+    /// A rest day, or a day without a period.
+    NoShift,
+    /// An open pattern: hours to work, no start and end.
+    NoFixedTimes,
+    /// Three work periods: two breaks, so no single place to cut.
+    TooManyPeriods,
+}
+
 /// One work period of a weekday (local time; `end <= start` = it ends the next day).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PeriodRule {
@@ -280,6 +298,20 @@ impl PeriodRule {
             date
         };
         (start, local_instant_at(offset, end_date, self.end))
+    }
+
+    /// The period as minutes from the midnight of its day: (start, end), the end after the start (a period
+    /// that ends at or before its start time ends on the next day).
+    pub fn minute_span(&self) -> (i32, i32) {
+        let minutes = |time: NaiveTime| {
+            i32::try_from(chrono::Timelike::num_seconds_from_midnight(&time) / 60).unwrap_or(0)
+        };
+        let start = minutes(self.start);
+        let mut length = (minutes(self.end) - start).rem_euclid(MINUTES_PER_DAY);
+        if length == 0 {
+            length = MINUTES_PER_DAY;
+        }
+        (start, start + length)
     }
 
     /// Length minus the unpaid break.
@@ -517,6 +549,29 @@ impl DayPlan {
                 Some((first, last))
             }
             PlanKind::Open(_) => None,
+        }
+    }
+
+    /// T-0253: the two halves of this work day, each as (start, end) in minutes from the midnight that starts
+    /// the date; an end, and the second half of a night shift, may lie on the next day (1440 and above). A day
+    /// of one period is cut at the midpoint of its span (a midpoint between two minutes at the earlier one, so
+    /// the halves always meet); a day of two periods has them as its halves.
+    pub fn halves(&self) -> Result<[(i32, i32); 2], NoHalves> {
+        if !self.work_day {
+            return Err(NoHalves::NoShift);
+        }
+        let PlanKind::Fixed(periods) = &self.kind else {
+            return Err(NoHalves::NoFixedTimes);
+        };
+        match periods.as_slice() {
+            [] => Err(NoHalves::NoShift),
+            [only] => {
+                let (start, end) = only.minute_span();
+                let middle = start + (end - start) / 2;
+                Ok([(start, middle), (middle, end)])
+            }
+            [first, second] => Ok([first.minute_span(), second.minute_span()]),
+            _ => Err(NoHalves::TooManyPeriods),
         }
     }
 
@@ -767,6 +822,9 @@ pub struct DayFacts<'a> {
     pub correction: Option<Correction>,
     /// The approved short absences of the day; none = the day as payroll reads it today.
     pub away: &'a [Away],
+    /// T-0253 S2: the hours of an approved half-day leave of the day ([`crate::half_leave::day_leave`]); the day
+    /// is judged on the rest. Empty on every other day. Both halves are a leave day (`leave`), never given here.
+    pub leave_half: &'a [Away],
     /// T-0255: the instants of the punches HR accepted for this day although they are outside
     /// every window. They are in `punches` too; here they only pass the window rules.
     pub accepted: &'a [DateTime<Utc>],
@@ -800,7 +858,7 @@ pub struct DayResult {
 }
 
 impl DayResult {
-    fn empty(status: DayStatus) -> Self {
+    pub(crate) fn empty(status: DayStatus) -> Self {
         DayResult {
             status,
             check_in: None,
@@ -900,7 +958,12 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
     if facts.holiday {
         return off_day(DayStatus::Holiday, whole);
     }
-    if facts.leave {
+    // T-0253: half a day of leave needs a FIXED work day to say which hours are left. Any other day with one
+    // stays a leave day (the caller gives a half only when its window fits the day, so this is a guard).
+    let half_fits = facts
+        .plan
+        .is_some_and(|plan| plan.work_day && matches!(plan.kind, PlanKind::Fixed(_)));
+    if facts.leave || (!facts.leave_half.is_empty() && !half_fits) {
         whole.status = DayStatus::OnLeave;
         return whole;
     }
@@ -916,9 +979,17 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
     if !plan.work_day {
         return off_day(DayStatus::Weekend, whole);
     }
+    // The hours he is not expected: the approved short absences and the leave half, as one list.
+    let merged;
+    let away: &[Away] = if facts.leave_half.is_empty() {
+        facts.away
+    } else {
+        merged = union(facts.away, facts.leave_half);
+        &merged
+    };
     let mut result = match &plan.kind {
         PlanKind::Open(open) => open_day(facts, open, whole),
-        PlanKind::Fixed(periods) => fixed_day(facts, plan, periods, correction, whole),
+        PlanKind::Fixed(periods) => fixed_day(facts, plan, periods, correction, whole, away),
     };
     if result.status == DayStatus::Present {
         let extra = match (&plan.kind, plan.overtime.mode) {
@@ -928,12 +999,23 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
                 .and_then(|last| {
                     let (start, end) = last.bounds_at(facts.date, plan.offset);
                     // A flexible day ends later by the minutes it started later (T-0255).
-                    let moved = plan.moved_minutes(start, result.check_in, facts.away);
+                    let moved = plan.moved_minutes(start, result.check_in, away);
                     let end = end + Duration::minutes(moved);
                     result.check_out.map(|out| (out - end).num_minutes().max(0))
                 })
                 .unwrap_or(0),
             (PlanKind::Open(open), _) if open.mode == OpenMode::Weekly => 0,
+            // The leave half is not expected work: the target is what is left of the day.
+            (PlanKind::Fixed(periods), _) => {
+                let on_leave: i64 = periods
+                    .iter()
+                    .map(|period| {
+                        let bounds = period.bounds_at(facts.date, plan.offset);
+                        leave_part(period.net_minutes(), bounds, facts.leave_half)
+                    })
+                    .sum();
+                (result.worked_minutes - (plan.target_minutes() - on_leave)).max(0)
+            }
             _ => (result.worked_minutes - plan.target_minutes()).max(0),
         };
         if extra > 0 && extra >= plan.overtime.min_minutes {
@@ -997,8 +1079,12 @@ fn fixed_day(
     periods: &[PeriodRule],
     correction: Correction,
     whole: DayResult,
+    away: &[Away],
 ) -> DayResult {
     let date = facts.date;
+    // T-0253: the hours of a half-day leave. They are in `away` too; here they say what is the leave's and not
+    // a short absence's.
+    let leave = facts.leave_half;
     let tolerance = plan.tolerance;
     let bounds: Vec<_> = periods
         .iter()
@@ -1013,7 +1099,7 @@ fn fixed_day(
     // T-0255: a flexible start (one period only), the hours between the windows, and the punches
     // HR accepted, which pass both window rules.
     let flexible = plan.flexible_minutes();
-    let gaps = plan.gaps(date, facts.away);
+    let gaps = plan.gaps(date, away);
     let accepted = |at: DateTime<Utc>| facts.accepted.contains(&at);
     let mut outcomes = Vec::with_capacity(periods.len());
     for (index, period) in periods.iter().enumerate() {
@@ -1034,7 +1120,7 @@ fn fixed_day(
             .collect();
         let mut picked = pick(&own);
         if let (Some(at), Some(limit)) = (picked.0, tolerance.check_in_closes_after)
-            && at > back_from(start, facts.away) + Duration::minutes(flexible + limit)
+            && at > back_from(start, away) + Duration::minutes(flexible + limit)
             && !accepted(at)
         {
             // Too late to be a check-in: the period is missed unless corrected.
@@ -1052,21 +1138,41 @@ fn fixed_day(
         };
         if check_in.is_none() && check_out.is_none() {
             outcome.missed = true;
+            // What was expected of him: the period without the part its leave half takes.
             let net = period.net_minutes();
-            let covered: i64 = facts.away.iter().map(|a| a.minutes_in(start, end)).sum();
-            outcome.short = (net - covered).max(0);
-            outcome.excused = net - outcome.short;
+            let expected = net - leave_part(net, (start, end), leave);
+            let covered: i64 = away.iter().map(|a| a.minutes_in(start, end)).sum();
+            let on_leave: i64 = leave.iter().map(|a| a.minutes_in(start, end)).sum();
+            outcome.short = (expected - (covered - on_leave)).max(0);
+            outcome.excused = expected - outcome.short;
             outcomes.push(outcome);
             continue;
         }
         // The end he owes: the period end, later by the minutes he started later (flexible only;
         // never the minutes of an approved absence).
-        let end = end + Duration::minutes(plan.moved_minutes(start, check_in, facts.away));
+        let moved = plan.moved_minutes(start, check_in, away);
+        // A leave half that runs to the end of the period moves with a moved end: the minutes he started
+        // later are owed before his leave begins, not after it is over.
+        let (leave_then, away_then) = if leave.is_empty() || moved == 0 {
+            (Cow::Borrowed(leave), Cow::Borrowed(away))
+        } else {
+            let moved_leave = leave_moved(leave, end, moved);
+            let all = union(facts.away, &moved_leave);
+            (Cow::Owned(moved_leave), Cow::Owned(all))
+        };
+        let nominal = (start, end);
+        let end = end + Duration::minutes(moved);
         if check_out.is_none()
             && tolerance.missing_out == MissingOutRule::UntilEnd
             && check_in.is_some_and(|at| at < end)
         {
-            check_out = Some(end);
+            // Counted until the end he was expected to: the start of a leave half that runs to it.
+            let expected = leave_from(end, &leave_then);
+            check_out = Some(if check_in.is_some_and(|at| at < expected) {
+                expected
+            } else {
+                end
+            });
             outcome.check_out = check_out;
         }
         if let Some(at) = check_in {
@@ -1076,8 +1182,9 @@ fn fixed_day(
                 LateCountsFrom::AfterGrace => late - tolerance.late_grace_minutes,
             };
             // Late is counted from the latest start of a flexible day (the start itself otherwise).
-            outcome.late = counted(uncovered(latest_start, at, facts.away));
-            outcome.excused += counted(uncovered(latest_start, at, &[])) - outcome.late;
+            outcome.late = counted(uncovered(latest_start, at, away));
+            // Excused = what the short absences cover beyond the leave half (the leave's minutes were never his).
+            outcome.excused += counted(uncovered(latest_start, at, leave)) - outcome.late;
         }
         if let Some(at) = check_out {
             let counted = |early: i64| {
@@ -1087,10 +1194,13 @@ fn fixed_day(
                     0
                 }
             };
-            outcome.early = counted(uncovered(at, end, facts.away));
-            outcome.excused += counted(uncovered(at, end, &[])) - outcome.early;
+            outcome.early = counted(uncovered(at, end, &away_then));
+            outcome.excused += counted(uncovered(at, end, &leave_then)) - outcome.early;
         }
-        outcome.worked = (span_minutes(check_in, check_out) - period.unpaid_break_minutes).max(0);
+        // The pattern keeps the length of the unpaid break, not its place: the leave half holds its share.
+        let unpaid_break =
+            period.unpaid_break_minutes - leave_part(period.unpaid_break_minutes, nominal, leave);
+        outcome.worked = (span_minutes(check_in, check_out) - unpaid_break).max(0);
         outcome.missing_punch = check_in.is_none() || check_out.is_none();
         outcomes.push(outcome);
     }
@@ -1113,6 +1223,49 @@ fn fixed_day(
     result.short_minutes = outcomes.iter().map(|o| o.short).sum();
     result.excused_minutes = outcomes.iter().map(|o| o.excused).sum();
     result
+}
+
+/// The part of `whole` minutes of a period (its scheduled minutes, its unpaid break) that a half-day leave
+/// takes: in proportion to the hours of the period the leave covers. 0 without a leave half.
+fn leave_part(whole: i64, (start, end): (DateTime<Utc>, DateTime<Utc>), leave: &[Away]) -> i64 {
+    let span = (end - start).num_minutes();
+    if span <= 0 || leave.is_empty() {
+        return 0;
+    }
+    let covered: i64 = leave.iter().map(|a| a.minutes_in(start, end)).sum();
+    whole * covered.min(span) / span
+}
+
+/// `leave` on a day whose end moved by `moved` minutes: the half that runs to the period end `end` moves with it.
+fn leave_moved(leave: &[Away], end: DateTime<Utc>, moved: i64) -> Vec<Away> {
+    let by = Duration::minutes(moved);
+    leave
+        .iter()
+        .map(|a| {
+            if a.from < end && a.to >= end {
+                Away {
+                    from: a.from + by,
+                    to: a.to + by,
+                }
+            } else {
+                *a
+            }
+        })
+        .collect()
+}
+
+/// Two lists of hours as one: in time order, hours that overlap or touch joined.
+pub fn union(one: &[Away], other: &[Away]) -> Vec<Away> {
+    let mut all: Vec<Away> = one.iter().chain(other).copied().collect();
+    all.sort_by_key(|a| a.from);
+    let mut joined: Vec<Away> = Vec::with_capacity(all.len());
+    for next in all {
+        match joined.last_mut() {
+            Some(last) if next.from <= last.to => last.to = last.to.max(next.to),
+            _ => joined.push(next),
+        }
+    }
+    joined
 }
 
 /// When he was expected: the start of the period, or the end of the approved absence that covers it.
@@ -1237,6 +1390,7 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            leave_half: &[],
             accepted: &[],
         }
     }

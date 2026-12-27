@@ -391,12 +391,15 @@ fn fixed_pay(p: &Payslip) -> BTreeMap<&str, i64> {
         .collect()
 }
 
-/// Days or minutes counted for `codes`.
-fn quantities<'a>(p: &'a Payslip, codes: &[&str]) -> Vec<(&'a str, Option<i64>, Option<i32>)> {
+/// (code, days or minutes, the days in hundredths of a line with a half day, rate) of a counted line.
+type Counted<'a> = (&'a str, Option<i64>, Option<i64>, Option<i32>);
+
+/// Days or minutes counted for `codes`. Half a day more or less is a change too (T-0253 S2).
+fn quantities<'a>(p: &'a Payslip, codes: &[&str]) -> Vec<Counted<'a>> {
     p.lines
         .iter()
         .filter(|l| codes.contains(&l.code.as_str()))
-        .map(|l| (l.code.as_str(), l.quantity, l.rate_bp))
+        .map(|l| (l.code.as_str(), l.quantity, l.quantity_x100, l.rate_bp))
         .collect()
 }
 
@@ -457,6 +460,7 @@ mod tests {
             absent_days: 1,
             late_minutes: 0,
             unpaid_leave_days: 0,
+            days_x100: None,
             sick_reduced: vec![],
             overtime_minutes: 0,
             days_added: 0,
@@ -503,6 +507,7 @@ mod tests {
                 absent_days: month.absent_days,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
+                days_x100: None,
                 early_leave_minutes: 0,
                 short_minutes: 0,
                 missing_punch_days: 0,

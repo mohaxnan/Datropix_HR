@@ -7,6 +7,10 @@
 //! in that zone (T-0249 S2, `crate::zones::LocationZones`); everybody else's in Saudi time, as before.
 //! Such a person's days also end at the day before HIS local today ([`compute`], q709-2): a zone
 //! west of Saudi Arabia is still in the Saudi "yesterday" for some hours after Saudi midnight.
+//!
+//! A half-day leave (T-0253 S2, [`crate::half_leave`]): the day is judged on its other half ([`compute`],
+//! [`compute_judged`]). Only the reader of the monthly sheet ([`compute_days`]) still sees such a day as a whole
+//! leave day, until the sheet stores the half (part B of the card).
 
 use std::collections::{BTreeSet, HashMap};
 
@@ -23,6 +27,7 @@ use crate::compute::{
     AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
     away_minutes, compute_day, local_instant,
 };
+use crate::half_leave::{DayLeave, HalfLeaveDay, LeaveDayPart, day_leave};
 use crate::outside::AcceptedPunches;
 use crate::punches::{check_range, punches_between};
 use crate::zones::LocationZones;
@@ -53,9 +58,13 @@ pub struct AttendanceDay {
     pub missing_punch: bool,
     /// An approved attendance correction changed this day.
     pub corrected: bool,
-    /// ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247).
+    /// ON_LEAVE, or a day with `half_day_leave`: the leave type; `private` when the reader may not see the type
+    /// (T-0178 R8, T-0247).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub leave_type_code: Option<String>,
+    /// T-0253 S2: the half of this day that is approved leave. Not sent on any other day.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub half_day_leave: Option<AttendanceHalfLeave>,
     /// T-0144: scheduled minutes not worked - an OPEN day's missing hours, or a FIXED period
     /// missed on a present day. Always sent.
     pub short_minutes: Option<i64>,
@@ -70,6 +79,44 @@ pub struct AttendanceDay {
     /// T-0207: how many of the late, early-leave and short minutes above an approved short absence
     /// covers; the monthly sheet does not count them. Always sent.
     pub excused_minutes: Option<i64>,
+}
+
+/// The half of a day that is approved leave (T-0253 S2). With `judged` the status and the minutes of the day are
+/// those of its other half only: nothing is late, early or short inside the leave half, and ABSENT means that he
+/// did not come for the other half (half a day).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct AttendanceHalfLeave {
+    pub day_part: LeaveDayPart,
+    /// `HH:MM`, local time of the shift, as stored on the leave request.
+    pub start_time: String,
+    /// `HH:MM`.
+    pub end_time: String,
+    /// The half starts on the day after this date (the second half of a night shift).
+    pub starts_next_day: bool,
+    /// The half ends on the day after this date, midnight included.
+    pub ends_next_day: bool,
+    /// False: the schedule of the day changed after the leave was approved and the stored times are not a half
+    /// of it any more. The day is then not judged at all (status ON_LEAVE).
+    pub judged: bool,
+}
+
+impl From<HalfLeaveDay> for AttendanceHalfLeave {
+    fn from(day: HalfLeaveDay) -> Self {
+        const DAY: i32 = 24 * 60;
+        let clock = |minute: i32| {
+            let minute = minute.rem_euclid(DAY);
+            format!("{:02}:{:02}", minute / 60, minute % 60)
+        };
+        AttendanceHalfLeave {
+            day_part: day.half.part,
+            start_time: clock(day.half.start_minute),
+            end_time: clock(day.half.end_minute),
+            starts_next_day: day.half.start_minute >= DAY,
+            ends_next_day: day.half.end_minute >= DAY,
+            judged: day.judged,
+        }
+    }
 }
 
 /// An employee's days and their totals.
@@ -123,22 +170,22 @@ pub async fn employee_days(
     let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
     ensure_setup(&mut tx).await?;
     let last = to.min(yesterday(module));
-    let mut computed = compute(module, &mut tx, &[employee], from, last).await?;
+    let mut computed = compute_judged(module, &mut tx, &[employee], from, last).await?;
     let days = computed.remove(&employee_id).unwrap_or_default();
     // T-0247: a private leave type shows as `private` to a reader outside the circle.
     let leaves = days
         .iter()
-        .filter_map(|day| Some((employee_id, day.leave_type_code.clone()?)))
+        .filter_map(|judged| Some((employee_id, judged.day.leave_type_code.clone()?)))
         .collect();
     let mask = crate::leave_mask(module.calendar.as_ref(), &mut tx, caller, leaves).await?;
     tx.commit().await?;
     let mut totals = AttendanceTotals::default();
     let days = days
         .into_iter()
-        .map(|mut day| {
+        .map(|JudgedDay { mut day, half_leave }| {
             totals.add(&day.result);
             day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
-            day.into_wire()
+            day.into_wire(half_leave)
         })
         .collect();
     Ok(EmployeeAttendance {
@@ -319,9 +366,26 @@ pub struct WithAbsence {
     pub result: DayResult,
 }
 
+/// A computed day with the half-day leave it was judged with (T-0253 S2).
+#[derive(Debug, Clone)]
+pub struct JudgedDay {
+    pub day: ComputedDay,
+    /// The day has one half on leave. `judged`: the numbers of `day` are those of the other half.
+    pub half_leave: Option<HalfLeaveDay>,
+}
+
+/// How a read takes a half-day leave.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Halves {
+    /// The day is judged on its other half.
+    Judged,
+    /// A whole leave day, as before T-0253 S2: the monthly sheet, which stores no half yet.
+    WholeDay,
+}
+
 impl ComputedDay {
-    fn into_wire(self) -> AttendanceDay {
-        let leave = (self.result.status == DayStatus::OnLeave)
+    fn into_wire(self, half_leave: Option<HalfLeaveDay>) -> AttendanceDay {
+        let leave = (self.result.status == DayStatus::OnLeave || half_leave.is_some())
             .then_some(self.leave_type_code)
             .flatten();
         AttendanceDay {
@@ -336,6 +400,7 @@ impl ComputedDay {
             missing_punch: self.result.missing_punch,
             corrected: self.result.corrected,
             leave_type_code: leave,
+            half_day_leave: half_leave.map(AttendanceHalfLeave::from),
             short_minutes: Some(self.result.short_minutes),
             overtime_minutes: Some(self.result.overtime_minutes),
             unapproved_overtime_minutes: Some(self.result.unapproved_overtime_minutes),
@@ -378,13 +443,35 @@ pub async fn compute(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
-    let now = Some(module.now());
-    compute_days(module.calendar.as_ref(), tx, employees, (from, to), now).await
+    let judged = compute_judged(module, tx, employees, from, to).await?;
+    Ok(judged.into_iter().map(|(id, days)| (id, plain(days))).collect())
 }
 
-/// [`compute`] for callers that have the calendar only (the worker, and the leave module). With
+/// [`compute`] with the half-day leave of each day (T-0253 S2): what payroll needs to count an absence beside a
+/// leave half as half a day, and what a screen needs to show the half.
+pub async fn compute_judged(
+    module: &Attendance,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    from: NaiveDate,
+    to: NaiveDate,
+) -> Result<HashMap<Uuid, Vec<JudgedDay>>, AppError> {
+    let now = Some(module.now());
+    let calendar = module.calendar.as_ref();
+    compute_days_inner(calendar, tx, employees, (from, to), now, None, Halves::Judged).await
+}
+
+fn plain(days: Vec<JudgedDay>) -> Vec<ComputedDay> {
+    days.into_iter().map(|judged| judged.day).collect()
+}
+
+/// The days as the MONTHLY SHEET reads them, for callers that have the calendar only. With
 /// `now`, the days of a person read in his own time zone stop at the last day that is over in it
 /// (`LocationZones::last_over`); without, every day up to `to` is judged (closed months).
+///
+/// Unlike [`compute`], a day with a half-day leave is here a whole leave day, as it was before T-0253 S2: the
+/// sheet stores one status a day and no half (`time_sheet_days`), so a judged half would be confirmed as a whole
+/// absence or as a day without its leave. Nothing is raised for the other half until part B of the card.
 pub(crate) async fn compute_days(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
@@ -392,11 +479,13 @@ pub(crate) async fn compute_days(
     (from, to): (NaiveDate, NaiveDate),
     now: Option<DateTime<Utc>>,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
-    compute_days_as_if(calendar, tx, employees, (from, to), now, None).await
+    let whole = Halves::WholeDay;
+    let days = compute_days_inner(calendar, tx, employees, (from, to), now, None, whole).await?;
+    Ok(days.into_iter().map(|(id, days)| (id, plain(days))).collect())
 }
 
-/// [`compute_days`] as if one more short absence were approved: `also_away` = (employee, work day, hours). Nothing
-/// is stored; this is how a request shows what approving it changes (T-0237 slice 2).
+/// [`compute`] as if one more short absence were approved: `also_away` = (employee, work day, hours); None = the
+/// days as they are. Nothing is stored; this is how a request shows what approving it changes (T-0237 slice 2).
 pub(crate) async fn compute_days_as_if(
     calendar: &dyn AbsenceCalendar,
     tx: &mut TenantTx,
@@ -405,6 +494,21 @@ pub(crate) async fn compute_days_as_if(
     now: Option<DateTime<Utc>>,
     also_away: Option<(Uuid, NaiveDate, Away)>,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
+    let judged = Halves::Judged;
+    let days =
+        compute_days_inner(calendar, tx, employees, (from, to), now, also_away, judged).await?;
+    Ok(days.into_iter().map(|(id, days)| (id, plain(days))).collect())
+}
+
+async fn compute_days_inner(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    (from, to): (NaiveDate, NaiveDate),
+    now: Option<DateTime<Utc>>,
+    also_away: Option<(Uuid, NaiveDate, Away)>,
+    halves: Halves,
+) -> Result<HashMap<Uuid, Vec<JudgedDay>>, AppError> {
     let mut out = HashMap::new();
     if to < from || employees.is_empty() {
         return Ok(out);
@@ -458,19 +562,27 @@ pub(crate) async fn compute_days_as_if(
             let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
             let (plan, window) = zones.day(employee.id, plan, date);
             let of_day = accepted.day(employee.id, date, window, own);
-            let leave = leaves
-                .iter()
-                .find(|l| l.employee_id == employee.id && l.start <= date && date <= l.end);
+            let leave = day_leave(&leaves, employee.id, date, plan.as_ref());
+            let leave = match halves {
+                Halves::Judged => leave,
+                Halves::WholeDay => DayLeave {
+                    code: leave.code,
+                    whole: leave.code.is_some(),
+                    half: None,
+                    away: None,
+                },
+            };
             let facts = DayFacts {
                 date,
                 employed,
                 holiday: holidays.on(employee.id, date),
-                leave: leave.is_some(),
+                leave: leave.whole,
                 exempt: book.exempt(employee.id, date),
                 plan: plan.as_ref(),
                 punches: &of_day.punches,
                 correction: corrections.get(&(employee.id, date)).copied(),
                 away: &[],
+                leave_half: leave.hours(),
                 accepted: &of_day.accepted,
             };
             let away: &[Away] = absences
@@ -526,14 +638,17 @@ pub(crate) async fn compute_days_as_if(
                     }),
                 }
             }
-            days.push(ComputedDay {
-                date,
-                shift_id: resolved.shift_id,
-                leave_type_code: leave.map(|l| l.leave_type_code.clone()),
-                exact_late_minutes,
-                result,
-                with_absence,
-                overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
+            days.push(JudgedDay {
+                day: ComputedDay {
+                    date,
+                    shift_id: resolved.shift_id,
+                    leave_type_code: leave.code.map(str::to_owned),
+                    exact_late_minutes,
+                    result,
+                    with_absence,
+                    overtime_requested_minutes: overtime.get(&(employee.id, date)).copied(),
+                },
+                half_leave: leave.half,
             });
             let Some(next) = date.succ_opt() else { break };
             date = next;
@@ -553,7 +668,7 @@ pub(crate) async fn compute_days_as_if(
             } else {
                 before + usize::try_from((ends - from).num_days()).unwrap_or(0)
             };
-            if judged && let Some(day) = days.get_mut(index) {
+            if judged && let Some(day) = days.get_mut(index).map(|judged| &mut judged.day) {
                 let short = (week.required - week.worked).max(0);
                 day.result.short_minutes = short;
                 if week.away > 0 || day.with_absence.is_some() {

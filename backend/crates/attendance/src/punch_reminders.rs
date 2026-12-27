@@ -13,6 +13,11 @@
 //! [`DayPlan::end_moved_by`], the same minutes the judged day uses (his check-in as the day reads it, never the
 //! minutes of an approved absence). Nothing is sent at the plain end to a person whose end moved.
 //!
+//! On a day with a half-day leave (T-0253 S2, [`crate::half_leave`]) the reminders follow the half he works: after
+//! a first half on leave "before start" and "before late" count from the end of the leave, before a second half on
+//! leave the two end reminders count from its start. Nothing is sent for the half he is on leave, and the leave
+//! does not silence the other half. A half whose times no longer fit the schedule is a leave day: no reminder.
+//!
 //! Who gets them: an active employee with a user, in a company whose self check-in is on, whose location policy
 //! is not BLOCKED, who is not exempt from punching, on a work day of his **published** schedule with fixed hours
 //! (an OPEN pattern has no start or end to remind of), not on a public holiday and not on approved leave. The
@@ -41,7 +46,8 @@ use tenancy::settings::{PUNCH_REMINDER_KEYS, PunchReminderMinutes, SELF_PUNCH_EN
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{Away, DayFacts, DayPlan, Punch, PunchDirection, compute_day};
+use crate::compute::{Away, DayFacts, DayPlan, Punch, PunchDirection, compute_day, union};
+use crate::half_leave::{LeaveDayPart, day_leave, hours_of};
 use crate::outside::AcceptedPunches;
 use crate::policies::{TimePolicyKind, load_kind};
 use crate::punch_location::PunchLocationMode;
@@ -107,19 +113,40 @@ pub fn moments(
     date: NaiveDate,
     minutes: &PunchReminderMinutes,
 ) -> Vec<(PunchReminder, DateTime<Utc>)> {
+    moments_beside(plan, date, minutes, None)
+}
+
+/// [`moments`] of a day with a half-day leave whose hours are `leave_half` (T-0253 S2): he is expected when a
+/// leave at the start of the day ends, and until a leave at the end of the day begins. The late grace is counted
+/// from the later of the latest flexible start and the end of the leave, as the judged day counts it.
+pub fn moments_beside(
+    plan: &DayPlan,
+    date: NaiveDate,
+    minutes: &PunchReminderMinutes,
+    leave_half: Option<Away>,
+) -> Vec<(PunchReminder, DateTime<Utc>)> {
     if !plan.work_day {
         return Vec::new();
     }
-    let Some((start, end)) = plan.bounds(date) else {
+    let Some((scheduled_start, scheduled_end)) = plan.bounds(date) else {
         return Vec::new();
+    };
+    let start = match leave_half {
+        Some(leave) if leave.from <= scheduled_start => leave.to,
+        _ => scheduled_start,
+    };
+    let end = match leave_half {
+        Some(leave) if leave.to >= scheduled_end => leave.from,
+        _ => scheduled_end,
     };
     let before_start = minutes
         .before_start
         .map(|before| start - Duration::minutes(before));
+    let latest_start = (scheduled_start + Duration::minutes(plan.flexible_minutes())).max(start);
     let before_late = minutes
         .before_late
         .map(|before| {
-            start + Duration::minutes(plan.flexible_minutes() + plan.tolerance.late_grace_minutes)
+            latest_start + Duration::minutes(plan.tolerance.late_grace_minutes)
                 - Duration::minutes(before)
         })
         .filter(|late| before_start.is_none_or(|first| *late > first));
@@ -151,8 +178,9 @@ const fn at_the_end(reminder: PunchReminder) -> bool {
 
 /// The moment of an end reminder for one person: `earliest` (from [`moments`]) later by the minutes the end of
 /// his day moved. `punches` are those of the day as the judged day reads them, `accepted` the instants HR
-/// accepted among them, `away` his approved short absences of the day. The check-in is the one the judged day
-/// finds, and the minutes are [`DayPlan::end_moved_by`]: never a second formula.
+/// accepted among them, `away` his approved short absences of the day, `leave_half` the hours of his half-day
+/// leave. The check-in is the one the judged day finds, and the minutes are [`DayPlan::end_moved_by`]: never a
+/// second formula.
 pub fn end_moment(
     plan: &DayPlan,
     date: NaiveDate,
@@ -160,10 +188,18 @@ pub fn end_moment(
     punches: &[Punch],
     accepted: &[DateTime<Utc>],
     away: &[Away],
+    leave_half: &[Away],
 ) -> DateTime<Utc> {
     if plan.flexible_minutes() == 0 {
         return earliest;
     }
+    let with_leave;
+    let not_expected = if leave_half.is_empty() {
+        away
+    } else {
+        with_leave = union(away, leave_half);
+        &with_leave
+    };
     let day = compute_day(&DayFacts {
         date,
         employed: true,
@@ -174,9 +210,10 @@ pub fn end_moment(
         punches,
         correction: None,
         away,
+        leave_half,
         accepted,
     });
-    earliest + Duration::minutes(plan.end_moved_by(date, day.check_in, away))
+    earliest + Duration::minutes(plan.end_moved_by(date, day.check_in, not_expected))
 }
 
 /// A reminder that fell due, before the day's facts (holiday, leave, punches) are read.
@@ -188,9 +225,27 @@ struct Due {
     reminder: PunchReminder,
     /// The punches of this day lie in this window.
     window: (DateTime<Utc>, DateTime<Utc>),
-    /// An end reminder of a flexible day: its earliest moment and the day's plan. Whether it is due for this
-    /// person is known only with his check-in ([`end_moment`]).
-    moving: Option<(DateTime<Utc>, DayPlan)>,
+    /// An end reminder of a flexible day: its earliest moment. Whether it is due for this person is known only
+    /// with his check-in ([`end_moment`]).
+    moving: Option<DateTime<Utc>>,
+    /// The day's plan: what his leave of the day is read against.
+    plan: DayPlan,
+    /// None: the moment of a day without leave. A half: the moment of a day with THAT half on leave. Which of
+    /// them is his is known only with his leave.
+    beside: Option<LeaveDayPart>,
+}
+
+impl Due {
+    /// Is this the moment of the reminder for a person whose half-day leave of the day is `half`? A half on leave
+    /// moves the reminders at its own end of the day; the others stay those of a day without leave.
+    fn is_for(&self, half: Option<LeaveDayPart>) -> bool {
+        let moved = match half {
+            Some(LeaveDayPart::FirstHalf) => !at_the_end(self.reminder),
+            Some(LeaveDayPart::SecondHalf) => at_the_end(self.reminder),
+            None => false,
+        };
+        self.beside == half.filter(|_| moved)
+    }
 }
 
 /// Sends the reminders of the transaction's company that fell due in the [`LOOKBACK_MINUTES`] before `now`
@@ -239,7 +294,26 @@ pub async fn send_due(
             // The end of a flexible day moves by at most its flexible minutes: an end reminder may be due
             // anywhere from its earliest moment to that much later.
             let flexible = plan.flexible_minutes();
-            for (reminder, at) in moments(&plan, date, &minutes) {
+            // The moments of the day as it is, and of the day with either half on leave (only the reminders
+            // that half moves): whether he has such a leave is read below, for those who are due at all.
+            let plain = moments(&plan, date, &minutes)
+                .into_iter()
+                .map(|moment| (None, moment));
+            let halves = [LeaveDayPart::FirstHalf, LeaveDayPart::SecondHalf];
+            let beside = halves.into_iter().flat_map(|part| {
+                let hours = hours_of(&plan, date, part);
+                let moved = hours.map_or_else(Vec::new, |hours| {
+                    moments_beside(&plan, date, &minutes, Some(hours))
+                });
+                let at_its_end = move |(reminder, _): &(PunchReminder, DateTime<Utc>)| {
+                    at_the_end(*reminder) == (part == LeaveDayPart::SecondHalf)
+                };
+                moved
+                    .into_iter()
+                    .filter(at_its_end)
+                    .map(move |moment| (Some(part), moment))
+            });
+            for (beside, (reminder, at)) in plain.chain(beside).collect::<Vec<_>>() {
                 let moving = flexible > 0 && at_the_end(reminder);
                 let latest = if moving {
                     at + Duration::minutes(flexible)
@@ -253,7 +327,9 @@ pub async fn send_due(
                         date,
                         reminder,
                         window,
-                        moving: moving.then(|| (at, plan.clone())),
+                        moving: moving.then_some(at),
+                        plan: plan.clone(),
+                        beside,
                     });
                 }
             }
@@ -278,14 +354,7 @@ pub async fn send_due(
         return Ok(0);
     };
     let holidays = calendar.holidays_of(tx, &ids, from, to).await?;
-    let mut on_leave: BTreeSet<(Uuid, NaiveDate)> = BTreeSet::new();
-    for span in calendar.approved_leave(tx, &ids, from, to).await? {
-        for date in from.iter_days().take_while(|date| *date <= to) {
-            if span.start <= date && date <= span.end {
-                on_leave.insert((span.employee_id, date));
-            }
-        }
-    }
+    let leaves = calendar.approved_leave(tx, &ids, from, to).await?;
     let (Some(first), Some(last)) = (
         due.iter().map(|one| one.window.0).min(),
         due.iter().map(|one| one.window.1).max(),
@@ -312,10 +381,13 @@ pub async fn send_due(
 
     let mut sent = 0;
     for one in due {
-        if !allowed.contains(&one.employee)
-            || holidays.on(one.employee, one.date)
-            || on_leave.contains(&(one.employee, one.date))
-        {
+        if !allowed.contains(&one.employee) || holidays.on(one.employee, one.date) {
+            continue;
+        }
+        // A leave day gets no reminder. On a half-day leave only the moments of the half he works count.
+        let leave = day_leave(&leaves, one.employee, one.date, Some(&one.plan));
+        let half = leave.half.filter(|half| half.judged).map(|half| half.half.part);
+        if leave.whole || !one.is_for(half) {
             continue;
         }
         let own = punches.get(&one.employee).map_or(&[][..], Vec::as_slice);
@@ -327,18 +399,19 @@ pub async fn send_due(
         if !one.reminder.wanted(&of_day) {
             continue;
         }
-        if let (Some((earliest, plan)), Some(accepted)) = (&one.moving, &accepted) {
+        if let (Some(earliest), Some(accepted)) = (one.moving, &accepted) {
             let read = accepted.day(one.employee, one.date, one.window, own);
             let away = absences
                 .remove(&(one.employee, one.date))
                 .unwrap_or_default();
             let at = end_moment(
-                plan,
+                &one.plan,
                 one.date,
-                *earliest,
+                earliest,
                 &read.punches,
                 &read.accepted,
                 &away,
+                leave.hours(),
             );
             absences.insert((one.employee, one.date), away);
             if !(since < at && at <= now) {
@@ -606,8 +679,8 @@ mod tests {
         let plan = flexible(7, 15);
         let end = |punches: &[Punch], away: &[Away]| {
             (
-                end_moment(&plan, day(), at(14, 55), punches, &[], away),
-                end_moment(&plan, day(), at(15, 5), punches, &[], away),
+                end_moment(&plan, day(), at(14, 55), punches, &[], away, &[]),
+                end_moment(&plan, day(), at(15, 5), punches, &[], away, &[]),
             )
         };
         // In at the earliest start: the plain end.
@@ -631,7 +704,7 @@ mod tests {
     fn a_day_without_a_flexible_start_keeps_its_end() {
         assert_eq!(plan().end_moved_by(day(), Some(at(8, 40)), &[]), 0);
         assert_eq!(
-            end_moment(&plan(), day(), at(16, 55), &came(8, 40), &[], &[]),
+            end_moment(&plan(), day(), at(16, 55), &came(8, 40), &[], &[], &[]),
             at(16, 55)
         );
     }
@@ -645,7 +718,7 @@ mod tests {
         assert_eq!(found[2], (PunchReminder::BeforeEnd, next(5, 55)));
         assert_eq!(found[3], (PunchReminder::AfterEnd, next(6, 5)));
         assert_eq!(
-            end_moment(&plan, day(), next(6, 5), &came(23, 0), &[], &[]),
+            end_moment(&plan, day(), next(6, 5), &came(23, 0), &[], &[], &[]),
             next(7, 5)
         );
     }

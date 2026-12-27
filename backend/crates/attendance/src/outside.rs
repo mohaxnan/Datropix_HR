@@ -32,13 +32,14 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::book::{ShiftBook, load_book, unit_chains};
-use crate::compute::{Away, Punch, PunchDirection, WindowPlace, window_place};
+use crate::compute::{Away, Punch, PunchDirection, WindowPlace, union, window_place};
+use crate::half_leave::day_leave;
 use crate::punches::PunchSource;
 use crate::sheet::{FactDays, SheetDifferenceCause, fact_changed};
 use crate::zones::LocationZones;
 use crate::{
-    ATTENDANCE_READ, Attendance, PUNCH_MANAGE, ensure_setup, field_error, invalid, query_failed,
-    require_on_employee,
+    ATTENDANCE_READ, AbsenceCalendar, Attendance, LeaveSpan, PUNCH_MANAGE, ensure_setup,
+    field_error, invalid, query_failed, require_on_employee,
 };
 
 pub const PUNCH_ACCEPT: Action = Action::new("time.punch.accept_outside");
@@ -305,6 +306,8 @@ struct Schedule {
     zones: LocationZones,
     /// The approved short absences per (employee, work day): they move the windows of that day.
     absences: HashMap<(Uuid, NaiveDate), Vec<Away>>,
+    /// The approved leave: the hours of a half-day leave move the windows of its day the same way (T-0253 S2).
+    leaves: Vec<LeaveSpan>,
 }
 
 impl Schedule {
@@ -312,17 +315,23 @@ impl Schedule {
     /// them are read too).
     async fn read(
         tx: &mut TenantTx,
+        calendar: &dyn AbsenceCalendar,
         employees: &[EmployeeFacts],
         from: NaiveDate,
         to: NaiveDate,
     ) -> Result<Self, AppError> {
         let ids: Vec<Uuid> = employees.iter().map(|employee| employee.id).collect();
         let reach = Duration::days(DAYS_AROUND);
+        let (first, last) = (from - reach, to + reach);
+        let mut leaves = calendar.approved_leave(tx, &ids, first, last).await?;
+        // Only a half moves a window; a whole leave day changes nothing here.
+        leaves.retain(|leave| leave.half.is_some());
         Ok(Schedule {
             book: load_book(tx).await?,
             units: unit_chains(tx, employees).await?,
             zones: LocationZones::read(tx, employees).await?,
-            absences: crate::short_absence::approved(tx, &ids, from - reach, to + reach).await?,
+            absences: crate::short_absence::approved(tx, &ids, first, last).await?,
+            leaves,
         })
     }
 
@@ -348,6 +357,15 @@ impl Schedule {
                 .get(&(employee, date))
                 .map_or(&[][..], Vec::as_slice);
             let work_day = plan.as_ref().is_some_and(|plan| plan.work_day);
+            // As the judged day reads them: the hours of a half-day leave beside the short absences.
+            let leave = day_leave(&self.leaves, employee, date, plan.as_ref());
+            let with_leave;
+            let away = if leave.away.is_some() {
+                with_leave = union(away, leave.hours());
+                &with_leave
+            } else {
+                away
+            };
             let place = window_place(plan.as_ref(), date, window, away, at);
             places.push((date, work_day, place));
         }
@@ -456,6 +474,7 @@ pub async fn list(
     // A punch shown on a day of the range has a local date at most one day away from it.
     let schedule = Schedule::read(
         &mut tx,
+        module.calendar.as_ref(),
         &employees,
         from - Duration::days(1),
         to + Duration::days(1),
@@ -587,6 +606,7 @@ pub async fn accept(
     let around = crate::compute::local_date(stored.at);
     let schedule = Schedule::read(
         &mut tx,
+        module.calendar.as_ref(),
         std::slice::from_ref(&employee),
         around - Duration::days(1),
         around + Duration::days(1),

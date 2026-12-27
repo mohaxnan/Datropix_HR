@@ -303,6 +303,7 @@ async fn no_reminder_on_leave_a_holiday_a_rest_day_or_without_self_check_in() {
         start: dec(14),
         end: dec(14),
         leave_type_code: "annual".into(),
+        half: None,
     });
     assert_eq!(run(&w, at(14, 7, 50)).await, 3);
     assert!(reminders(&w, &w.staff).await.is_empty());

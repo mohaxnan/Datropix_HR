@@ -378,6 +378,7 @@ async fn a_request_must_fit_the_day_and_the_person() {
         start: nov(8),
         end: nov(8),
         leave_type_code: "annual".into(),
+        half: None,
     });
     for (day, minutes, code) in [
         (8, 60, "ON_LEAVE"),

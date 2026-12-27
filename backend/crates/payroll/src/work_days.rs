@@ -11,7 +11,7 @@ use kernel::{CivilDate, Money};
 use serde::{Deserialize, Serialize};
 
 use crate::calc::{
-    DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WHOLE_DAY_BP,
+    DAY_X100, DAYS_PER_MONTH_BASIS, LineKind, LineUnit, PayLine, SICK_LEAVE_REDUCED, WHOLE_DAY_BP,
     WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED, mul_div,
 };
 
@@ -52,7 +52,12 @@ pub enum UnpaidReason {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct UnpaidDays {
     pub reason: UnpaidReason,
+    /// Whole days; see `days_x100`.
     pub days: i64,
+    /// T-0253 S2: the days in hundredths when they are not whole days (50 = half a day of unpaid leave, or the
+    /// other half of a half-day leave he did not come for); `days` is then rounded down. Not sent for whole days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days_x100: Option<i64>,
     /// The share of each day that is not paid, in basis points: 10000 = the whole day, 2500 = a sick
     /// day paid at 75 %.
     pub unpaid_bp: i32,
@@ -73,10 +78,15 @@ pub struct WorkDays {
     /// the employment (JOINED, LEFT) use `days_in_month` instead.
     pub day_divisor: i64,
     /// Days paid, the manual differences included. A sick day paid in part counts as paid. More than
-    /// the month or below zero when the manual differences say so.
+    /// the month or below zero when the manual differences say so. With half a day not paid (`days_not_paid_x100`)
+    /// the half is paid: this figure then counts that day as paid.
     pub days_paid: i64,
-    /// Days of `unpaid` that are not paid at all.
+    /// Days of `unpaid` that are not paid at all. Whole days; see `days_not_paid_x100`.
     pub days_not_paid: i64,
+    /// T-0253 S2: the days not paid in hundredths when a half-day leave made them not whole days (150 = a day and
+    /// a half); `days_not_paid` is then rounded down. Not sent for whole days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub days_not_paid_x100: Option<i64>,
     /// Empty when every day of the month is paid in full.
     pub unpaid: Vec<UnpaidDays>,
     /// Days HR added by hand (entries with `days`), as counted by the last calculation.
@@ -102,16 +112,19 @@ pub fn work_days(
         unpaid.push(UnpaidDays {
             reason: UnpaidReason::NoContract,
             days: employed,
+            days_x100: None,
             unpaid_bp: WHOLE_DAY_BP,
             amount: None,
         });
     }
     unpaid.extend(lines.iter().filter_map(of_line));
-    let days_not_paid: i64 = unpaid
+    // In hundredths: half a day of unpaid leave or absence counts as it is.
+    let not_paid_x100: i64 = unpaid
         .iter()
         .filter(|u| u.unpaid_bp == WHOLE_DAY_BP)
-        .map(|u| u.days)
+        .map(|u| u.days_x100.unwrap_or(u.days * DAY_X100))
         .sum();
+    let days_not_paid = not_paid_x100 / DAY_X100;
     let (days_added, days_added_amount) = manual(lines, WORK_DAYS_ADDED);
     let (days_deducted, days_deducted_amount) = manual(lines, WORK_DAYS_DEDUCTED);
     WorkDays {
@@ -119,6 +132,7 @@ pub fn work_days(
         day_divisor: i64::try_from(DAYS_PER_MONTH_BASIS).unwrap_or(30),
         days_paid: days_in_month - days_not_paid + days_added - days_deducted,
         days_not_paid,
+        days_not_paid_x100: (not_paid_x100 % DAY_X100 != 0).then_some(not_paid_x100),
         unpaid,
         days_added,
         days_added_amount,
@@ -143,6 +157,7 @@ fn outside(
     let entry = |reason, days, amount: Option<i64>| UnpaidDays {
         reason,
         days,
+        days_x100: None,
         unpaid_bp: WHOLE_DAY_BP,
         amount: amount.map(Money::from_halalas),
     };
@@ -189,6 +204,7 @@ fn of_line(line: &PayLine) -> Option<UnpaidDays> {
     Some(UnpaidDays {
         reason,
         days,
+        days_x100: line.quantity_x100,
         unpaid_bp,
         amount: Some(Money::from_halalas(line.amount)),
     })
@@ -223,6 +239,7 @@ mod tests {
             absent_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
+            days_x100: None,
             sick_reduced: vec![],
             overtime_minutes: 0,
             days_added: 0,

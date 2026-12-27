@@ -557,14 +557,14 @@ async fn check(
     let leaves = calendar
         .approved_leave(tx, &[employee.id], date, date)
         .await?;
-    let on_leave = leaves
-        .iter()
-        .any(|l| l.employee_id == employee.id && l.start <= date && date <= l.end);
     let book = load_book(tx).await?;
     let units = unit_chains(tx, std::slice::from_ref(employee)).await?;
     let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let resolved = book.resolve(employee.id, chain, date, false);
     let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
+    // T-0253 S2: the other half of a half-day leave is worked and judged, so overtime can be asked for it. A leave
+    // day (also a half whose times no longer fit the schedule) cannot.
+    let on_leave = crate::half_leave::day_leave(&leaves, employee.id, date, plan.as_ref()).whole;
     let exempt = book.exempt(employee.id, date);
     let rule = match rule_of(plan.as_ref(), holiday, on_leave, exempt) {
         Ok(rule) => rule,

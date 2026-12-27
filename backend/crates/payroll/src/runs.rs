@@ -1871,7 +1871,8 @@ pub(crate) async fn months_of(
     // The overtime hour of each employee follows his overtime policy (T-0237); a group a policy names is judged
     // at the last day of the month, so the month prices the same when it is calculated again later.
     let premiums = attendance::policies::overtime_premiums(tx, &facts, to).await?;
-    let mut unpaid = leave::payroll::unpaid_days(tx, &ids, from, to).await?;
+    // In hundredths of a day: a half-day leave is 50 (T-0253 S2).
+    let mut unpaid = leave::payroll::unpaid_days_x100(tx, &ids, from, to).await?;
     // Sick days below full pay (Art. 117, T-0169), only inside the employment of each employee.
     let employed: Vec<(Uuid, NaiveDate, NaiveDate)> = employees
         .iter()
@@ -1925,11 +1926,16 @@ pub(crate) async fn months_of(
                 }
             }
         }
-        let unpaid_leave_days = unpaid.get(&employee.id).copied().unwrap_or(0);
+        let unpaid_leave_x100 = unpaid.get(&employee.id).copied().unwrap_or(0);
+        let unpaid_leave_days = unpaid_leave_x100 / crate::calc::DAY_X100;
+        // Kept only when a half-day leave made a figure not a whole number of days.
+        let days_x100 =
+            crate::calc::DaysX100::when_not_whole(attendance.absent_x100, unpaid_leave_x100);
         let mut facts = PayslipFacts {
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,
             unpaid_leave_days,
+            days_x100,
             early_leave_minutes: attendance.early_leave_minutes,
             short_minutes: attendance.short_minutes,
             missing_punch_days: attendance.missing_punch_days,
@@ -1960,6 +1966,7 @@ pub(crate) async fn months_of(
             late_minutes,
             minutes,
             unpaid_leave_days,
+            days_x100,
             sick_reduced: sick
                 .get(&employee.id)
                 .into_iter()

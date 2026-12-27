@@ -15,7 +15,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::attendance_month::PayslipAttendance;
-use crate::calc::{LineKind, PayLine};
+use crate::calc::{DaysX100, LineKind, PayLine};
 use crate::deduction_limit::PayslipDeductionLimit;
 use crate::gosi::GosiRegime;
 use crate::payments::{self, PayslipPayment};
@@ -35,12 +35,17 @@ macro_rules! payslip_columns {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayslipFacts {
-    /// Absent work days of the month (attendance).
+    /// Absent work days of the month (attendance). Whole days: see `days_x100`.
     pub absent_days: i64,
     /// Late minutes of the month (attendance).
     pub late_minutes: i64,
-    /// Approved unpaid leave days in the month (leave).
+    /// Approved unpaid leave days in the month (leave). Whole days: see `days_x100`.
     pub unpaid_leave_days: i64,
+    /// T-0253 S2: the absent days and the unpaid leave days in hundredths of a day, when a half-day leave made
+    /// one of them not a whole number of days (50 = half a day); `absent_days` and `unpaid_leave_days` are then
+    /// these figures rounded down. Not sent when both are whole days, and for payslips calculated before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub days_x100: Option<DaysX100>,
     /// Early-leave minutes of the month (attendance). Deducted only by the line EARLY_LEAVE, when the sheet's
     /// policy says so (T-0149); 0 for payslips calculated before T-0169.
     #[serde(default)]
@@ -1208,6 +1213,7 @@ mod tests {
             kind: LineKind::Earning,
             amount: basic,
             quantity: None,
+            quantity_x100: None,
             unit: None,
             rate_bp: None,
             name_ar: None,
@@ -1221,6 +1227,7 @@ mod tests {
                 kind: LineKind::Deduction,
                 amount: absence,
                 quantity: None,
+                quantity_x100: None,
                 unit: None,
                 rate_bp: None,
                 name_ar: None,
@@ -1250,6 +1257,7 @@ mod tests {
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
+                days_x100: None,
                 early_leave_minutes: 0,
                 short_minutes: 0,
                 missing_punch_days: 0,

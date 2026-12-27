@@ -31,8 +31,8 @@ use uuid::Uuid;
 
 use crate::attendance_difference::{self, DueDifferences, PaidDifference, WaitingDifference};
 use crate::calc::{
-    AttendanceMinutes, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule, WORK_DAYS_ADDED,
-    day_minutes,
+    AttendanceMinutes, DAY_X100, DEDUCTED_DAYS_MAY_REPEAT, EmployeeMonth, LateRule,
+    WORK_DAYS_ADDED, day_minutes,
 };
 use crate::payslips::{CarriedLine, CarryReason, Payslip, payslips_of};
 use crate::runs::PayrollRun;
@@ -195,7 +195,10 @@ struct ConfirmedDay {
 /// Attendance of one person in the month of a run.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Attended {
+    /// Whole days: `absent_x100` rounded down.
     pub absent_days: i64,
+    /// The absence in hundredths of a day (T-0253 S2): 100 a day, 50 for the other half of a half-day leave.
+    pub absent_x100: i64,
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
@@ -281,7 +284,9 @@ impl Attended {
                 if day.absence_excused {
                     self.excused_days += 1;
                 } else {
-                    self.absent_days += 1;
+                    // A sheet stores whole days only (the half is part B of T-0253).
+                    self.absent_x100 += DAY_X100;
+                    self.absent_days = self.absent_x100 / DAY_X100;
                 }
             }
             if !day.minutes_waived {
@@ -436,7 +441,8 @@ async fn live(
     settings: &CompanySettings,
     before: bool,
 ) -> Result<HashMap<Uuid, Attended>, AppError> {
-    let computed = attendance::report::compute(&module.attendance, tx, people, from, last).await?;
+    let computed =
+        attendance::report::compute_judged(&module.attendance, tx, people, from, last).await?;
     let late_rule = LateRule {
         by_minute: settings.late_deduction_by_minute,
         allowance_minutes: i64::from(settings.late_allowance_minutes),
@@ -448,13 +454,18 @@ async fn live(
             late_rule,
             ..Attended::default()
         };
-        for day in &days {
+        for judged in &days {
+            let day = &judged.day;
             let result = if before { &day.result } else { day.settled() };
             totals.add(result);
             found.deducted.push([result.late_minutes, 0, 0]);
             found.excused_minutes += result.excused_minutes;
+            // T-0253 S2: an absence beside a half-day leave is the other half of the day. The leave half is
+            // the leave module's (paid, or 50 of its unpaid days), so one day never costs more than a day.
+            found.absent_x100 +=
+                attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
         }
-        found.absent_days = totals.absent_days;
+        found.absent_days = found.absent_x100 / DAY_X100;
         found.late_minutes = totals.late_minutes;
         found.early_leave_minutes = totals.early_leave_minutes;
         found.short_minutes = totals.short_minutes;
@@ -642,6 +653,8 @@ impl RunMonth {
             .collect()
     }
 
+    /// `unpaid_x100`: the unpaid leave days of each person in hundredths of a day (50 = a half day, T-0253 S2).
+    ///
     /// Leave is deducted by the leave module as it is NOW. On a confirmed day it counts as the sheet has it:
     /// a leave that came after the confirmation is not deducted (the sheet paid the day or took the
     /// absence), one that was taken back still is, also a sick leave with its unpaid share at the confirmation
@@ -651,7 +664,7 @@ impl RunMonth {
         &self,
         module: &Payroll,
         tx: &mut TenantTx,
-        unpaid: &mut HashMap<Uuid, i64>,
+        unpaid_x100: &mut HashMap<Uuid, i64>,
         sick: &mut HashMap<Uuid, Vec<PayTier>>,
     ) -> Result<(), AppError> {
         let dates = || {
@@ -697,8 +710,22 @@ impl RunMonth {
                     continue;
                 }
                 if now.is_some_and(|code| unpaid_types.contains(code)) {
-                    let days = unpaid.entry(*employee).or_default();
-                    *days = (*days - 1).max(0);
+                    // What the leave module counted for this date: 100, or 50 for each half (T-0253 S2).
+                    let counted: i64 = leaves
+                        .iter()
+                        .filter(|leave| {
+                            leave.employee_id == *employee
+                                && leave.start <= *date
+                                && *date <= leave.end
+                                && unpaid_types.contains(&leave.leave_type_code)
+                        })
+                        .map(|leave| match leave.half {
+                            Some(_) => attendance::half_leave::HALF_DAY_X100,
+                            None => DAY_X100,
+                        })
+                        .sum();
+                    let days = unpaid_x100.entry(*employee).or_default();
+                    *days = (*days - counted.min(DAY_X100)).max(0);
                 } else if now.is_some() {
                     let day = [(*employee, *date, *date)];
                     let tiers = leave::payroll::sick_reduced_days(tx, &day).await?;
@@ -706,8 +733,13 @@ impl RunMonth {
                         take_off(sick.entry(*employee).or_default(), *taken);
                     }
                 }
-                if on_sheet.is_some_and(|code| unpaid_types.contains(code)) {
-                    *unpaid.entry(*employee).or_default() += 1;
+                if let Some(code) = on_sheet.filter(|code| unpaid_types.contains(*code)) {
+                    // What the day lost when the sheet was confirmed: a whole day, or half of it when the
+                    // leave of that time was a half day (the sheet itself stores no half yet).
+                    let at = day.confirmed_at;
+                    let lost =
+                        leave::payroll::unpaid_day_x100_at(tx, *employee, *date, code, at).await?;
+                    *unpaid_x100.entry(*employee).or_default() += lost;
                 }
             }
             if let Some(tiers) = sick.get_mut(employee) {

@@ -12,15 +12,19 @@
 //! - A half day takes [`HALF_DAY_X100`] hundredths of a day from a balance (`leave_requests.days_x100`, generated in
 //!   the database); the request's `days` stays 1, the number of counted dates. Two halves of one day make one day.
 //!
-//! Attendance and payroll read the half in T-0253 S2. Until then a type that is not paid in full cannot allow half
-//! days ([`crate::types`]), so no pay depends on a half day yet.
+//! Attendance and payroll read the half since T-0253 S2 part A: the day is judged on its other half
+//! (`attendance::half_leave`, through [`crate::calendar`]) and an unpaid half costs half a day's wage
+//! ([`crate::payroll::unpaid_days_x100`]). The cut itself is attendance's ([`DayPlan::halves`]), so the window stored
+//! here and the half attendance judges are one formula. The confirmed monthly sheet does not store a half yet (part B):
+//! until then the company switch stays refused and a type that is not paid in full cannot allow half days
+//! ([`crate::types`]).
 
-use attendance::compute::{DayPlan, PlanKind};
-use chrono::{NaiveTime, Timelike};
+use attendance::compute::{DayPlan, NoHalves};
+use attendance::half_leave::LeaveDayPart;
 use serde::{Deserialize, Serialize};
 
 /// Hundredths of a day a half-day request takes from a balance.
-pub const HALF_DAY_X100: i64 = 50;
+pub const HALF_DAY_X100: i64 = attendance::half_leave::HALF_DAY_X100;
 
 const MINUTES_PER_DAY: i32 = 24 * 60;
 
@@ -46,6 +50,14 @@ impl DayPart {
             "FIRST_HALF" => Some(DayPart::FirstHalf),
             "SECOND_HALF" => Some(DayPart::SecondHalf),
             _ => None,
+        }
+    }
+
+    /// The same half as attendance names it.
+    pub const fn for_attendance(self) -> LeaveDayPart {
+        match self {
+            DayPart::FirstHalf => LeaveDayPart::FirstHalf,
+            DayPart::SecondHalf => LeaveDayPart::SecondHalf,
         }
     }
 }
@@ -143,50 +155,27 @@ pub const fn type_refusal(facts: TypeFacts) -> Option<&'static str> {
     }
 }
 
-fn minutes(time: NaiveTime) -> i32 {
-    i32::try_from(time.num_seconds_from_midnight() / 60).unwrap_or(0)
-}
-
 /// `HH:MM` of a minute of the leave date or of the day after it.
 fn clock(minute: i32) -> String {
     let minute = minute.rem_euclid(MINUTES_PER_DAY);
     format!("{:02}:{:02}", minute / 60, minute % 60)
 }
 
-/// A work period as minutes from the midnight of its day: (start, end), the end after the start (a period that ends
-/// at or before its start time ends on the next day).
-fn span(start: NaiveTime, end: NaiveTime) -> (i32, i32) {
-    let start = minutes(start);
-    let mut length = (minutes(end) - start).rem_euclid(MINUTES_PER_DAY);
-    if length == 0 {
-        length = MINUTES_PER_DAY;
-    }
-    (start, start + length)
-}
-
-/// The window of `part` of the day `plan` describes; `None` plan = no schedule covers the date. A midpoint between
-/// two minutes is cut at the earlier one, so the two halves always meet.
+/// The window of `part` of the day `plan` describes; `None` plan = no schedule covers the date. The cut is
+/// [`DayPlan::halves`], the one attendance judges the day with: a midpoint between two minutes is cut at the earlier
+/// one, so the two halves always meet.
 pub fn window_of(plan: Option<&DayPlan>, part: DayPart) -> Result<HalfWindow, NoHalf> {
-    let plan = plan.filter(|plan| plan.work_day).ok_or(NoHalf::NoShift)?;
-    let periods = match &plan.kind {
-        PlanKind::Fixed(periods) => periods,
-        PlanKind::Open(_) => return Err(NoHalf::NoFixedTimes),
-    };
-    let (start_minute, end_minute) = match periods.as_slice() {
-        [] => return Err(NoHalf::NoShift),
-        [only] => {
-            let (start, end) = span(only.start, only.end);
-            let middle = start + (end - start) / 2;
-            match part {
-                DayPart::FirstHalf => (start, middle),
-                DayPart::SecondHalf => (middle, end),
-            }
-        }
-        [first, second] => match part {
-            DayPart::FirstHalf => span(first.start, first.end),
-            DayPart::SecondHalf => span(second.start, second.end),
-        },
-        _ => return Err(NoHalf::TooManyPeriods),
+    let halves = plan
+        .ok_or(NoHalf::NoShift)?
+        .halves()
+        .map_err(|why| match why {
+            NoHalves::NoShift => NoHalf::NoShift,
+            NoHalves::NoFixedTimes => NoHalf::NoFixedTimes,
+            NoHalves::TooManyPeriods => NoHalf::TooManyPeriods,
+        })?;
+    let (start_minute, end_minute) = match part {
+        DayPart::FirstHalf => halves[0],
+        DayPart::SecondHalf => halves[1],
     };
     if start_minute >= end_minute {
         // A period of one minute has no first half (the pattern editor allows none; kept for the table's check).
@@ -200,7 +189,8 @@ pub fn window_of(plan: Option<&DayPlan>, part: DayPart) -> Result<HalfWindow, No
 
 #[cfg(test)]
 mod tests {
-    use attendance::compute::{OpenMode, OpenRule, PeriodRule};
+    use attendance::compute::{OpenMode, OpenRule, PeriodRule, PlanKind};
+    use chrono::NaiveTime;
 
     use super::*;
 

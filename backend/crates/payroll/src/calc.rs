@@ -9,6 +9,10 @@
 //! - both rules above are the built-in values of [`DayRules`] (T-0251 S1): the run carries what the company
 //!   chose when it was opened, the days of the month as the divisor of the daily wage and the daily wage
 //!   for a month worked in part. Overtime and the Art. 70 penalty cap keep 30 days whatever is chosen;
+//! - a half-day leave (T-0253 S2): unpaid leave and absence are counted in hundredths of a day when a month has
+//!   a half ([`DaysX100`]: 50 for an unpaid half, 50 for an absence of the other half of a leave day). The line is
+//!   the hundredths at the same daily wage, as ONE fraction with ONE rounding, so two halves are a whole day to the
+//!   halala; a month of whole days is calculated exactly as before;
 //! - sick days below full pay (Art. 117) lose the unpaid share of the same daily wage (T-0169);
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
@@ -118,6 +122,32 @@ impl DayRules {
     }
 }
 
+/// Hundredths of one day.
+pub const DAY_X100: i64 = 100;
+
+/// The absence and the unpaid leave of a month in hundredths of a day (T-0253 S2): what the month is calculated
+/// with when one of them is not a whole number of days, because of a half-day leave. 150 = a day and a half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DaysX100 {
+    /// Absent days: 100 for a work day without a punch, 50 for the other half of a half-day leave.
+    pub absent: i64,
+    /// Unpaid leave days: 100 for a day, 50 for a half day.
+    pub unpaid_leave: i64,
+}
+
+impl DaysX100 {
+    /// The figures to keep beside the whole days `absent / 100` and `unpaid_leave / 100`: None when both are
+    /// whole days, so a month without a half is stored and calculated exactly as before.
+    pub fn when_not_whole(absent: i64, unpaid_leave: i64) -> Option<Self> {
+        let whole = absent % DAY_X100 == 0 && unpaid_leave % DAY_X100 == 0;
+        (!whole).then_some(DaysX100 {
+            absent,
+            unpaid_leave,
+        })
+    }
+}
+
 /// Kind of a payslip line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -156,9 +186,14 @@ pub struct PayLine {
     pub kind: LineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
     pub amount: i64,
-    /// Days or minutes the amount is for, when it is counted.
+    /// Days or minutes the amount is for, when it is counted. Whole days: for an amount that is for a part of a
+    /// day too, `quantity_x100` has the exact figure and this one is rounded down.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub quantity: Option<i64>,
+    /// Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
+    /// 50 = half a day, 150 = a day and a half. Not sent for whole days and for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity_x100: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<LineUnit>,
     /// The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
@@ -239,9 +274,15 @@ pub struct EmployeeMonth {
     pub recurring: Vec<(String, i64)>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
+    /// Whole days; see `days_x100`.
     pub absent_days: i64,
     pub late_minutes: i64,
+    /// Whole days; see `days_x100`.
     pub unpaid_leave_days: i64,
+    /// T-0253 S2: the absence and the unpaid leave in hundredths, when a half-day leave made one of them not a
+    /// whole number of days; `absent_days` and `unpaid_leave_days` are then those figures rounded down. None =
+    /// whole days, as in the two fields.
+    pub days_x100: Option<DaysX100>,
     /// Sick days paid below the full wage (Art. 117), one entry per tier; never also in
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
@@ -444,6 +485,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         kind,
         amount,
         quantity: None,
+        quantity_x100: None,
         unit: None,
         rate_bp: None,
         name_ar: None,
@@ -491,6 +533,60 @@ fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUni
 }
 
 impl EmployeeMonth {
+    /// Absent days in hundredths: 100 a day, 50 for the other half of a half-day leave.
+    pub fn absent_x100(&self) -> i64 {
+        self.days_x100
+            .map_or(self.absent_days * DAY_X100, |days| days.absent)
+    }
+
+    /// Unpaid leave days in hundredths: 100 a day, 50 a half day.
+    pub fn unpaid_leave_x100(&self) -> i64 {
+        self.days_x100
+            .map_or(self.unpaid_leave_days * DAY_X100, |days| days.unpaid_leave)
+    }
+
+    /// Sets the absence and the unpaid leave from hundredths, the whole days and the exact figures in step.
+    pub fn set_days_x100(&mut self, absent: i64, unpaid_leave: i64) {
+        self.absent_days = absent / DAY_X100;
+        self.unpaid_leave_days = unpaid_leave / DAY_X100;
+        self.days_x100 = DaysX100::when_not_whole(absent, unpaid_leave);
+    }
+
+    /// The line of `days_x100` hundredths of a day at the daily wage: whole days exactly as before T-0253, a
+    /// part of a day as one fraction of the same daily wage with one rounding.
+    fn unpaid_days_line(&self, code: &str, days_x100: i64) -> Option<PayLine> {
+        if days_x100 <= 0 {
+            return None;
+        }
+        let wage = i128::from(self.monthly_wage());
+        let whole_days = days_x100 / DAY_X100;
+        if days_x100 % DAY_X100 == 0 {
+            let amount = mul_div(wage, i128::from(whole_days), self.day_divisor());
+            return Some(counted(
+                code,
+                LineKind::Deduction,
+                amount,
+                whole_days,
+                LineUnit::Days,
+            ));
+        }
+        let amount = mul_div(
+            wage,
+            i128::from(days_x100),
+            self.day_divisor() * i128::from(DAY_X100),
+        );
+        Some(PayLine {
+            quantity_x100: Some(days_x100),
+            ..counted(
+                code,
+                LineKind::Deduction,
+                amount,
+                whole_days,
+                LineUnit::Days,
+            )
+        })
+    }
+
     /// The full monthly wage: every fixed component.
     pub fn monthly_wage(&self) -> i64 {
         self.basic
@@ -519,9 +615,10 @@ impl EmployeeMonth {
             .filter(|s| s.deducted_bp == WHOLE_DAY_BP)
             .map(|s| s.days)
             .sum();
-        let not_paid = self.absent_days + self.unpaid_leave_days + unpaid_sick;
+        // In hundredths: half a day of leave or absence counts as it is (T-0253 S2).
+        let not_paid = self.absent_x100() + self.unpaid_leave_x100() + unpaid_sick * DAY_X100;
         let repeat = self.days_deducted > 0 && not_paid > 0;
-        let over = not_paid + self.days_deducted > self.employed_days;
+        let over = not_paid + self.days_deducted * DAY_X100 > self.employed_days * DAY_X100;
         [
             repeat.then_some(DEDUCTED_DAYS_MAY_REPEAT),
             over.then_some(UNPAID_DAYS_OVER_EMPLOYMENT),
@@ -666,30 +763,8 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
 
     // Deductions: absence, unpaid leave, sick days below full pay, late, one-off deductions, GOSI
     // employee share.
-    if input.absent_days > 0 {
-        let amount = mul_div(wage, i128::from(input.absent_days), input.day_divisor());
-        lines.push(counted(
-            "ABSENCE",
-            LineKind::Deduction,
-            amount,
-            input.absent_days,
-            LineUnit::Days,
-        ));
-    }
-    if input.unpaid_leave_days > 0 {
-        let amount = mul_div(
-            wage,
-            i128::from(input.unpaid_leave_days),
-            input.day_divisor(),
-        );
-        lines.push(counted(
-            "UNPAID_LEAVE",
-            LineKind::Deduction,
-            amount,
-            input.unpaid_leave_days,
-            LineUnit::Days,
-        ));
-    }
+    lines.extend(input.unpaid_days_line("ABSENCE", input.absent_x100()));
+    lines.extend(input.unpaid_days_line("UNPAID_LEAVE", input.unpaid_leave_x100()));
     for sick in &input.sick_reduced {
         if sick.days <= 0 || sick.deducted_bp <= 0 {
             continue;
@@ -811,6 +886,7 @@ mod tests {
             absent_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
+            days_x100: None,
             sick_reduced: vec![],
             overtime_minutes: 0,
             days_added: 0,

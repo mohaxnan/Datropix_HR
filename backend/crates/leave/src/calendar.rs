@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use access::Caller;
+use attendance::half_leave::LeaveHalf;
 use attendance::{
     AbsenceCalendar, CalendarFuture, HolidayDates, LeaveMask, LeaveSpan, PendingLeave,
 };
@@ -15,9 +16,20 @@ use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use uuid::Uuid;
 
+use crate::half_day::DayPart;
 use crate::holidays::HolidayRanges;
 use crate::privacy::PrivateLeave;
 use crate::{ensure_setup, query_failed};
+
+/// The stored half of a request as attendance reads it. A row with a part and without its window (none is written
+/// so; migration 0112 checks them together) is read as whole days: attendance then judges nothing of the day.
+fn half_of(part: Option<&str>, start_minute: Option<i32>, end_minute: Option<i32>) -> Option<LeaveHalf> {
+    Some(LeaveHalf {
+        part: DayPart::from_db(part?)?.for_attendance(),
+        start_minute: start_minute?,
+        end_minute: end_minute?,
+    })
+}
 
 /// [`AbsenceCalendar`] backed by `leave_holidays` and `leave_requests`.
 #[derive(Debug, Clone, Copy, Default)]
@@ -75,10 +87,22 @@ impl AbsenceCalendar for LeaveCalendar {
         to: NaiveDate,
     ) -> CalendarFuture<'a, Vec<LeaveSpan>> {
         Box::pin(async move {
-            let rows: Vec<(Uuid, NaiveDate, NaiveDate, String)> = sqlx::query_as(
-                "SELECT employee_id, start_date, end_date, leave_type_code FROM leave_requests \
+            // The half of a half-day leave with its stored window (T-0253 S2); the id makes the order of two
+            // halves of one date the same in every read.
+            type Row = (
+                Uuid,
+                NaiveDate,
+                NaiveDate,
+                String,
+                Option<String>,
+                Option<i32>,
+                Option<i32>,
+            );
+            let rows: Vec<Row> = sqlx::query_as(
+                "SELECT employee_id, start_date, end_date, leave_type_code, day_part, part_start_minute, \
+                 part_end_minute FROM leave_requests \
                  WHERE tenant_id = $1 AND employee_id = ANY($2) AND status = 'APPROVED' \
-                   AND start_date <= $4 AND end_date >= $3 ORDER BY employee_id, start_date",
+                   AND start_date <= $4 AND end_date >= $3 ORDER BY employee_id, start_date, id",
             )
             .bind(tx.tenant().tenant_id.as_uuid())
             .bind(employees)
@@ -89,12 +113,15 @@ impl AbsenceCalendar for LeaveCalendar {
             .map_err(query_failed("read approved leave"))?;
             Ok(rows
                 .into_iter()
-                .map(|(employee_id, start, end, leave_type_code)| LeaveSpan {
-                    employee_id,
-                    start,
-                    end,
-                    leave_type_code,
-                })
+                .map(
+                    |(employee_id, start, end, leave_type_code, part, from, to)| LeaveSpan {
+                        employee_id,
+                        start,
+                        end,
+                        leave_type_code,
+                        half: half_of(part.as_deref(), from, to),
+                    },
+                )
                 .collect())
         })
     }

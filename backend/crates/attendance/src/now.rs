@@ -13,7 +13,10 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day};
+use crate::compute::{
+    Away, DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day,
+};
+use crate::half_leave::day_leave;
 use crate::outside::AcceptedPunches;
 use crate::punches::punches_between;
 use crate::report::approved_corrections;
@@ -114,16 +117,19 @@ pub async fn of_employee(
     // T-0255: with the punches HR accepted for today, without those accepted for another day.
     let of_day = accepted.day(employee_id, today, window, &punches);
     let punches: &[Punch] = &of_day.punches;
+    // T-0253 S2: on a half-day leave the day is judged on its other half.
+    let leave = day_leave(&leaves, employee_id, today, plan.as_ref());
     let result = compute_day(&DayFacts {
         date: today,
         employed: employee.hire_date <= today && employee.end_date.is_none_or(|end| today <= end),
         holiday: holidays.on(employee_id, today),
-        leave: !leaves.is_empty(),
+        leave: leave.whole,
         exempt: book.exempt(employee_id, today),
         plan: plan.as_ref(),
         punches,
         correction: corrections.get(&(employee_id, today)).copied(),
         away: &away,
+        leave_half: leave.hours(),
         accepted: &of_day.accepted,
     });
     let shift = plan
@@ -131,6 +137,7 @@ pub async fn of_employee(
         .filter(|plan| plan.work_day)
         .and_then(|plan| plan.bounds(today));
     let status = status_of(&result, punches, shift.map(|(_, end)| end), module.now());
+    let status = in_leave_half(status, leave.away, module.now());
     Ok(AttendanceNow {
         status,
         check_in: result.check_in.map(Timestamp::from_datetime),
@@ -163,6 +170,24 @@ fn status_of(
             PresenceStatus::Absent
         }
         DayStatus::Present | DayStatus::Absent => PresenceStatus::NotCheckedIn,
+    }
+}
+
+/// T-0253 S2: inside the hours of his half-day leave a person who is not at work is on leave: not "not checked in"
+/// before a first half ends, not "checked out" or "absent" after a second half began. Outside them the day's own
+/// status stands (after the shift, a person who never came for his other half is absent).
+fn in_leave_half(
+    status: PresenceStatus,
+    leave_half: Option<Away>,
+    now: DateTime<Utc>,
+) -> PresenceStatus {
+    let not_at_work = matches!(
+        status,
+        PresenceStatus::NotCheckedIn | PresenceStatus::CheckedOut | PresenceStatus::Absent
+    );
+    match leave_half {
+        Some(half) if not_at_work && half.from <= now && now < half.to => PresenceStatus::OnLeave,
+        _ => status,
     }
 }
 
@@ -217,9 +242,40 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            leave_half: &[],
             accepted: &[],
         });
         status_of(&result, punches, Some(at(17)), at(hour))
+    }
+
+    #[test]
+    fn inside_his_leave_half_a_person_who_is_not_at_work_is_on_leave() {
+        // A leave half from 13:00 to 17:00, read on the hour.
+        let half = Some(Away {
+            from: at(13),
+            to: at(17),
+        });
+        use PresenceStatus::{Absent, AtWork, CheckedOut, Holiday, NotCheckedIn, OnLeave};
+        for (status, hour, shown) in [
+            // The morning is his to work: nothing changes before the leave half.
+            (NotCheckedIn, 9, NotCheckedIn),
+            (AtWork, 9, AtWork),
+            (CheckedOut, 12, CheckedOut),
+            // Inside it: on leave, unless he is at work.
+            (CheckedOut, 13, OnLeave),
+            (NotCheckedIn, 14, OnLeave),
+            (AtWork, 14, AtWork),
+            (Holiday, 14, Holiday),
+            // After it the day's own status stands: he never came for the morning.
+            (Absent, 17, Absent),
+        ] {
+            assert_eq!(
+                in_leave_half(status, half, at(hour)),
+                shown,
+                "{status:?} {hour}"
+            );
+        }
+        assert_eq!(in_leave_half(NotCheckedIn, None, at(14)), NotCheckedIn);
     }
 
     #[test]

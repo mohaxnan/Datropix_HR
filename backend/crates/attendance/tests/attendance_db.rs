@@ -71,6 +71,7 @@ impl AbsenceCalendar for FixedCalendar {
                     start: ymd(2026, 11, 17),
                     end: ymd(2026, 11, 18),
                     leave_type_code: "annual".into(),
+                    half: None,
                 })
                 .into_iter()
                 .collect())

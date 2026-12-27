@@ -316,6 +316,7 @@ impl Taken {
             absent_days: self.absent,
             late_minutes,
             unpaid_leave_days: self.unpaid_leave,
+            days_x100: None,
             sick_reduced: self
                 .sick
                 .iter()

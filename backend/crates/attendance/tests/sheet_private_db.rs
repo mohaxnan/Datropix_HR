@@ -61,6 +61,7 @@ async fn a_late_private_leave_on_a_confirmed_day_shows_as_leave_and_is_paid_as_i
         start: nov(10),
         end: nov(10),
         leave_type_code: "dialysis".into(),
+        half: None,
     });
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     sheet::fact_changed(

@@ -287,7 +287,9 @@ pub async fn overview(
         "leave",
         absences(today, caller, &subject, employee_id, day).await,
     );
-    let leave = leave_of(leave_state, absences.unwrap_or_default(), day);
+    let absences = absences.unwrap_or_default();
+    let half_day = only_half_a_day(&absences, day);
+    let leave = leave_of(leave_state, absences, day);
     let (missing_state, missing) = part("missing", gaps(today, caller, employee_id, day).await);
     let (items, personal) = missing.unwrap_or((Vec::new(), missing_state));
     let (ending_state, ending) = part("ending", ending(today, caller, employee_id, day).await);
@@ -305,7 +307,7 @@ pub async fn overview(
     Ok(EmployeeOverview {
         as_of: CivilDate::from_naive(day),
         today: OverviewToday {
-            status: status_of(&facts, day, now.as_ref(), &leave),
+            status: status_of(&facts, day, now.as_ref(), &leave, half_day),
             attendance: OverviewAttendance {
                 state: attendance_state,
                 check_in: now.and_then(|now| now.check_in),
@@ -504,21 +506,42 @@ async fn requests(
     Ok((items, more))
 }
 
+/// Today's leave is half a day only (T-0253 S2): one half, not both and no whole-day leave beside it.
+fn only_half_a_day(absences: &[Absence], day: NaiveDate) -> bool {
+    let mut today = absences
+        .iter()
+        .filter(|a| a.start_date.as_naive() <= day && day <= a.end_date.as_naive());
+    let first = today.next().and_then(|absence| absence.day_part);
+    first.is_some() && today.all(|other| other.day_part == first)
+}
+
 /// Leave is told before a public holiday inside it; without the right to attendance only leave and
-/// the dates of service can tell.
+/// the dates of service can tell. On a half-day leave (`half_day`) attendance tells: it knows which half he
+/// works, and says "on leave" inside the other one (`attendance::now`).
 fn status_of(
     facts: &OverviewFacts,
     day: NaiveDate,
     attendance: Option<&AttendanceNow>,
     leave: &OverviewLeave,
+    half_day: bool,
 ) -> Option<PresenceStatus> {
     if day < facts.hire_date || facts.end_date.is_some_and(|end| day > end) {
         return Some(PresenceStatus::NotEmployed);
     }
-    if leave.current.is_some() {
-        return Some(PresenceStatus::OnLeave);
+    let attendance = attendance.map(|now| now.status);
+    leave_or_attendance(leave.current.is_some(), half_day, attendance)
+}
+
+fn leave_or_attendance(
+    on_leave: bool,
+    half_day: bool,
+    attendance: Option<PresenceStatus>,
+) -> Option<PresenceStatus> {
+    match (on_leave, attendance) {
+        (true, Some(status)) if half_day => Some(status),
+        (true, _) => Some(PresenceStatus::OnLeave),
+        (false, status) => status,
     }
-    attendance.map(|now| now.status)
 }
 
 #[cfg(test)]
@@ -557,5 +580,34 @@ mod tests {
             now.leave_request_id
         );
         assert_eq!(leave.next.unwrap().leave_request_id, later.leave_request_id);
+    }
+
+    #[test]
+    fn on_a_half_day_leave_attendance_tells_where_he_is() {
+        use leave::half_day::DayPart;
+        let day = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
+        let on_day = |day_part: Option<DayPart>| Absence {
+            leave_request_id: Uuid::now_v7(),
+            employee_id: Uuid::now_v7(),
+            leave_type_code: "annual".into(),
+            start_date: CivilDate::from_naive(day),
+            end_date: CivilDate::from_naive(day),
+            day_part,
+        };
+        let (first, second) = (Some(DayPart::FirstHalf), Some(DayPart::SecondHalf));
+        assert!(only_half_a_day(&[on_day(first)], day));
+        assert!(!only_half_a_day(&[on_day(None)], day));
+        assert!(!only_half_a_day(&[on_day(first), on_day(second)], day));
+        assert!(!only_half_a_day(&[], day));
+        assert!(!only_half_a_day(&[on_day(first)], day.succ_opt().unwrap()));
+
+        use PresenceStatus::{AtWork, OnLeave};
+        assert_eq!(leave_or_attendance(true, true, Some(AtWork)), Some(AtWork));
+        // A whole day of leave, or no right to attendance: leave tells.
+        assert_eq!(leave_or_attendance(true, false, Some(AtWork)), Some(OnLeave));
+        assert_eq!(leave_or_attendance(true, true, None), Some(OnLeave));
+        // No leave today: attendance, or nothing.
+        assert_eq!(leave_or_attendance(false, false, Some(AtWork)), Some(AtWork));
+        assert_eq!(leave_or_attendance(false, false, None), None);
     }
 }

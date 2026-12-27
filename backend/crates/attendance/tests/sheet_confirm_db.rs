@@ -608,6 +608,7 @@ async fn leave_holidays_and_corrections_reach_a_confirmed_day() {
         start: nov(10),
         end: nov(10),
         leave_type_code: "annual".into(),
+        half: None,
     });
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let fact = FactDays {
