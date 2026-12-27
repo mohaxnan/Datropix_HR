@@ -30,7 +30,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{Check, conflict, db_text, field_error, query_failed, today, write_failed};
-use crate::contracts::{self, Contract, ContractInput, ContractType, Renewal};
+use crate::contracts::{self, Contract, ContractInput, ContractType, EmploymentKind, Renewal};
 use crate::employees::{full_name, lock};
 use crate::employment_changes::refuse_own_record;
 use crate::events::{self, EmploymentEventType, change};
@@ -324,6 +324,10 @@ struct Candidate {
     housing_allowance: Money,
     other_allowances: Money,
     weekly_hours: i32,
+    /// T-0244 S8: the renewal keeps the kind, the days and the award flag.
+    employment_kind: EmploymentKind,
+    work_days_per_week: Option<i16>,
+    eos_applies: bool,
 }
 
 /// One stored row of `contract_reviews`.
@@ -1076,6 +1080,9 @@ fn next_contract(
             .housing_allowance
             .unwrap_or(candidate.housing_allowance),
         other_allowances: terms.other_allowances.unwrap_or(candidate.other_allowances),
+        employment_kind: Some(candidate.employment_kind),
+        work_days_per_week: Some(candidate.work_days_per_week),
+        eos_applies: Some(candidate.eos_applies),
     };
     if let Err(error) = contracts::validate(&input) {
         for detail in error.details {
@@ -1157,7 +1164,8 @@ async fn candidates(tx: &mut TenantTx, employee: Option<Uuid>) -> Result<Vec<Can
                 e.family_name_ar, e.first_name_en, e.second_name_en, e.third_name_en, e.family_name_en, \
                 e.nationality, c.id AS contract_id, c.contract_type, c.start_date, c.end_date, c.probation_end_date, \
                 c.probation_periods, c.renewal_clause_months, c.renewal_no, c.first_term_start_date, \
-                c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours \
+                c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours, \
+                c.employment_kind, c.work_days_per_week, c.eos_applies \
          FROM employees e \
          JOIN LATERAL ( \
              SELECT * FROM contracts WHERE tenant_id = e.tenant_id AND employee_id = e.id \
@@ -1209,6 +1217,9 @@ fn to_candidate(row: &sqlx::postgres::PgRow) -> Result<Candidate, sqlx::Error> {
         basic_salary: Money::from_halalas(row.try_get("basic_salary")?),
         housing_allowance: Money::from_halalas(row.try_get("housing_allowance")?),
         other_allowances: Money::from_halalas(row.try_get("other_allowances")?),
+        employment_kind: EmploymentKind::from_db(&row.try_get::<String, _>("employment_kind")?),
+        work_days_per_week: row.try_get("work_days_per_week")?,
+        eos_applies: row.try_get("eos_applies")?,
         weekly_hours: row.try_get("weekly_hours")?,
     })
 }
@@ -1379,6 +1390,9 @@ mod tests {
             housing_allowance: Money::from_halalas(0),
             other_allowances: Money::from_halalas(0),
             weekly_hours: 48,
+            employment_kind: EmploymentKind::FullTime,
+            work_days_per_week: None,
+            eos_applies: true,
         }
     }
 
@@ -1463,6 +1477,35 @@ mod tests {
         };
         assert!(next_contract(&c, &terms, &mut check).is_none());
         assert!(check.finish().is_err());
+    }
+
+    /// d788-4: a part-time contract renews only into a fixed term (Implementing Regulation Art. 27): 400 on
+    /// `renewal.contract_type`, never the table CHECK.
+    #[test]
+    fn a_part_time_contract_renews_only_fixed_term() {
+        let c = Candidate {
+            employment_kind: EmploymentKind::PartTime,
+            eos_applies: false,
+            work_days_per_week: Some(5),
+            weekly_hours: 10,
+            ..fixed(true, day(2025, 1, 1), day(2025, 12, 31))
+        };
+        let mut check = Check::default();
+        let open_ended = RenewalInput {
+            contract_type: Some(ContractType::Indefinite),
+            ..RenewalInput::default()
+        };
+        assert!(next_contract(&c, &open_ended, &mut check).is_none());
+        let error = check.finish().unwrap_err();
+        assert_eq!(error.details[0].field, "renewal.contract_type");
+        assert_eq!(error.details[0].code, "PART_TIME_FIXED_ONLY");
+        // A fixed renewal keeps the kind, the work days and the award flag.
+        let mut check = Check::default();
+        let (next, _) = next_contract(&c, &RenewalInput::default(), &mut check).unwrap();
+        assert_eq!(next.employment_kind, Some(EmploymentKind::PartTime));
+        assert_eq!(next.work_days_per_week, Some(Some(5)));
+        assert_eq!(next.eos_applies, Some(false));
+        assert!(check.finish().is_ok());
     }
 
     /// TC-PR-05 / TC-PR-06 / D6: EXTEND is offered only into a named next period; END only while
