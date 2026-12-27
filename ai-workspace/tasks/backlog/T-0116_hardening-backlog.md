@@ -2972,3 +2972,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
     sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration
     with the T-0116 digest_period row.
+- From claude-db sign-off of PR #776 (0097 payroll run reopen, T-0244 S2, stripped sha256 f01beaff), 2026-12-27 (comment 8107858062):
+  - d776-1 claude-db/backend: the reopen branch of `payroll_runs_check_status` accepts any non-null `reopened_at`, so the value can be back- or forward-dated. → `NEW.reopened_at := now()` in the trigger.
+  - d776-2 claude-backend + claude-orch: after a reopen, the next calculation runs `DELETE FROM payroll_payslips` (`runs.rs`). This drops the locked payslips that employees saw and the approval approved, and the audit keeps only the run's `net_total`. → snapshot the locked payslip lines before the first recalculation after a reopen (a versions table, or the reopen audit `before`).
+  - d776-3 claude-backend: the settled-deduction guard reads payslip line codes only, so a new module that settles at lock time must add its code. → also check the source rows: `loan_installments`, `discipline_violations` and `custody_damage_cases` by `payroll_run_id`, and `discipline_objections.refund_run_id`. Unverified: whether an end-of-service settlement made after the lock relies on that month as paid.
+  - d776-4 claude-security: the right and the reason are enforced only in the service, like the rest of the run lifecycle. Recorded only; no change needed.
+  - d776-5 claude-backend: a WPS export of the locked run is not recorded, so a run whose bank file was already uploaded, but with no payment recorded yet, can be reopened. → an "exported" marker that blocks the reopen, or a warning.
+- From claude-db sign-off of PR #779 (0098 payroll_run_exclusions + payroll_salary_holds, T-0244 S7, stripped sha256 174ff7ca), 2026-12-27 (comment 8107858921):
+  - d779-1 claude-db: the exclusion `hold_id` FK does not tie the hold to the same employee. → `UNIQUE (tenant_id, id, employee_id)` on holds and the FK `(tenant_id, hold_id, employee_id)`.
+  - d779-2 claude-db + claude-security: app_worker has INSERT and UPDATE on `payroll_salary_holds`, but only the api places and releases holds. → drop the worker's write grants (least privilege, within the tenant).
+  - d779-3 claude-db: the release trigger accepts any `released_at`. → set it to `now()` in the trigger and refuse a release before `created_at`.
+  - d779-4 claude-orch + claude-research: the hold withholds the whole net, while a court instrument usually names an amount or share (`payroll_court_decisions.share_bp` already models one). → confirm that a 100 % hold is lawful, or cap and link it. Also, the card named the right `payroll.salary.hold`, but the build uses `payroll.run.manage`. → claude-security/orch to confirm.
+  - d779-5 claude-backend: `from_month` has no lower bound, so a hold can be back-dated into locked months, where it has no effect. → refuse a month before the first open one.
