@@ -17,6 +17,12 @@ import { type Step, type StepId, type StepState, orderedPaths, stepOfPath } from
  * screen, the review blocks and the "still missing" box. Imported only by the lazy `PrehireSpacePage`.
  */
 
+declare module 'react' {
+  interface CSSProperties {
+    '--step-share'?: string;
+  }
+}
+
 export const stepHref = (id: StepId) => `${PREHIRE_PATHS.space}?step=${id}`;
 
 /** Opens a step in the page; a new tab / modified click is left to the browser (the link is a real address). */
