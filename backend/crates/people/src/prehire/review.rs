@@ -225,9 +225,16 @@ pub async fn decide(
             )]));
         }
         Some(values) => {
-            // The review shows the IBAN masked (s818-1): the mask sent back unchanged keeps the current value.
+            // The review shows the identity numbers and the IBAN masked (s818-1, q818-1): a mask sent back
+            // unchanged keeps the current value.
             let current = reviewed_of(&submitted, &edits, &row, &edited)?;
             let values = PrehireData {
+                national_id: unmask(&values.national_id, current.national_id.as_deref()),
+                iqama_number: unmask(&values.iqama_number, current.iqama_number.as_deref()),
+                passport_number: unmask(
+                    &values.passport_number,
+                    current.passport_number.as_deref(),
+                ),
                 iban: unmask(&values.iban, current.iban.as_deref()),
                 ..values.clone()
             };
@@ -468,8 +475,12 @@ async fn view(
         });
     }
     let space = present(tx, row.id).await?;
-    // HR sees the IBAN masked to its last 4 (T-0116 s818-1); publishing writes the whole one.
+    // HR sees the identity numbers and the IBAN masked to their last 4 (T-0116 s818-1, q818-1); publishing writes
+    // the whole ones. The new hire's own form shows him his own numbers whole (orch decision #818-3).
     let masked = |data: PrehireData| PrehireData {
+        national_id: data.national_id.as_deref().map(mask),
+        iqama_number: data.iqama_number.as_deref().map(mask),
+        passport_number: data.passport_number.as_deref().map(mask),
         iban: data.iban.as_deref().map(mask),
         ..data
     };

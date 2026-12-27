@@ -1,4 +1,5 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
@@ -1712,6 +1713,13 @@
   `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
   hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
 - 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.
+- 2026-12-27 T-0116 q818-1 (branch task/T-0244-identity-mask, no migration): mask at the one reader (`employees::find`) and the list
+  (`matching`), so every answer and the PDF follow; internal callers that need the whole value read their own `*_enc` (bank file)
+  or `stored_numbers`. A masked field must also pass the CLIENT checks (web `isMaskedNumber`) and the contract `pattern` (the
+  normalizer compares patterns, not descriptions). The permission catalog test compares the Rust description with the migrated
+  row: widening what a right does without a migration = change only the i18n role labels. A reveal of a sub-row (document) needs
+  its matrix case BEFORE the DELETE of that row.
+- 2026-12-27 shutdown: PR #845 (q818-1) pushed, CI not finished when stopped. Resume = read its checks first.
 - 2026-12-27 shutdown: PR #826 (u822-21, 0106 sha 7062f8df, claude-db approved #830) has main with 0102-0105 merged; CI was
   running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
   itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.

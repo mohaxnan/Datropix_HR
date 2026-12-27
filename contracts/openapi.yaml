@@ -4171,6 +4171,37 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/identity-numbers/reveal:
+    post:
+      tags:
+        - people
+      operationId: revealEmployeeIdentityNumber
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IdentityNumberRevealInput"
+        required: true
+      responses:
+        "200":
+          description: "One whole identity number of the employee record (T-0116 q818-1): the national ID, the iqama or the passport number; `value` null when none is recorded. Every other read shows them masked (last 4). Needs people.payroll_details.reveal (HR admin by default, the right of the account numbers) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.identity_number.reveal`: who, whom, which number and whether one was recorded, never the number). Cache-Control: no-store."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IdentityNumberRevealed"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/contracts/{contract_id}:
     put:
       tags:
@@ -4494,6 +4525,37 @@ paths:
       responses:
         "204":
           description: Deleted.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/documents/{document_id}/reveal:
+    post:
+      tags:
+        - people
+      operationId: revealIdentityDocumentNumber
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: document_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The whole number of one identity document of the employee (T-0116 q818-1); every other read shows it masked (last 4). Needs people.payroll_details.reveal and people.employee.read, both company-wide; 404 when the document is not one of his. Every call is audited (`people.employee.identity_number.reveal`, field DOCUMENT_NUMBER: who, whom, which document, never the number). Cache-Control: no-store."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DocumentNumberRevealed"
         default:
           description: Any error, in the standard error format.
           content:
@@ -24453,7 +24515,7 @@ components:
         - OTHER
     Employee:
       type: object
-      description: An employee with every field (identity numbers and IBAN decrypted for the reader).
+      description: "An employee with every field (identity numbers and IBAN masked to their last 4, T-0116 s818-1 / q818-1)."
       required:
         - id
         - employee_code
@@ -24538,6 +24600,7 @@ components:
           type:
             - string
             - "null"
+          description: "Masked like `national_id`."
         legal_entity_id:
           type: string
           format: uuid
@@ -24554,6 +24617,7 @@ components:
           type:
             - string
             - "null"
+          description: "Masked: `*` for every character but the last 4 (T-0116 q818-1). The whole number: POST /v1/people/employees/{id}/identity-numbers/reveal (own right, audited)."
         nationality:
           type: string
         org_unit_id:
@@ -24565,6 +24629,7 @@ components:
           type:
             - string
             - "null"
+          description: "Masked like `national_id`."
         position_id:
           type:
             - string
@@ -24656,8 +24721,8 @@ components:
           type:
             - string
             - "null"
-          description: "Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted."
-          pattern: ^2[0-9]{9}$
+          description: "Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it."
+          pattern: '^(2[0-9]{9}|\*{6}[0-9]{4})$'
         legal_entity_id:
           type: string
           format: uuid
@@ -24678,8 +24743,8 @@ components:
           type:
             - string
             - "null"
-          description: "Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted."
-          pattern: ^1[0-9]{9}$
+          description: "Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. On update, the masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it."
+          pattern: '^(1[0-9]{9}|\*{6}[0-9]{4})$'
         nationality:
           type: string
           description: ISO 3166-1 alpha-3 code, e.g. `SAU`.
@@ -24693,7 +24758,7 @@ components:
           type:
             - string
             - "null"
-          description: Passport number, 5–20 letters/digits (stored upper case, encrypted).
+          description: "Passport number, 5–20 letters/digits (stored upper case, encrypted). On update, the masked value of a read sent back unchanged keeps the stored number; null clears it."
         position_id:
           type:
             - string
@@ -25255,7 +25320,7 @@ components:
           type:
             - string
             - "null"
-          description: "On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama."
+          description: "On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama, masked to its last 4 (T-0116 q818-1)."
         leaving_reason:
           type:
             - string
@@ -25308,7 +25373,7 @@ components:
           type:
             - string
             - "null"
-          description: On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`).
+          description: "On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`), masked to its last 4 (T-0116 q818-1)."
         personal_email:
           type:
             - string
@@ -28052,7 +28117,7 @@ components:
         - FEMALE
     IdentityDocument:
       type: object
-      description: An identity document (number decrypted for the reader).
+      description: "An identity document (number masked to its last 4 for the reader, T-0116 q818-1)."
       required:
         - id
         - employee_id
@@ -28088,6 +28153,7 @@ components:
             - "null"
         number:
           type: string
+          description: "Masked: `*` for every character but the last 4. The whole number: POST …/documents/{document_id}/reveal (own right, audited)."
         updated_at:
           $ref: "#/components/schemas/Timestamp"
     IdentityDocumentInput:
@@ -28114,7 +28180,7 @@ components:
           description: 1–100 characters.
         number:
           type: string
-          description: 1–30 letters, digits or `-` (stored upper case, encrypted).
+          description: "1–30 letters, digits or `-` (stored upper case, encrypted). On update, the masked number of a read sent back unchanged keeps the stored one (T-0116 q818-1)."
       additionalProperties: false
     IdentityDocumentList:
       type: object
@@ -39687,6 +39753,59 @@ components:
         salary_destination:
           $ref: "#/components/schemas/SalaryDestination"
       additionalProperties: false
+    IdentityNumberField:
+      type: string
+      description: "An identity number of the employee record that the reveal shows whole."
+      enum:
+        - NATIONAL_ID
+        - IQAMA_NUMBER
+        - PASSPORT_NUMBER
+    IdentityNumberRevealInput:
+      type: object
+      description: "Which number to show."
+      required:
+        - field
+      properties:
+        field:
+          $ref: "#/components/schemas/IdentityNumberField"
+      additionalProperties: false
+    IdentityNumberRevealed:
+      type: object
+      description: "One whole identity number of an employee (personal data: never cached, never logged)."
+      required:
+        - employee_id
+        - field
+        - value
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        field:
+          $ref: "#/components/schemas/IdentityNumberField"
+        value:
+          description: "The whole number; null when none is recorded."
+          type:
+            - string
+            - "null"
+    DocumentNumberRevealed:
+      type: object
+      description: "The whole number of one identity document (personal data: never cached, never logged)."
+      required:
+        - employee_id
+        - document_id
+        - document_type
+        - number
+      properties:
+        document_id:
+          type: string
+          format: uuid
+        document_type:
+          $ref: "#/components/schemas/DocumentType"
+        employee_id:
+          type: string
+          format: uuid
+        number:
+          type: string
     PayrollNumberField:
       type: string
       description: "An account number that the reveal shows whole."

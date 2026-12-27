@@ -16,6 +16,7 @@ use crate::common::{
 };
 use crate::crypto::{self, DOCUMENT_NUMBER};
 use crate::employees::{ensure_exists, full_name};
+use crate::payroll_details::mask;
 use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
 
 pub const DOCUMENT_CREATE: Action = Action::new("people.identity_document.create");
@@ -86,7 +87,8 @@ impl DocumentType {
 #[serde(deny_unknown_fields)]
 pub struct IdentityDocumentInput {
     pub document_type: DocumentType,
-    /// 1–30 letters, digits or `-` (stored upper case, encrypted).
+    /// 1–30 letters, digits or `-` (stored upper case, encrypted). On update, the masked number of a read sent back
+    /// unchanged keeps the stored one (T-0116 q818-1).
     pub number: String,
     pub issue_date: Option<RecordedDate>,
     pub expiry_date: Option<RecordedDate>,
@@ -94,13 +96,15 @@ pub struct IdentityDocumentInput {
     pub issue_place: Option<String>,
 }
 
-/// An identity document (number decrypted for the reader).
+/// An identity document (number masked to its last 4 for the reader, T-0116 q818-1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct IdentityDocument {
     pub id: Uuid,
     pub employee_id: Uuid,
     pub document_type: DocumentType,
+    /// Masked: `*` for every character but the last 4. The whole number:
+    /// `POST /v1/people/employees/{id}/documents/{document_id}/reveal` (own right, audited).
     pub number: String,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub issue_date: Option<RecordedDate>,
@@ -163,7 +167,7 @@ pub async fn list(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<IdentityDocumentLi
     .map_err(query_failed("list identity documents"))?;
     let mut items = Vec::with_capacity(rows.len());
     for row in &rows {
-        items.push(to_document(&mut tx, ctx.keyring, row).await?);
+        items.push(to_document(&mut tx, ctx.keyring, row).await?.masked());
     }
     tx.commit().await?;
     Ok(IdentityDocumentList { items })
@@ -195,7 +199,7 @@ pub async fn create(
     )
     .await?;
     tx.commit().await?;
-    Ok(document)
+    Ok(document.masked())
 }
 
 pub(crate) async fn insert(
@@ -240,11 +244,20 @@ pub async fn update(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
-    let input = validate(input)?;
     let keyring = crypto::keyring(ctx.keyring)?;
     let before = find(&mut tx, Some(keyring), employee_id, id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    // Reads show the number masked (q818-1): the mask sent back unchanged keeps the stored number, before any check
+    // of its format.
+    let input = validate(&IdentityDocumentInput {
+        number: if input.number.trim() == mask(&before.number) {
+            before.number.clone()
+        } else {
+            input.number.clone()
+        },
+        ..input.clone()
+    })?;
     sqlx::query(
         "UPDATE identity_documents SET document_type = $3, issue_date = $4, issue_date_hijri = $5, \
            expiry_date = $6, expiry_date_hijri = $7, issue_place = $8 \
@@ -285,7 +298,20 @@ pub async fn update(
         .await?;
     }
     tx.commit().await?;
-    Ok(after)
+    Ok(after.masked())
+}
+
+/// The whole number of document `id` of `employee_id` (server side only: every read masks it); `None` when it is
+/// not one of his.
+pub(crate) async fn stored_number(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    employee_id: Uuid,
+    id: Uuid,
+) -> Result<Option<(DocumentType, String)>, AppError> {
+    Ok(find(tx, keyring, employee_id, id)
+        .await?
+        .map(|document| (document.document_type, document.number)))
 }
 
 /// Needs `people.employee.write`. Audited.
@@ -460,6 +486,16 @@ async fn find(
     match row {
         Some(row) => Ok(Some(to_document(tx, keyring, &row).await?)),
         None => Ok(None),
+    }
+}
+
+impl IdentityDocument {
+    /// The document as a reader gets it: the number masked to its last 4 (T-0116 q818-1).
+    fn masked(self) -> Self {
+        Self {
+            number: mask(&self.number),
+            ..self
+        }
     }
 }
 

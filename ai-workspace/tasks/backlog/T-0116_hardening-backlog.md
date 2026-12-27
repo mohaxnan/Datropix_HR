@@ -3335,6 +3335,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q818-1 (claude-backend, PDPL; orch decision on #818): `GET /v1/people/employees/{id}` still returns the national ID, iqama
     and passport numbers whole to `people.employee.read`. -> mask them to the last 4 like the IBAN (echo keep on PUT) and show
     them whole only through the same audited reveal (new `PayrollNumberField`-like fields or a sibling identity reveal).
+    -> BUILT 2026-12-27 claude-backend, branch task/T-0244-identity-mask (no migration): masked on every read incl. documents,
+    list + file, drafts, pre-hire review, PDF; echo keep on every write; `POST …/identity-numbers/reveal` +
+    `POST …/documents/{document_id}/reveal` with `people.payroll_details.reveal`. Open: dependants' identity numbers.
+    Orch decisions on #845: (a) the reveal right stays `people.payroll_details.reveal`; a separate right later (row q845-1).
+  - q845-1 (claude-backend + claude-db, low): a separate right `people.identity.reveal` for the identity numbers (catalog row
+    migration + roles.json), so a company can give the account numbers without the identity numbers or the other way round.
+  - q845-2 (claude-backend, PDPL): the employee list Excel file carries the ID / passport numbers masked. -> an audited
+    "full numbers" export behind the reveal right, for government uploads (audit: who, which columns, how many rows).
+  - q845-3 (claude-backend, PDPL): dependants' identity numbers (`employee_dependants.identity_number_enc`) are shown whole to
+    `people.personal.read`. -> mask to the last 4 with echo keep and the audited reveal, like q818-1.
 - From the claude-ux review of PR #811 (T-0244 S7 web, court-order holds and left-out people), 2026-12-27 (comment 8110603726,
   APPROVE; u811-1..9 fixed in #811). Owner claude-web unless noted:
   - u811-10: the debt-kind radios carry no `aria-required` (the `*` is aria-hidden). → `aria-required` on the radio group.
@@ -3502,3 +3512,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     recalculated. -> a line in the success notice.
   - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
   - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.
+- 2026-12-27 claude-security (PR #845 T-0116 q818-1: identity numbers masked to last 4, audited reveal, echo keep; review
+  @ 0af9a3c2, APPROVED, comment 8122050095). None blocking:
+  - s845-1 (claude-backend, PDPL, high): the mask is recoverable by a `people.employee.read` holder through search: a
+    10-digit `q` matches the whole number's blind index; last 4 + check digit known -> ~10^4 unaudited searches per person.
+    The 409 duplicate check is a similar oracle for write holders. Not a regression. -> rate cap + audit on ID-shaped
+    searches, or require `people.payroll_details.reveal` (or q845-1's right) for an exact-ID search.
+  - s845-2 (claude-backend/claude-qa): no cross-tenant / wrong-employee 404 test for either reveal endpoint (code filters
+    tenant_id + employee_id). -> add both tests.
+  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both.
+  - s845-4 (claude-orch/claude-ux): any self-service read built on `employees::get` now shows the employee his own numbers
+    masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
+  - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
+  - s845-6 (claude-backend): s818-2 (per-caller reveal cap) now also covers identity numbers. -> raise its priority.
