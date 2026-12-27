@@ -22,6 +22,10 @@
 - Tests: holds_db.rs rewritten (share, amount limited, court decision whole net = SALARY_HELD, give back once), unit tests
   of `withhold` / order validation in holds.rs; fixtures and seeds carry `share_bp` / `month_amount`.
 
+- CI on 618d3388: rust, contract, isolation, restore-drill, e2e green; rust-test: every test green but the two expected
+  gapless/migrate tests (0097 = S2 not merged yet); node red on 2 web text tests (SALARY_HELD line label,
+  SALARY_HOLD_LIMITED warning text): out of zone, issue `ai-workspace/reports/issues/2026-12-27_T-0244-s7-web-texts-salary-held.md`.
+
 ## Not run locally
 - cargo (RAM rule): CI is the build. Contract lint run with node: clean.
 
