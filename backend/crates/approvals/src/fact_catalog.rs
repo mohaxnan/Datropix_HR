@@ -435,6 +435,17 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
             fact("deduction_amount", Amount),
         ],
     ),
+    // The employee's own resignation (T-0257). The reason he gives is not here on purpose: a path
+    // chosen by it would tell the reason to people who may not read it.
+    (
+        "resignation",
+        &[
+            fact("last_working_day", Date),
+            fact("notice_required_days", Number),
+            fact("notice_given_days", Number),
+            fact("notice_shortfall_days", Number),
+        ],
+    ),
 ];
 
 /// The engine's own fact on every type: someone other than the person filed the request.
@@ -762,6 +773,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// T-0257: the reason of a resignation is not a condition fact, in any spelling of the question.
+    #[test]
+    fn the_reason_of_a_resignation_cannot_choose_a_path() {
+        for (op, value) in [
+            ("eq", json!("PERSONAL")),
+            ("in", json!(["PERSONAL", "OTHER"])),
+            ("is_set", Value::Null),
+        ] {
+            assert_eq!(
+                check("resignation", leaf("request.reason_code", op, value)),
+                [("condition.field".to_owned(), "UNKNOWN_FACT".to_owned())]
+            );
+        }
+        let nested = json!({"all": [
+            leaf("request.notice_shortfall_days", "gt", json!(0)),
+            {"any": [leaf("request.reason_note", "is_set", Value::Null)]},
+        ]});
+        assert_eq!(
+            check("resignation", nested),
+            [(
+                "condition.all[1].any[0].field".to_owned(),
+                "UNKNOWN_FACT".to_owned()
+            )]
+        );
+        assert_eq!(
+            check(
+                "resignation",
+                leaf("request.notice_shortfall_days", "gt", json!(0))
+            ),
+            []
+        );
     }
 
     #[test]

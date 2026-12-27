@@ -14,7 +14,9 @@
 //!   setting says.
 //!
 //! The note is his own words: it is stored under RLS and shown to him and to HR on the one request;
-//! it never enters a list, an approval fact, the audit, a log or a history row.
+//! it never enters a list, an approval fact, the audit, a log or a history row. The reason code stays
+//! on the request too and is NOT an approval fact: a chain condition cannot ask about it, so no path
+//! is chosen by it and nobody learns the reason from the path a request took.
 //!
 //! Not in this slice: a request sent by HR for somebody else, papers, a company list of reasons.
 
@@ -540,7 +542,6 @@ pub async fn create(
             entity_ref: Some(id),
             facts: Some(json!({
                 "last_working_day": last.to_string(),
-                "reason_code": input.reason_code.db_value(),
                 "notice_required_days": figures.required,
                 "notice_given_days": figures.given,
                 "notice_shortfall_days": figures.shortfall,

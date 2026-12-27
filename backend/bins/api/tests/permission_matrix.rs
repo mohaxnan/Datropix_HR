@@ -6727,7 +6727,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     let resignation_request = send(
         "resignation",
         resignation_record,
-        json!({"last_working_day": "2027-01-31", "reason_code": "PERSONAL", "notice_required_days": 30,
+        json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
             "notice_given_days": 21, "notice_shortfall_days": 9}),
     )
     .await;
@@ -6889,6 +6889,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
         ("time.device_binding", json!({"platform": "IOS"})),
+        // The reason of a resignation is never a fact: one that appears is reported.
         ("resignation", json!({"reason_code": "OTHER"})),
     ];
     let mut expected = BTreeMap::new();

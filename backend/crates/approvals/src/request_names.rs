@@ -84,7 +84,6 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
         "exit",
         &[
             "last_working_day",
-            "reason_code",
             "notice_required_days",
             "notice_given_days",
             "notice_shortfall_days",

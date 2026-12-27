@@ -456,9 +456,11 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
         .unwrap();
     assert_eq!(
         detail.request.facts,
-        json!({"last_working_day": "2026-12-31", "reason_code": "OTHER", "notice_required_days": 30,
+        json!({"last_working_day": "2026-12-31", "notice_required_days": 30,
             "notice_given_days": 21, "notice_shortfall_days": 9})
     );
+    // The reason is not among them: it stays on the request itself.
+    assert!(detail.request.facts.get("reason_code").is_none());
     assert_eq!(count(&w, CASES).await, 0);
 
     answer(&w, approval, Decision::Approve).await;
@@ -841,5 +843,69 @@ async fn only_ones_own_request_and_a_returned_one_still_waits() {
         hr_reads(&w, theirs.id).await.status,
         ResignationStatus::Pending
     );
+    w.db.drop_database().await;
+}
+
+/// The reason he gives never chooses the path: a chain of the kind cannot ask about it (nor about
+/// the note), while the notice figures can be asked. Nothing is saved by a refused chain.
+#[tokio::test]
+async fn a_chain_condition_on_the_reason_is_refused() {
+    let w = world().await;
+    let request_type = type_id(&w).await;
+    let chain = |condition: serde_json::Value| ChainInput {
+        name: "Company chain".to_owned(),
+        priority: 0,
+        condition: Some(condition),
+        steps: eos::approval_type().default_steps,
+        active: true,
+    };
+    let engine = &w.eos.approvals;
+    for condition in [
+        json!({"field": "request.reason_code", "op": "eq", "value": "PERSONAL"}),
+        json!({"field": "request.reason_code", "op": "is_set"}),
+        json!({"field": "request.reason_note", "op": "is_set"}),
+    ] {
+        let refused = approvals::config::create_chain(
+            engine,
+            &caller(&w.hr),
+            &meta(),
+            request_type,
+            &chain(condition),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::ValidationFailed);
+        assert_eq!(codes(&refused), one("condition.field", "UNKNOWN_FACT"));
+    }
+    let nested = json!({"all": [
+        {"field": "request.notice_shortfall_days", "op": "gt", "value": 0},
+        {"field": "request.reason_code", "op": "in", "value": ["OTHER"]},
+    ]});
+    let refused = approvals::config::create_chain(
+        engine,
+        &caller(&w.hr),
+        &meta(),
+        request_type,
+        &chain(nested),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        codes(&refused),
+        one("condition.all[1].field", "UNKNOWN_FACT")
+    );
+    let chains = "SELECT count(*) FROM approval_chains WHERE tenant_id = $1";
+    assert_eq!(count(&w, chains).await, 0);
+    // A fact the request does carry can be asked.
+    approvals::config::create_chain(
+        engine,
+        &caller(&w.hr),
+        &meta(),
+        request_type,
+        &chain(json!({"field": "request.notice_shortfall_days", "op": "gt", "value": 0})),
+    )
+    .await
+    .unwrap();
+    assert_eq!(count(&w, chains).await, 1);
     w.db.drop_database().await;
 }

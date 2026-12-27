@@ -49,7 +49,8 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   sent as facts: information for the approver, never a refusal. One PENDING request per employee, none while he has
   an open exit case. He withdraws until the final approval (`approvals::requests::withdraw_in`), whatever the
   type's cancel setting. The note is shown on the one request to him and to who holds `eos.exit.read`; it is never in
-  a list, a fact, the audit, a log or the case history.
+  a list, a fact, the audit, a log or the case history. The reason code stays on the request as well and is not a fact:
+  a chain condition on `request.reason_code` is refused (`approvals::fact_catalog`), so no path tells the reason.
 - **No approver is named.** `approvals::config::ensure_optional_builtin_type` writes the type switched off and
   without a chain; the company enables it and gives it a chain in its approvals settings. `resignation-settings`
   says where it stands.

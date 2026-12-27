@@ -704,7 +704,7 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
         ),
         "resignation" => (
             "exit",
-            json!({"last_working_day": "2027-01-31", "reason_code": "PERSONAL", "notice_required_days": 30,
+            json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
                 "notice_given_days": 21, "notice_shortfall_days": 9}),
             "notice_shortfall_days",
         ),
