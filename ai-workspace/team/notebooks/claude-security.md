@@ -1085,3 +1085,9 @@
 - APPROVE, no blocker. Method that worked: `git grep -iE "(insert into|update|delete from) +payroll_run_entr"` on the PR ref
   lists every write path; then check each one's `caller.require`. Other money tables (payslip corrections, consents,
   court decisions) are NOT run entries — flagged as orch decision (s775-1), not a blocker.
+
+## 7i. 2026-12-27 — PR #818 T-0244 S8 follow-ups (security + DB reviewer, migration 0103)
+- APPROVED @ 42d6dde1 (comment 8111394102). 0103 stripped sha256 e4bf9763cfa8c0159d53f2ad8529d40c30c28b32304dcf71ad5c49368639e111; expand-only, RLS unchanged, column UPDATE grant as 0100, catalog row owner-only.
+- Reveal: company-scope right checked before any read, audited {field, recorded} in the same tx, no-store on GET/PUT/reveal.
+- Backlog T-0116: s818-1 (employee GET still full IBAN, s788-1 not closed for IBAN), s818-2..4, d0103-1.
+- Lesson: when a field gets masked + reveal, grep every response struct that carries it (`pub iban:`); one unmasked view voids the gate.
