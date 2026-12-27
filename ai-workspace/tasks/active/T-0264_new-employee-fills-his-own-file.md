@@ -108,9 +108,22 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     403 without company-wide write; no personal write = personal parts read-only + publish closed; no employee write =
     no actions; joined draft: finish leads to the review; plain finish 409 JOINED; hire papers on the employee file).
     No local npm (7.8 GB rule): CI is the runner, result in the PR checks.
+  - S3 web (claude-web, branch `task/T-0264-s3-web` from main 6afd7b49, PR #800, spec ux/19 from PR #797): vitest
+    `web/src/modules/prehire/stepsModel.test.ts` (PERSONAL split + fallback, skipped empty sections, papers step only with
+    papers, each state EMPTY / MISSING / CHECKING / DONE / OPTIONAL, resume rule, unknown `?step`, path → step, problem order)
+    and `prehireSpace.test.tsx` (save and continue only when changed + focus on the next h2; format problem in another step
+    named, its link opens the field; Previous sends nothing and keeps entries; history Back; Save and finish later; review
+    missing link opens the field and saves back to the review; send from the review with the dialog; real papers checked:
+    none / being checked / refresh / clean; returned file → start screen with the reason → review; resume; ar + en).
+    No local npm (7.8 GB rule): CI is the runner, result in the PR checks.
 - Screenshots / logs: none (server only for S1/S2 server).
 
 ## Log
+- 2026-12-27 claude-web: S3 new-hire screens on `task/T-0264-s3-web`, PR #800 (spec ux/19, PR #797): `/prehire` is a
+  stepper (`?step=`; start screen, Name + ID and contact split, one step per section, review and send); each save sends the
+  whole form; moving never saves; the review checks the real papers (read again on leaving papers / opening the review);
+  send never disabled, missing items are links to the field. New `stepsModel.ts`, `SpaceSteps.tsx` (lazy chunk only);
+  list dialogs return focus to their opener. Files in `web/src/modules/prehire/**` like S1/S2 web, plus `web/AREA.md`.
 - 2026-12-27 claude-web: S2 screens on `task/T-0264-s2-web`: review page `/people/employee-drafts/<id>/review` (per section:
   his value, HR change, the draft's value; accept / correct / back to his values / take back), send back with a reason
   (he sees it on his page while OPEN), publish with the LINK / DROP choice (nothing preselected), the draft's finish leads to

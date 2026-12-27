@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { App } from '@/app/App';
@@ -82,6 +83,34 @@ describe('a pre-hire session', () => {
     // Everything it asked is on the server's pre-hire allow list (`PREHIRE_ALLOWED`): his space, his files, sign-in.
     await waitFor(() => expect(made.seen).toContain('GET /v1/prehire/me'));
     for (const line of made.seen) expect(line).toMatch(/^(GET|POST|PUT|DELETE) \/v1\/(prehire\/me|files|auth\/)/);
+  });
+
+  it('asks before signing out while his form holds unsaved entries (u800-6)', async () => {
+    const made = setup({ accepted: true, prepare: (db) => (db.spaces[0]!.data = { first_name_ar: 'ريم' }) });
+    const handlers: RequestHandler[] = [
+      http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_kind: 'PREHIRE', memberships: [{ ...testSession().memberships[0]!, role_codes: [] }] }))),
+      http.post('*/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
+      ...made.handlers,
+    ];
+    window.history.replaceState(null, '', '/prehire');
+    const user = userEvent.setup();
+    render(
+      <AppProviders i18n={createI18n()} apiClient={createMockApiClient(handlers)}>
+        <App />
+      </AppProviders>,
+    );
+    await user.type(await screen.findByLabelText(/^الاسم الأول \(بالعربية\)/, {}, { timeout: 8000 }), ' سعيد');
+    await user.click(screen.getByRole('button', { name: /تسجيل الخروج/ }));
+    const asking = within(await screen.findByRole('dialog', { name: 'لديك تغييرات غير محفوظة.' }));
+    await user.click(asking.getByRole('button', { name: 'إلغاء' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(made.seen).not.toContain('POST /v1/auth/logout');
+    expect(screen.getByLabelText(/^الاسم الأول \(بالعربية\)/)).toHaveValue('ريم سعيد');
+
+    await user.click(screen.getByRole('button', { name: /تسجيل الخروج/ }));
+    const again = within(await screen.findByRole('dialog', { name: 'لديك تغييرات غير محفوظة.' }));
+    await user.click(again.getByRole('button', { name: 'تسجيل الخروج' }));
+    await waitFor(() => expect(made.seen).toContain('POST /v1/auth/logout'));
   });
 
   it('keeps a member session on the normal app (a member has no /prehire page)', async () => {
@@ -260,14 +289,14 @@ describe('his own space', () => {
     await waitFor(() => expect(stepHeading('Review and send')).toHaveFocus());
     // Send is never disabled: it says what is missing instead.
     await user.click(screen.getByRole('button', { name: 'Send my file to HR' }));
-    expect(await screen.findByText('Before sending, complete the following:')).toBeInTheDocument();
+    expect(await screen.findByText('Before sending, complete or correct the following:')).toBeInTheDocument();
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(within(screen.getByRole('region', { name: 'Name' })).getAllByText('Required, empty').length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole('link', { name: 'Name: Family name (Arabic)' }));
     await waitFor(() => expect(screen.getByLabelText(/^Family name \(Arabic\)/)).toHaveFocus());
     await user.type(screen.getByLabelText(/^Family name \(Arabic\)/), 'النموذجي');
-    await user.click(screen.getByRole('button', { name: 'Save and back to review' }));
+    await user.click(screen.getByRole('button', { name: 'Save and return to review' }));
     await waitFor(() => expect(stepHeading('Review and send')).toHaveFocus());
     expect(entry.data).toMatchObject({ first_name_ar: 'ريم', family_name_ar: 'النموذجي' });
   });
@@ -336,8 +365,12 @@ describe('his own space', () => {
     const file = seedFile(files, 'prehire_paper', entry.space.papers[0]!.id, { name: 'id-copy.pdf', status: 'QUARANTINED' });
     files.files.at(-1)!.checksLeft = 99;
     await user.click(screen.getByRole('button', { name: 'Edit: Documents' }));
-    await user.click(await screen.findByRole('button', { name: 'Save and back to review' }));
+    await user.click(await screen.findByRole('button', { name: 'Save and return to review' }));
     expect(await screen.findByText('Being checked')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Send my file to HR' }));
+    expect(
+      await screen.findByRole('link', { name: 'Documents: Copy of the ID — still being checked; wait a little, then press Refresh document status.' }),
+    ).toBeInTheDocument();
     file.status = 'CLEAN';
     await user.click(screen.getByRole('button', { name: 'Refresh document status' }));
     expect(await screen.findByText('Uploaded and checked')).toBeInTheDocument();

@@ -206,7 +206,7 @@ export function ProblemLinks({ steps, errors, papers, onOpen }: { steps: readonl
   const { t } = usePeopleTranslation();
   const { pick } = useBilingual();
   const seen = new Set<string>();
-  const lines: Array<{ key: string; step: Step; path: string; item: string }> = [];
+  const lines: Array<{ key: string; step: Step; path: string; item: string; checking: boolean }> = [];
   for (const path of orderedPaths(steps, errors)) {
     const step = stepOfPath(steps, path);
     const key = path.startsWith('papers.') ? path : codeOfPath(path);
@@ -214,14 +214,15 @@ export function ProblemLinks({ steps, errors, papers, onOpen }: { steps: readonl
     seen.add(key);
     const paper = path.startsWith('papers.') ? papers.find((one) => `papers.${one.id}` === path) : undefined;
     const item = paper ? pick(paper.name_ar, paper.name_en) : t(`prehire.field.${key}`);
-    lines.push({ key, step, path, item });
+    const checking = errors[path] === 'people:prehire.space.paper.beingChecked';
+    lines.push({ key, step, path, item, checking });
   }
   return (
     <ul className="flex list-disc flex-col gap-1 ps-5">
-      {lines.map(({ key, step, path, item }) => (
+      {lines.map(({ key, step, path, item, checking }) => (
         <li key={key}>
           <StepLink id={step.id} onOpen={(id) => onOpen(id, path)} className="inline-flex min-h-(--control-height) items-center text-primary underline underline-offset-2">
-            {t('prehire.steps.review.missingItem', { step: t(step.titleKey), item })}
+            {t(checking ? 'prehire.steps.review.checkingItem' : 'prehire.steps.review.missingItem', { step: t(step.titleKey), item })}
           </StepLink>
         </li>
       ))}

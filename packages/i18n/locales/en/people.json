@@ -2111,7 +2111,6 @@
       "send": "Send my file to HR",
       "sending": "Sending…",
       "howSaved": "What you type is kept when you press Save and continue or Save and finish later.",
-      "howSavedPapers": "What you type is kept when you press Save and continue or Save and finish later. Documents upload as soon as you choose them.",
       "dirty": "You have unsaved changes.",
       "saved": "Saved. You can come back later.",
       "savedAt": "Last updated: {{date}}",
@@ -2307,7 +2306,7 @@
         "EMPTY": "Not filled yet"
       },
       "next": "Save and continue",
-      "backToReview": "Save and back to review",
+      "backToReview": "Save and return to review",
       "previous": "Previous",
       "saveLater": "Save and finish later",
       "savedLater": "Saved. To come back later, sign in the same way you did now.",
@@ -2315,7 +2314,7 @@
       "openStep": "Open “{{step}}”",
       "start": {
         "title": "What the company asks of you",
-        "text": "The company asks you for these details before you start work. What you enter is saved when you move on to the next step, and it reaches your employee file only after HR has reviewed it.",
+        "text": "The company asks you for these details before you start work. What you enter is saved when you press Save and continue or Save and finish later, and it reaches your employee file only after HR has reviewed it.",
         "begin": "Start",
         "review": "Review my file"
       },
@@ -2324,9 +2323,10 @@
         "edit": "Edit",
         "editStep": ": {{step}}",
         "requiredEmpty": "Required, empty",
-        "missingTitle": "Before sending, complete the following:",
+        "missingTitle": "Before sending, complete or correct the following:",
         "missingItem": "{{step}}: {{item}}",
-        "nothing": "Nothing entered in this step."
+        "nothing": "Nothing entered in this step.",
+        "checkingItem": "{{step}}: {{item}} — still being checked; wait a little, then press Refresh document status."
       },
       "paper": {
         "CLEAN": "Uploaded and checked",
@@ -2334,7 +2334,8 @@
         "NONE": "No accepted file yet",
         "requiredTag": "(required)"
       },
-      "refreshPapers": "Refresh document status"
+      "refreshPapers": "Refresh document status",
+      "papersSaved": "Documents upload as soon as you choose them; there is nothing to save."
     }
   },
   "review": {

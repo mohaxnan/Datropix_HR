@@ -29,6 +29,7 @@ import {
 import { AddressFields, ListPart, PapersPart, type SpaceForm, ValueFields } from './SpaceParts';
 import { FoldedReturnedNote, ProblemElsewhere, ProblemLinks, ProgressLine, ReturnedNote, ReviewBlocks, StartScreen, type StepStates, stepHref } from './SpaceSteps';
 import { type StepId, nothingSaved, orderedPaths, resumeStep, stepOfPath, stepParam, stepState, stepsOf } from './stepsModel';
+import { setUnsavedEntries } from './unsavedEntries';
 
 /**
  * `/prehire` — the new hire's own space (T-0264 S1), the only page of a pre-hire session. First the privacy notice
@@ -275,7 +276,11 @@ function SpaceEditor({ own, onSaved, onReload }: { own: PrehireOwn; onSaved: (ow
     };
   }, [client, currentId]);
 
-  // Closing or reloading the tab with unsaved entries asks through the browser.
+  // Closing or reloading the tab with unsaved entries asks through the browser; signing out asks in the frame (u800-6).
+  useEffect(() => {
+    setUnsavedEntries(unsaved);
+    return () => setUnsavedEntries(false);
+  }, [unsaved]);
   useEffect(() => {
     if (!unsaved) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
@@ -508,7 +513,7 @@ function SpaceEditor({ own, onSaved, onReload }: { own: PrehireOwn; onSaved: (ow
             </Button>
           </div>
         )}
-        {onReview ? null : <p className="text-sm text-muted-foreground">{t(current.id === 'papers' ? 'prehire.space.howSavedPapers' : 'prehire.space.howSaved')}</p>}
+        {onReview ? null : <p className="text-sm text-muted-foreground">{t(current.id === 'papers' ? 'prehire.steps.papersSaved' : 'prehire.space.howSaved')}</p>}
         {status}
       </div>
 
