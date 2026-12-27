@@ -102,7 +102,9 @@ pub enum ConfigProblem {
     WebOrigin,
     #[error("https is required outside loopback addresses")]
     InsecureTransport,
-    #[error("the invite client id must be set and must not be the login client id")]
+    #[error(
+        "the invite client id must be set and must not be the login or the provisioning client id"
+    )]
     InviteClient,
 }
 
@@ -127,9 +129,13 @@ impl IdentityConfig {
                 return Err(ConfigProblem::InsecureTransport);
             }
         }
-        // An invite e-mail must never name the login client (s720-7): its redirect URIs are exact.
+        // An invite e-mail must never name the login client (s720-7): its redirect URIs are exact. Nor the
+        // provisioning client (s740-5, ADR-0017 D4.6): it has a service account.
         let invite = self.invite_client_id.trim();
-        if invite.is_empty() || invite == self.login_client.client_id.trim() {
+        if invite.is_empty()
+            || invite == self.login_client.client_id.trim()
+            || invite == self.provisioning_client.client_id.trim()
+        {
             return Err(ConfigProblem::InviteClient);
         }
         Ok(())
@@ -326,6 +332,18 @@ mod tests {
         }
         c.invite_client_id = "datropix-invite-staging".into();
         assert!(c.validate().is_ok());
+    }
+
+    /// s740-5 (ADR-0017 D4.6): the provisioning client has a service account; an e-mail never names it.
+    #[test]
+    fn the_invite_client_is_not_the_provisioning_client() {
+        let mut c = config("https://auth.example/realms/datropix");
+        let provisioning = c.provisioning_client.client_id.clone();
+        assert_ne!(provisioning, c.login_client.client_id);
+        for bad in [provisioning.clone(), format!(" {provisioning} ")] {
+            c.invite_client_id = bad.clone();
+            assert_eq!(c.validate(), Err(ConfigProblem::InviteClient), "{bad:?}");
+        }
     }
 
     #[test]

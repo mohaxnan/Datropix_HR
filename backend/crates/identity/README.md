@@ -39,6 +39,8 @@ Rules this crate enforces (ADR-0017 D2/D5, T-0040):
 
 Parts of T-0093: **part 1 (this)** = login, session, switch, step-up, re-auth, logout, CSRF/Origin. Part 2 =
 back-channel logout endpoint + event-feed worker job. Part 3 = invites + provisioning client + membership deactivate.
+`invite_standings_in` (T-0264 S4) gives the invitation tracker of the people module the newest invitation per address and
+per pre-hire space, read only; the api hands it over (people never reads `user_invites`).
 
 Tests: unit tests in each module; `tests/keycloak_client.rs` (fake realm over HTTP); `tests/live_keycloak.rs`
 (ignored; real Keycloak 26.8.2 with the T-0104 realm — run instructions in the file); api `tests/auth_api.rs` +

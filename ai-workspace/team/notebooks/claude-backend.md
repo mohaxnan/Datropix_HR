@@ -1819,3 +1819,21 @@
   every new instant derived from a period start or end (a moved end, a window edge) has to go through `uncovered` / `back_from` / `leave_from`,
   or approved minutes come back as late / early leave and are deducted. After a merge of main, count the `TenantTable {` entries: a clean text
   merge leaves the array length one short (148 vs 149 here).
+- 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
+  (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
+  member choice at send / suppression hash). Lessons: many T-0116 rows are already fixed on main without a mark, so read the
+  code and `git log -S` before taking a row. Mac: local Postgres 17 runs as the login user, so DB tests need
+  `TEST_DATABASE_ADMIN_URL=postgres://<login>@localhost:5432/postgres` (the default URL's `postgres` role does not exist).
+  Disk rule from orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, only
+  `cargo check -p` / `clippy -p` while free space is low, never `--workspace`; CI proves the tests. A follow-up check on a
+  full-replace PUT (a date not in the future) must let the stored value pass, else an old row blocks every other field.
+  `now()` in a claim is the transaction start, so a row queued with `next_attempt_at = now()` in an earlier transaction is due.
+- 2026-12-28 T-0264 S4 server (branch task/T-0264-s4-server, no migration): invitation tracker = people decides per row
+  (`people::invitations`), identity owns invitations (`invite_standings_in`, read only), the api composes; a cross-module
+  list with counters passes the other module's facts into SQL as `unnest` arrays instead of joining its table. Employee ↔
+  company invitation match = work e-mail only (personal e-mail has no blind index); S5 = migration 0121
+  (`user_invites.employee_id` + link on accept). On the Mac: own worktree target only, `CARGO_PROFILE_DEV_DEBUG=0
+  CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`, `TEST_DATABASE_ADMIN_URL=postgres://<local user>@127.0.0.1:5432/postgres`;
+  an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
+  believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
+  `npm --prefix contracts/tools run check -- --server-json file`.
