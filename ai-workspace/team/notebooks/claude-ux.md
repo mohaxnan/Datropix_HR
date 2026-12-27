@@ -348,3 +348,10 @@
   company days only).
   Lessons: (1) a hint that promises a legal effect must be checked against what the server does today ("stored only" fields).
   (2) a "do it from X" pointer must name a path that exists, not a backlog card.
+- 2026-12-26 PR #771 (T-0211 S1 web, contract and probation decisions) @ 0f958a0a → CHANGES REQUESTED, one round, no re-review
+  (comment 8094096498). Fix before merge: u771-1 NOT_RENEW last working day unbounded while the text says "ends on its end date"
+  (cap + Art. 77 warning, 2 keys); u771-2 «النظام» used for both the law and the software in one sentence; u771-3 done.CONFIRM past
+  tense for a future date; u771-4 Art. 88 one week / two weeks; u771-5 opinion button label-in-name (2.5.3); u771-6 «لكم شهرًا».
+  T-0116 ux771-1..7. Stopped early (Owner shutdown): refusal mapping not re-checked key by key (left to QA).
+  Lessons: (1) check every free input against the legal sentence above it: a correct sentence plus an unbounded field is a wrong
+  legal effect. (2) in Arabic copy, «النظام» means the law to a Saudi HR reader; never use it for the software in the same sentence.
