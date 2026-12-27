@@ -100,7 +100,7 @@ macro_rules! run_columns {
         "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
-         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at"
+         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial"
     };
 }
 
@@ -197,6 +197,10 @@ pub struct PayrollRun {
     /// `acknowledge_bank_file` (T-0244 S2). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub wps_exported_at: Option<Timestamp>,
+    /// A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
+    /// never the employees'. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub is_trial: bool,
     /// Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<crate::payments::RunPaymentSummary>,
@@ -691,6 +695,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         reopen_count: row.try_get("reopen_count")?,
         reopened_at: at("reopened_at")?,
         wps_exported_at: at("wps_exported_at")?,
+        is_trial: row.try_get("is_trial")?,
         payment: None,
     })
 }
@@ -1669,6 +1674,7 @@ pub async fn calculate_run(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    crate::trial::refuse_calculation(&mut tx, run_id).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
     crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
@@ -2327,6 +2333,7 @@ async fn review_once(
             "NOT_CALCULATED",
         ));
     }
+    crate::trial::refuse_sending(&run)?;
     let mark = audit::trail::mark(&mut tx).await?;
     attendance_month::gate(&mut tx, &run).await?;
     if run.needs_recalculation {

@@ -368,3 +368,14 @@ People data only through `people::payroll` (contracts, bank details) and `people
 through `leave::payroll::sick_reduced_days`; legal-entity header through
 `tenancy::legal_entities::payroll_header`. The WPS file is returned, never sent; it carries IBANs and identity
 numbers and is never logged (the audit row holds counts only).
+
+## Run summary PDF and trial runs (src/summary_pdf.rs, src/trial.rs, T-0244 S9, migration 0104)
+- `GET /v1/payroll/runs/{id}/summary/pdf?language=AR|EN` (`payroll.run.export`): the summary of `summary.rs` (read by the same
+  `summary::build`, never a second sum) plus the people left out per reason (`exclusions::counts_by_reason`), typeset with
+  `summary.typ`. Totals and counts only, no employee named. DRAFT banner while not locked, TRIAL banner on a trial run.
+  Audited `payroll.run.export_summary` (format, language, status, is_trial), listed in `inputs::NO_INPUT_ACTIONS`.
+- `POST /v1/payroll/trial-runs` (`payroll.run.manage`, body = `PayrollRunInput`): a DRAFT run with `is_trial`. Calculated and
+  exported like any run; `review` refuses it (409 `status` TRIAL_RUN); only while no run of the legal entity was ever locked
+  (409 `legal_entity_id` LIVE_RUN_LOCKED, at create and at calculate); takes the month (delete it to make the live run);
+  `list_own` / `get_own` never show its payslips. Trigger `payroll_runs_check_trial` (0104) is the second layer.
+- Not built yet: the S5 month order (PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST) must ignore trial runs once S5 is on main.

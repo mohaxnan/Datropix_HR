@@ -765,6 +765,8 @@ struct PayrollIds {
     /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
     /// no later run of that entity, so it can be reopened.
     reopenable: Uuid,
+    /// T-0244 S9: a third legal entity without any run, where a trial run may be made.
+    trial_entity: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -1817,6 +1819,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         salary_hold,
         salary_holder,
         reopenable,
+        trial_entity,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1887,6 +1890,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs",
             "/v1/payroll/runs".into(),
             Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
+            ADMINS,
+        ),
+        // T-0244 S9: a trial run, for a legal entity that never had a locked run.
+        case(
+            "POST",
+            "/v1/payroll/trial-runs",
+            "/v1/payroll/trial-runs".into(),
+            Some(json!({"legal_entity_id": trial_entity, "month": "2026-07"})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2148,6 +2159,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/runs/{calculated}/summary"),
             None,
             HR,
+        ),
+        // T-0244 S9: its PDF is an export, with the right of the bank file.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/summary/pdf",
+            format!("/v1/payroll/runs/{calculated}/summary/pdf"),
+            None,
+            ADMINS,
         ),
         // T-0244 S9: the Mudad pre-check reads with the payroll right.
         case(
@@ -2645,6 +2664,16 @@ async fn payroll_ids(
     .await
     .unwrap();
     let reopenable = locked_elsewhere(db, &module, &as_owner, tenant).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let trial_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+         VALUES ($1, 'منشأة ثالثة', 'Synthetic Third') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     PayrollIds {
         draft: draft.id,
         entry: added[0].id,
@@ -2666,6 +2695,7 @@ async fn payroll_ids(
         salary_hold,
         salary_holder: other,
         reopenable,
+        trial_entity,
     }
 }
 
@@ -5941,6 +5971,7 @@ fn the_matrix_lists_every_documented_operation() {
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
+            trial_entity: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

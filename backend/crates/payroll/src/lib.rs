@@ -93,7 +93,9 @@ pub mod sending;
 pub mod sick_review;
 pub mod stand_in;
 pub mod summary;
+pub mod summary_pdf;
 pub mod time_locks;
+pub mod trial;
 pub mod work_days;
 pub mod wps;
 
@@ -120,7 +122,7 @@ pub const RUN_EDIT_AMOUNTS: Permission = Permission::new("payroll.run.edit_amoun
 pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
 /// Reopen a locked run with a written reason (T-0244 S2). Held by no default role: the company gives it by hand.
 pub const RUN_REOPEN: Permission = Permission::new("payroll.run.reopen");
-/// Export the bank transfer (WPS) file.
+/// Export the files of a run: the bank transfer (WPS) file and the run summary PDF (T-0244 S9).
 pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
 /// Manage recurring pay components and GOSI rates.
 pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.manage");
@@ -129,7 +131,7 @@ pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.mana
 pub const PAYSLIP_READ_OWN: Permission = Permission::new("payroll.payslip.read_own");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0020 and 0099.
+/// descriptions equal the catalog rows of migrations 0020, 0099 and 0104.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -159,7 +161,7 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: RUN_EXPORT,
-        description: "Export the bank transfer (WPS) file of an approved payroll run",
+        description: "Export the files of a payroll run: the bank transfer (WPS) file and the run summary PDF",
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {

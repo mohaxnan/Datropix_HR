@@ -202,6 +202,33 @@ pub(crate) async fn count_of(tx: &mut TenantTx, run_id: Uuid) -> Result<i64, App
     .map_err(query_failed("count the people left out of a run"))
 }
 
+/// How many people `run_id` leaves out for each reason, in the order of the reasons; a reason nobody has is not
+/// listed (the run summary PDF, T-0244 S9).
+pub(crate) async fn counts_by_reason(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+) -> Result<Vec<(PayrollExclusionReason, i64)>, AppError> {
+    let rows: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT reason_code, count(*) FROM payroll_run_exclusions WHERE tenant_id = $1 AND run_id = $2 \
+         GROUP BY reason_code",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("count the people left out of a run by reason"))?;
+    let mut counts = rows
+        .into_iter()
+        .map(|(code, people)| {
+            PayrollExclusionReason::from_db(&code)
+                .map(|reason| (reason, people))
+                .ok_or_else(AppError::internal)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    counts.sort_by_key(|(reason, _)| *reason);
+    Ok(counts)
+}
+
 /// Needs `payroll.run.read`. 404 unknown run (another company's too); 409 `status` NOT_CALCULATED for a DRAFT run.
 /// Names and amounts are those of the payslips; nothing is calculated here.
 pub async fn of_run(

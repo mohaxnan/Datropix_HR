@@ -1175,6 +1175,53 @@ pub async fn get_payroll_run_summary(
 }
 
 #[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/summary/pdf",
+    tag = "payroll",
+    operation_id = "downloadPayrollRunSummaryPdf",
+    params(PayrollRunPath, crate::routes::me::PdfQuery),
+    responses(
+        (status = 200, description = "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`).", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payroll_run_summary_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<crate::routes::me::PdfQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let language = query.language.unwrap_or_default();
+    let pdf =
+        payroll::summary_pdf::pdf(&module(&state), &caller, &meta, path.run_id, language).await?;
+    crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/trial-runs",
+    tag = "payroll",
+    operation_id = "createTrialPayrollRun",
+    request_body = PayrollRunInput,
+    responses(
+        (status = 201, description = "A new DRAFT trial run (T-0244 S9, `is_trial` true): calculated and exported like any run (run table, payslip PDFs, summary PDF), never sent for approval (409 `status` TRIAL_RUN), so never locked or paid; deletable; employees never see its payslips. Only while no run of the legal entity was ever locked: 409 `legal_entity_id` LIVE_RUN_LOCKED (also for calculating it afterwards). It takes the month: 409 `month` DUPLICATE when the legal entity has a run of that month. Needs payroll.run.manage. Audited.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_trial_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<PayrollRunInput>,
+) -> Result<(StatusCode, ApiJson<PayrollRun>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = payroll::trial::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
+}
+
+#[utoipa::path(
     post,
     path = "/v1/payroll/runs/{run_id}/wps-file",
     tag = "payroll",
