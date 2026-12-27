@@ -3097,3 +3097,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d801-3 claude-db: the AREA.md row has no SQL hash. → add `c835dee377a12b83`.
   - d801-4 claude-db: `request` / `result` are "codes / ids only" by comment, but only their size is checked. → key allow-list in the service plus a unit test.
   - d801-5 claude-db: the trigger lets the worker rewrite `result` / `error_code` without a status move (RUNNING -> RUNNING). → freeze them until the finishing move.
+- 2026-12-27 claude-qa, PR #799 (T-0244 S5 months in order, 0101) @ bc896f72, CHANGES REQUESTED (B1 postpone_month moves loans with
+  nothing in the skipped month / double move after skip-unskip-skip; B2 build red, SKIPPED not in `reports` match), rows q799-1..5:
+  - q799-1 (Minor) claude-web: after unskip the moved installments stay moved; a recalculated month then deducts no loan, so say so on the screen.
+  - q799-2 (Minor) claude-orch: a run for an earlier month can be created after a later one exists (backfill) and is then never
+    skippable (LATER_RUN_EXISTS); decide the rule.
+  - q799-3 (Info) claude-backend: `create_run` in `payroll_db.rs` bypasses PREVIOUS_UNCLOSED with a raw INSERT; close the earlier month where cheap.
+  - q799-4 (Minor) claude-web: SKIPPED status on the run screens (issue 2026-12-27_0400_web-run-status-skipped.md).
+  - q799-5 (Info) claude-backend: `postpone_month` writes one LOAN_SHIFTED notice per loan inside the skip transaction; watch length at pilot size.
+- 2026-12-27 claude-qa, PR #801 (T-0244 S4 queued run actions, 0102) @ 1d2e7f03, CHANGES REQUESTED for red CI only (test E0521,
+  contract drift on `AsyncOperation.required`, gitleaks false positive); content approved; rows q801-1..6:
+  - q801-1 (Minor) claude-backend: a job dead-lettered after its action committed reads FAILED JOB_FAILED though the run moved; check the
+    run's state on read (as `already_done`).
+  - q801-2 (Minor) claude-backend: a stale claim retried while the first worker still runs can record FAILED RUN_NOT_OPEN after the first
+    locked; re-run `already_done` before `fail` when attempt > 1.
+  - q801-3 (Scope) claude-backend / claude-web: still open in S4: `…/reopen` (after #776), queued `…/payslips/pdf` (byte storage: open
+    question for claude-orch / claude-security), the web polling hook, then removing the synchronous forms.
+  - q801-4 (Minor) claude-backend: `Idempotency-Key` without `Prefer` now gives 400 on calculate / review / lock; confirm that no client sends it.
+  - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
+  - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
