@@ -293,6 +293,10 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `trial.printNote`, RunSteps DRAFT/CALCULATED for a trial run, `trial.err.monthHeld`, `summaryPdf.denied`, aria-disabled PDF
   trigger, `trial.err.calcLocked`, TRIAL_RUN_EXISTS wording). Tests: entryMonth + laterMonths units, PayTab trial card +
   dialog, run page line, mock entry refusal, monthHeld. u829-11..16 → T-0116 (orch).
+- S9 web after #821 merged (main 14d4f7b3): origin/main merged into #829 (conflicts with S5 web resolved: skip hidden on a
+  trial run, `whyNoSend` names skip again, list keeps the skip reason beside the TRIAL badge); contract + client now equal
+  to main (out of the diff, no regeneration needed). CI @9a6ba270 (run 52069054885): ci-gate green, node green
+  (trial.test 19/19, web 3140 tests), e2e green; `contract` not triggered (no contract change left).
 
 ## Log
 - 2026-12-27 claude-backend: S7 follow-ups on branch task/T-0244-s7-preview, PR #827, no migration (T-0116 u811-16, u811-17).
