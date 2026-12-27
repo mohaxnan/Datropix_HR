@@ -4,12 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { navigate } from '@/app/router';
 import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogFooter, DialogTitle } from '@/components/ui/dialog';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { errorMessageKey } from '@/components/states';
 import { logout } from '@/modules/auth/authFlow';
 import { signedOutPath } from '@/modules/auth/returnTo';
 import { companyName, currentMembership, useSession } from '@/modules/auth/session';
+import { usePeopleTranslation } from '@/modules/people/usePeopleTranslation';
+import { hasUnsavedEntries } from './unsavedEntries';
 
 export const PREHIRE_MAIN_ID = 'prehire-main';
 
@@ -25,10 +28,14 @@ export function PrehireShell({ children }: { children: ReactNode }) {
   const session = useSession();
   const [signingOut, setSigningOut] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  // Unsaved entries in his form: signing out asks first (u800-6); the browser asks on closing the tab.
+  const [asking, setAsking] = useState(false);
+  const people = usePeopleTranslation();
   const view = session.state.status === 'signed-in' ? session.state.session : null;
   const membership = view ? currentMembership(view) : undefined;
 
   async function signOut() {
+    setAsking(false);
     setFailed(null);
     setSigningOut(true);
     const problem = await logout(client);
@@ -55,7 +62,7 @@ export function PrehireShell({ children }: { children: ReactNode }) {
         </span>
         <div className="ms-auto flex items-center gap-1 sm:gap-2">
           <LanguageSwitcher />
-          <Button variant="ghost" disabled={signingOut} aria-busy={signingOut || undefined} onClick={() => void signOut()}>
+          <Button variant="ghost" disabled={signingOut} aria-busy={signingOut || undefined} onClick={() => (hasUnsavedEntries() ? setAsking(true) : void signOut())}>
             <LogOutIcon aria-hidden="true" />
             {auth.t('account.signOut')}
           </Button>
@@ -65,6 +72,21 @@ export function PrehireShell({ children }: { children: ReactNode }) {
         <InlineMessage tone="danger" role="alert" className="m-4">
           {t(errorMessageKey(failed))}
         </InlineMessage>
+      ) : null}
+      {asking ? (
+        <Dialog open onOpenChange={(open) => (!open ? setAsking(false) : undefined)}>
+          <DialogContent closeLabel={auth.t('account.close')} aria-describedby={undefined}>
+            <DialogTitle>{people.t('prehire.space.dirty')}</DialogTitle>
+            <DialogFooter>
+              <Button type="button" variant="outline" onClick={() => setAsking(false)}>
+                {people.t('common.cancel')}
+              </Button>
+              <Button type="button" variant="destructive" onClick={() => void signOut()}>
+                {auth.t('account.signOut')}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       ) : null}
       <main id={PREHIRE_MAIN_ID} tabIndex={-1} className="flex-1 p-4 outline-none md:p-6">
         <div className="mx-auto w-full max-w-3xl">{children}</div>

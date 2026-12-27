@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 web: EMAIL_DELIVERY_FAILING notice)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0264 S3 web: new-hire stepper, PR #800)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1682,6 +1682,23 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+
+## 2026-12-27 — T-0264 S3 web: the new hire's file step by step (IN REVIEW, PR #800, branch `task/T-0264-s3-web` from 6afd7b49)
+- Spec ux/19 (PR #797). `prehire/stepsModel.ts` (pure): `stepsOf` (PERSONAL → `names` + `identity` when both groups asked,
+  else `personal`; a section without a field skipped; `papers` only with papers; `review` last), `stepState` (EMPTY, MISSING,
+  CHECKING, DONE, OPTIONAL in that order; a paper counts with `files.usable > 0`), `nothingSaved` (A2), `resumeStep` (D6),
+  `stepOfPath`, `orderedPaths`. `prehireModel` now exports `NAME_CODES` and `filled`.
+- `prehire/SpaceSteps.tsx`: `ProgressLine` (text + aria-hidden bar + `<details>` list, `aria-current="step"`), `StartScreen`,
+  `ReturnedNote` (moved here) / `FoldedReturnedNote`, `ReviewBlocks` (uses `ReviewParts.FieldValue` on `toPrehireData`),
+  `ProblemLinks`, `ProblemElsewhere`. Imported only by `PrehireSpacePage` (lazy).
+- `SpaceEditor`: one values set; `?step=` via `useLocationSearch` + `navigate` (push; redirects replace). Save = format check of
+  the whole form, PUT only when changed, then next / back to review (`returnTo`, D3) / stay (`savedLater`). Enter = the ghost
+  "save later" is the only submit button. `onSubmit` ignores bubbled submits from portal dialogs (`event.target !== currentTarget`).
+  Papers re-read (`GET /v1/prehire/me`, papers only) on leaving `papers` and on opening `review`; review send uses the real papers.
+- `ListPart` returns focus to the opener button after its dialog (u731 item).
+- Trap: the focus effect skips the very first screen when the browser already has focus (page load), else focuses the h2.
+- Removed keys `prehire.space.save`, `space.howSavedPapers` (u800-4 → `steps.papersSaved`); reworded `formSubtitle`, `howSaved`.
+- claude-ux u800-1..6 applied; u800-6 = `prehire/unsavedEntries.ts` flag (page sets, `PrehireShell` asks before sign-out).
 - 2026-12-27 head dfeb732e (main 6afd7b49 merged): all green except `node` Build `check-bundle-budget`: start-up JS
   545.2 kB > 545.0 kB. The mail log page is already `lazy()`; the branch only adds a route entry, a path and a hub link to
   start-up. Never raise the budget: wait for #785 (shell overlays lazy, −96 kB), then merge main → green.
