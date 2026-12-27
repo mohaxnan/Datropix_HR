@@ -353,7 +353,8 @@ pub enum EosLineKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosLine {
-    /// EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING.
+    /// EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, NO_AWARD, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
+    /// CUSTODY_CHARGE, and since T-0152 NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
     pub code: String,
     pub kind: EosLineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
@@ -362,9 +363,15 @@ pub struct EosLine {
     pub quantity: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<QuantityUnit>,
-    /// The rate or fraction applied, e.g. "5000bp" or "1/3".
+    /// The rate or fraction applied, e.g. "5000bp" or "1/3"; of a notice line "1/30" (a day of the
+    /// monthly wage); of the Art. 77 line how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR,
+    /// REMAINING_TERM or MINIMUM_2_MONTHS.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate: Option<String>,
+    /// The monthly wage the line was calculated from (halalas), kept so a sheet shows it without
+    /// calculating again (T-0152); absent on a line that uses no wage and on lines stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wage_base: Option<i64>,
 }
 
 /// The calculated amounts.
@@ -463,6 +470,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
         quantity: Some(first_days),
         unit: Some(QuantityUnit::Days),
         rate: Some(format!("{}bp", rules.first_rate_bp)),
+        wage_base: Some(wage_base),
     }];
     if later_days > 0 {
         lines.push(EosLine {
@@ -472,6 +480,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: Some(later_days),
             unit: Some(QuantityUnit::Days),
             rate: Some(format!("{}bp", rules.after_rate_bp)),
+            wage_base: Some(wage_base),
         });
     }
     if award != full_award {
@@ -486,6 +495,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: None,
             unit: None,
             rate: Some(format!("{}/{}", fraction.0, fraction.1)),
+            wage_base: None,
         });
     }
     if leave_encashment > 0 {
@@ -496,6 +506,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: Some(leave_x100),
             unit: Some(QuantityUnit::DaysX100),
             rate: None,
+            wage_base: Some(leave_wage),
         });
     }
     if loan_deduction > 0 {
@@ -506,6 +517,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: None,
             unit: None,
             rate: None,
+            wage_base: None,
         });
     }
     EosResult {
@@ -538,6 +550,41 @@ mod tests {
             leave_available_x100: 0,
             loan_outstanding: 0,
         }
+    }
+
+    /// TC-PR-03: a contract ended in probation after 2.5 months, wage 6,000: no award (Art. 80(6)),
+    /// the earned leave is paid. The case's 863.01 comes from 4.315 days; the balance is kept in
+    /// hundredths of a day, so 4.32 days × 200.00 = 864.00 here (open question in the card).
+    #[test]
+    fn tc_pr_03_probation_pays_no_award_and_the_earned_leave() {
+        let rules = default_rules();
+        let r = calculate(
+            &rules,
+            &EosInput {
+                service_days: 75,
+                termination: TerminationType::Probation,
+                wage: ContractWage {
+                    basic: 600_000,
+                    housing: 0,
+                    other: 0,
+                },
+                leave_available_x100: 432,
+                loan_outstanding: 0,
+            },
+        );
+        assert_eq!(r.award, 0);
+        assert_eq!(r.fraction.0, 0);
+        assert_eq!(r.leave_encashment, 86_400);
+        assert_eq!(r.net, 86_400);
+        let leave = r
+            .lines
+            .iter()
+            .find(|l| l.code == "LEAVE_ENCASHMENT")
+            .unwrap();
+        assert_eq!(
+            (leave.quantity, leave.wage_base),
+            (Some(432), Some(600_000))
+        );
     }
 
     #[test]

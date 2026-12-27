@@ -492,6 +492,12 @@ INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_work
                              award_amount, leave_encashment, loan_deduction, net_amount, calculation)
 SELECT tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 1250000, 625000, 0, 300000, 325000, '{"lines": []}'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
+-- T-0152 S2 (migration 0118): each settlement confirmed (the way the approval decision moves it) and its one payment.
+UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = :'tenant'::uuid;
+UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = :'tenant'::uuid;
+INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, recorded_by_membership_id)
+SELECT s.tenant_id, s.id, s.net_amount, DATE '2027-01-05', 'BANK_TRANSFER', 'SYNTHETIC-TRX-1', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1)
+FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 (migration 0074): an exit case of each employee and its history row.
 INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day,
                         notice_required_days, notice_given_days, internal_reason)

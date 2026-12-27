@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 148] = [
+pub const TENANT_TABLES: [TenantTable; 149] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -786,6 +786,16 @@ pub const TENANT_TABLES: [TenantTable; 148] = [
                  INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
+    },
+    // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
+    // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
+    // (`OWN_INSERT_REFUSED` in isolation.rs); with another tenant id the same row is refused by RLS first.
+    TenantTable {
+        name: "eos_settlement_payments",
+        insert: "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+                 recorded_by_membership_id) \
+                 SELECT $1, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-' || left($2::text, 8), $3 \
+                 FROM eos_settlements LIMIT 1",
     },
     // T-0152 (0074): an exit case of its own employee (one open case per employee), and a history row of one.
     TenantTable {
@@ -1565,6 +1575,13 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id) \
+         SELECT tenant_id, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3 \
+         FROM eos_settlements WHERE tenant_id = $1",
         // T-0152: an exit case of each employee, with its history row.
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, created_by_membership_id) \

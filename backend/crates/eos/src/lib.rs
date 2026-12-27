@@ -12,6 +12,9 @@
 //! - [`exit_rules`] / [`exit_cases`] — the exit case (T-0152): one leaver from notice to the end,
 //!   the 13 legal reasons, notice, payment deadline, resignation dates; confirming it makes the
 //!   settlement DRAFT;
+//! - [`exit_lines`] / [`settlement_payments`] — T-0152 S2 (migration 0118): the notice pay, the
+//!   notice owed and the Art. 77 compensation on the settlement, and the one recorded payment of a
+//!   CONFIRMED settlement;
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -23,9 +26,11 @@
 pub mod decision;
 pub mod demo;
 pub mod exit_cases;
+pub mod exit_lines;
 pub mod exit_rules;
 pub mod reporting;
 pub mod rules;
+pub mod settlement_payments;
 pub mod settlements;
 
 use std::sync::Arc;

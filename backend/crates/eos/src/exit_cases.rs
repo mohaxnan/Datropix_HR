@@ -10,7 +10,8 @@
 //! (`announce`, T-0258): the exit plan that fits the leaver opens its tasks, a cancel ends the open ones.
 //! This module knows nothing of plans or tasks.
 //!
-//! Not in this slice: the money lines of notice and Art. 77 (S2), the clearance gate (S3), closing
+//! The money lines of notice and Art. 77 are in [`crate::exit_lines`] and on the settlement (S2).
+//! Not in this slice: the clearance gate (S3), closing
 //! access and the handover on the last day (S4), the leaver sheet (S5).
 
 use access::Caller;
@@ -830,11 +831,12 @@ async fn ensure_settlement(
     let open = settlements::lock_open_of(tx, stored.employee_id).await?;
     let (id, before, after) = match open {
         Some((id, SettlementStatus::Draft, linked)) if linked.is_none_or(|c| c == stored.id) => {
-            let current = settlements::lock_draft(tx, id).await?;
-            let after = settlements::recalculate_in(tx, &current, termination, last_day).await?;
+            // Tied first: the calculation reads the notice of the case it is tied to (S2).
             if linked.is_none() {
                 settlements::link_exit_case(tx, id, stored.id).await?;
             }
+            let current = settlements::lock_draft(tx, id).await?;
+            let after = settlements::recalculate_in(tx, &current, termination, last_day).await?;
             (id, Some(settlements::amounts(&current)), after)
         }
         Some((_, SettlementStatus::PendingApproval, Some(linked))) if linked == stored.id => {
@@ -859,16 +861,15 @@ async fn ensure_settlement(
             ));
         }
         None => {
-            let created = settlements::create_in(
+            let created = settlements::create_for_case_in(
                 tx,
                 stored.employee_id,
                 termination,
                 last_day,
-                None,
                 Some(caller.principal.membership_id),
+                stored.id,
             )
             .await?;
-            settlements::link_exit_case(tx, created.id, stored.id).await?;
             (created.id, None, created)
         }
     };
@@ -1245,11 +1246,14 @@ pub async fn update(
     after.notice_required_days = figures.required;
     after.notice_given_days = figures.given;
     after.version = before.version + 1;
-    let moved = after.terms.legal_reason != before.terms.legal_reason
-        || after.terms.last_working_day != before.terms.last_working_day;
-    if confirmed && moved {
-        ensure_settlement(&mut tx, caller, meta, &after).await?;
-    }
+    // Everything the settlement reads from the case: its type, its day and its notice money (S2).
+    let (was, now) = (&before.terms, &after.terms);
+    let moved = now.legal_reason != was.legal_reason
+        || now.last_working_day != was.last_working_day
+        || now.initiated_by != was.initiated_by
+        || now.consent_on != was.consent_on
+        || (after.notice_required_days, after.notice_given_days)
+            != (before.notice_required_days, before.notice_given_days);
     let t = &after.terms;
     sqlx::query(
         "UPDATE exit_cases SET initiated_by = $3, legal_reason = $4, internal_reason = $5, rehire_eligible = $6, \
@@ -1283,6 +1287,10 @@ pub async fn update(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("update exit case"))?;
+    // After the row: the settlement reads the notice figures of the stored case.
+    if confirmed && moved {
+        ensure_settlement(&mut tx, caller, meta, &after).await?;
+    }
     let changes = diff(&before, &after);
     add_event(
         &mut tx,

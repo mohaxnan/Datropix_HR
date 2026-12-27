@@ -1,0 +1,191 @@
+-- 0118 — T-0152 slice 2: the final settlement carries the notice and Art. 77 lines, and its one payment is recorded.
+--
+-- (1) eos_settlements     three money lines (halalas, 0 on every existing row, so no existing net changes):
+--                         `notice_pay` (Art. 76, owed to the worker), `notice_owed` (Art. 76, the worker's debt, deducted)
+--                         and `compensation` (Art. 77). What HR said about them: `notice_owed_confirmed` (the debt is set
+--                         off against the dues only after HR confirmed it), `notice_and_compensation_confirmed` (both the
+--                         Art. 76 and the Art. 77 line on one settlement) and `contract_compensation` (the amount the
+--                         contract fixes, typed by HR, instead of the computed one).
+--                         net = award + leave + notice_pay + compensation - loans - custody - notice_owed.
+--                         All of them are frozen with the other amounts once the settlement is sent.
+-- (2) eos_settlement_payments   the payment of a CONFIRMED settlement, recorded by a person after the money left; the
+--                         system sends nothing. One per settlement, for its whole net, never changed, never deleted. The
+--                         method, reference and reason follow the salary payments of 0056.
+--
+-- Expand only: works with the code of the release before it (it never names the new columns; they default to 0 / false).
+-- No row is written or changed.
+--
+-- Written by claude-backend (card T-0152 slice 2; 0118 given by claude-orch, 0114 to 0117 belong to other cards),
+-- claude-db sign-off pending.
+
+-- (1) ---------------------------------------------------------------------------------------------------------------
+
+ALTER TABLE eos_settlements
+    ADD COLUMN notice_pay    bigint  NOT NULL DEFAULT 0,
+    ADD COLUMN notice_owed   bigint  NOT NULL DEFAULT 0,
+    ADD COLUMN compensation  bigint  NOT NULL DEFAULT 0,
+    ADD COLUMN notice_owed_confirmed              boolean NOT NULL DEFAULT false,
+    ADD COLUMN notice_and_compensation_confirmed  boolean NOT NULL DEFAULT false,
+    -- NULL = the law's amount is computed.
+    ADD COLUMN contract_compensation              bigint,
+    ADD CONSTRAINT eos_settlements_notice_pay CHECK (notice_pay BETWEEN 0 AND 100000000000),
+    ADD CONSTRAINT eos_settlements_notice_owed CHECK (notice_owed BETWEEN 0 AND 100000000000),
+    ADD CONSTRAINT eos_settlements_compensation CHECK (compensation BETWEEN 0 AND 100000000000),
+    ADD CONSTRAINT eos_settlements_contract_compensation CHECK (contract_compensation BETWEEN 1 AND 100000000000),
+    -- Only one side owes the notice.
+    ADD CONSTRAINT eos_settlements_one_notice_side CHECK (notice_pay = 0 OR notice_owed = 0),
+    -- The worker's notice debt is never deducted without HR's explicit confirmation.
+    ADD CONSTRAINT eos_settlements_notice_owed_confirmed CHECK (notice_owed = 0 OR notice_owed_confirmed);
+
+-- The net check of 0024 (`eos_settlements_net_check`): found by its definition, not by its name.
+DO $do$
+DECLARE
+    found text;
+BEGIN
+    SELECT conname INTO STRICT found FROM pg_constraint
+     WHERE conrelid = 'public.eos_settlements'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%net_amount = %custody_deduction%';
+    EXECUTE format('ALTER TABLE public.eos_settlements DROP CONSTRAINT %I', found);
+END
+$do$;
+ALTER TABLE eos_settlements
+    ADD CONSTRAINT eos_settlements_net_check
+        CHECK (net_amount = award_amount + leave_encashment + notice_pay + compensation
+                            - loan_deduction - custody_deduction - notice_owed);
+
+-- Same state machine as 0021 / 0024; the new lines and what HR said about them are frozen with the amounts.
+CREATE OR REPLACE FUNCTION eos_settlements_check_status() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF OLD.status IN ('CONFIRMED', 'CANCELLED') THEN
+        RAISE EXCEPTION 'a % settlement cannot change', OLD.status USING ERRCODE = '23514';
+    END IF;
+    IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
+           (OLD.status = 'DRAFT' AND NEW.status IN ('PENDING_APPROVAL', 'CANCELLED'))
+        OR (OLD.status = 'PENDING_APPROVAL' AND NEW.status IN ('CONFIRMED', 'DRAFT'))) THEN
+        RAISE EXCEPTION 'settlement status cannot move from % to %', OLD.status, NEW.status USING ERRCODE = '23514';
+    END IF;
+    IF OLD.status <> 'DRAFT'
+       AND (NEW.employee_id, NEW.termination_type, NEW.last_working_day, NEW.service_days, NEW.wage_base,
+            NEW.award_amount, NEW.leave_encashment, NEW.loan_deduction, NEW.net_amount, NEW.calculation,
+            NEW.custody_deduction, NEW.custody_charges, NEW.custody_override_reason,
+            NEW.notice_pay, NEW.notice_owed, NEW.compensation, NEW.notice_owed_confirmed,
+            NEW.notice_and_compensation_confirmed, NEW.contract_compensation)
+           IS DISTINCT FROM
+           (OLD.employee_id, OLD.termination_type, OLD.last_working_day, OLD.service_days, OLD.wage_base,
+            OLD.award_amount, OLD.leave_encashment, OLD.loan_deduction, OLD.net_amount, OLD.calculation,
+            OLD.custody_deduction, OLD.custody_charges, OLD.custody_override_reason,
+            OLD.notice_pay, OLD.notice_owed, OLD.compensation, OLD.notice_owed_confirmed,
+            OLD.notice_and_compensation_confirmed, OLD.contract_compensation) THEN
+        RAISE EXCEPTION 'a submitted settlement cannot change its amounts' USING ERRCODE = '23514';
+    END IF;
+    RETURN NEW;
+END
+$fn$;
+REVOKE ALL ON FUNCTION eos_settlements_check_status() FROM PUBLIC;
+
+GRANT INSERT (notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed,
+              contract_compensation)
+    ON eos_settlements TO app_user, app_worker;
+GRANT UPDATE (notice_pay, notice_owed, compensation, notice_owed_confirmed, notice_and_compensation_confirmed,
+              contract_compensation)
+    ON eos_settlements TO app_user, app_worker;
+
+-- (2) ---------------------------------------------------------------------------------------------------------------
+
+CREATE TABLE eos_settlement_payments (
+    id                         uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id                  uuid        NOT NULL REFERENCES tenants (id),
+    settlement_id              uuid        NOT NULL,
+    -- Halalas: the whole net of the settlement (trigger), never a part of it.
+    amount                     bigint      NOT NULL CHECK (amount > 0),
+    paid_on                    date        NOT NULL,
+    method                     text        NOT NULL CHECK (method IN ('BANK_TRANSFER', 'CASH', 'CHEQUE')),
+    -- Free text by HR: under RLS, never logged, never in an audit row or a notice.
+    reference                  text        CHECK (char_length(reference) BETWEEN 1 AND 60),
+    method_reason              text        CHECK (char_length(method_reason) BETWEEN 10 AND 300),
+    -- Who received it when not the worker (the heirs): free text by HR, as above.
+    payee_note                 text        CHECK (char_length(payee_note) BETWEEN 1 AND 300),
+    -- One per opened form of the client: the same save sent again changes nothing.
+    idempotency_key            uuid,
+    recorded_by_membership_id  uuid        NOT NULL,
+    -- Not the start of the transaction: a save may have waited for another one.
+    recorded_at                timestamptz NOT NULL DEFAULT clock_timestamp(),
+    UNIQUE (tenant_id, id),
+    -- One payment per settlement, ever.
+    CONSTRAINT eos_settlement_payments_one_per_settlement UNIQUE (tenant_id, settlement_id),
+    -- As a salary payment (0056): a reference for a transfer and a cheque, a reason when not by bank.
+    CONSTRAINT eos_settlement_payments_method CHECK (
+        (method = 'CASH' OR reference IS NOT NULL)
+        AND (method = 'BANK_TRANSFER' OR method_reason IS NOT NULL)),
+    CONSTRAINT eos_settlement_payments_settlement_fk FOREIGN KEY (tenant_id, settlement_id)
+        REFERENCES eos_settlements (tenant_id, id),
+    CONSTRAINT eos_settlement_payments_recorded_by_fk FOREIGN KEY (tenant_id, recorded_by_membership_id)
+        REFERENCES user_memberships (tenant_id, id)
+);
+CREATE UNIQUE INDEX eos_settlement_payments_key ON eos_settlement_payments (tenant_id, idempotency_key)
+    WHERE idempotency_key IS NOT NULL;
+COMMENT ON TABLE eos_settlement_payments IS
+    'Tenant-owned. The one recorded payment of a CONFIRMED end-of-service settlement; never changed or deleted (T-0152).';
+
+-- Set by the database, not only by the service: no code path records a payment of a settlement nobody confirmed, or of
+-- another amount than its net. A CONFIRMED settlement never changes (0021), so what is checked here stays true.
+-- AFTER the insert, so a settlement made by the same statement is seen too (a BEFORE trigger would not see it).
+CREATE FUNCTION eos_settlement_payments_check() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+DECLARE
+    state text;
+    net   bigint;
+BEGIN
+    SELECT s.status, s.net_amount INTO state, net FROM eos_settlements s
+     WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.settlement_id;
+    -- No such settlement in this company: the foreign key refuses the row.
+    IF FOUND AND state <> 'CONFIRMED' THEN
+        RAISE EXCEPTION 'a payment is recorded only for a CONFIRMED settlement' USING ERRCODE = '23514';
+    END IF;
+    IF FOUND AND net <> NEW.amount THEN
+        RAISE EXCEPTION 'a settlement is paid whole: the amount is its net' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+END
+$fn$;
+REVOKE ALL ON FUNCTION eos_settlement_payments_check() FROM PUBLIC;
+CREATE TRIGGER eos_settlement_payments_check AFTER INSERT ON eos_settlement_payments
+    FOR EACH ROW EXECUTE FUNCTION eos_settlement_payments_check();
+
+-- No role is granted UPDATE or DELETE; the owner is held to the same line.
+CREATE FUNCTION eos_settlement_payments_frozen() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $fn$
+BEGIN
+    IF NEW IS NOT DISTINCT FROM OLD THEN
+        RETURN NEW;
+    END IF;
+    RAISE EXCEPTION 'a recorded settlement payment never changes' USING ERRCODE = '23514';
+END
+$fn$;
+REVOKE ALL ON FUNCTION eos_settlement_payments_frozen() FROM PUBLIC;
+CREATE TRIGGER eos_settlement_payments_frozen BEFORE UPDATE ON eos_settlement_payments
+    FOR EACH ROW EXECUTE FUNCTION eos_settlement_payments_frozen();
+
+-- RLS ---------------------------------------------------------------------------------------------------------------
+
+ALTER TABLE eos_settlement_payments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE eos_settlement_payments FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON eos_settlement_payments
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+-- Grants ------------------------------------------------------------------------------------------------------------
+-- No UPDATE, no DELETE. Both runtime roles, as the other eos tables (the isolation suite probes the keys as each of
+-- them); only the API records a payment.
+
+GRANT SELECT ON eos_settlement_payments TO app_user, app_worker;
+GRANT INSERT (tenant_id, settlement_id, amount, paid_on, method, reference, method_reason, payee_note, idempotency_key,
+              recorded_by_membership_id)
+    ON eos_settlement_payments TO app_user, app_worker;

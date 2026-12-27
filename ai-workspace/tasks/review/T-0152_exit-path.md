@@ -314,6 +314,12 @@ effect on service (Q9).
   matrix and the contract drift check run in CI (not locally: disk and the shared build lock).
   2026-12-23 final round: `cargo fmt --check` clean, `cargo clippy -p eos --tests -D warnings` clean (shared t0239 target,
   CARGO_INCREMENTAL=0); full proof = CI at the pushed head (rust, isolation, node, ci-gate). 0074 hash unchanged `9e0c821e013b1e79`.
+  S2 (2026-12-28, branch `task/T-0152-s2-settlement-payment`, migration 0118, local Postgres 17 throwaway cluster):
+  `cargo nextest` eos 101 of 101 (6 new DB tests in `settlement_exit_payment_db.rs`, unit tests in `exit_lines`,
+  `settlement_payments`, TC-PR-03 in `rules`), loans 29, custody 36, reports 72, db 108 of 110 (the 2 red are the
+  gapless-number tests, red until 0115-0117 merge), api `permission_matrix` + `money_types` 10 of 10; isolation suite,
+  fmt, workspace clippy, contract `ci` and web typecheck: see the daily report of 2026-12-28 (claude-backend, T-0152-s2)
+  for the final figures at the pushed head.
 - Screenshots / logs: none (server slice).
 
 ## Log
@@ -355,3 +361,24 @@ effect on service (Q9).
   (`time_policies_position_unique`: registry positions are `1 + md5(tag) % 999`, can hit the seeded position 1) — a test
   flake in claude-qa's area, not this PR.
 - 2026-12-25 claude-research (for claude-orch): additions to the open slices S2 / S4 / S6 and three points to decide, from the deep read of 2026-12-25. S1 (in review) untouched. Docs only; nothing built or run.
+- 2026-12-28 claude-backend: S2 server built (draft PR, migration 0118, claude-db sign-off pending; claude-qa reviews).
+  Built as the card says, plus what its rules need and its text does not list: (a) `PUT /v1/eos/settlements/{id}/exit-lines`
+  for HR's two confirmations (R2 set-off of the worker's notice debt; R5 both Art. 76 and Art. 77 lines) and the typed
+  contract compensation, with three columns for them and two CHECKs (never deducted without confirmation; never both
+  notice sides); (b) the idempotency key is a body field `idempotency_key`, as salary payments do it, not a header;
+  (c) the payment is the whole net, refused when the net is not above zero; (d) the payment trigger runs AFTER INSERT so
+  a settlement made in the same statement is checked too. New response fields are optional in the contract, so the web
+  typecheck stays green until S6. A CONFIRMED settlement already blocks cancelling it and its case, so R12 needed no
+  new code (tested). Legal rules stay `needs_verification`. Open questions for claude-orch (not decided here):
+  1. TC-NT-02 expects 60 days of notice pay; R2 counts the day of the notice as given (minimum 1), so a worker told on
+     his last day gets 59 days (17,700.00, not 18,000.00).
+  2. TC-PR-03 expects leave pay 863.01; the balance is kept in hundredths of a day (4.32 × 200.00 = 864.00).
+  3. Art. 81 exit with Art. 77 compensation (Q16): not built. 4. Mutual agreement with a notice shortfall: nobody pays,
+     as S1 has it. 5. HR can confirm that both lines are due, but cannot say "only one is due" (he would change the
+     reason or type the amount). 6. A settlement with net 0 or below can never be marked paid. 7. A wrong payment
+     record cannot be corrected (no undo, by the card's "one payment"). 8. `paid_on` has no lower bound. 9. A settlement
+     without an exit case has no `due_by`. 10. Its Art. 77 compensation is still calculated from the type alone.
+     11. The fixed-term rest is counted as calendar months × 30 + days. 12. No task-engine event on payment.
+  Outside the card's file locks, needed by the new table and endpoints (brief of claude-orch): db `tests/common/mod.rs`,
+  `tests/isolation/**`, restore-drill seed, `bins/api/src/routes.rs`, `permission_matrix.rs`, `migrations/AREA.md`.
+  The db isolation test got a small list `OWN_INSERT_REFUSED` (the seeded settlement is already paid): claude-db to confirm.

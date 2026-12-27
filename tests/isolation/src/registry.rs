@@ -1145,6 +1145,21 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT e.tenant_id, e.id, 'RESIGNATION', DATE '2026-12-31', 365, 100, 0, 0, 0, 0, '{}', p.marker FROM e, p"
         ),
     },
+    // T-0152 S2 (0118): the payment of a CONFIRMED settlement that has none yet. An INSERT fixture cannot confirm a
+    // settlement: it takes one of the fixture tenant's (`Tenant::eos_settlement` and its siblings). Without one (no
+    // or another tenant context) `f` is all null and the row is still written: the refusal is then RLS.
+    TenantTable {
+        name: "public.eos_settlement_payments",
+        insert: with_params!(
+            "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+             payee_note, recorded_by_membership_id) \
+             SELECT p.tenant_id, COALESCE(f.id, gen_random_uuid()), COALESCE(f.net_amount, 100), DATE '2026-12-31', \
+             'BANK_TRANSFER', 'TRX-1', left(p.marker, 300), p.membership_id \
+             FROM p LEFT JOIN LATERAL (SELECT s.id, s.net_amount FROM eos_settlements s \
+               WHERE s.status = 'CONFIRMED' AND NOT EXISTS (SELECT 1 FROM eos_settlement_payments o \
+                 WHERE o.tenant_id = s.tenant_id AND o.settlement_id = s.id) ORDER BY s.id LIMIT 1) AS f ON true"
+        ),
+    },
     // T-0152 (0074): an exit case of its own employee, and a history row of one.
     TenantTable {
         name: "public.exit_cases",
@@ -1722,6 +1737,8 @@ pub enum FkTarget {
     PunchLocationGroup,
     /// T-0152: an exit case of B.
     ExitCase,
+    /// T-0152 S2: a CONFIRMED settlement of B.
+    EosSettlement,
     /// T-0242 S4: an objection (grievance) of B.
     Objection,
     /// T-0242 S3: a bound phone of B's employee.
@@ -3394,6 +3411,25 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::ExitCase,
         statement: "UPDATE eos_settlements SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM eos_settlements WHERE tenant_id = $2 AND status = 'DRAFT' ORDER BY id LIMIT 1)",
+    },
+    // T-0152 S2 (0118): a payment belongs to a settlement and a recorder of the same company. The second probe
+    // pays one of A's CONFIRMED settlements that has no payment yet.
+    FkProbe {
+        constraint: "public.eos_settlement_payments.eos_settlement_payments_settlement_fk",
+        target: FkTarget::EosSettlement,
+        statement: "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+                    recorded_by_membership_id) \
+                    VALUES ($2, $1::uuid, 100, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3)",
+    },
+    FkProbe {
+        constraint: "public.eos_settlement_payments.eos_settlement_payments_recorded_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+                    recorded_by_membership_id) \
+                    SELECT $2, s.id, s.net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $1::uuid \
+                    FROM eos_settlements s WHERE s.tenant_id = $2 AND s.status = 'CONFIRMED' \
+                    AND NOT EXISTS (SELECT 1 FROM eos_settlement_payments o WHERE o.tenant_id = s.tenant_id \
+                      AND o.settlement_id = s.id) ORDER BY s.id LIMIT 1",
     },
     // T-0211 S1 (0094): a renewal points at a contract of the same company; a review at an employee, a
     // contract, a next contract, an exit case, a history line and members of the same company. A's seeded

@@ -14,10 +14,11 @@ use eos::exit_cases::{
     ExitCancelInput, ExitCase, ExitCaseFilter, ExitCaseInput, ExitCasePage, ExitCasePatch,
     ExitCaseStatus, ExitConfirmInput,
 };
+use eos::settlement_payments::SettlementPaymentInput;
 use eos::settlements::{
     EosRulesInput, EosRulesList, EosRulesVersion, RecalculateInput, Settlement,
-    SettlementCustodyInput, SettlementDocument, SettlementFilter, SettlementInput, SettlementPage,
-    SettlementStatus,
+    SettlementCustodyInput, SettlementDocument, SettlementExitLinesInput, SettlementFilter,
+    SettlementInput, SettlementPage, SettlementStatus,
 };
 use kernel::{PageRequest, SystemClock};
 use serde::Deserialize;
@@ -222,6 +223,70 @@ pub async fn resolve_eos_settlement_custody(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         eos::settlements::resolve_custody_of(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    put,
+    path = "/v1/eos/settlements/{settlement_id}/exit-lines",
+    tag = "eos",
+    operation_id = "resolveEosSettlementExitLines",
+    params(SettlementPath),
+    request_body = SettlementExitLinesInput,
+    responses(
+        (status = 200, description = "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn resolve_eos_settlement_exit_lines(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementExitLinesInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlements::resolve_exit_lines_of(
+            &module(&state),
+            &caller,
+            &meta,
+            path.settlement_id,
+            &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/eos/settlements/{settlement_id}/payment",
+    tag = "eos",
+    operation_id = "recordEosSettlementPayment",
+    params(SettlementPath),
+    request_body = SettlementPaymentInput,
+    responses(
+        (status = 200, description = "The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED.", body = Settlement),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn record_eos_settlement_payment(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<SettlementPath>,
+    ApiJson(input): ApiJson<SettlementPaymentInput>,
+) -> Result<ApiJson<Settlement>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        eos::settlement_payments::record(
             &module(&state),
             &caller,
             &meta,

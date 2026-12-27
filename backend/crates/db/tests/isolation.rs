@@ -14,6 +14,12 @@ use uuid::Uuid;
 const RLS_VIOLATION: &str = "42501";
 const FK_VIOLATION: &str = "23503";
 
+/// Tables whose own-tenant positive control cannot write a second row: the seeded parent has its one
+/// child already and one statement cannot make another parent ready. The row passes RLS and then meets
+/// the named key; the same row for tenant B is still refused by RLS (42501) first.
+/// `eos_settlement_payments` (0118): one payment per settlement, only for a CONFIRMED settlement.
+const OWN_INSERT_REFUSED: &[(&str, &str)] = &[("eos_settlement_payments", "23505")];
+
 async fn count_rows(conn: &mut PgConnection, table: &str) -> (i64, i64) {
     // Audited: table names come from the constant TENANT_TABLES list, never from input.
     let sql = format!(
@@ -116,7 +122,10 @@ async fn assert_cannot_write_into_another_tenant(role_db: &Database, a: &Tenant,
             (a.id, b.user_id, a.membership_id),
         )
         .await;
-        let expected_own = if can_insert {
+        let own_refusal = OWN_INSERT_REFUSED.iter().find(|(table, _)| *table == name);
+        let expected_own = if let Some((_, sqlstate)) = own_refusal {
+            Err((*sqlstate).to_owned())
+        } else if can_insert {
             Ok(1)
         } else {
             Err(RLS_VIOLATION.to_owned())
