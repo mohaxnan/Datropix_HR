@@ -35,10 +35,19 @@
 - Web texts (MODULE_LINE_CODES + ar/en `line.SALARY_HELD`, `warning.SALARY_HOLD_LIMITED`) under orch's zone extension;
   issue marked done.
 
+## Then: q779-B1 and the merge of main
+- A plain release sets `to_month` (last sent month); a sent month keeps its hold when calculated again. 0098 stripped
+  sha256 `e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723`.
+- Merged main a2018b06 (#776 / 0097), client regenerated; reopen guard refuses a locked run with SALARY_HELD (service).
+- CI on 11c65a7a: all green, ci-gate pass (gapless tests green now that 0097 is in main).
+
 ## Not run locally
 - cargo (RAM rule): CI is the build. Contract lint run with node: clean.
 
 ## HANDOFF
+- 2026-12-27 final: #779 head 11c65a7a, CI all green. Waiting for the qa / db re-check of the delta; never merge myself.
+  Later: DB trigger of 0097 to name SALARY_HELD (T-0116 row, claude-orch); web hold form (debt kind, share / amount,
+  give back with cancel reference) for claude-web.
 - Next: follow CI of #779 to ci-gate green (gapless migration test red until 0097 = S2 merges); claude-db sign-off on
   0098; claude-qa review; then S7 web (claude-web): exclusions section on the run page, hold dialog on the employee
   payroll page (court order + reference), WPS skip label SALARY_HELD (web `WpsSkipReason` type is hand-written).
