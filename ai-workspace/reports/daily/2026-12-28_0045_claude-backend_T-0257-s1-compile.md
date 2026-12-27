@@ -3,10 +3,12 @@
 ## Done
 - Branch `task/T-0257-s1-server`: merged main (0112). `backend/migrations/AREA.md` keeps both rows in number order;
   `TENANT_TABLES` in `backend/crates/db/tests/common/mod.rs` is 148 on this branch. Client regenerated: no difference.
-- The S1 code compiled as it was written. Defects found and fixed, both in `backend/crates/eos/tests/resignations_db.rs`:
+- The S1 code compiled as it was written. Defects found and fixed, all in tests (the first two in `backend/crates/eos/tests/resignations_db.rs`):
   1. fixture field `other_employee` never read (clippy `-D warnings`);
   2. `a_withdrawn_or_refused_resignation_opens_no_case` hung: its last step (the expected 23514) left a transaction
      open, and `drop_database` waited for that connection. Now dropped first.
+  3. `backend/bins/api/tests/money_types.rs`: the kind `resignation` was classified but missing from the test's list of
+     wired built-in types ("resignation listed but not wired"). Added.
 - New test `only_ones_own_request_and_a_returned_one_still_waits`: an employee lists and withdraws only his own
   (a colleague, HR and the owner get 404); another company's employee with a file and its HR admin see nothing and get
   404; a decision event put into the other company's outbox with this company's ids moves nothing; a decision naming
@@ -21,13 +23,17 @@
 - Contract tools `npm run ci`: 21 tool tests, check OK (server matches the contract, client up to date), typecheck.
 - Web: root `npm ci`, `npm run typecheck --workspaces`: green.
 
+- `cargo nextest run -p worker`: 7 passed. `-p db` without bootstrap_master: 108 passed, 2 failed, both expected
+  (`versions_are_a_gapless_sequence_from_one`, `migrate_runs_up_from_an_empty_database_and_is_idempotent`).
+- `-p api`: 138 passed, 1 failed (money_types, defect 3); after the fix `--test money_types` 1/1 and clippy for api clean.
+
 ## Not run locally
-- `-p worker`, `-p db`, `-p api` (permission matrix), `db::bootstrap_master`, and the full workspace suite: the build
-  machine ran short of disk. A first full-workspace run was stopped for the same reason, so it gave no result.
+- `db::bootstrap_master` and the full workspace suite in one run (disk space and load on the build machine). A first
+  full-workspace run was stopped for that reason and gave no result. CI runs both.
 
 ## HANDOFF
-- State: fixes committed on `task/T-0257-s1-server`; see the PR for whether they are pushed.
-- Next: 1. run (or let CI run) worker, db, api and the full suite. Expected reds only:
+- State: fixes pushed on `task/T-0257-s1-server` (PR #876), waiting for CI and review.
+- Next: 1. read CI of the pushed head (full suite, bootstrap_master). Expected reds only:
   `versions_are_a_gapless_sequence_from_one` and `migrate_runs_up_from_an_empty_database_and_is_idempotent`
   (0113 and 0114 are in open PRs). Any other red belongs to this branch. 2. When 0113 / 0114 merge: merge main again
   (AREA.md rows in number order, `TENANT_TABLES` grows by the tables they add), regenerate the client. 3. Reviews:

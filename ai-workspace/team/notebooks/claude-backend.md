@@ -1808,3 +1808,4 @@
   `--workspace` still builds every test binary (26 GB): on a shared disk run `-p <crate>` one at a time and check
   `df -m ~` between crates. A forged decision event (`INSERT INTO outbox_events` as app_worker in the other tenant)
   is a cheap way to prove a decision job cannot cross companies.
+  A new request kind also goes into `bins/api/tests/money_types.rs` (`all_builtin_types`).
