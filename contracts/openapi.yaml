@@ -9348,6 +9348,135 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/outside-punches:
+    get:
+      tags: [time]
+      operationId: listOutsidePunches
+      summary: The punches outside every punch window (T-0255), oldest first.
+      description: |
+        `time.attendance.read`: covering the employee of the filter (404 unknown, 403 out of reach), or, without one,
+        the employees its scopes cover who were employed in the range. A punch is outside when no day of the employee
+        has it in a window: between two days (OUTSIDE_DAY), or after the check-in window closed and before the check-out
+        window opens (BETWEEN_WINDOWS). It is kept, and used for a day only after it is accepted. The flag is read from
+        the schedule, never stored: a wider window clears it.
+        400 `to` BEFORE_FROM / RANGE_TOO_LONG (more than 31 days); `cursor` INVALID_VALUE.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: everybody your `time.attendance.read` covers."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: First day the punches are shown on (`YYYY-MM-DD`).
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day, inclusive; at most 30 days after `from`.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: state
+          in: query
+          description: "Omit: both."
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, ACCEPTED]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of outside punches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePunchPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/outside-punches/{punch_id}/acceptance:
+    post:
+      tags: [time]
+      operationId: acceptOutsidePunch
+      summary: Accept a punch that is outside every window, for one work day.
+      description: |
+        `time.punch.manage` covering the punch's employee. From then on that day is computed with the punch; the punch
+        itself is never changed. In a confirmed month the day becomes a difference (cause PUNCH), as a punch entered by
+        hand does. Audited.
+        404 unknown punch; 409 `punch_id` ALREADY_ACCEPTED / INSIDE_WINDOW (a day has it in a window: nothing to
+        accept); 400 `work_date` NOT_A_DAY_OF_THE_PUNCH (not one of `accept_for`).
+      parameters:
+        - name: punch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutsidePunchAcceptInput"
+      responses:
+        "201":
+          description: The punch, ACCEPTED for its work day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePunch"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: unacceptOutsidePunch
+      summary: Take the acceptance of an outside punch back.
+      description: |
+        `time.punch.manage` covering the punch's employee. The punch waits again and its day is computed without it; in
+        a confirmed month that is a difference. Audited. 404 for an unknown punch or one that is not accepted.
+      parameters:
+        - name: punch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Taken back.
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/time/overtime-requests:
     get:
       tags: [time]
@@ -32753,6 +32882,74 @@ components:
           type: string
           description: "3–300 characters; the employee can read it."
       additionalProperties: false
+    OutsidePunchReason:
+      type: string
+      description: >-
+        Why a punch is outside every window. OUTSIDE_DAY = in no day's punch window (between two days);
+        BETWEEN_WINDOWS = in the day's window, after the check-in window closed and before the check-out window opens.
+      enum: [OUTSIDE_DAY, BETWEEN_WINDOWS]
+    OutsidePunchState:
+      type: string
+      description: OPEN = waiting for HR, used for no day; ACCEPTED = used for `work_date`.
+      enum: [OPEN, ACCEPTED]
+    OutsidePunch:
+      type: object
+      description: A punch outside every punch window (T-0255). Kept; used for a day only after it is accepted.
+      required: [punch_id, employee_id, punched_at, direction, source, work_date, reason, state, accept_for,
+        accepted_at, accepted_by_membership_id]
+      properties:
+        punch_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        punched_at:
+          $ref: "#/components/schemas/Timestamp"
+        direction:
+          $ref: "#/components/schemas/PunchDirection"
+        source:
+          $ref: "#/components/schemas/PunchSource"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: >-
+            The day it is shown on: the day it was accepted for, else the day whose windows it is between, else its
+            local date for the employee.
+        reason:
+          $ref: "#/components/schemas/OutsidePunchReason"
+        state:
+          $ref: "#/components/schemas/OutsidePunchState"
+        accept_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: "The days it can be accepted for: its local date for the employee, and the day before (a night shift, a late check-out)."
+        accepted_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        accepted_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+    OutsidePunchPage:
+      type: object
+      description: A page of outside punches.
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePunch"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    OutsidePunchAcceptInput:
+      type: object
+      description: Accept an outside punch for a work day.
+      properties:
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "One of `accept_for`; omit = the day the punch is shown on."
+      additionalProperties: false
     OvertimeRequestProblem:
       type: string
       description: >-
@@ -34136,6 +34333,20 @@ components:
           type: integer
           format: int32
           description: Minutes after the last period end until which a check-out belongs to the day.
+        check_out_opens_before:
+          type: [integer, "null"]
+          format: int32
+          description: >-
+            Minutes before a period end from which a punch can be its check-out; null = no limit. With it and
+            `check_in_closes_after`, a punch between the two windows is kept and flagged for HR, and is not used for
+            the day until HR accepts it (T-0255). Always sent.
+        flexible_start_minutes:
+          type: integer
+          format: int32
+          description: >-
+            FIXED with one period a day: the minutes the start may move later (0 = fixed start). The period start is
+            the earliest start and start + this the latest; the end moves by the minutes the check-in came after the
+            start, so the required hours stay the same. Late is counted after the latest start (T-0255). Always sent.
         missing_out_rule:
           $ref: "#/components/schemas/MissingOutRule"
         open_mode:
@@ -34236,6 +34447,16 @@ components:
           type: [integer, "null"]
           format: int32
           description: 0–720, default 240.
+        check_out_opens_before:
+          type: integer
+          format: int32
+          description: "FIXED only, 0–720; omit = no limit (T-0255). 400 OUT_OF_RANGE / OPEN_PATTERN."
+        flexible_start_minutes:
+          type: integer
+          format: int32
+          description: >-
+            FIXED with one period on every work day (Ramadan times too), 0–360; default 0 = fixed start (T-0255).
+            400 OUT_OF_RANGE / ONE_PERIOD_ONLY / OPEN_PATTERN.
         missing_out_rule:
           oneOf:
             - type: "null"

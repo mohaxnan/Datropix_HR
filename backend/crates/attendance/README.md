@@ -15,6 +15,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
+| `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
 | `sheet` | the monthly sheet (below) |
 
 ## The judged day
@@ -57,6 +58,30 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 - Refused where overtime is never counted (`rule_of` follows the cases of `compute_day`: change both together).
 - Since T-0237 also refused by his overtime policy (`OvertimePolicyProblem`, in the preview as `policy_problem` beside `problem`, so the
   web's exhaustive map of `OvertimeRequestProblem` stays valid).
+
+## Flexible start, check-out window, punches outside the windows (`compute`, `patterns`, `outside`, T-0255 slice 1, migration 0117)
+- **Flexible start** (`time_shifts.flexible_start_minutes`, 0-360, 0 = fixed): the period start is the earliest start, start + minutes
+  the latest. The end moves by the minutes the check-in came after the start, at most the flexible minutes
+  (`DayPlan::moved_minutes`), so the required hours stay the same. Late is counted after the latest start (the late grace after it too);
+  leaving before the moved end is `early_leave_minutes` (with the early-leave grace), not `short_minutes`; UNTIL_END, overtime AFTER_END
+  and the day window follow the moved end, and the check-in cut-off is counted from the latest start. Only a FIXED day with ONE period
+  moves (`DayPlan::flexible_minutes`); `normalize` refuses it on a pattern with several periods on a day (`ONE_PERIOD_ONLY`) and on an
+  OPEN pattern (`OPEN_PATTERN`). A check-in before the earliest start moves nothing.
+- **Check-out window** (`check_out_opens_before`, 0-720, NULL = no limit): minutes before a period end from which a punch can be its
+  check-out. Together with `check_in_closes_after` it leaves hours that belong to neither window (`DayPlan::gaps`, both ends exclusive);
+  a pattern without both limits has none, so every older pattern is judged as before.
+- **Nothing is dropped and no flag is stored.** A punch is "outside" when no day of the employee has it in a window
+  (`compute::window_place` over the days around it): `OUTSIDE_DAY` (between two days) or `BETWEEN_WINDOWS`. `outside::list` reads that
+  from the schedule each time, so a wider window or another roster clears the flag by itself.
+- **Accepting** (`outside::accept`, `time.punch.manage` covering the employee) writes one `time_punch_acceptances` row: the punch and
+  the work day (its local date or the day before). The punch is never changed. `AcceptedPunches::day` then gives it to that day and
+  takes it out of any other day; `DayFacts::accepted` lets it pass both window rules. `report.rs` and `now.rs` are the only two places
+  that cut the punches of a day: both go through `AcceptedPunches::day`, and a third one must too. Taking it back deletes the row.
+  Both are audited (`time.punch.accept_outside` / `time.punch.unaccept_outside`: ids, the instant, the day) and call
+  `sheet::fact_changed` with cause PUNCH: on a confirmed month the day becomes a difference, like a punch entered by hand.
+- Two requests at once: the unique key (company, punch) lets one in, the other answers 409 `ALREADY_ACCEPTED`. There is no row lock on
+  the punch: `time_punches` has no UPDATE grant.
+- Not here: the screen (web slice of T-0255), automatic overtime per pattern (S2), several shifts or a location per weekday (S3).
 
 ## Punch places (`punch_location`, T-0242 slice 1, migration 0072)
 - Fourth policy kind PUNCH_LOCATION in the same engine: `PunchLocationRules` {mode SCHEDULE / ANY_COMPANY_LOCATION / ANYWHERE /

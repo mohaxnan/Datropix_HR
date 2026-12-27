@@ -846,6 +846,8 @@ struct TimeIds {
     /// T-0207: an approved short absence of the fixture employee.
     short_absence: Uuid,
     overtime_request: Uuid,
+    /// T-0255: a punch of the fixture employee outside every punch window (02:30 of 2026-11-17, Saudi time).
+    outside_punch: Uuid,
     /// T-0144: an unused pattern (deactivate / activate), a DRAFT change, a future PUBLISHED
     /// assignment (unpublish) and a special case.
     spare_pattern: Uuid,
@@ -1167,6 +1169,7 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
         correction,
         short_absence,
         overtime_request,
+        outside_punch,
         policy,
         default_policy,
         spare_policy,
@@ -1376,6 +1379,29 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/overtime-requests/{overtime_request_id}/withdrawal",
             format!("/v1/time/overtime-requests/{overtime_request}/withdrawal"),
             Some(json!({"reason": "Synthetic reason"})),
+            HR,
+        ),
+        // T-0255: his punches outside every window. Read: `time.attendance.read` covering him; accept and take
+        // back (in this order: every role has its own company): `time.punch.manage` covering him.
+        case(
+            "GET",
+            "/v1/time/outside-punches",
+            format!("/v1/time/outside-punches?employee_id={employee}&from=2026-11-01&to=2026-11-30"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/time/outside-punches/{punch_id}/acceptance",
+            format!("/v1/time/outside-punches/{outside_punch}/acceptance"),
+            Some(json!({"work_date": "2026-11-16"})),
+            HR,
+        ),
+        case(
+            "DELETE",
+            "/v1/time/outside-punches/{punch_id}/acceptance",
+            format!("/v1/time/outside-punches/{outside_punch}/acceptance"),
+            None,
             HR,
         ),
         // T-0237: attendance policies. Read: a company-wide attendance read; change: `time.shift.manage`.
@@ -5636,6 +5662,18 @@ async fn time_ids(
     .await
     .unwrap();
     tx.commit().await.unwrap();
+    // T-0255: 02:30 of Tuesday 17 November: after the window of the 16th closed (01:00), before the 17th opens (04:00).
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let outside_punch: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+         VALUES ($1, $2, TIMESTAMPTZ '2026-11-16 23:30Z', 'OUT', 'MANUAL') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let overtime_request = attendance::overtime_request::submit(
         &module,
         &as_owner,
@@ -5869,6 +5907,7 @@ async fn time_ids(
         correction: correction.id,
         short_absence: short_absence.id,
         overtime_request: overtime_request.id,
+        outside_punch,
         spare_pattern: spare.id,
         draft: draft.items[0].id,
         future: future.id,
@@ -6129,6 +6168,7 @@ fn the_matrix_lists_every_documented_operation() {
             correction: Uuid::nil(),
             short_absence: Uuid::nil(),
             overtime_request: Uuid::nil(),
+            outside_punch: Uuid::nil(),
             spare_pattern: Uuid::nil(),
             draft: Uuid::nil(),
             future: Uuid::nil(),
