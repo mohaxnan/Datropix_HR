@@ -104,6 +104,8 @@ pub(crate) async fn create_for(
     ensure_setup(&mut tx).await?;
     // As a live run: a placement in a pay group holds the same lock (s852-2).
     crate::month_order::hold_month_order(&mut tx, legal_entity_id).await?;
+    // q852-5: decided under the lock, as for a live run.
+    crate::pay_groups::refuse_turned_off(&mut tx, group).await?;
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id, \
          is_trial, pay_group_id) VALUES ($1, $2, $3, $4, $5, true, $6) \
