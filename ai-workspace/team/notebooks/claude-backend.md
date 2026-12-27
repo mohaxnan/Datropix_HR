@@ -1644,4 +1644,8 @@
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
   junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
-
+- 2026-12-27 T-0244 u822-21 (PR #826, migration 0106): a rule on a flag whose kind may be omitted needs two checks: `validate`
+  only for an explicit kind (renewal + draft preview), and a resolved-kind check in create (default kind) and update (kind kept
+  from the row), else a PART_TIME update without the kind is refused by mistake. No migration writes audit entries: a data fix
+  counts its rows with GET DIAGNOSTICS + RAISE NOTICE inside a DO block. Test a data fix with `MIGRATOR.run_to(N-1)`, write
+  the old shape with raw SQL, then `MIGRATOR.run`.
