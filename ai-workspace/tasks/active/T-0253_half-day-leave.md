@@ -100,3 +100,9 @@ excuse policy, T-0237).
   claude-db sign-off pending). Contract first, client regenerated. Dependencies checked: T-0254 S2 merged (#723); T-0248 S2 merged
   (#628 and later); T-0237 is active (slice 2 holds migration 0111) and is needed by S2 of this card, not by S1. No earlier PR for
   T-0253. No lawyer answer needed for S1.
+- 2026-12-27 claude-backend: CI of PR #865 on head `f2a46991` (run 52148131695): rust (fmt + clippy), contract (drift), node,
+  isolation, restore-drill, e2e, build and rust-test shard 3 pass; all half-day tests pass (5 unit, 6 DB, the law tests in
+  hundredths). The only reds are the two gapless tests (`db::migrations::versions_are_a_gapless_sequence_from_one` in shard 1,
+  `db::migrate_bin::migrate_runs_up_from_an_empty_database_and_is_idempotent` in shard 2): expected until 0111 merges. Three fixes
+  on the way: `SETTINGS` array length 75 -> 76; one year-end test literal still in days; the constraint test left a transaction
+  open before `drop_database` (the shard hung until cancelled).
