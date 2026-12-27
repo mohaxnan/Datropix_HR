@@ -206,6 +206,11 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   create / end need `payroll.run.manage` AND `payroll.run.edit_amounts` (preview stays manage only; test
   `money_moving_payroll_writes_need_both_rights`); s775-3 `source` is documented as informational only, never used for
   authorization; s775-2 company names / name join stay on manage.
+- S3 web (claude-web, branch task/T-0244-s3-web): `web/src/modules/payroll/editAmounts.test.tsx` 9/9 (TABLE_CELL from
+  the cell and the row "+", ENTRY_LIST from the entries tab, manage-only = no add / Excel / cell edit + the one line +
+  send still offered, amounts-only = add without send, 403 → missing-right sentence, court decision with both / either
+  alone, `mayCorrect`, roles reach `notYet`). Local: `tsc -p web` 0 errors, `eslint src` 0, vitest payroll + roles +
+  settings + components 46 files / 888 tests green after one text fix (sending.test `stops.who`), `packages/i18n` 32/32.
 
 ## Log
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
@@ -265,3 +270,16 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: S2 review round on #776 (d776-1/2/5, s776-1/2/3/5) in one push; 0097 edited in place (sha `c923c321ac3b03b9`); payslip copies table + bank file flag + later-run row locks.
 - 2026-12-27 claude-backend: built S3 server (branch task/T-0244-s3-cell-right, migration 0099 reserved by claude-orch).
   Web part (send `?source=TABLE_CELL` from CellEntriesDialog, hide entry edits without `payroll.run.edit_amounts`) is for claude-web.
+- 2026-12-27 claude-web: S3 web (branch task/T-0244-s3-web from main 7155b39f). `PERMISSION.payrollRunEditAmounts`.
+  Run page: the table cell, the "+" in a row, the entries tab, the Excel file, half-moves and sending stops follow
+  `payroll.run.edit_amounts`; calculate / send keep `payroll.run.manage`; a manager without the amounts right reads one
+  line (`amountsRight.noRight`) instead of "nothing can be changed". The cell's entry list and the row's "+" send
+  `?source=TABLE_CELL`; every other single write sends `ENTRY_LIST` (payrollApi default); bulk / Excel send nothing (the
+  server sets BULK / EXCEL). Employee pay tab: add / delete / entry files on the amounts right, recalculate on manage.
+  Both rights (s775-1): difference consent (run attendance block), court decision record / end (pay tab + sending stops),
+  payslip correction link, close buttons and the store button of the correction page (disabled + reason without both);
+  `correctionModel.mayCorrect`. A plain 403 on these writes shows the missing-right sentence (`SaveFailureMessage` /
+  `FormDialog` prop `denied`; a 403 with details, e.g. OWN_PAYSLIP, keeps its own text). Roles: `payroll.run.edit_amounts`
+  in `REACH_NOT_YET_CODES` (company-wide only on the server, as manage); its ar + en label was already there (#775).
+  Mock role payroll_maker gets it. Tests: `payroll/editAmounts.test.tsx` (9); every payroll test that held manage holds
+  edit_amounts too (the 0099 migration does the same for every role).

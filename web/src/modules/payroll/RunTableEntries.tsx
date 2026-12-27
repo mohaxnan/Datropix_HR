@@ -222,10 +222,21 @@ export function CalculateFailure({ failure }: { failure: ApiFailure | null }) {
   );
 }
 
-/** Why nothing can be changed in this table, and who can open it again. Null while it can be changed. */
-export function ClosedNote({ run, returned, mayManage }: { run: PayrollRun; returned: RunReturn; mayManage: boolean }) {
+/**
+ * Why nothing can be changed in this table, and who can open it again. Null while it can be changed.
+ * `mayEdit` = the right to change its amounts (T-0244 S3); a manager without it is told that one.
+ */
+export function ClosedNote({ run, returned, mayManage, mayEdit }: { run: PayrollRun; returned: RunReturn; mayManage: boolean; mayEdit: boolean }) {
   const { t } = usePayrollTranslation();
-  if (isOpenRun(run) && mayManage) return null;
+  if (isOpenRun(run) && mayEdit) return null;
+  // He still calculates and sends it: only the amounts are closed to him.
+  if (isOpenRun(run) && mayManage) {
+    return (
+      <InlineMessage tone="info" role="status" className="mb-4">
+        {t('amountsRight.noRight')}
+      </InlineMessage>
+    );
+  }
   const sentBack = returned.kind === 'returned' || returned.kind === 'rejected';
   const reason = isOpenRun(run) ? 'noRight' : run.status === 'REVIEWED' && sentBack ? 'sentBack' : run.status;
   return (

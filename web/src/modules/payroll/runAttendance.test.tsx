@@ -22,7 +22,7 @@ import type { PayLine, Payslip } from './payrollTypes';
 vi.setConfig({ testTimeout: 30_000 });
 
 const READ = [PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunLock, PERMISSION.timeAttendanceRead];
-const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([...READ, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const MONTH = monthOf(todayCivilDate());
 
 async function setup({ calculated = true, extra = [] }: { calculated?: boolean; extra?: RequestHandler[] } = {}) {
@@ -109,7 +109,7 @@ describe('where the run takes attendance from', () => {
 
   it('who may not open the sheet reads who confirms it', async () => {
     const api = await setup();
-    api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]));
+    api.show(grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]));
     expect(await within(await block()).findByText('Somebody with access to the attendance sheets confirms it.')).toBeInTheDocument();
   });
 

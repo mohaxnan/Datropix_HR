@@ -16,8 +16,8 @@ import { type OpenDifference, mayMove, moveRefusal } from './waitingModel';
 // T-0231 slice 2 on the screen: an ADDED difference moves to another salary or is settled outside (m1–m3, q560-2).
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.timeSheetManage]);
-const PAYROLL_ONLY = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.timeSheetManage]);
+const PAYROLL_ONLY = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const ID = (n: number) => `00000000-0000-4000-8000-${n.toString(16).padStart(12, '0')}`;
 const LIST = 'فروقات حضور تنتظر';
 

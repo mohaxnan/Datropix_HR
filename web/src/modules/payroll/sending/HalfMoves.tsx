@@ -373,6 +373,7 @@ function ResumeMoveDialog({
       title={t('move.title', { name: label })}
       saving={finish.saving}
       failure={finish.failure}
+      denied={t('amountsRight.denied')}
       hasErrors={false}
       onClose={onClose}
       onSubmit={async () => {

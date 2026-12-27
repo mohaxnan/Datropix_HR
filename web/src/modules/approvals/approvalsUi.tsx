@@ -246,12 +246,15 @@ export function FormDialog({
   savingLabel,
   hideCancel = false,
   hideSubmit = false,
+  denied,
   children,
 }: {
   title: string;
   description?: ReactNode;
   saving: boolean;
   failure: ApiFailure | null;
+  /** Names the missing right of a plain 403 ({@link SaveFailureMessage}). */
+  denied?: string;
   hasErrors: boolean;
   onClose: () => void;
   /** Returns true when the form had errors (focus then moves to the first one). */
@@ -317,7 +320,7 @@ export function FormDialog({
               {t('form.summary')}
             </InlineMessage>
           ) : failure ? (
-            <SaveFailureMessage failure={failure} />
+            <SaveFailureMessage failure={failure} denied={denied} />
           ) : null}
           {children}
           <div className={stickyActions ? 'sticky -bottom-6 -mx-6 -mb-6 mt-auto border-t border-border bg-card px-6 py-3' : undefined}>

@@ -14,7 +14,7 @@ import { PayrollRunsPage } from './PayrollRunsPage';
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const BUTTON = 'حذف المسير';
 const CONFIRM = 'احذف المسير نهائيًا';
 const SURE = 'أفهم أن المسير يُحذف نهائيًا';

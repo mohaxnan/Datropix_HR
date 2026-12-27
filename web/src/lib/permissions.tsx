@@ -87,6 +87,8 @@ export const PERMISSION = {
   // Payroll (T-0121 contract).
   payrollRunRead: 'payroll.run.read',
   payrollRunManage: 'payroll.run.manage',
+  /** Write the run's one-off entries: from the table, the list, a file or for many (T-0244 S3). */
+  payrollRunEditAmounts: 'payroll.run.edit_amounts',
   payrollRunLock: 'payroll.run.lock',
   payrollRunExport: 'payroll.run.export',
   payrollComponentManage: 'payroll.component.manage',

@@ -1140,6 +1140,12 @@
     "differences_other": "{{count}} attendance differences wait again",
     "differencesHelp": "This run had them. No other run takes those added to the salary of {{month}}: create the run again, or they stay in the list of open differences."
   },
+  "amountsRight": {
+    "noRight": "You don't have the right to change the amounts in the run table, so you can't add, change or delete an addition or a deduction here, or change its files.",
+    "noRightBoth": "This needs two rights: managing payroll runs, and changing the amounts in the run table.",
+    "denied": "Not saved: you don't have the right to change the amounts in the run table. Ask the account owner.",
+    "deniedBoth": "Not saved: this needs the rights to manage payroll runs and to change the amounts in the run table. Ask the account owner."
+  },
   "fix": {
     "title": "Correct {{name}}'s payslip",
     "subtitle": "The {{month}} payslip is locked",
@@ -1970,7 +1976,7 @@
     "left": "If he has left: record his last working day.",
     "endService": "Open end of service",
     "article37": "This employee is not a Saudi, and Art. 37 has rules of its own for his contract. Check them before you renew it; the decision is yours.",
-    "who": "Somebody who manages payroll runs repairs these.",
+    "who": "Somebody who may change the amounts in the run table repairs these.",
     "entryGone": "This entry was changed or deleted a moment ago. Read the list again."
   },
   "move": {
