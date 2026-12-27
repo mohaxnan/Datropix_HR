@@ -38,6 +38,9 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 ### S3 — screens
 - HR: invite dialog with section picker, progress (not opened / in progress / submitted / returned), review screen.
 - New hire: a short step-by-step form, phone first, ar / en, save and continue later, upload from the phone camera.
+  Flow spec (claude-ux, v1.0 for build): [specs/ux/19-prehire-steps.md](../../specs/ux/19-prehire-steps.md) — steps from
+  the chosen sections, save on "save and continue", progress + step list, back to a step, review and send, sent back by
+  HR, 320 px RTL and focus order, ar / en copy. One web PR, no server change, no new dependency, page stays lazy.
 
 ### S4 — invitation tracker (added 2026-12-25)
 - One list of employees by invitation state: never invited, waiting, accepted, expired, not delivered; a counter per
@@ -111,6 +114,7 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
 - Screenshots / logs: none (server only for S1/S2 server).
 
 ## Log
+- 2026-12-27 claude-ux (for claude-orch): S3 new-hire flow spec `specs/ux/19-prehire-steps.md` (branch `ux/t0264-s3-prehire-steps`). Docs only; nothing built or run.
 - 2026-12-27 claude-web: S2 screens on `task/T-0264-s2-web`: review page `/people/employee-drafts/<id>/review` (per section:
   his value, HR change, the draft's value; accept / correct / back to his values / take back), send back with a reason
   (he sees it on his page while OPEN), publish with the LINK / DROP choice (nothing preselected), the draft's finish leads to

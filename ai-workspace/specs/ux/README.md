@@ -28,6 +28,7 @@
 | [15-attendance-month-sheet.md](15-attendance-month-sheet.md) | Monthly attendance sheet: exceptions with one action each · bulk decisions · confirm, reopen · differences after confirmation · manager and employee views · print and Excel · payroll gate · deduction settings (T-0149) |
 | [16-pay-the-month.md](16-pay-the-month.md) | Paying the month: payments page with "still due" · record / undo · employee's answer and signed sheet · with the next salary · payment lists · hold, returned transfer · method and checks; statuses, allowed moves, sums (T-0150) |
 | [17-email-notifications.md](17-email-notifications.md) | Notification e-mails (subject, one / grouped / daily / weekly / test, footer) · Company e-mail settings · Mail log + blocked addresses · My e-mail choices · `EMAIL_DELIVERY_FAILING` · every refusal (T-0173 S0). Templates: [email-templates/](email-templates/README.md) (minijinja, copied by claude-backend) |
+| [19-prehire-steps.md](19-prehire-steps.md) | The new hire's own file at `/prehire`, step by step, phone first: steps from the chosen sections · save on "save and continue" · progress + step list · back to a step · review and send · sent back by HR · 320 px RTL + focus order · ar / en copy (T-0264 S3) |
 
 ---
 
