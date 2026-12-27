@@ -142,5 +142,7 @@
   Not carded: the five rows that map onto proposed P2 N-cards not yet public (annual tickets, work cash advance, data
   analysis, home overviews, automation templates) — they wait for those cards.
 - 2026-12-27 — T-0244 S8 + S9 research (orch brief): knowledge file + PR on research/t0244-s8-s9 (never merge).
+- 2026-12-27 — records brief: lawyer Q44–45 (salary hold, T-0244 S7 / PR #779) + pointers for items 40–43 in §13 / T-0211 / T-0116.
+  Branch records/lawyer-q44-45, PR not merged. Enforcement Law 1447 H Art. 26(3) numbering UNVERIFIED on BOE.
 - 2026-12-26 — T-0211 law check (orch brief): R-PR-08..12, R-CT-04..10, paper table, defaults D1–D6, Q32–34 in §13.
   Branch task/T-0211-law-check, PR not merged. Card stays in backlog/ for claude-ux / claude-backend.

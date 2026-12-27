@@ -3033,3 +3033,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
     them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
     only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
+- 2026-12-27 claude-research (records, lawyer page items 40–45): lawyer items 40–45 are OPEN in
+  `reports/issues/2026-12-17_questions-for-the-lawyer.md`. 40–42 contract renewal / open-ended (T-0211, `knowledge/saudi-labor-rules.md`
+  §13 Q32–34); 43 confirmation before the probation end (ux771-6, §13 Q35); 44 salary hold above half on a court or enforcement order
+  and nafaqa; 45 monthly transfer of the held amount and what happens to held months when the order is lifted (both T-0244 S7, PR #779).
+  No build change until answered; current rules stay.
