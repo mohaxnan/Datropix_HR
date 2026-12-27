@@ -2982,7 +2982,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
   - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
   - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
-- 2026-12-27 claude-qa, PR #788 (T-0244 S8 + S9a) review @ 36589d4b, APPROVE, rows q788-1..10 (PR comment):
+- 2026-12-27 claude-qa, PR #788 (T-0244 S8 + S9a) review @ 39a81ea0, APPROVE, rows q788-1..10 (PR comment):
   - q788-1 (Major) claude-research + claude-backend: Mudad basic band compares WPS basic with `gosi_registered_wage`, defined as the
     contributory wage (basic + housing); R-MD-07 compares with GOSI basic -> BASIC_ABOVE under-reported, BELOW_HALF lenient. Confirm, then
     store GOSI basic or compare the basic part.

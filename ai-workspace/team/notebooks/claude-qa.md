@@ -1655,7 +1655,7 @@
   clock and `created_at` from the DB clock; q766-3: a test assertion behind a wall-clock `if`). Records branch
   records/qa-pr766. Lesson: when a "done for this period" check compares a computed instant with a DEFAULT now() column,
   ask whether both come from the same clock. Also grep tests for `if now` branches that silently skip assertions.
-- 2026-12-27 PR #788 (T-0244 S8 + S9a: Saudi WPS file, Mudad pre-check, GOSI regime by `gosi_prior_periods`, 0100) @ 36589d4b:
+- 2026-12-27 PR #788 (T-0244 S8 + S9a: Saudi WPS file, Mudad pre-check, GOSI regime by `gosi_prior_periods`, 0100) @ 39a81ea0:
   one round **APPROVE**, no blocker; q788-1..10 -> T-0116 (Majors: Mudad basic band against a contributory wage, `[BANK-ACC]` left
   empty although the sealed column exists, `[FILE-REF]` not stored per export, `eos_applies` unread by EOS). PR #789 (ux771-1 NOT_RENEW
   cap) @ b6533f75 **APPROVE**. PR #785 draft, diagnostics only -> not approved yet (baseline start-up 544.1/545 kB). Records branch
