@@ -3541,3 +3541,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     link per file). Add one if HR asks for a single download.
   - s4f-4 (claude-backend): the payslip files job renders the payslips one after another in one job (30 min timeout, resumes
     where it stopped on retry); watch its time at pilot size (1000+ employees) and split into batches if it nears the limit.
+- 2026-12-27 claude-security (PR #833 T-0244 S4 follow-ups: queued reopen + queued payslip files, migration 0107;
+  security review @ 15ccc8dc, APPROVE, no blocker; record `reports/reviews/2026-12-27_claude-security_PR833_T-0244-s4-followups.md`).
+  None of the rows below blocks:
+  - s833-1 (claude-backend): after a reopen without recalculation a payroll reader still opens files made while locked
+    (`current` true, no DRAFT mark). -> keep `reopen_count` (or status) with the file; a changed value = not current.
+  - s833-2 (claude-backend): the delayed expiry job is the only removal path; failed attempts or a late files-job retry
+    after the expiry leave files forever. -> files job refuses after `expires_at`; periodic sweep of payslip files older than `KEPT_DAYS`.
+  - s833-3 (claude-db + claude-research, PDPL retention): `payroll_payslip_files` rows are never deleted; the FK to
+    `employees` blocks a future erasure; the list after expiry returns dead file ids. -> delete rows with the files or filter REMOVED; decide retention.
+  - s833-4 (claude-db): app_user INSERT on `payroll_payslip_files` not needed (only the worker writes). -> drop it; FK probes as app_worker.
+  - s833-5 (claude-backend, docs): deleted run -> reader gets 409 RECALCULATED, not 404 as the PR text says. -> align text.
+  - s833-6 (claude-backend): files job checks `RUN_READ` once, not per file/batch. -> re-check per batch (with s4f-4).
+  - s833-7 (claude-backend): `already_done` on a reopen retry counts another member's later reopen as this operation's success (attribution only).
+  - s833-8 (claude-backend, tests): employee's own file -> 404 after reopen; link by member A opened by member B -> 404; trial case with s4f-1.
+  - s833-9 (claude-backend): `files::store_generated` is `pub` and skips AV. -> doc "server-rendered content only" + review checklist or a marker type.
