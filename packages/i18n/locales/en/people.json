@@ -2323,7 +2323,6 @@
         "edit": "Edit",
         "requiredEmpty": "Required, empty",
         "missingTitle": "Before sending, complete or correct the following:",
-        "missingItem": "{{step}}: {{item}}",
         "nothing": "Nothing entered in this step.",
         "checkingItem": "{{step}}: {{item}} — still being checked; wait a little, then press Refresh document status."
       },

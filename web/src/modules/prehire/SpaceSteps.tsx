@@ -228,7 +228,7 @@ export function ProblemLinks({ steps, errors, papers, onOpen }: { steps: readonl
       {lines.map(({ key, step, path, item, checking }) => (
         <li key={key}>
           <StepLink id={step.id} onOpen={(id) => onOpen(id, path)} className="inline-flex min-h-(--control-height) items-center text-primary underline underline-offset-2">
-            {t(checking ? 'prehire.steps.review.checkingItem' : 'prehire.steps.review.missingItem', { step: t(step.titleKey), item })}
+            {checking ? t('prehire.steps.review.checkingItem', { step: t(step.titleKey), item }) : `${t(step.titleKey)}: ${item}`}
           </StepLink>
         </li>
       ))}

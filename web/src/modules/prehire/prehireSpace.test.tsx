@@ -89,8 +89,8 @@ describe('a pre-hire session', () => {
     const made = setup({ accepted: true, prepare: (db) => (db.spaces[0]!.data = { first_name_ar: 'ريم' }) });
     const handlers: RequestHandler[] = [
       http.get('*/v1/auth/session', () => HttpResponse.json(testSession({ membership_kind: 'PREHIRE', memberships: [{ ...testSession().memberships[0]!, role_codes: [] }] }))),
-      http.post('*/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
       ...made.handlers,
+      http.post('*/v1/auth/logout', () => new HttpResponse(null, { status: 204 })),
     ];
     window.history.replaceState(null, '', '/prehire');
     const user = userEvent.setup();
