@@ -1661,3 +1661,12 @@
   cap) @ b6533f75 **APPROVE**. PR #785 draft, diagnostics only -> not approved yet (baseline start-up 544.1/545 kB). Records branch
   records/qa-pr788-789-785. Lesson: when a field is named "registered wage", check which wage the rule it feeds compares with (basic vs
   contributory). And when the spec says "store each issued reference", a deterministic hash is a different design: list what changes.
+- 2026-12-27 PR #799 (T-0244 S5 months in order, 0101) @ bc896f72: **CHANGES REQUESTED**. B1 wrong pay: `loans::postpone_month`
+  moves every installment with `due_month >= skipped month` with no upper bound, so a loan that starts after the skipped month moves
+  too, and skip -> unskip -> skip moves the schedule twice; fix = move only loans with an installment inside the skipped month. B2 build
+  red: `reports/src/payroll.rs:173` exhaustive match misses SKIPPED. q799-1..5 -> T-0116. PR #801 (T-0244 S4 queued run actions, 0102)
+  @ 1d2e7f03: **CHANGES REQUESTED only for red CI** (test E0521 `&'static str`, contract `AsyncOperation.required` drift, gitleaks
+  false positive on a uuid literal named `key`); content approved, no design blocker; q801-1..6 -> T-0116. Records branch
+  records/qa-pr799-pr801. Lessons: a "move this month and later" UPDATE needs the "has something in this month" guard at loan level,
+  and an undo that leaves moves in place makes a second skip move again. Check every exhaustive `match` on an enum that gains a variant
+  (`grep -rn "Enum::LastVariant =>"`). gitleaks generic-api-key fires on `let key = "<uuid>"`.
