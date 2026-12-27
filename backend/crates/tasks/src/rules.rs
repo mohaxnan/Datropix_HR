@@ -18,6 +18,7 @@ use sqlx::Row;
 use sqlx::postgres::PgRow;
 use uuid::Uuid;
 
+use crate::exit_plans::EXIT_EVENT;
 use crate::model::{
     TaskAssigneeKind, TaskAssigneeSpec, TaskDueKind, TaskDueSpec, TaskEventDef, TaskProofMode,
     TaskRecordType, TaskRule, TaskRuleCondition, TaskRuleInput, TaskRuleLine, TaskRuleList,
@@ -195,6 +196,8 @@ const MODULE_EVENTS: &[EventDef] = &[
         false,
         "tasks.auto.onboarding",
     ),
+    // An exit case is confirmed (T-0258). Not offered to the rules: the exit plans own this event
+    // (`/v1/exit-plans`), because one leaver gets one plan, not every rule that matches.
     event(
         "EOS_CASE_OPENED",
         TaskSource::Offboarding,
@@ -426,7 +429,7 @@ pub(crate) async fn enabled_rules(
         .map_err(query_failed("decode task rule"))
 }
 
-async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<RuleRow>, AppError> {
+pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<RuleRow>, AppError> {
     let row = sqlx::query(concat!(
         "SELECT ",
         rule_columns!(),
@@ -473,9 +476,10 @@ pub async fn list(
     let rows = sqlx::query(concat!(
         "SELECT ",
         rule_columns!(),
-        " FROM task_rules WHERE tenant_id = $1 ORDER BY created_at, id"
+        " FROM task_rules WHERE tenant_id = $1 AND event_code <> $2 ORDER BY created_at, id"
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(EXIT_EVENT)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("list task rules"))?;
@@ -502,14 +506,23 @@ pub async fn list(
 }
 
 /// A checked rule input.
-struct Clean {
-    name_ar: String,
-    name_en: String,
-    condition: Option<TaskRuleCondition>,
-    lines: Vec<TaskRuleLine>,
+pub(crate) struct Clean {
+    pub(crate) name_ar: String,
+    pub(crate) name_en: String,
+    pub(crate) condition: Option<TaskRuleCondition>,
+    pub(crate) lines: Vec<TaskRuleLine>,
 }
 
-async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppError> {
+/// 400 `event_code` USE_EXIT_PLANS: the lines of an exit plan are kept with the plan
+/// (`/v1/exit-plans`, [`crate::exit_plans`]), which also decides which one plan a leaver gets.
+fn refuse_exit_event(event_code: &str) -> Result<(), AppError> {
+    if event_code == EXIT_EVENT {
+        return Err(invalid("event_code", "USE_EXIT_PLANS"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppError> {
     let mut problems = Vec::new();
     if event_def(&input.event_code).is_none() {
         problems.push(field_error("event_code", "UNKNOWN"));
@@ -629,7 +642,9 @@ async fn clean(tx: &mut TenantTx, input: &TaskRuleInput) -> Result<Clean, AppErr
                 .and_then(|above| asked.get(above))
         });
         // What comes after a task is decided on the facts of a request: a record event has none.
-        if line.after.is_some() && input.event_code == "PAYROLL_RUN_LOCKED" {
+        if line.after.is_some()
+            && matches!(input.event_code.as_str(), "PAYROLL_RUN_LOCKED" | EXIT_EVENT)
+        {
             problems.push(field_error(format!("{field}.after.line"), "NOT_ALLOWED"));
         } else if line.after.is_some() && parent.is_none() {
             problems.push(field_error(format!("{field}.after.line"), "NOT_ABOVE"));
@@ -783,6 +798,7 @@ pub async fn create(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
+    refuse_exit_event(&input.event_code)?;
     let clean = clean(&mut tx, input).await?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, condition, lines, escalation_role_id, \
@@ -824,6 +840,7 @@ pub async fn update(
         .await?;
     caller.require(&mut tx, RULE_MANAGE).await?;
     let current = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    refuse_exit_event(&current.event_code)?;
     if input.event_code != current.event_code {
         return Err(invalid("event_code", "IMMUTABLE"));
     }

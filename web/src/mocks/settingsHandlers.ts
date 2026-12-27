@@ -45,6 +45,7 @@ function defaults(): SettingView[] {
     row('leave.annual_availability', 'LEAVE', 'STRING', 'ACCRUED'),
     row('leave.request_max_past_days', 'LEAVE', 'INTEGER', -1),
     row('leave.request_max_future_days', 'LEAVE', 'INTEGER', -1),
+    row('leave.half_day_enabled', 'LEAVE', 'BOOLEAN', false),
     row('today.show_birthdays', 'TODAY', 'BOOLEAN', false),
     row('payroll.late_deduction', 'ATTENDANCE', 'STRING', 'MINUTE_RATE', 'NONE'),
     row('payroll.late_allowance_minutes', 'ATTENDANCE', 'INTEGER', 0),
@@ -113,6 +114,12 @@ const EOS_RULES: Schemas['EosRules'] = {
 
 const WINDOW_KEYS = new Set(['leave.request_max_past_days', 'leave.request_max_future_days']);
 
+/**
+ * T-0253, like tenancy `HALF_DAY_ATTENDANCE_READY`: until attendance and payroll read a half-day leave (S2), the server
+ * refuses `leave.half_day_enabled` = true with 400 `changes[i].value` HALF_DAY_NEEDS_S2. Off and reset stay allowed.
+ */
+const HALF_DAY_ATTENDANCE_READY: boolean = false;
+
 /** Settings hub, setup checklist, company settings, GOSI rates and EOS rules (T-0146w). */
 export function createSettingsHandlers(): RequestHandler[] {
   let settings = defaults();
@@ -122,6 +129,9 @@ export function createSettingsHandlers(): RequestHandler[] {
       const { changes } = (await request.json()) as { changes: Array<{ key: string; value?: unknown }> };
       // The range checks the screens rely on (tenancy `int_in`): the leave request window, -1 (no limit) to 3650.
       const problems = changes.flatMap((change, index) => {
+        if (change.key === 'leave.half_day_enabled' && change.value === true && !HALF_DAY_ATTENDANCE_READY) {
+          return [{ field: `changes[${index}].value`, code: 'HALF_DAY_NEEDS_S2' }];
+        }
         if (!WINDOW_KEYS.has(change.key) || change.value === null || change.value === undefined) return [];
         if (typeof change.value !== 'number' || !Number.isInteger(change.value)) return [{ field: `changes[${index}].value`, code: 'INVALID_VALUE' }];
         return change.value < -1 || change.value > 3650 ? [{ field: `changes[${index}].value`, code: 'OUT_OF_RANGE' }] : [];

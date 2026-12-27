@@ -4,6 +4,8 @@ import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type { Employee } from '@/modules/people/peopleTypes';
 import { isoWeekday, saudiDateOf, saudiTimeOf, toSaudiInstant } from '@/modules/time/timeModel';
 import {
+  type ExcusePolicyProblem,
+  type ExcuseReasonKind,
   type Shift,
   SHORT_ABSENCE_TYPE_CODE,
   type ShortAbsence,
@@ -15,6 +17,7 @@ import {
 import { MOCK_COLLEAGUE, MOCK_ME, MOCK_TYPE_DEFAULTS, assignMock, submitMockRequest } from './approvalsHandlers';
 import { employeeId } from './peopleData';
 import type { TimeDb } from './timeHandlers';
+import { winner } from './timePoliciesHandlers';
 
 /**
  * The T-0207 short absence API as the server answers it (same paths, shapes and refusals as the contract):
@@ -30,6 +33,8 @@ export interface ShortAbsenceDb {
   effect: (date: string) => ShortAbsencePreview['effect'];
   /** Employees whose pattern has no fixed times. */
   openHours: Set<string>;
+  /** His late minutes in a month so far (the server reads the days that are over); unset = none. */
+  monthLate?: (employeeId: string, month: string) => number;
 }
 
 export const createShortAbsenceDb = (): ShortAbsenceDb => ({ rows: [], limit: 0, stop: false, effect: () => 'SHEET', openHours: new Set() });
@@ -96,6 +101,17 @@ async function guard(run: () => Response | Promise<Response>): Promise<Response>
   }
 }
 
+/** The excuse policy's refusals as the server sends them: a limit is a 409 on `minutes` / `reason_kind`. */
+const POLICY_REFUSED: Record<ExcusePolicyProblem, () => Refusal> = {
+  NO_POLICY: () => invalid('employee_id', 'NO_POLICY'),
+  KIND_NOT_ALLOWED: () => invalid('starts_at', 'KIND_NOT_ALLOWED'),
+  REASON_NOT_ALLOWED: () => invalid('reason_kind', 'REASON_NOT_ALLOWED'),
+  TOO_FAR_BACK: () => invalid('work_date', 'TOO_FAR_BACK'),
+  OVER_DAILY_MINUTES: () => new Refusal(409, 'CONFLICT', [{ field: 'minutes', code: 'OVER_DAILY_MINUTES' }]),
+  OVER_MONTHLY_REQUESTS: () => new Refusal(409, 'CONFLICT', [{ field: 'reason_kind', code: 'OVER_MONTHLY_REQUESTS' }]),
+  OVER_MONTHLY_MINUTES: () => new Refusal(409, 'CONFLICT', [{ field: 'minutes', code: 'OVER_MONTHLY_MINUTES' }]),
+};
+
 const REFUSED: Record<ShortAbsenceProblem, () => Refusal> = {
   NOT_A_WORK_DAY: () => invalid('work_date', 'NOT_A_WORK_DAY'),
   OUTSIDE_WORK_HOURS: () => invalid('starts_at', 'OUTSIDE_WORK_HOURS'),
@@ -120,7 +136,44 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     return [{ starts_at: new Date(from).toISOString(), ends_at: new Date(to).toISOString() }];
   };
 
-  function preview(employee: Employee, date: string, hours: { from: number; to: number } | null): ShortAbsencePreview {
+  /**
+   * The employee's excuse policy on these hours (T-0237 slice 2): kind, reason, days back, then the limits of the
+   * reason kind alone (waiting and approved requests of that kind count). No policy rows = nothing is limited.
+   */
+  function excuse(
+    employee: Employee,
+    date: string,
+    reason: ExcuseReasonKind,
+    kind: NonNullable<ShortAbsencePreview['kind']> | null,
+    minutes: number,
+    counted: readonly ShortAbsence[],
+  ): Pick<ShortAbsencePreview, 'policy' | 'policy_problem'> {
+    const won = winner(db.policies, 'EXCUSE', employee);
+    if (won === null) return { policy: null, policy_problem: 'NO_POLICY' };
+    const rules = won?.excuse ?? null;
+    const limits = (reason === 'PERSONAL' ? rules?.personal : rules?.work) ?? null;
+    const same = counted.filter((row) => (row.reason_kind ?? 'PERSONAL') === reason);
+    const ofMonth = same.filter((row) => row.work_date.slice(0, 7) === date.slice(0, 7));
+    const sum = (rows: readonly ShortAbsence[]) => rows.reduce((total, row) => total + row.minutes, 0);
+    const left = (limit: number | null | undefined, used: number) => (limit === null || limit === undefined ? null : Math.max(0, limit - used));
+    const remaining = {
+      monthly_requests: left(limits?.monthly_requests, ofMonth.length),
+      monthly_minutes: left(limits?.monthly_minutes, sum(ofMonth)),
+      daily_minutes: left(limits?.daily_minutes, sum(same.filter((row) => row.work_date === date))),
+    };
+    const daysBack = Math.round((Date.parse(`${db.today}T00:00:00Z`) - Date.parse(`${date}T00:00:00Z`)) / 86_400_000);
+    let policy_problem: ExcusePolicyProblem | null = null;
+    if (!kind) policy_problem = null;
+    else if (rules && !rules.kinds.includes(kind)) policy_problem = 'KIND_NOT_ALLOWED';
+    else if (rules && rules.reasons === (reason === 'PERSONAL' ? 'WORK_ONLY' : 'PERSONAL_ONLY')) policy_problem = 'REASON_NOT_ALLOWED';
+    else if (limits?.past_days != null && daysBack > limits.past_days) policy_problem = 'TOO_FAR_BACK';
+    else if (remaining.daily_minutes !== null && minutes > remaining.daily_minutes) policy_problem = 'OVER_DAILY_MINUTES';
+    else if (remaining.monthly_requests !== null && remaining.monthly_requests < 1) policy_problem = 'OVER_MONTHLY_REQUESTS';
+    else if (remaining.monthly_minutes !== null && minutes > remaining.monthly_minutes) policy_problem = 'OVER_MONTHLY_MINUTES';
+    return { policy: { policy_id: won?.id ?? null, name: won?.name ?? null, remaining }, policy_problem };
+  }
+
+  function preview(employee: Employee, date: string, hours: { from: number; to: number } | null, reason: ExcuseReasonKind = 'PERSONAL'): ShortAbsencePreview {
     syncShortAbsences(db);
     if (date > addDays(db.today, 62)) throw invalid('work_date', 'TOO_FAR_AHEAD');
     if (hours && hours.to <= hours.from) throw invalid('ends_at', 'BEFORE_START');
@@ -140,6 +193,31 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
     else if (counted.some((row) => Date.parse(row.starts_at) < hours.to && Date.parse(row.ends_at) > hours.from)) problem = 'OVERLAPS';
     else if (sameDay + covered >= whole) problem = 'WHOLE_DAY';
     else if (over && db.short.stop) problem = 'MONTHLY_LIMIT';
+    const edges = { start: Math.min(...spans.map(([from]) => from)), end: Math.max(...spans.map(([, to]) => to)) };
+    const kind = !hours || covered === 0 ? null : hours.from <= edges.start ? 'LATE_ARRIVAL' : hours.to >= edges.end ? 'EARLY_LEAVE' : 'MID_DAY';
+    // His policy and what it leaves are answered for any work day, also before the hours are typed (as the server does).
+    const judged = periods.length > 0 ? excuse(employee, date, reason, kind, covered, counted) : { policy: null, policy_problem: null };
+    // The day's minutes are counted once it is over: here the hours asked for are what he was away, nothing else.
+    const figures = (late: number, early: number, short: number, allowed: number) => ({
+      absent: false,
+      late_minutes: late,
+      early_leave_minutes: early,
+      short_minutes: short,
+      allowed_minutes: allowed,
+      deducted_minutes: late + early + short,
+    });
+    const dayOver = date < db.today;
+    const day_effect = kind
+      ? {
+          before: dayOver
+            ? figures(kind === 'LATE_ARRIVAL' ? covered : 0, kind === 'EARLY_LEAVE' ? covered : 0, kind === 'MID_DAY' ? covered : 0, sameDay)
+            : null,
+          after: dayOver ? figures(0, 0, 0, sameDay + covered) : null,
+          month_excuse_minutes: used,
+          month_late_minutes: db.short.monthLate?.(employee.id, date.slice(0, 7)) ?? 0,
+          as_of: new Date().toISOString(),
+        }
+      : null;
     return {
       employee_id: employee.id,
       work_date: date,
@@ -151,6 +229,10 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
       over_limit: over,
       problem,
       effect: db.short.effect(date),
+      kind,
+      reason_kind: reason,
+      ...judged,
+      day_effect,
     };
   }
 
@@ -161,7 +243,8 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
         const [from, to] = [query.get('starts_at'), query.get('ends_at')];
         if (Boolean(from) !== Boolean(to)) throw invalid(from ? 'ends_at' : 'starts_at', 'REQUIRED');
         const hours = from && to ? { from: Date.parse(from), to: Date.parse(to) } : null;
-        return HttpResponse.json(preview(person(query.get('employee_id')), query.get('work_date') ?? '', hours));
+        const reason = query.get('reason_kind') === 'WORK' ? 'WORK' : 'PERSONAL';
+        return HttpResponse.json(preview(person(query.get('employee_id')), query.get('work_date') ?? '', hours, reason));
       }),
     ),
     http.get('*/v1/time/short-absences', ({ request }) => {
@@ -191,9 +274,11 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
         for (const field of ['starts_at', 'ends_at'] as const) {
           if (![body.work_date, addDays(body.work_date, 1)].includes(saudiDateOf(body[field]))) throw invalid(field, 'OUTSIDE_WORK_DATE');
         }
-        const checked = preview(employee, body.work_date, { from: Date.parse(body.starts_at), to: Date.parse(body.ends_at) });
+        const checked = preview(employee, body.work_date, { from: Date.parse(body.starts_at), to: Date.parse(body.ends_at) }, body.reason_kind ?? 'PERSONAL');
         if (checked.problem) throw REFUSED[checked.problem]();
-        return HttpResponse.json(storeShortAbsence(db, employee, body, { ...checked, minutes: checked.minutes ?? 0 }), { status: 201 });
+        if (checked.policy_problem) throw POLICY_REFUSED[checked.policy_problem]();
+        const kept = { kind: checked.kind ?? null, policy_id: checked.policy?.policy_id ?? null, effect: checked.day_effect ?? null };
+        return HttpResponse.json(storeShortAbsence(db, employee, body, { ...checked, minutes: checked.minutes ?? 0, ...kept }), { status: 201 });
       }),
     ),
     http.post('*/v1/time/short-absences/:id/withdrawal', ({ request, params }) =>
@@ -220,8 +305,8 @@ export function createShortAbsenceHandlers(db: TimeDb, shiftFor: (employee: Empl
 export function storeShortAbsence(
   db: TimeDb,
   employee: Employee,
-  input: Pick<ShortAbsenceInput, 'work_date' | 'starts_at' | 'ends_at' | 'reason'>,
-  counted: { minutes: number; month_minutes: number; limit_minutes: number | null },
+  input: Pick<ShortAbsenceInput, 'work_date' | 'starts_at' | 'ends_at' | 'reason' | 'reason_kind'>,
+  counted: { minutes: number; month_minutes: number; limit_minutes: number | null } & Partial<Pick<ShortAbsence, 'kind' | 'policy_id' | 'effect'>>,
   requester = MOCK_ME,
 ): ShortAbsence {
   db.seq += 1;
@@ -266,6 +351,10 @@ export function storeShortAbsence(
     decided_at: null,
     withdrawal: null,
     created_at: new Date().toISOString(),
+    kind: counted.kind ?? null,
+    reason_kind: input.reason_kind ?? 'PERSONAL',
+    policy_id: counted.policy_id ?? null,
+    effect: counted.effect ?? null,
   };
   db.short.rows.push(row);
   return row;

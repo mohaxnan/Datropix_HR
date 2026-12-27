@@ -10,9 +10,11 @@ import {
 } from '@datropix/date-utils';
 import { type HeldFile, unsentIds, unsentProblem } from '@/components/attachments';
 import { toLatinDigits } from '@/lib/digits';
+import { isDayPart } from './halfDayModel';
 import {
   type BalanceRule,
   type DayCount,
+  type DayPart,
   type EventRule,
   type LeaveRequest,
   type LeaveRequestInput,
@@ -247,6 +249,18 @@ export function articleNumber(ref: string): string | null {
   return found ? found[1]! : null;
 }
 
+/**
+ * Where a type's rule comes from, as a key with values for the reader's language (u635-2, u645-4). The server sends
+ * `law_ref` as text in two shapes: `Art. 109` (the labour law) and `Annex 1 Art. 42` (an annex of the law's
+ * implementing regulation, `knowledge/saudi-labor-rules.md` source S5). Any other text is shown as it was sent.
+ */
+export function lawSource(ref: string): { key: string; n?: string; annex?: string; ref?: string } {
+  const annex = /^Annex\s+(\d+)\s+Art\.\s*(.+)$/.exec(ref.trim());
+  if (annex) return { key: 'request.law.regulation', annex: annex[1]!, n: annex[2]! };
+  const article = articleNumber(ref);
+  return article ? { key: 'request.law.article', n: article } : { key: 'request.law.statutory', ref };
+}
+
 /** The law line of a type, as keys with values: source, days, yearly limit, pay (only what is known). */
 export function lawLineParts(
   type: Pick<OfferedType, 'law_ref' | 'origin' | 'max_days' | 'max_days_per_year' | 'pay_bp' | 'balance_rule'>,
@@ -274,7 +288,7 @@ export function refusalMessage(
   type: Pick<OfferedType, 'event_window_days' | 'min_notice_days' | 'max_days_per_year'> | undefined,
   mine: boolean,
   window?: StartWindow,
-): { key: string; n?: number; days?: number; from?: string; to?: string } {
+): { key: string; days?: number; from?: string; to?: string } {
   const code = key.replace(/^leave:error\./, '');
   if (code === 'BEFORE_REQUEST_WINDOW' || code === 'AFTER_REQUEST_WINDOW') {
     const range = window ? windowSentence(window) : null;
@@ -282,18 +296,22 @@ export function refusalMessage(
   }
   if (field === 'event_date' && code === 'OUT_OF_RANGE') return { key: 'leave:error.EVENT_OUT_OF_RANGE' };
   if (code === 'NOT_ELIGIBLE' && mine) return { key: 'leave:error.NOT_ELIGIBLE_MINE' };
-  if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', n: type.event_window_days };
+  if (code === 'OUTSIDE_EVENT_WINDOW' && type?.event_window_days) return { key: 'leave:error.OUTSIDE_EVENT_WINDOW_n', days: type.event_window_days };
   if (code === 'NOTICE_TOO_SHORT' && type?.min_notice_days) return { key: 'leave:error.NOTICE_TOO_SHORT_n', days: type.min_notice_days };
   if (code === 'ABOVE_YEARLY_LIMIT' && type?.max_days_per_year) return { key: 'leave:error.ABOVE_YEARLY_LIMIT_n', days: type.max_days_per_year };
   return { key };
 }
 
-/** The approvals facts of a leave request (`{ leave_type_code, days }`), when present. */
-export function leaveFacts(facts: unknown): { leaveTypeCode: string | null; days: number | null } {
+/**
+ * The approvals facts of a leave request (`{ leave_type_code, days }`), when present. A half-day request (T-0253) also
+ * carries `day_part`; its `days` is then 1, the counted date.
+ */
+export function leaveFacts(facts: unknown): { leaveTypeCode: string | null; days: number | null; dayPart: DayPart | null } {
   const record = (facts && typeof facts === 'object' ? facts : {}) as Record<string, unknown>;
   return {
     leaveTypeCode: typeof record.leave_type_code === 'string' ? record.leave_type_code : null,
     days: typeof record.days === 'number' ? record.days : null,
+    dayPart: isDayPart(record.day_part) ? record.day_part : null,
   };
 }
 
@@ -307,6 +325,8 @@ export interface LeaveFormValues {
   /** The event (death, birth, exam…), typed in the chosen calendar; sent only for a type with an event rule. */
   event_date: string;
   note: string;
+  /** T-0253: '' = whole days; a half = the one day `start_date` (the end date is then not asked). */
+  day_part: DayPart | '';
 }
 
 export type LeaveFormField = 'leave_type_code' | 'event_date' | 'start_date' | 'end_date' | 'note';
@@ -318,9 +338,15 @@ export const EMPTY_LEAVE_FORM: LeaveFormValues = {
   end_date: '',
   event_date: '',
   note: '',
+  day_part: '',
 };
 
 export const NOTE_MAX = 500;
+
+/** A half day is one day: the form's values with the end date on the start date. Whole days: as they are. */
+export function withHalfDay(values: LeaveFormValues): LeaveFormValues {
+  return values.day_part ? { ...values, end_date: values.start_date } : values;
+}
 
 /** The civil date range the form describes, when both dates are valid and in order. */
 export function formRange(values: LeaveFormValues): { start: string; end: string } | null {
@@ -368,6 +394,7 @@ export function toLeaveRequestInput(
     end_date: range.end,
     note: note || null,
     ...(event ? { event_date: event } : {}),
+    ...(values.day_part ? { day_part: values.day_part } : {}),
     ...(employeeId ? { employee_id: employeeId } : {}),
     ...(paperIds.length > 0 ? { paper_file_ids: [...paperIds] } : {}),
     ...(windowReason?.trim() ? { outside_window_reason: windowReason.trim() } : {}),
@@ -549,11 +576,13 @@ export interface TypeVersionValues {
   /** T-0254 S1: the type's own request window, kept from the version before unless changed. */
   request_max_past_days: WindowRule;
   request_max_future_days: WindowRule;
+  /** T-0253: a request of the type may be for half a day (when the company switch is on too). */
+  half_day_allowed: boolean;
 }
 
 export type TypeVersionField = Exclude<
   keyof TypeVersionValues,
-  'enabled' | 'once_per_employment' | 'paper_rule' | 'pay_tiers' | 'event_rule' | 'self_service' | 'private'
+  'enabled' | 'once_per_employment' | 'paper_rule' | 'pay_tiers' | 'event_rule' | 'self_service' | 'private' | 'half_day_allowed'
 >;
 
 const text = (value: number | null | undefined) => (value === null || value === undefined ? '' : String(value));
@@ -585,6 +614,7 @@ export function typeToVersionValues(type: LeaveType, today: string): TypeVersion
     max_days_per_year: text(type.max_days_per_year),
     request_max_past_days: windowRuleOf(type.request_max_past_days),
     request_max_future_days: windowRuleOf(type.request_max_future_days),
+    half_day_allowed: type.half_day_allowed ?? false,
   };
 }
 
@@ -658,5 +688,6 @@ export function toTypeVersionInput(values: TypeVersionValues): LeaveTypeVersionI
     // Always said: the values of the version before are kept by sending them again.
     request_max_past_days: windowRuleValue(values.request_max_past_days),
     request_max_future_days: windowRuleValue(values.request_max_future_days),
+    half_day_allowed: values.half_day_allowed,
   };
 }

@@ -3,10 +3,12 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { toLatinDigits } from '@/lib/digits';
 import { FormDialog, usePick } from '@/modules/approvals/approvalsUi';
-import { type Errors, type TypeVersionField, type TypeVersionValues, serverFieldErrors, toTypeVersionInput, typeToVersionValues, validateTypeVersion } from './leaveModel';
+import { type Errors, type TypeVersionField, type TypeVersionValues, dayWords, serverFieldErrors, toTypeVersionInput, typeToVersionValues, validateTypeVersion } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import { DAY_COUNTS, EVENT_RULES, type EventRule, type LeaveType } from './leaveTypes';
+import { type HalfDayTypeRefusal, halfDayTypeRefusal, mayAllowHalfDays, serverHalfDayTypeRefusal } from './halfDayModel';
 import {
   type AudienceValues,
   type CompanyTypeField,
@@ -24,6 +26,7 @@ import {
   validateCompanyType,
 } from './leaveTypesModel';
 import { LeaveAudienceFields } from './LeaveAudienceFields';
+import { useLawSourceText } from './leaveUi';
 import type { WindowMode, WindowRule } from './requestWindowModel';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
@@ -205,11 +208,31 @@ export function RequestWindowFields({
 
 const WINDOW_FIELD = { past: 'request_max_past_days', future: 'request_max_future_days' } as const;
 
+/**
+ * "May be taken as half a day" (T-0253): the type's own switch; the company setting must be on too. What the server
+ * would refuse is said as it is ticked: a type with an event date takes whole days, and a half day needs full pay
+ * until payroll reads it.
+ */
+function HalfDayFlag({ checked, onChange, refusal }: { checked: boolean; onChange: (on: boolean) => void; refusal: HalfDayTypeRefusal | null }) {
+  const { t } = useLeaveTranslation();
+  return (
+    <Flag
+      name="half_day_allowed"
+      label={t('types.halfDay.field')}
+      hint={t('types.halfDay.hint')}
+      checked={checked}
+      onChange={onChange}
+      error={refusal ? t(`types.halfDay.${refusal}`) : undefined}
+    />
+  );
+}
+
 /** A new version of a type from a date. Statutory: what gives less than the law is refused as it is typed, with the law's value. */
 export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType; onClose: () => void; onSaved: (type: LeaveType) => void }) {
   const { t } = useLeaveTranslation();
   const client = useApiClient();
   const pick = usePick();
+  const lawSourceText = useLawSourceText();
   const today = useTodayCivilDate();
   const company = type.origin === 'COMPANY';
   const [values, setValues] = useState<TypeVersionValues>(() => typeToVersionValues(type, today));
@@ -220,6 +243,18 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
   const [tried, setTried] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  const [halfRefused, setHalfRefused] = useState<HalfDayTypeRefusal | null>(null);
+  // Offered where the server takes it (the annual leave, a company type), and wherever it is on, so it can be taken off.
+  const halfOffered = mayAllowHalfDays(type) || values.half_day_allowed;
+  const halfProblem: HalfDayTypeRefusal | null =
+    (!mayAllowHalfDays(type) && values.half_day_allowed ? 'NOT_ALLOWED' : null) ??
+    halfDayTypeRefusal({
+      allowed: values.half_day_allowed,
+      tiered: values.balance_rule === 'SICK_TIERS',
+      event: values.event_rule !== 'NONE',
+      paidInFull: Number(toLatinDigits(values.pay_percent.trim())) === 100,
+    }) ??
+    halfRefused;
   const floor = company ? null : (type.floor ?? null);
   const below = floor ? belowFloor(values, floor) : [];
   const yearlyOffered = company || values.max_days_per_year !== '' || !!floor?.max_days_per_year_allowed;
@@ -228,6 +263,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
     setValues((prev) => ({ ...prev, [field]: value }));
     if (field in errors) setErrors((prev) => ({ ...prev, [field]: undefined }));
     setServerBelow({ fields: [], other: false });
+    setHalfRefused(null);
   }
 
   async function submit(): Promise<boolean> {
@@ -235,9 +271,10 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
     setErrors(found);
     setFailure(null);
     setTried(true);
+    setHalfRefused(null);
     const chosen = company ? toLeaveAudience(audience) : null;
     setMonthsError(chosen === undefined ? t('types.audienceMonths') : undefined);
-    if (Object.keys(found).length > 0 || below.length > 0 || chosen === undefined) return true;
+    if (Object.keys(found).length > 0 || below.length > 0 || chosen === undefined || halfProblem) return true;
     setSaving(true);
     const body = { ...toTypeVersionInput(values), ...(company ? { audience: chosen } : {}) };
     const outcome = await callApi(() => leaveApi.createTypeVersion(client, type.code, body));
@@ -273,17 +310,21 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
       ...(windowFields.request_max_future_days ? { request_max_future_days: 'leave:window.daysRange' } : {}),
     };
     const refusedByLaw = serverBelowFloor(outcome.failure.details);
+    const refusedHalf = serverHalfDayTypeRefusal(outcome.failure.details);
     setErrors(all);
     setServerBelow(refusedByLaw);
+    setHalfRefused(refusedHalf);
     setFailure(outcome.failure);
-    return Object.keys(all).length > 0 || refusedByLaw.fields.length > 0;
+    return Object.keys(all).length > 0 || refusedByLaw.fields.length > 0 || refusedHalf !== null;
   }
 
   const lawText = (field: FloorField): string | undefined => {
     if (!below.includes(field) && !serverBelow.fields.includes(field)) return undefined;
     if (!floor) return t('types.floor.general');
     const message = floorMessage(field, floor);
-    return t(message.key, message.values ?? {});
+    const n = message.values?.n;
+    // u635-4: a count of days is said with its plural form («21 يومًا», «5 أيام»).
+    return t(message.key, { ...message.values, days: n === undefined ? undefined : t('common.days', { ...dayWords(n) }) });
   };
   const error = (field: TypeVersionField) => (errors[field] ? t(errors[field]!) : undefined);
   const text = (field: TypeVersionField, label: string, options: { required?: boolean; hint?: string; numeric?: boolean; law?: FloorField } = {}) => (
@@ -302,7 +343,8 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
     </Field>
   );
   const accrual = values.balance_rule === 'ACCRUAL';
-  const hasErrors = Object.values(errors).some(Boolean) || serverBelow.fields.length > 0 || (tried && below.length > 0) || !!monthsError;
+  const hasErrors =
+    Object.values(errors).some(Boolean) || serverBelow.fields.length > 0 || (tried && below.length > 0) || !!monthsError || (tried && halfProblem !== null);
 
   return (
     <FormDialog
@@ -316,7 +358,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
       wide
       stickyActions
     >
-      {floor && type.law_ref ? <p className="text-sm text-muted-foreground">{t('types.lawLine', { ref: type.law_ref })}</p> : null}
+      {floor && type.law_ref ? <p className="text-sm text-muted-foreground">{t('types.lawLine', { source: lawSourceText(type.law_ref) })}</p> : null}
       {serverBelow.other ? <InlineMessage tone="danger">{t('types.floor.general')}</InlineMessage> : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {text('effective_from', t('types.field.effective_from'), { required: true, hint: t('types.hint.effective_from') })}
@@ -385,6 +427,7 @@ export function TypeVersionDialog({ type, onClose, onSaved }: { type: LeaveType;
         onChange={(v) => set('private', v)}
         error={lawText('private')}
       />
+      {halfOffered ? <HalfDayFlag checked={values.half_day_allowed} onChange={(v) => set('half_day_allowed', v)} refusal={halfProblem} /> : null}
       <Flag
         name="enabled"
         label={t('types.field.enabled')}
@@ -425,8 +468,13 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
   const [errors, setErrors] = useState<Errors<CompanyTypeField>>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  const [halfRefused, setHalfRefused] = useState<HalfDayTypeRefusal | null>(null);
+  const [tried, setTried] = useState(false);
+  const halfProblem =
+    halfDayTypeRefusal({ allowed: values.half_day_allowed, tiered: false, event: values.event_rule !== 'NONE', paidInFull: values.paid }) ?? halfRefused;
 
   function set<K extends keyof CompanyTypeValues>(field: K, value: CompanyTypeValues[K]) {
+    setHalfRefused(null);
     setValues((prev) => {
       const next = { ...prev, [field]: value };
       if (field === 'name_en' && !prev.code_typed) next.code = codeFromName(String(value));
@@ -441,8 +489,9 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
     const chosen = toLeaveAudience(audience);
     setErrors(found);
     setFailure(null);
+    setTried(true);
     setMonthsError(chosen === undefined ? t('types.audienceMonths') : undefined);
-    if (Object.keys(found).length > 0 || chosen === undefined) return true;
+    if (Object.keys(found).length > 0 || chosen === undefined || halfProblem) return true;
     setSaving(true);
     const outcome = await callApi(() => leaveApi.createType(client, toCreateInput(values, chosen)));
     setSaving(false);
@@ -451,9 +500,11 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
       return false;
     }
     const server = companyTypeServerErrors(outcome.failure.details);
+    const refusedHalf = serverHalfDayTypeRefusal(outcome.failure.details);
     setErrors(server);
+    setHalfRefused(refusedHalf);
     setFailure(outcome.failure);
-    return Object.keys(server).length > 0;
+    return Object.keys(server).length > 0 || refusedHalf !== null;
   }
 
   const error = (field: CompanyTypeField) => (errors[field] ? t(errors[field]!) : undefined);
@@ -484,7 +535,7 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
       description={t('types.create.description')}
       saving={saving}
       failure={failure}
-      hasErrors={Object.values(errors).some(Boolean) || !!monthsError}
+      hasErrors={Object.values(errors).some(Boolean) || !!monthsError || (tried && halfProblem !== null)}
       onClose={onClose}
       onSubmit={submit}
       submitLabel={t('types.create.submit')}
@@ -530,6 +581,7 @@ export function CompanyTypeDialog({ onClose, onSaved }: { onClose: () => void; o
       <Flag name="once_per_employment" label={t('types.field.once')} checked={values.once_per_employment} onChange={(v) => set('once_per_employment', v)} />
       <Flag name="self_service" label={t('types.field.self_service')} hint={t('types.hint.self_service')} checked={values.self_service} onChange={(v) => set('self_service', v)} />
       <Flag name="private" label={t('types.field.private')} hint={t('types.hint.private')} checked={values.private} onChange={(v) => set('private', v)} />
+      <HalfDayFlag checked={values.half_day_allowed} onChange={(v) => set('half_day_allowed', v)} refusal={halfProblem} />
       <RequestWindowFields
         past={values.request_max_past_days}
         future={values.request_max_future_days}

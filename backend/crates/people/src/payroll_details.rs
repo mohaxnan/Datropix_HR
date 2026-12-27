@@ -230,10 +230,11 @@ struct Valid {
 }
 
 /// What a full-replace write of a masked field means (T-0116 s818-1): the masked value sent back unchanged keeps the
-/// stored one; anything else is the new value as given.
+/// stored one (spaces around it ignored, as the document write does, s845-3); anything else is the new value as
+/// given.
 pub(crate) fn unmask(given: &Option<String>, stored: Option<&str>) -> Option<String> {
     match (given.as_deref(), stored) {
-        (Some(given), Some(stored)) if given == mask(stored) => Some(stored.to_owned()),
+        (Some(given), Some(stored)) if given.trim() == mask(stored) => Some(stored.to_owned()),
         _ => given.clone(),
     }
 }
@@ -505,6 +506,16 @@ pub(crate) async fn update_in(
         ..input.clone()
     };
     let valid = validate(input)?;
+    // u822-17: a wage is registered on a day that has come. A date already on the record may be sent back as it
+    // is (full-replace write), so an old row never blocks the save of another field.
+    if let Some(on) = valid.wage_on.filter(|on| before.wage_on != Some(*on))
+        && on > crate::common::today(tx).await?
+    {
+        return Err(AppError::validation(vec![crate::common::field_error(
+            "gosi_registered_wage_on",
+            "IN_FUTURE",
+        )]));
+    }
     if valid.destination == SalaryDestination::Cash
         && before.destination != SalaryDestination::Cash
         && !tenancy::settings::pays_wages_in_cash(tx).await?
@@ -1075,6 +1086,9 @@ mod tests {
         let stored = Some("SA0380000000608010167519");
         let echo = Some(mask("SA0380000000608010167519"));
         assert_eq!(unmask(&echo, stored).as_deref(), stored);
+        // s845-3: spaces around the echo do not make it a new value (as the document write reads it).
+        let padded = echo.as_ref().map(|mask| format!(" {mask} "));
+        assert_eq!(unmask(&padded, stored).as_deref(), stored);
         let typed = Some("SA4420000001234567891234".to_owned());
         assert_eq!(unmask(&typed, stored), typed);
         assert_eq!(unmask(&None, stored), None);

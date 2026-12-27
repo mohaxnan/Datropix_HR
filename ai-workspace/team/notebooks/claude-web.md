@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 web: pay groups, PR #866)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1886,3 +1886,75 @@
 - 2026-12-27 #866 UX fixes u866-1..12 (claude-ux, comment 8126378035): the action is «نقل» (move), never «وضع»; a locked
   nobody-to-pay run also hides the bank file and the handover sheet; accessible names and dialog titles use `groupName(group)`.
   Rows u866-13..20 went to T-0116 (member list route, move dialog start month, empty first group option, combobox picker).
+## 2026-12-27 — T-0253 S3 web: half-day leave (WIP, branch `task/T-0253-s3-web`, worktree `.claude/worktrees/t0253-s3-web`)
+- Branched from `origin/task/T-0253-s1` (#865 not merged yet): merge `origin/main` after #865 lands, then the PR diff is web only.
+- `leave/halfDayModel.ts` (pure: `requestX100`, `takenX100`, `offersHalfDay`, `halfDayRefusal`, `halfDayTypeRefusal`, `mayAllowHalfDays`),
+  `leave/HalfDayUi.tsx` (`useHalfDayText`, `HalfDayLine`), `useCompanyWindow.ts` now exports `useCompanyLeaveSettings` (`window`, `halfDay`).
+- Form: `LeaveFormValues.day_part` ('' = whole days); `withHalfDay` puts the end date on the start date; the day count is asked with
+  `day_part`, a 400 on `day_part` becomes `Count` `refused` and is said under the choice (role alert), also after a refused submit.
+- Server facts: a half keeps `days` 1, `days_x100` 50; facts carry `day_part`; `half_day` is left out for whole days; annual code is
+  `annual` on the server, `ANNUAL` in the mock. Setting true is refused 400 `changes[i].value` HALF_DAY_NEEDS_S2 until S2.
+- Mock: `createLeaveDb({ halfDays })`, `db.halfDay`, `db.shiftOf` (default one period 08:00-16:00), `halfWindow`, `seed(..., part)`.
+- The scratchpad is shared by all agents of the session: another agent overwrote my `rep.py`. Use a folder of my own there.
+- NOT run anywhere yet: first CI run will show type and lint errors. Settings test for HALF_DAY_NEEDS_S2 and a reports test not written.
+
+## 2026-12-28 — T-0253 S3 web: half-day leave, green locally (PR #880, branch `task/T-0253-s3-web`)
+- Merged `origin/main` (has #865). Local run on the Mac: lint, typecheck, tests (web 213 files / 3242), build all exit 0;
+  entry 93.8 kB, start-up 450.2 kB. Generated client already matched the contract.
+- Fixed two test set-ups (a mock request edited by hand needs `days_x100` beside `days`; the approvals inbox mock never lists a
+  request whose requester is `MOCK_ME`: seed it with `MOCK_COLLEAGUE`). Added the settings refusal test and the report "1.5" test.
+- Trap: the session scratchpad is shared by parallel builders. Write logs into a folder of your own, or you read another
+  builder's test log (its `RUN` line names the worktree).
+- Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
+  `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
+
+## 2026-12-28 — T-0116 leave screens: open UX, copy and accessibility rows (branch `task/T-0116-leave-web-ux`)
+- Closed 47 web-only rows of u635 / u645 / u666-8 / u675 / u683 / u708 / u764 plus q880-2 (web) and u880-4; each is marked in the T-0116 file.
+- New helpers: `lawSource` (`leaveModel.ts`) + `useLawSourceText` (`leaveUi.tsx`); `holidayYears` (`HolidaysPanel.tsx`); `FactSpec.unless`
+  in `approvals/requestFacts.ts` (a fact left out without counting as "kept back": the half-day `days: 1`).
+- Copy rules now pinned by tests: privacy flag = «إخفاء / مخفي», never «خاص»; day counts through `common.days` in a sentence where
+  the count is nominative («أقل مهلة…: يومان», never «بـيومان»); the right `leave.request.outside_window` has one name in roles,
+  admin and the type form (`requestWindow.test.tsx` compares the three resources).
+- Trap: `common.days` gives nominative forms («يومان»). After a preposition («بـ», «خلال») it is wrong for exactly 2: put the
+  count after a colon or as a subject.
+- Trap: a sign word for screen readers sits before the `<bdi>`; a test that reads a figure must read the `bdi`, not the whole `dd`.
+- Trap: the locale JSON files round-trip through `json.dumps(indent=2, ensure_ascii=False)` byte for byte, so a script can change
+  values in place without reordering keys.
+- Left (not web-only, or a decision): u635-3, w635-1/2, u645-8, u645-9, u645-10, u645-13 (any-version part), u708-10/11/12, u764-3/4/8/9.
+
+## 2026-12-28 — T-0237 slice 2 part 1 web (DRAFT PR, WIP, branch `task/T-0237-s2-web` from main 77a66d60, worktree `.claude/worktrees/web-t0237-s2`)
+- Stopped early for the move to another computer: everything below is written and pushed, CI was NEVER seen (no local run). Next: read CI, fix, mark ready.
+- Policies: `PolicyForm.group_ids` (form, validate, input, `shownPaths`), group checkboxes in `PolicyDialog` `Audience` (`groupsApi.list`), `PolicyConflicts.tsx`
+  (report by winner + losers, `conflictLines`, `hidden`, first 200), shown under the list (`TimePolicyList.conflicts`) and in the dialog before a save:
+  Save asks `POST /v1/time/policies/conflicts` (`?policy_id=` when changing); news (count > 0, hidden, or the preview failed) → report + «احفظ مع ذلك»,
+  any change of the form drops the report. `employee_count_hidden` → «عدد الموظفين محجوب». The dialog is also the PUNCH_LOCATION form: it asks there too.
+- Short absence: `reason_kind` radio (PERSONAL default, always sent), preview with `reason_kind`; `EXCUSE_PROBLEM_PLACE` (field / kind of reason / with the figures),
+  `ExcuseProblemMessage` says what is left from `preview.policy.remaining` (`leftOfLimit`); a 409 on submit → `readRefusal().policy` → same message after the
+  preview is read again; `ExcusePolicyFacts` box; `DayEffectFigures` (before / after table + month) in the dialog (`day_effect`) and on the approval card (`effect`).
+- "Stored, not applied yet" on the excuse tab: main had NO such sentence there (only the overtime time-off one, still true). Added a true note instead:
+  the excuse policy is applied to requests; whole-day excuse and whole lateness are stored only (card "NOT built" 2 and 3).
+- Mocks: `timePoliciesHandlers` (`group_ids`, `db.groups` via `linkPolicyGroups`, `conflictsOf`, `/conflicts` route, hidden), `shortAbsenceHandlers` (kind, policy,
+  `policy_problem`, `day_effect`, the 400 / 409 refusals; rows keep kind / reason_kind / policy_id / effect).
+- Not written yet: component tests of the short-absence dialog and approval card for slice 2 (only model tests exist); `web/AREA.md` line; card Evidence.
+
+## 2026-12-28 (later) — T-0237 slice 2 part 1 web, PR #878 made green on the Mac and marked ready
+- Local runs are allowed on the Mac (`export PATH=/opt/homebrew/opt/node@24/bin:$PATH`, `npm ci` at the root, then the four commands of CI's node job).
+  Final: lint 0, typecheck 0, web 211 files / 3229 tests, i18n 32, build entry 93.8 kB / start-up 450.2 kB.
+- Server fact that changes the screen: `policies::conflicts` also reports a named policy BELOW a policy for everybody (it never applies), and a new
+  policy goes to the bottom (`new_position`; only PUNCH_LOCATION goes above a last catch-all). So in a company whose default policy covers everybody,
+  every new named policy shows the report first and saves on the second press. The copy says "named by a policy that does not apply to them".
+- i18n trap: a pure template such as «{{name}}» fails "Arabic strings contain Arabic letters". Put a word in it (سياسة «{{name}}»), do not add it to `allowedLatin`.
+- Test helpers: `limitPersonal(api, limits)` and `withFigures(api, after)` in `shortAbsence.test.tsx`; a 409 between preview and submit is made by
+  `api.store(...)` after the preview was read. punch places `writes` leaves `/v1/time/policies/conflicts` out.
+- Under load 110+ (three builders at once) `cancelLeave.test.tsx` and `fieldsCreate.test.tsx` failed once in a full run and pass alone: not from this card.
+## 2026-12-28 — T-0254 S5 web: team calendar overlaps, counters, kept tab (PR open, branch `task/T-0254-s5-web`)
+- `leave/teamCalendarModel.ts` (pure: `dayCounts`, `overlapOn`, `overlapSpans`, `loadCalendarView` / `saveCalendarView`),
+  `leave/TeamCalendarOverlap.tsx` (`CalendarTabs`, `CalendarPanel`, the overlap view). Keys `leave:calendar.tab|count|overlap.*`.
+- The list without `employee_id` answers the whole company only to a company-wide `leave.request.read`; everybody else gets his own
+  requests. A manager's "team" overlap needs a server change (card o-S5-1). The calendar reads one page of 200 per status (o-S5-2).
+- Trap: a page that returns a fragment while loading and a component at the root when ready mounts its title again; a test that
+  found the `h1` during loading then fails on `toBeInTheDocument`. Keep the title at the same place in the tree in every state.
+- Trap: calendar tests need a fixed month: `vi.useFakeTimers({ toFake: ['Date'], now })` at module level, and `createLeaveDb` then
+  seeds in that month. The two halves of one day arrive in list order (approved list first), not first half first.
+- Trap: `SessionProvider` renders its children while the session loads: a view read once in `useState` misses the membership.
+- Shared limits on the Mac: `source /Users/uq/dev/BUILD-LIMITS.env`, vitest `--maxWorkers=2`, changed files only while working.

@@ -42,6 +42,7 @@ pub mod heads;
 pub mod home;
 pub mod identity_numbers;
 pub mod insights;
+pub mod invitations;
 pub mod letters;
 pub mod org_units;
 pub mod overview;

@@ -11,7 +11,9 @@ import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FilterTabs, LoadMore, Notice, NotSet, TableRegion } from '@/modules/approvals/approvalsUi';
 import { APPROVALS_PATHS } from '@/modules/approvals/paths';
 import { usePaged } from '@/modules/approvals/usePaged';
-import { myOfferedTypes } from './leaveModel';
+import { HalfDayLine } from './HalfDayUi';
+import { requestX100 } from './halfDayModel';
+import { formatDaysX100, myOfferedTypes } from './leaveModel';
 import { leaveApi } from './leaveApi';
 import type { LeaveRequest, LeaveStatus, RequestableLeaveType } from './leaveTypes';
 import { BalanceCards, CancellationNote, LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
@@ -63,7 +65,11 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
   const balanceItems = balances.state.status === 'ready' ? balances.state.data.items : [];
   // T-0248 S4: only what the server says I may ask for myself (audience, HR-only and gender applied there).
   const offered = myOfferedTypes(requestable, leaveTypes.list);
-  const canRequest = permissions.can(PERMISSION.leaveSubmit) && offered.length > 0;
+  const maySubmit = permissions.can(PERMISSION.leaveSubmit);
+  const canRequest = maySubmit && offered.length > 0;
+  // u645-11: the server sent no type to ask for: say so where the button would be. An answer without the list
+  // (`undefined`) is not "none".
+  const noTypes = maySubmit && requestable !== undefined && requestable.length === 0;
 
   function submitted(request: LeaveRequest) {
     setRequesting(false);
@@ -82,6 +88,8 @@ function MyLeaveBody({ employeeId, requestable }: { employeeId: string; requesta
             <PlusIcon aria-hidden="true" />
             {t('my.request')}
           </Button>
+        ) : noTypes ? (
+          <p className="text-sm text-muted-foreground">{t('my.noTypes')}</p>
         ) : null}
       </div>
       <Notice text={notice} />
@@ -187,6 +195,7 @@ export function LeaveRequestTable({
                 {employeeName ? <td data-label={t('col.employee')} className={leaveTdClasses}>{employeeName(request.employee_id)}</td> : null}
                 <th scope="row" className={leaveThClasses}>
                   {typeName(request.leave_type_code)}
+                  <HalfDayLine request={request} />
                   {request.note ? <span className="block text-xs font-normal text-muted-foreground">{request.note}</span> : null}
                   <div className="mt-1 font-normal empty:hidden">
                     <LeavePaperCell
@@ -199,7 +208,7 @@ export function LeaveRequestTable({
                 </th>
                 <td data-label={t('col.from')} className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
                 <td data-label={t('col.to')} className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-                <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{request.days}</td>
+                <td data-label={t('col.days')} className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(requestX100(request))}</td>
                 <td data-label={t('col.status')} className={leaveTdClasses}>
                   <LeaveStatusBadge status={request.status} />
                 </td>

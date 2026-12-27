@@ -20,8 +20,8 @@ mod login;
 
 pub use invites::{
     INVITE_ACCEPT, INVITE_CREATE, INVITE_LIFETIME, INVITE_RESEND, INVITE_REVOKE, InviteCreateInput,
-    InviteKind, InvitePage, InviteStart, InviteState, InviteView, MAX_INVITE_ROLES, PREHIRE_INVITE,
-    normalized_email,
+    InviteKind, InvitePage, InviteStanding, InviteStart, InviteState, InviteView, MAX_INVITE_ROLES,
+    PREHIRE_INVITE, invite_standings_in, normalized_email,
 };
 
 use std::net::IpAddr;

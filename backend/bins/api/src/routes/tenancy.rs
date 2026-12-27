@@ -289,6 +289,13 @@ pub async fn update_settings(
         update.changes.iter().map(|change| change.key.as_str()),
     )
     .await;
+    // A punch reminder was switched on or off: its per-minute job follows (T-0265).
+    attendance::punch_reminders::settings_changed(
+        &crate::routes::time::module(&state),
+        &caller.principal.tenant,
+        update.changes.iter().map(|change| change.key.as_str()),
+    )
+    .await;
     // The answer lists only the groups the caller may read, like the GET (T-0146).
     let settings =
         settingshub::settings(&crate::routes::settings::hub_module(&state), &caller).await?;
