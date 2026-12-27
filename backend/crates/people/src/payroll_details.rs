@@ -8,13 +8,18 @@
 //!   T-0229). An account may be missing (a file can be incomplete): the payroll then reads MISSING_ACCOUNT.
 //! - `gosi_prior_periods`: the person had GOSI contribution periods before 2024-07-03 anywhere (old law), or none (new
 //!   law); unknown = the regime is derived from the hire date (Social Insurance Law decree M/273 clause Second (1)).
-//! - `gosi_registered_wage` (+ the day it was confirmed): the contributory wage registered at GOSI, read by the Mudad
-//!   pre-check.
+//! - the wage registered at GOSI, per part as GOSI shows it (basic, housing, monthly commission) and their total, with
+//!   the day HR confirmed it (T-0116 q788-1, knowledge/payroll-exports-and-part-time.md §11.3). The Mudad pre-check
+//!   compares the WPS basic with the GOSI basic and with the total. A row from before the split may hold only the
+//!   total: the pre-check then cannot check the +20 % band.
 //!
-//! Rights as the IBAN of the employee record: read with `people.employee.read`, replaced with `people.employee.write`.
-//! The card number and the foreign account are sealed per row (ADR-0013) and never logged or audited: the audit row
-//! names only which fields changed. A change of where the money goes tells the employee and HR as an IBAN change does
-//! (BANK_ACCOUNT_CHANGED, T-0130 D6).
+//! Read with `people.employee.read`, replaced with `people.employee.write`. The read shows the three account numbers
+//! (IBAN, payroll card, foreign account) MASKED: last 4 characters only (T-0116 s788-1, ADR-0013). The whole number is
+//! shown by [`reveal`], one field at a time, with its own right `people.payroll_details.reveal`; every reveal is
+//! audited with who, whom and which field, never the value. The bank file reads the numbers on the server side
+//! (`crate::payroll::bank_details`). The card number and the foreign account are sealed per row and never logged or
+//! audited: the audit row of a change names only which fields changed. A change of where the money goes tells the
+//! employee and HR as an IBAN change does (BANK_ACCOUNT_CHANGED, T-0130 D6).
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::NaiveDate;
@@ -26,10 +31,12 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::{Check, compact_upper, db_text, query_failed, write_failed};
-use crate::crypto::SealedText;
-use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE};
+use crate::crypto::{IBAN, SealedText};
+use crate::{Ctx, EMPLOYEE_READ, EMPLOYEE_WRITE, PAYROLL_DETAILS_REVEAL};
 
 pub const PAYROLL_DETAILS_UPDATE: Action = Action::new("people.employee.payroll_details.update");
+/// One whole account number shown to a reader (s788-1): who, whom, which field; never the value.
+pub const PAYROLL_DETAILS_REVEALED: Action = Action::new("people.employee.payroll_details.reveal");
 
 pub(crate) const PAYROLL_CARD_NUMBER: SealedText = SealedText {
     table: "employees",
@@ -70,23 +77,27 @@ impl SalaryDestination {
     }
 }
 
-/// Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader).
+/// Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters);
+/// [`reveal`] shows one whole.
 #[derive(Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollDetails {
     pub employee_id: Uuid,
     pub salary_destination: SalaryDestination,
-    /// An IBAN is on the employee record (BANK_ACCOUNT_KSA pays into it). Never the number here.
+    /// An IBAN is on the employee record (BANK_ACCOUNT_KSA pays into it).
     pub has_iban: bool,
     /// The destination has what the bank file needs (IBAN, card number, foreign account and bank); always false
     /// for CASH.
     pub account_complete: bool,
-    /// 20 digits; only with PAYROLL_CARD.
+    /// The IBAN of the employee record, masked: `*` for every character but the last 4.
     #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub payroll_card_number: Option<String>,
-    /// Up to 34 letters and digits; only with FOREIGN_BANK_ACCOUNT.
+    pub iban_masked: Option<String>,
+    /// The payroll card number (only with PAYROLL_CARD), masked as `iban_masked`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub foreign_account: Option<String>,
+    pub payroll_card_number_masked: Option<String>,
+    /// The foreign account (only with FOREIGN_BANK_ACCOUNT), masked as `iban_masked`.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub foreign_account_masked: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub foreign_bank_bic: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -95,10 +106,19 @@ pub struct PayrollDetails {
     /// regime is derived from the hire date).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gosi_prior_periods: Option<bool>,
-    /// The contributory wage registered at GOSI, halalas.
+    /// The basic wage registered at GOSI, halalas (null on a row from before the split: only the total is known).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_registered_basic: Option<Money>,
+    /// The housing allowance registered at GOSI, halalas (with the basic).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_registered_housing: Option<Money>,
+    /// The monthly commission registered at GOSI, halalas, if any.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub gosi_registered_commission: Option<Money>,
+    /// The whole wage registered at GOSI, halalas: basic + housing + commission when the parts are known.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gosi_registered_wage: Option<Money>,
-    /// When HR last confirmed `gosi_registered_wage`.
+    /// When HR last confirmed the registered wage.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub gosi_registered_wage_on: Option<CivilDate>,
 }
@@ -113,7 +133,8 @@ impl std::fmt::Debug for PayrollDetails {
     }
 }
 
-/// The new payroll details of an employee (full replace). Optional fields may be omitted or null.
+/// The new payroll details of an employee (full replace). Optional fields may be omitted or null; the two sealed
+/// numbers are kept when omitted (the read shows them masked only).
 #[derive(Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -122,13 +143,17 @@ pub struct PayrollDetailsInput {
     /// (`payroll.cash_exemption_reference` and `payroll.cash_exemption_date`).
     pub salary_destination: SalaryDestination,
     /// PAYROLL_CARD only (else 400 NOT_FOR_DESTINATION): 20 digits, spaces allowed on input (INVALID_FORMAT).
-    #[serde(default)]
-    pub payroll_card_number: Option<String>,
+    /// Omitted: the stored number stays while the destination is PAYROLL_CARD (it is cleared for any other
+    /// destination); null clears it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub payroll_card_number: Option<Option<String>>,
     /// FOREIGN_BANK_ACCOUNT only (else NOT_FOR_DESTINATION): 1–34 letters and digits, spaces allowed on input; an IBAN
     /// (two letters, two digits, …) must pass its check digits (INVALID_FORMAT). A Saudi IBAN is BANK_ACCOUNT_KSA
-    /// (SAUDI_IBAN).
-    #[serde(default)]
-    pub foreign_account: Option<String>,
+    /// (SAUDI_IBAN). Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub foreign_account: Option<Option<String>>,
     /// FOREIGN_BANK_ACCOUNT only: SWIFT BIC, 8 or 11 characters (INVALID_FORMAT).
     #[serde(default)]
     pub foreign_bank_bic: Option<String>,
@@ -138,9 +163,21 @@ pub struct PayrollDetailsInput {
     pub foreign_bank_name: Option<String>,
     #[serde(default)]
     pub gosi_prior_periods: Option<bool>,
-    /// Halalas ≥ 0 (NEGATIVE); together with `gosi_registered_wage_on` (BOTH_OR_NONE).
+    /// Halalas ≥ 0 (NEGATIVE), with `gosi_registered_housing` (BOTH_OR_NONE on the one missing).
+    #[serde(default)]
+    pub gosi_registered_basic: Option<Money>,
+    /// Halalas ≥ 0, with `gosi_registered_basic`.
+    #[serde(default)]
+    pub gosi_registered_housing: Option<Money>,
+    /// Halalas ≥ 0; only with the basic and housing (WITHOUT_BASIC).
+    #[serde(default)]
+    pub gosi_registered_commission: Option<Money>,
+    /// The whole registered wage. With the parts it is their sum: omit it, or send the same sum (TOTAL_MISMATCH).
+    /// Without the parts: a total alone, as kept from before the split (the +20 % band of the Mudad pre-check stays
+    /// unchecked).
     #[serde(default)]
     pub gosi_registered_wage: Option<Money>,
+    /// With a registered wage or any of its parts, and only then (BOTH_OR_NONE).
     #[serde(default)]
     pub gosi_registered_wage_on: Option<CivilDate>,
 }
@@ -153,17 +190,53 @@ impl std::fmt::Debug for PayrollDetailsInput {
     }
 }
 
+/// What a write does with one sealed number.
+#[derive(Clone, PartialEq, Eq)]
+enum Change {
+    /// Leave the stored ciphertext as it is.
+    Keep,
+    Clear,
+    Set(String),
+}
+
+impl Change {
+    fn keeps(&self) -> bool {
+        *self == Change::Keep
+    }
+
+    fn value(&self) -> Option<&str> {
+        match self {
+            Change::Set(value) => Some(value.as_str()),
+            Change::Keep | Change::Clear => None,
+        }
+    }
+}
+
 /// The input after its checks: numbers without spaces, upper case.
 #[derive(Clone, PartialEq, Eq)]
 struct Valid {
     destination: SalaryDestination,
-    card: Option<String>,
-    foreign_account: Option<String>,
+    card: Change,
+    foreign_account: Change,
     bic: Option<String>,
     bank_name: Option<String>,
     prior: Option<bool>,
+    basic: Option<i64>,
+    housing: Option<i64>,
+    commission: Option<i64>,
     wage: Option<i64>,
     wage_on: Option<NaiveDate>,
+}
+
+/// `value` with every character but the last 4 replaced by `*` (all of them when it has 4 or fewer).
+pub fn mask(value: &str) -> String {
+    let count = value.chars().count();
+    let hidden = if count > 4 { count - 4 } else { count };
+    value
+        .chars()
+        .enumerate()
+        .map(|(at, c)| if at < hidden { '*' } else { c })
+        .collect()
 }
 
 /// The check digits of an IBAN (ISO 13616, mod 97 = 1). `value` is compact upper case.
@@ -215,6 +288,20 @@ pub(crate) fn is_bic(value: &str) -> bool {
             .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
 }
 
+/// The sealed-number change of one field: a value given, null, or omitted (kept only while the destination is the
+/// one it belongs to).
+fn change_of(
+    given: &Option<Option<String>>,
+    valid: Option<String>,
+    own_destination: bool,
+) -> Change {
+    match (given, valid) {
+        (Some(Some(_)), Some(value)) => Change::Set(value),
+        (None, _) if own_destination => Change::Keep,
+        _ => Change::Clear,
+    }
+}
+
 fn validate(input: &PayrollDetailsInput) -> Result<Valid, AppError> {
     let mut check = Check::default();
     let destination = input.salary_destination;
@@ -224,14 +311,15 @@ fn validate(input: &PayrollDetailsInput) -> Result<Valid, AppError> {
         }
     };
     use SalaryDestination::{ForeignBankAccount, PayrollCard};
+    let is_given = |value: &Option<Option<String>>| matches!(value, Some(Some(_)));
     only(
         &mut check,
         "payroll_card_number",
         PayrollCard,
-        input.payroll_card_number.is_some(),
+        is_given(&input.payroll_card_number),
     );
     for (field, given) in [
-        ("foreign_account", input.foreign_account.is_some()),
+        ("foreign_account", is_given(&input.foreign_account)),
         ("foreign_bank_bic", input.foreign_bank_bic.is_some()),
         ("foreign_bank_name", input.foreign_bank_name.is_some()),
     ] {
@@ -239,13 +327,13 @@ fn validate(input: &PayrollDetailsInput) -> Result<Valid, AppError> {
     }
     let card = check.opt_format(
         "payroll_card_number",
-        &input.payroll_card_number,
+        &input.payroll_card_number.clone().flatten(),
         compact_upper,
         is_card_number,
     );
     let foreign_account = check.opt_format(
         "foreign_account",
-        &input.foreign_account,
+        &input.foreign_account.clone().flatten(),
         compact_upper,
         is_foreign_account,
     );
@@ -262,32 +350,88 @@ fn validate(input: &PayrollDetailsInput) -> Result<Valid, AppError> {
         is_bic,
     );
     let bank_name = check.opt_text("foreign_bank_name", &input.foreign_bank_name, 140);
-    let wage = input.gosi_registered_wage.map(Money::halalas);
-    if wage.is_some_and(|wage| wage < 0) {
-        check.fail("gosi_registered_wage", "NEGATIVE");
-    }
-    if wage.is_some() != input.gosi_registered_wage_on.is_some() {
+    let (basic, housing, commission, wage) = gosi_wage(&mut check, input);
+    let wage_given = [
+        input.gosi_registered_basic,
+        input.gosi_registered_housing,
+        input.gosi_registered_commission,
+        input.gosi_registered_wage,
+    ]
+    .iter()
+    .any(Option::is_some);
+    if wage_given != input.gosi_registered_wage_on.is_some() {
         check.fail("gosi_registered_wage_on", "BOTH_OR_NONE");
     }
     check.finish()?;
     Ok(Valid {
         destination,
-        card,
-        foreign_account,
+        card: change_of(&input.payroll_card_number, card, destination == PayrollCard),
+        foreign_account: change_of(
+            &input.foreign_account,
+            foreign_account,
+            destination == ForeignBankAccount,
+        ),
         bic,
         bank_name,
         prior: input.gosi_prior_periods,
+        basic,
+        housing,
+        commission,
         wage,
         wage_on: input.gosi_registered_wage_on.map(|date| date.as_naive()),
     })
 }
 
-/// Needs `people.employee.read`. 404 unknown employee.
+/// The registered GOSI wage of the input: (basic, housing, commission, total). The total is the sum of the parts when
+/// they are given, else the total alone (a row from before the split).
+fn gosi_wage(
+    check: &mut Check,
+    input: &PayrollDetailsInput,
+) -> (Option<i64>, Option<i64>, Option<i64>, Option<i64>) {
+    let basic = input.gosi_registered_basic.map(Money::halalas);
+    let housing = input.gosi_registered_housing.map(Money::halalas);
+    let commission = input.gosi_registered_commission.map(Money::halalas);
+    let total = input.gosi_registered_wage.map(Money::halalas);
+    for (field, value) in [
+        ("gosi_registered_basic", basic),
+        ("gosi_registered_housing", housing),
+        ("gosi_registered_commission", commission),
+        ("gosi_registered_wage", total),
+    ] {
+        if value.is_some_and(|value| value < 0) {
+            check.fail(field, "NEGATIVE");
+        }
+    }
+    match (basic, housing) {
+        (Some(_), None) => check.fail("gosi_registered_housing", "BOTH_OR_NONE"),
+        (None, Some(_)) => check.fail("gosi_registered_basic", "BOTH_OR_NONE"),
+        _ => {}
+    }
+    if commission.is_some() && (basic.is_none() || housing.is_none()) {
+        check.fail("gosi_registered_commission", "WITHOUT_BASIC");
+    }
+    let Some((basic_part, housing_part)) = basic.zip(housing) else {
+        return (basic, housing, commission, total);
+    };
+    let sum = basic_part
+        .checked_add(housing_part)
+        .and_then(|sum| sum.checked_add(commission.unwrap_or(0)));
+    match sum {
+        None => check.fail("gosi_registered_wage", "OUT_OF_RANGE"),
+        Some(sum) if total.is_some_and(|total| total != sum) => {
+            check.fail("gosi_registered_wage", "TOTAL_MISMATCH");
+        }
+        Some(_) => {}
+    }
+    (basic, housing, commission, sum)
+}
+
+/// Needs `people.employee.read`. 404 unknown employee. The account numbers are masked.
 pub async fn get(ctx: &Ctx<'_>, employee_id: Uuid) -> Result<PayrollDetails, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_READ).await?;
     let details = read(&mut tx, ctx, employee_id, false).await?;
     tx.commit().await?;
-    Ok(details)
+    Ok(details.view(employee_id))
 }
 
 /// Replaces the payroll details. Needs `people.employee.write`. 404 unknown employee; 409 CASH_NOT_EXEMPT (see
@@ -302,7 +446,7 @@ pub async fn update(
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
     let before = read(&mut tx, ctx, employee_id, true).await?;
     if valid.destination == SalaryDestination::Cash
-        && before.salary_destination != SalaryDestination::Cash
+        && before.destination != SalaryDestination::Cash
         && !tenancy::settings::pays_wages_in_cash(&mut tx).await?
     {
         return Err(crate::common::conflict(
@@ -312,20 +456,23 @@ pub async fn update(
         ));
     }
     let card = PAYROLL_CARD_NUMBER
-        .seal_opt(ctx.keyring, &mut tx, employee_id, valid.card.as_deref())
+        .seal_opt(ctx.keyring, &mut tx, employee_id, valid.card.value())
         .await?;
     let foreign = FOREIGN_ACCOUNT
         .seal_opt(
             ctx.keyring,
             &mut tx,
             employee_id,
-            valid.foreign_account.as_deref(),
+            valid.foreign_account.value(),
         )
         .await?;
     sqlx::query(
-        "UPDATE employees SET salary_destination = $3, payroll_card_number_enc = $4, foreign_account_enc = $5, \
+        "UPDATE employees SET salary_destination = $3, \
+           payroll_card_number_enc = CASE WHEN $14 THEN payroll_card_number_enc ELSE $4 END, \
+           foreign_account_enc = CASE WHEN $15 THEN foreign_account_enc ELSE $5 END, \
            foreign_bank_bic = $6, foreign_bank_name = $7, gosi_prior_periods = $8, gosi_registered_wage = $9, \
-           gosi_registered_wage_on = $10 \
+           gosi_registered_wage_on = $10, gosi_registered_basic = $11, gosi_registered_housing = $12, \
+           gosi_registered_commission = $13 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -338,6 +485,11 @@ pub async fn update(
     .bind(valid.prior)
     .bind(valid.wage)
     .bind(valid.wage_on)
+    .bind(valid.basic)
+    .bind(valid.housing)
+    .bind(valid.commission)
+    .bind(valid.card.keeps())
+    .bind(valid.foreign_account.keeps())
     .execute(&mut *tx)
     .await
     .map_err(write_failed("update payroll details", &[]))?;
@@ -370,9 +522,9 @@ pub async fn update(
                 action: PAYROLL_DETAILS_UPDATE,
                 entity_type: "employee",
                 entity_id: Some(employee_id),
-                before: Some(json!({ "salary_destination": before.salary_destination })),
+                before: Some(json!({ "salary_destination": before.destination })),
                 after: Some(json!({
-                    "salary_destination": after.salary_destination,
+                    "salary_destination": after.destination,
                     "changed_fields": changed,
                 })),
             },
@@ -380,40 +532,171 @@ pub async fn update(
         .await?;
     }
     tx.commit().await?;
-    Ok(after)
+    Ok(after.view(employee_id))
+}
+
+/// An account number [`reveal`] shows whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PayrollNumberField {
+    /// The IBAN of the employee record.
+    Iban,
+    PayrollCardNumber,
+    ForeignAccount,
+}
+
+impl PayrollNumberField {
+    const fn code(self) -> &'static str {
+        match self {
+            PayrollNumberField::Iban => "IBAN",
+            PayrollNumberField::PayrollCardNumber => "PAYROLL_CARD_NUMBER",
+            PayrollNumberField::ForeignAccount => "FOREIGN_ACCOUNT",
+        }
+    }
+}
+
+/// Which number to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayrollNumberRevealInput {
+    pub field: PayrollNumberField,
+}
+
+/// One whole account number of an employee (personal data: never cached, never logged).
+#[derive(Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct PayrollNumberRevealed {
+    pub employee_id: Uuid,
+    pub field: PayrollNumberField,
+    /// The whole number; null when none is recorded.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub value: Option<String>,
+}
+
+impl std::fmt::Debug for PayrollNumberRevealed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PayrollNumberRevealed")
+            .field("employee_id", &self.employee_id)
+            .field("field", &self.field)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Shows one account number whole (s788-1). Needs `people.payroll_details.reveal` and `people.employee.read`, both
+/// for the whole company. 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`
+/// on the employee, by the caller: the field and whether a number was recorded, never the number).
+pub async fn reveal(
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &PayrollNumberRevealInput,
+) -> Result<PayrollNumberRevealed, AppError> {
+    let mut tx = ctx.begin(PAYROLL_DETAILS_REVEAL).await?;
+    ctx.caller.require(&mut tx, EMPLOYEE_READ).await?;
+    let stored = read(&mut tx, ctx, employee_id, false).await?;
+    let value = match input.field {
+        PayrollNumberField::Iban => stored.iban,
+        PayrollNumberField::PayrollCardNumber => stored.card,
+        PayrollNumberField::ForeignAccount => stored.foreign,
+    };
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&ctx.caller.principal),
+        meta,
+        AuditEvent {
+            action: PAYROLL_DETAILS_REVEALED,
+            entity_type: "employee",
+            entity_id: Some(employee_id),
+            before: None,
+            after: Some(json!({
+                "field": input.field.code(),
+                "recorded": value.is_some(),
+            })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(PayrollNumberRevealed {
+        employee_id,
+        field: input.field,
+        value,
+    })
+}
+
+/// The stored payroll details with the numbers opened (server side only: [`Stored::view`] masks them).
+#[derive(Clone, PartialEq, Eq)]
+struct Stored {
+    destination: SalaryDestination,
+    iban: Option<String>,
+    card: Option<String>,
+    foreign: Option<String>,
+    bic: Option<String>,
+    bank_name: Option<String>,
+    prior: Option<bool>,
+    basic: Option<i64>,
+    housing: Option<i64>,
+    commission: Option<i64>,
+    wage: Option<i64>,
+    wage_on: Option<NaiveDate>,
+}
+
+impl Stored {
+    fn view(self, employee_id: Uuid) -> PayrollDetails {
+        let money = |value: Option<i64>| value.map(Money::from_halalas);
+        PayrollDetails {
+            employee_id,
+            salary_destination: self.destination,
+            has_iban: self.iban.is_some(),
+            account_complete: account_complete(
+                self.destination,
+                self.iban.is_some(),
+                self.card.is_some(),
+                self.foreign.is_some() && (self.bic.is_some() || self.bank_name.is_some()),
+            ),
+            iban_masked: self.iban.as_deref().map(mask),
+            payroll_card_number_masked: self.card.as_deref().map(mask),
+            foreign_account_masked: self.foreign.as_deref().map(mask),
+            foreign_bank_bic: self.bic,
+            foreign_bank_name: self.bank_name,
+            gosi_prior_periods: self.prior,
+            gosi_registered_basic: money(self.basic),
+            gosi_registered_housing: money(self.housing),
+            gosi_registered_commission: money(self.commission),
+            gosi_registered_wage: money(self.wage),
+            gosi_registered_wage_on: self.wage_on.map(CivilDate::from_naive),
+        }
+    }
 }
 
 /// The names of the fields that differ (never a value: card number and account are personal data).
-fn changed_fields(before: &PayrollDetails, after: &PayrollDetails) -> Vec<&'static str> {
+fn changed_fields(before: &Stored, after: &Stored) -> Vec<&'static str> {
     [
         (
             "salary_destination",
-            before.salary_destination != after.salary_destination,
+            before.destination != after.destination,
         ),
-        (
-            "payroll_card_number",
-            before.payroll_card_number != after.payroll_card_number,
-        ),
-        (
-            "foreign_account",
-            before.foreign_account != after.foreign_account,
-        ),
-        (
-            "foreign_bank_bic",
-            before.foreign_bank_bic != after.foreign_bank_bic,
-        ),
-        (
-            "foreign_bank_name",
-            before.foreign_bank_name != after.foreign_bank_name,
-        ),
-        (
-            "gosi_prior_periods",
-            before.gosi_prior_periods != after.gosi_prior_periods,
-        ),
+        ("payroll_card_number", before.card != after.card),
+        ("foreign_account", before.foreign != after.foreign),
+        ("foreign_bank_bic", before.bic != after.bic),
+        ("foreign_bank_name", before.bank_name != after.bank_name),
+        ("gosi_prior_periods", before.prior != after.prior),
         (
             "gosi_registered_wage",
-            before.gosi_registered_wage != after.gosi_registered_wage
-                || before.gosi_registered_wage_on != after.gosi_registered_wage_on,
+            (
+                before.basic,
+                before.housing,
+                before.commission,
+                before.wage,
+                before.wage_on,
+            ) != (
+                after.basic,
+                after.housing,
+                after.commission,
+                after.wage,
+                after.wage_on,
+            ),
         ),
     ]
     .into_iter()
@@ -437,21 +720,35 @@ pub(crate) use account_complete_sql;
 
 macro_rules! read_sql {
     () => {
-        "SELECT e.salary_destination, e.iban_enc IS NOT NULL AS has_iban, e.payroll_card_number_enc, \
-                e.foreign_account_enc, e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, \
-                e.gosi_registered_wage, e.gosi_registered_wage_on \
+        "SELECT e.salary_destination, e.iban_enc, e.payroll_card_number_enc, e.foreign_account_enc, \
+                e.foreign_bank_bic, e.foreign_bank_name, e.gosi_prior_periods, e.gosi_registered_basic, \
+                e.gosi_registered_housing, e.gosi_registered_commission, e.gosi_registered_wage, \
+                e.gosi_registered_wage_on \
          FROM employees e WHERE e.tenant_id = $1 AND e.id = $2"
     };
 }
 const READ: &str = read_sql!();
 const READ_FOR_UPDATE: &str = concat!(read_sql!(), " FOR UPDATE");
 
+/// The sealed columns and the plain columns of one row.
+type StoredRow = (
+    String,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<Vec<u8>>,
+    Option<String>,
+    Option<String>,
+    Option<bool>,
+    [Option<i64>; 4],
+    Option<NaiveDate>,
+);
+
 async fn read(
     tx: &mut TenantTx,
     ctx: &Ctx<'_>,
     employee_id: Uuid,
     for_update: bool,
-) -> Result<PayrollDetails, AppError> {
+) -> Result<Stored, AppError> {
     let query = if for_update {
         sqlx::query(READ_FOR_UPDATE)
     } else {
@@ -465,50 +762,50 @@ async fn read(
         .map_err(query_failed("read payroll details"))?
         .ok_or_else(AppError::not_found)?;
     let decode = query_failed("decode payroll details");
-    let got = (|| -> Result<_, sqlx::Error> {
-        let destination: String = row.try_get("salary_destination")?;
-        let card: Option<Vec<u8>> = row.try_get("payroll_card_number_enc")?;
-        let foreign: Option<Vec<u8>> = row.try_get("foreign_account_enc")?;
-        let wage: Option<i64> = row.try_get("gosi_registered_wage")?;
-        let wage_on: Option<NaiveDate> = row.try_get("gosi_registered_wage_on")?;
+    let got: StoredRow = (|| -> Result<StoredRow, sqlx::Error> {
+        let money = |column: &str| row.try_get::<Option<i64>, _>(column);
         Ok((
-            SalaryDestination::parse(&destination),
-            row.try_get::<bool, _>("has_iban")?,
-            card,
-            foreign,
-            row.try_get::<Option<String>, _>("foreign_bank_bic")?,
-            row.try_get::<Option<String>, _>("foreign_bank_name")?,
-            row.try_get::<Option<bool>, _>("gosi_prior_periods")?,
-            wage,
-            wage_on,
+            row.try_get("salary_destination")?,
+            row.try_get("iban_enc")?,
+            row.try_get("payroll_card_number_enc")?,
+            row.try_get("foreign_account_enc")?,
+            row.try_get("foreign_bank_bic")?,
+            row.try_get("foreign_bank_name")?,
+            row.try_get("gosi_prior_periods")?,
+            [
+                money("gosi_registered_basic")?,
+                money("gosi_registered_housing")?,
+                money("gosi_registered_commission")?,
+                money("gosi_registered_wage")?,
+            ],
+            row.try_get("gosi_registered_wage_on")?,
         ))
     })()
     .map_err(decode)?;
-    let (destination, has_iban, card, foreign, bic, bank_name, prior, wage, wage_on) = got;
-    let payroll_card_number = PAYROLL_CARD_NUMBER
+    let (destination, iban, card, foreign, bic, bank_name, prior, wages, wage_on) = got;
+    let [basic, housing, commission, wage] = wages;
+    let iban = IBAN
+        .open_opt(ctx.keyring, tx, employee_id, iban.as_deref())
+        .await?;
+    let card = PAYROLL_CARD_NUMBER
         .open_opt(ctx.keyring, tx, employee_id, card.as_deref())
         .await?;
-    let foreign_account = FOREIGN_ACCOUNT
+    let foreign = FOREIGN_ACCOUNT
         .open_opt(ctx.keyring, tx, employee_id, foreign.as_deref())
         .await?;
-    let account_complete = account_complete(
-        destination,
-        has_iban,
-        payroll_card_number.is_some(),
-        foreign_account.is_some() && (bic.is_some() || bank_name.is_some()),
-    );
-    Ok(PayrollDetails {
-        employee_id,
-        salary_destination: destination,
-        has_iban,
-        account_complete,
-        payroll_card_number,
-        foreign_account,
-        foreign_bank_bic: bic,
-        foreign_bank_name: bank_name,
-        gosi_prior_periods: prior,
-        gosi_registered_wage: wage.map(Money::from_halalas),
-        gosi_registered_wage_on: wage_on.map(CivilDate::from_naive),
+    Ok(Stored {
+        destination: SalaryDestination::parse(&destination),
+        iban,
+        card,
+        foreign,
+        bic,
+        bank_name,
+        prior,
+        basic,
+        housing,
+        commission,
+        wage,
+        wage_on,
     })
 }
 
@@ -539,6 +836,9 @@ mod tests {
             foreign_bank_bic: None,
             foreign_bank_name: None,
             gosi_prior_periods: None,
+            gosi_registered_basic: None,
+            gosi_registered_housing: None,
+            gosi_registered_commission: None,
             gosi_registered_wage: None,
             gosi_registered_wage_on: None,
         }
@@ -564,15 +864,12 @@ mod tests {
     #[test]
     fn a_payroll_card_has_twenty_digits() {
         let ok = PayrollDetailsInput {
-            payroll_card_number: Some("1234 5678 9012 3456 7890".into()),
+            payroll_card_number: Some(Some("1234 5678 9012 3456 7890".into())),
             ..input(SalaryDestination::PayrollCard)
         };
-        assert_eq!(
-            validate(&ok).unwrap().card.as_deref(),
-            Some("12345678901234567890")
-        );
+        assert!(validate(&ok).unwrap().card == Change::Set("12345678901234567890".into()));
         let short = PayrollDetailsInput {
-            payroll_card_number: Some("123".into()),
+            payroll_card_number: Some(Some("123".into())),
             ..input(SalaryDestination::PayrollCard)
         };
         assert_eq!(
@@ -584,7 +881,7 @@ mod tests {
     #[test]
     fn fields_of_another_destination_are_refused() {
         let mixed = PayrollDetailsInput {
-            payroll_card_number: Some("12345678901234567890".into()),
+            payroll_card_number: Some(Some("12345678901234567890".into())),
             foreign_bank_name: Some("Synthetic Bank".into()),
             ..input(SalaryDestination::BankAccountKsa)
         };
@@ -600,15 +897,12 @@ mod tests {
     #[test]
     fn a_foreign_account_is_an_iban_with_check_digits_or_a_plain_number() {
         let foreign = |account: &str, bic: Option<&str>| PayrollDetailsInput {
-            foreign_account: Some(account.into()),
+            foreign_account: Some(Some(account.into())),
             foreign_bank_bic: bic.map(Into::into),
             ..input(SalaryDestination::ForeignBankAccount)
         };
         let ok = validate(&foreign("gb82 west 1234 5698 7654 32", Some("westgb2l"))).unwrap();
-        assert_eq!(
-            ok.foreign_account.as_deref(),
-            Some("GB82WEST12345698765432")
-        );
+        assert!(ok.foreign_account == Change::Set("GB82WEST12345698765432".into()));
         assert_eq!(ok.bic.as_deref(), Some("WESTGB2L"));
         assert!(validate(&foreign("000123456789", None)).is_ok());
         assert_eq!(
@@ -642,6 +936,101 @@ mod tests {
             codes(validate(&half).err().unwrap()),
             [("gosi_registered_wage_on".into(), "BOTH_OR_NONE".into())]
         );
+    }
+
+    #[test]
+    fn the_gosi_wage_is_stored_by_part_and_their_sum_is_the_total() {
+        let money = |halalas| Some(Money::from_halalas(halalas));
+        let parts = PayrollDetailsInput {
+            gosi_registered_basic: money(1_000_000),
+            gosi_registered_housing: money(250_000),
+            gosi_registered_commission: money(50_000),
+            gosi_registered_wage_on: Some(CivilDate::from_ymd(2026, 1, 1).unwrap()),
+            ..input(SalaryDestination::BankAccountKsa)
+        };
+        let valid = validate(&parts).unwrap();
+        assert_eq!(
+            (valid.basic, valid.housing, valid.commission, valid.wage),
+            (
+                Some(1_000_000),
+                Some(250_000),
+                Some(50_000),
+                Some(1_300_000)
+            )
+        );
+        // The same sum may be sent; another is refused.
+        let same = PayrollDetailsInput {
+            gosi_registered_wage: money(1_300_000),
+            ..parts.clone()
+        };
+        assert!(validate(&same).is_ok());
+        let other = PayrollDetailsInput {
+            gosi_registered_wage: money(1_250_000),
+            ..parts.clone()
+        };
+        assert_eq!(
+            codes(validate(&other).err().unwrap()),
+            [("gosi_registered_wage".into(), "TOTAL_MISMATCH".into())]
+        );
+        // Basic and housing together; a commission only with them.
+        let alone = PayrollDetailsInput {
+            gosi_registered_housing: None,
+            gosi_registered_commission: None,
+            ..parts.clone()
+        };
+        assert_eq!(
+            codes(validate(&alone).err().unwrap()),
+            [("gosi_registered_housing".into(), "BOTH_OR_NONE".into())]
+        );
+        let commission = PayrollDetailsInput {
+            gosi_registered_basic: None,
+            gosi_registered_housing: None,
+            ..parts.clone()
+        };
+        assert_eq!(
+            codes(validate(&commission).err().unwrap()),
+            [("gosi_registered_commission".into(), "WITHOUT_BASIC".into())]
+        );
+        // A total alone (a row from before the split) is still accepted.
+        let total = PayrollDetailsInput {
+            gosi_registered_wage: money(1_250_000),
+            gosi_registered_wage_on: parts.gosi_registered_wage_on,
+            ..input(SalaryDestination::BankAccountKsa)
+        };
+        let valid = validate(&total).unwrap();
+        assert_eq!((valid.basic, valid.wage), (None, Some(1_250_000)));
+        let overflow = PayrollDetailsInput {
+            gosi_registered_basic: money(i64::MAX),
+            ..parts
+        };
+        assert_eq!(
+            codes(validate(&overflow).err().unwrap()),
+            [("gosi_registered_wage".into(), "OUT_OF_RANGE".into())]
+        );
+    }
+
+    #[test]
+    fn an_omitted_number_is_kept_only_for_its_own_destination() {
+        let card = input(SalaryDestination::PayrollCard);
+        assert!(validate(&card).unwrap().card == Change::Keep);
+        let cleared = PayrollDetailsInput {
+            payroll_card_number: Some(None),
+            ..card
+        };
+        assert!(validate(&cleared).unwrap().card == Change::Clear);
+        // Another destination clears both numbers, omitted or null.
+        let bank = validate(&input(SalaryDestination::BankAccountKsa)).unwrap();
+        assert!(bank.card == Change::Clear && bank.foreign_account == Change::Clear);
+        let foreign = validate(&input(SalaryDestination::ForeignBankAccount)).unwrap();
+        assert!(foreign.foreign_account == Change::Keep && foreign.card == Change::Clear);
+    }
+
+    #[test]
+    fn a_number_is_masked_but_its_last_four() {
+        assert_eq!(mask("SA0380000000608010167519"), "********************7519");
+        assert_eq!(mask("12345678901234567890"), "****************7890");
+        assert_eq!(mask("12345"), "*2345");
+        assert_eq!(mask("1234"), "****");
     }
 
     #[test]

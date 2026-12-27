@@ -393,8 +393,10 @@ pub struct PayFacts {
     /// FULL_TIME when there is none.
     pub employment_kind: EmploymentKind,
     pub birth_date: Option<NaiveDate>,
-    /// The contributory wage registered at GOSI (halalas), as HR entered it.
+    /// The whole wage registered at GOSI (halalas), as HR entered it.
     pub gosi_registered_wage: Option<i64>,
+    /// The basic part of it (halalas); `None` on a row that holds only the total (from before the split, q788-1).
+    pub gosi_registered_basic: Option<i64>,
 }
 
 /// [`PayFacts`] of `employees` on day `on` (unknown ids are missing). No permission check: the caller checks its own.
@@ -406,7 +408,7 @@ pub async fn pay_facts(
     let rows = sqlx::query(concat!(
         "SELECT e.id, e.salary_destination, ",
         account_complete_sql!(),
-        " AS account_complete, e.birth_date, e.gosi_registered_wage, c.employment_kind \
+        " AS account_complete, e.birth_date, e.gosi_registered_wage, e.gosi_registered_basic, c.employment_kind \
          FROM employees e \
          LEFT JOIN LATERAL ( \
              SELECT employment_kind FROM contracts \
@@ -438,6 +440,7 @@ pub async fn pay_facts(
                         .unwrap_or_default(),
                     birth_date: row.try_get("birth_date")?,
                     gosi_registered_wage: row.try_get("gosi_registered_wage")?,
+                    gosi_registered_basic: row.try_get("gosi_registered_basic")?,
                 },
             ))
         })

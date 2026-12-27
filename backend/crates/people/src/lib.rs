@@ -72,6 +72,9 @@ pub const EMPLOYEE_WRITE: Permission = Permission::new("people.employee.write");
 pub const PERSONAL_READ: Permission = Permission::new("people.personal.read");
 /// Change home address, personal e-mail, emergency contacts and dependants (T-0200).
 pub const PERSONAL_WRITE: Permission = Permission::new("people.personal.write");
+/// Show a whole account number of an employee (IBAN, payroll card, foreign account), one at a time and audited
+/// (T-0116 s788-1); every other read shows them masked.
+pub const PAYROLL_DETAILS_REVEAL: Permission = Permission::new("people.payroll_details.reveal");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission).
 pub const PERMISSIONS: &[PermissionDef] = &[
@@ -94,6 +97,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: PERSONAL_WRITE,
         description: "Change home address, personal e-mail, emergency contacts and dependants of employees",
         roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
+    },
+    // No default role (the owner holds every right): given by hand, as the whole numbers are rarely needed.
+    PermissionDef {
+        permission: PAYROLL_DETAILS_REVEAL,
+        description: "Show the whole bank account, payroll card or foreign account number of an employee",
+        roles: &[],
     },
 ];
 

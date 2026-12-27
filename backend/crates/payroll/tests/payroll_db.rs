@@ -659,6 +659,21 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .unwrap();
     assert_eq!(locked.status, RunStatus::Locked);
 
+    // q788-2: the establishment's payroll IBAN, sealed, fills `[BANK-ACC]` (reads show only its last 4).
+    let entity = tenancy::legal_entities::set_payroll_iban(
+        w.db.app_user(),
+        &hr,
+        module.keyring.as_deref(),
+        &meta(),
+        w.entity,
+        &tenancy::legal_entities::PayrollIbanInput {
+            payroll_iban: Some("SA44 2000 0001 2345 6789 1234".to_owned()),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(entity.payroll_iban_last4.as_deref(), Some("1234"));
+
     // The Saudi WPS file (T-0244 S9): the Saudi is paid, the expat has no IBAN, no-contract has no pay.
     let file = payroll::wps::export(module, &hr, &meta(), run.id, &everyone)
         .await
@@ -671,20 +686,14 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         format!("WPS_1-12345_2026-11_{}.txt", file.file_reference)
     );
     assert_eq!(file.content_type, "text/plain");
-    assert_eq!(
-        file.header_gaps,
-        [
-            WpsHeaderGap::BankEstablishmentId,
-            WpsHeaderGap::EstablishmentAccount
-        ]
-    );
+    assert_eq!(file.header_gaps, [WpsHeaderGap::BankEstablishmentId]);
     let lines: Vec<&str> = file.content.split("\r\n").collect();
     assert_eq!(lines.len(), 5);
     assert!(lines[0].starts_with("[DEST-ID]\t[ESTB-ID]\t[BANK-ACC]"));
     assert_eq!(
         lines[1],
         format!(
-            "RJHISARI\t\t\tSAR\t20261211\t10933.75\t\t{}\t\t1-12345",
+            "RJHISARI\t\tSA4420000001234567891234\tSAR\t20261211\t10933.75\t\t{}\t\t1-12345",
             file.file_reference
         )
     );
@@ -764,7 +773,8 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
         .await
         .unwrap();
     sqlx::query(
-        "UPDATE employees SET gosi_registered_wage = 700000, gosi_registered_wage_on = '2026-01-01' WHERE id = $1",
+        "UPDATE employees SET gosi_registered_basic = 700000, gosi_registered_housing = 0, gosi_registered_wage = 700000, \
+         gosi_registered_wage_on = '2026-01-01' WHERE id = $1",
     )
     .bind(w.saudi)
     .execute(&mut *tx)

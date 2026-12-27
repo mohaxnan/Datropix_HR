@@ -5775,6 +5775,7 @@ dependencies = [
  "chrono",
  "db",
  "kernel",
+ "secrets",
  "serde",
  "serde_json",
  "sqlx",

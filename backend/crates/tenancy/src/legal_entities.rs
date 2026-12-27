@@ -2,9 +2,9 @@
 //! (migration 0008, knowledge/gov-integrations.md §8). Create, read, list, replace. No delete:
 //! an entity is deactivated (`status = INACTIVE`) because employees and payroll will reference it.
 //!
-//! The payroll IBAN is field-encrypted (ADR-0013): this card exposes only `payroll_iban_last4`
-//! (read-only). Writing it needs the tenant-DEK crypto that comes with the secrets module (card
-//! T-0092 decision; follow-up recorded there).
+//! The payroll IBAN is field-encrypted (ADR-0013): reads expose only `payroll_iban_last4`. It is
+//! written by its own door [`set_payroll_iban`] (T-0116 q788-2, with the tenant keyring) and opened
+//! on the server side only, for the WPS bank file header (`[BANK-ACC]`, [`payroll_iban`]).
 //!
 //! Validation repeats the table CHECKs so a client gets field errors, never a 500.
 
@@ -13,7 +13,9 @@ use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, NaiveDate, Utc};
 use db::{Database, DbError, TenantTx};
 use kernel::{AppError, CivilDate, ErrorCode, PageInfo, PageRequest, Timestamp};
+use secrets::{ColumnRef, FieldRef, Keyring};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -21,6 +23,8 @@ use crate::{COMPANY_READ, COMPANY_UPDATE, cursor, field_error, query_failed};
 
 pub const LEGAL_ENTITY_CREATE: Action = Action::new("tenancy.legal_entity.create");
 pub const LEGAL_ENTITY_UPDATE: Action = Action::new("tenancy.legal_entity.update");
+pub const LEGAL_ENTITY_PAYROLL_IBAN_UPDATE: Action =
+    Action::new("tenancy.legal_entity.payroll_iban.update");
 const ENTITY_TYPE: &str = "legal_entity";
 
 /// Status of a legal entity.
@@ -399,6 +403,212 @@ pub async fn update(
     Ok(after)
 }
 
+/// The payroll IBAN of a legal entity (T-0116 q788-2): the establishment's account the Saudi WPS bank file debits
+/// (`[BANK-ACC]`). Field-encrypted (ADR-0013); reads show only `payroll_iban_last4`.
+#[derive(Clone, PartialEq, Eq, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PayrollIbanInput {
+    /// A Saudi IBAN: `SA` then 22 digits, spaces allowed on input, with valid check digits (400 INVALID_FORMAT).
+    /// null clears it.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    #[serde(deserialize_with = "required_nullable")]
+    pub payroll_iban: Option<String>,
+}
+
+impl std::fmt::Debug for PayrollIbanInput {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("PayrollIbanInput").finish_non_exhaustive()
+    }
+}
+
+/// With `deserialize_with` a missing key is an error; its value may still be `null`.
+fn required_nullable<'de, D, T>(deserializer: D) -> Result<Option<T>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+    T: serde::Deserialize<'de>,
+{
+    serde::Deserialize::deserialize(deserializer)
+}
+
+const PAYROLL_IBAN: SealedColumn = SealedColumn {
+    table: "legal_entities",
+    enc: "payroll_iban_enc",
+    bidx: "payroll_iban_bidx",
+};
+
+/// The sealed column pair of the payroll IBAN.
+struct SealedColumn {
+    table: &'static str,
+    enc: &'static str,
+    bidx: &'static str,
+}
+
+impl SealedColumn {
+    fn field<'a>(&self, row: &'a Uuid) -> FieldRef<'a> {
+        FieldRef {
+            table: self.table,
+            column: self.enc,
+            row: row.as_bytes(),
+        }
+    }
+}
+
+/// The IBAN without spaces, upper case, if it is a Saudi IBAN with valid check digits (ISO 13616, mod 97 = 1).
+fn saudi_iban(value: &str) -> Option<String> {
+    let compact: String = value
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect::<String>()
+        .to_ascii_uppercase();
+    let digits_ok = compact.len() == 24
+        && compact.starts_with("SA")
+        && compact[2..].bytes().all(|b| b.is_ascii_digit());
+    if !digits_ok {
+        return None;
+    }
+    let (head, tail) = compact.split_at(4);
+    let mut remainder: u32 = 0;
+    for byte in tail.bytes().chain(head.bytes()) {
+        let number = if byte.is_ascii_digit() {
+            u32::from(byte - b'0')
+        } else {
+            u32::from(byte - b'A') + 10
+        };
+        remainder = if number >= 10 {
+            (remainder * 100 + number) % 97
+        } else {
+            (remainder * 10 + number) % 97
+        };
+    }
+    (remainder == 1).then_some(compact)
+}
+
+fn keyring_of(keyring: Option<&Keyring>) -> Result<&Keyring, AppError> {
+    keyring.ok_or_else(|| {
+        tracing::error!("field encryption is not configured (SECRETS_KEK)");
+        AppError::internal()
+    })
+}
+
+/// Records (or clears, with null) the payroll IBAN of a legal entity. Needs `platform.company.update`. 404 unknown
+/// entity; 400 `payroll_iban` INVALID_FORMAT. Audited as `tenancy.legal_entity.payroll_iban.update` with whether an
+/// IBAN was recorded before and after, never the number.
+pub async fn set_payroll_iban(
+    database: &Database,
+    caller: &Caller<'_>,
+    keyring: Option<&Keyring>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &PayrollIbanInput,
+) -> Result<LegalEntity, AppError> {
+    let mut tx = database.begin_tenant(&caller.principal.tenant).await?;
+    caller.require(&mut tx, COMPANY_UPDATE).await?;
+    let iban = match input.payroll_iban.as_deref() {
+        None => None,
+        Some(value) => Some(saudi_iban(value).ok_or_else(|| {
+            AppError::validation(vec![field_error("payroll_iban", "INVALID_FORMAT")])
+        })?),
+    };
+    let before = find(&mut tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let sealed = match iban.as_deref() {
+        None => None,
+        Some(iban) => {
+            let keyring = keyring_of(keyring)?;
+            let ciphertext = keyring
+                .seal_field(&mut tx, PAYROLL_IBAN.field(&id), iban.as_bytes())
+                .await?;
+            let index = keyring
+                .blind_index(
+                    &mut tx,
+                    ColumnRef {
+                        table: PAYROLL_IBAN.table,
+                        column: PAYROLL_IBAN.bidx,
+                    },
+                    iban.as_bytes(),
+                )
+                .await?;
+            let version = secrets::cipher::key_version(&ciphertext)
+                .ok()
+                .and_then(|version| i32::try_from(version).ok())
+                .ok_or_else(AppError::internal)?;
+            Some((
+                ciphertext,
+                index.mac.to_vec(),
+                iban[20..].to_owned(),
+                version,
+            ))
+        }
+    };
+    let (ciphertext, index, last4, version) = match sealed {
+        Some((ciphertext, index, last4, version)) => {
+            (Some(ciphertext), Some(index), Some(last4), Some(version))
+        }
+        None => (None, None, None, None),
+    };
+    let row = sqlx::query(concat!(
+        "UPDATE legal_entities SET payroll_iban_enc = $3, payroll_iban_bidx = $4, payroll_iban_last4 = $5, \
+         payroll_iban_key_version = $6 WHERE tenant_id = $1 AND id = $2 RETURNING ",
+        columns!()
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(ciphertext)
+    .bind(index)
+    .bind(last4)
+    .bind(version)
+    .fetch_one(&mut *tx)
+    .await
+    .map_err(write_failed)?;
+    let after = to_entity(&row).map_err(query_failed("read legal entity"))?;
+    audit::record(
+        &mut tx,
+        &Actor::from_principal(&caller.principal),
+        meta,
+        AuditEvent {
+            action: LEGAL_ENTITY_PAYROLL_IBAN_UPDATE,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before: Some(json!({ "account_recorded": before.payroll_iban_last4.is_some() })),
+            after: Some(json!({ "account_recorded": iban.is_some() })),
+        },
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// The payroll IBAN of legal entity `id`, opened for the bank file (`None` when none is recorded or the entity is
+/// unknown). No permission check: the caller checks its own (the WPS export, `payroll.run.export`). Never log it.
+pub async fn payroll_iban(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+    id: Uuid,
+) -> Result<Option<String>, AppError> {
+    let sealed: Option<Option<Vec<u8>>> = sqlx::query_scalar(
+        "SELECT payroll_iban_enc FROM legal_entities WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read legal entity payroll iban"))?;
+    let Some(ciphertext) = sealed.flatten() else {
+        return Ok(None);
+    };
+    let plaintext = keyring_of(keyring)?
+        .open_field(tx, PAYROLL_IBAN.field(&id), &ciphertext)
+        .await?;
+    String::from_utf8(plaintext.to_vec())
+        .map(Some)
+        .map_err(|_| {
+            tracing::error!("decrypted payroll iban is not UTF-8");
+            AppError::internal()
+        })
+}
+
 async fn find(
     tx: &mut TenantTx,
     id: Uuid,
@@ -691,6 +901,18 @@ fn validate(input: &LegalEntityInput) -> Result<Validated, AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_payroll_iban_is_saudi_with_check_digits() {
+        // Synthetic number with valid check digits (ISO 13616 example layout).
+        assert_eq!(
+            saudi_iban("sa03 8000 0000 6080 1016 7519").as_deref(),
+            Some("SA0380000000608010167519")
+        );
+        assert_eq!(saudi_iban("SA0380000000608010167518"), None);
+        assert_eq!(saudi_iban("GB82WEST12345698765432"), None);
+        assert_eq!(saudi_iban("SA03800000006080101675"), None);
+    }
 
     pub(crate) fn input() -> LegalEntityInput {
         LegalEntityInput {
