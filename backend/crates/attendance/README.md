@@ -40,7 +40,8 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 - Effect (`effect_of`): the day and the month computed twice, as they stand and as if approved (`report::compute_days_as_if`): absent,
   late / early / short minutes, allowed and deducted minutes (`ShortAbsenceDayFigures`). Only a day that is over has figures. Shown by
   the preview, stored in `time_short_absences.effect` at submit, live on a waiting request, and written again by the decision job at the
-  engine's decision time (`approvals::requests::decided_at`). Minutes only: the money of a deduction stays in payroll.
+  engine's decision time (`approvals::requests::decided_at`), in the same UPDATE that decides it. After that the database refuses any
+  change of `effect` (trigger `time_short_absences_check_status`, replaced in 0111). Minutes only: the money of a deduction stays in payroll.
 - Limit: `time.short_absence_month_minutes` (0 = none) and `time.short_absence_over_limit` (WARN / STOP), counted over waiting and approved
   ones of the month under one advisory lock per employee.
 
@@ -77,14 +78,19 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   `policies::checked_overtime` / `check_excuse` / `check_punch_correction`), whom it covers in `time_policy_targets` (an org unit with
   its sub-units, an employee, or since 0111 an employee group). The first policy by `position` that covers him wins
   (`policies::winner`).
-- Group targets: membership is never stored. `policies::load_kind_for` reads the members of the named groups on the day
-  (`people::groups::resolve`), for one employee on the hot paths. Naming a group needs what reading it needs
+- Group targets: membership is never stored. `policies::load_kind_for(tx, kind, only, on)` reads the members of the named groups
+  (`people::groups::resolve`) at the date `on`, for one employee on the hot paths. `on` = the work day of a request (overtime,
+  correction, short absence), the last day of the pay month (`overtime_premiums`, and `payroll::overtime::outdated` per run), today
+  by the module clock on the screens and for a punch. Only the group's date rules (service months, probation) move with `on`: the
+  employee's record, the named people, the policies and their order are read as they stand now. Naming a group needs what reading it needs
   (`people::groups::require_personal_right`); a named group cannot be deleted (`manage::TimePolicyGroupUses` in the group-use registry,
   registered in both binaries; the FK of 0111 has no delete action).
 - Conflicts: someone whom two policies of a kind NAME (not the one for everybody) is listed with the policy that wins
   (`policies::conflicts`, at most `MAX_CONFLICTS_LISTED` rows + the full count; `TimePolicyList.conflicts`). Nothing is refused: the order
   decides, the report only says so. `manage::conflicts_preview` (`POST /v1/time/policies/conflicts`) answers the same for a draft before
-  it is saved. A reader without the personal-data right of a named group gets `hidden = true` and no people.
+  it is saved. A reader without the personal-data right of a group that ANY policy of the kind names (saved ones included, also in
+  the draft preview) gets `conflicts.hidden = true` and no people, `employee_count_hidden = true` with 0 on every policy of the kind
+  (`manage::list_in`), and `EffectiveTimePolicies.hidden = true` with the three kinds null for anybody but himself (`manage::effective`).
 - A kind without any row = `Resolved::Builtin` = the behaviour before policies. `manage::list` / `create` / `order` write that default as
   a real row at position 1 (`ensure_default`); the migration writes no tenant row.
 - Overtime money: `hourly wage + (multiplier − 1) × hourly basic`; 1.5 is the legal minimum (Art. 107), refused below it by the service

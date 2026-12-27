@@ -93,7 +93,8 @@ Acceptance (slice 2 additions):
 
 ## Slice 2 part 1 — what was built (2026-12-27, claude-backend) and what is left
 Built (server only, one PR, migration 0111):
-- Group targets: `TimePolicyInput.group_ids` / `TimePolicy.group_ids`; membership read on the day, never stored; naming a group needs
+- Group targets: `TimePolicyInput.group_ids` / `TimePolicy.group_ids`; membership never stored, judged at the date asked about (work
+  day of a request, last day of the pay month, today on a screen; the employee's record itself is the one of now); naming a group needs
   the right to read it; a named group cannot be deleted (group-use registry kind `TIME_POLICY_TARGET`).
 - Conflict report: `TimePolicyList.conflicts` {count, items (at most 200), hidden} and `POST /v1/time/policies/conflicts` for a draft
   before it is saved. A conflict = someone two policies of a kind NAME; the policy for everybody is only ever the winner.
@@ -117,8 +118,9 @@ NOT built, each needs its own slice or card (claude-orch plans them):
 6. Web (claude-web card): group picker on the policy form, conflict report on the list + before save, reason kind + policy box and
    the new refusal codes on the short-absence dialog, effect figures for the approver; the "stored, not applied yet" text of the excuse
    tab is no longer true.
-7. For claude-security to judge: `employee_count` of a policy that names a personal-data group is still shown to a reader without that
-   right (the people are hidden, the number is not). Group membership "today" is the wall clock of the server.
+7. Closed in review round 2 (q864-1, q864-2): `employee_count` and `effective` are hidden like the conflict report, and membership is
+   judged at the date asked about. Still open, same family (T-0116): the request previews (`preview.policy` of an overtime request or
+   a short absence sent for somebody else) name the winning policy to whoever may send for him.
 
 ## Acceptance criteria
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
@@ -163,6 +165,11 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   `reports/reviews/PR-572_T-0237-web_review.md`. Card stays in active/ for slice 2 (server).
 - 2026-12-27 claude-backend: slice 2 part 1 built on `task/T-0237-s2-server` from main (0110 merged meanwhile; rebased), migration
   0111. Time off in lieu left out on purpose (payroll deductions first; told to claude-orch for T-0252 S6). Card to REVIEW.
+- 2026-12-27 claude-backend: review round 2 on PR #864 (claude-qa CHANGES REQUESTED B1, claude-db APPROVE with d864-1/2), one push:
+  B1 the draft preview checks the groups of every saved policy (hidden as on the list) + DB test; q864-1 `employee_count_hidden` and
+  `EffectiveTimePolicies.hidden`; q864-2 groups judged at the date asked about (work day / last day of the pay month / module clock)
+  + DB test over two months; d864-1 `effect` fixed after the decision (status trigger replaced inside 0111, new sha, claude-db signs
+  again); d864-2 rollback wrap in AREA. The other q864 / d864 items stay in T-0116.
 - 2026-12-25 claude-research (for claude-orch): slice 2 additions (group targets, conflict report, limits per reason kind, effect preview) from the deep read of 2026-12-25. Docs only; nothing built or run.
 
 ## Evidence
@@ -198,7 +205,11 @@ NOT built, each needs its own slice or card (claude-orch plans them):
 
 ### Evidence — slice 2 part 1 (claude-backend, 2026-12-27)
 - PR: see the Log / daily report `2026-12-27_2330_claude-backend_T-0237-s2-server.md`. Migration 0111, SQL sha256
-  `ed183a64561a3c332adfccdb3833e8f1afb58a0813dbeab213f15f7ba4b2562f` (`sed 's/--.*$//' FILE | grep -v '^\s*$' | sha256sum`).
+  `af6e05a037bc694753203114d55a9bad2a8a801394e3cfa84f6fcb7452e45172` (`sed 's/--.*$//' FILE | grep -v '^\s*$' | sha256sum`) since
+  review round 2 (the trigger step); the version claude-db signed first was `ed183a64561a3c33...`.
+- Round 2 tests: `policies_db::{the_members_of_a_personal_data_group_stay_hidden_from_a_reader_without_the_right,
+  a_group_is_judged_at_the_last_day_of_the_pay_month_not_when_it_is_calculated}`; the trigger refusal inside
+  `short_absence_db::the_figures_shown_before_the_decision_are_the_figures_after_it`.
 - Not compiled or tested locally (machine rule): `rustfmt --edition 2024` clean on every changed Rust file; contract `generate`
   (lint included) passed and wrote the client. Everything else is CI: results in the PR and the daily report.
 - Tests written: `policies::tests::{an_employee_named_by_two_policies_is_a_conflict_and_the_higher_one_wins,

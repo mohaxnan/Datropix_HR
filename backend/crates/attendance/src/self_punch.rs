@@ -596,7 +596,7 @@ pub async fn punch(
         return Ok(refused(SelfPunchRefusalCode::SelfPunchOff));
     }
     // (6) His policy.
-    let rules = resolve_for(&mut tx, &employee).await?.rules;
+    let rules = resolve_for(&mut tx, &employee, module.today()).await?.rules;
     if rules.mode == PunchLocationMode::Blocked {
         return Ok(refused(SelfPunchRefusalCode::SelfPunchBlocked));
     }
@@ -801,7 +801,7 @@ pub async fn status(
     let employee = own_employee(&mut tx, caller).await?;
     let now = database_now(&mut tx).await?;
     let settings = tenancy::settings::self_punch_settings(&mut tx).await?;
-    let resolved = resolve_for(&mut tx, &employee).await?;
+    let resolved = resolve_for(&mut tx, &employee, module.today()).await?;
     let places = places_of(&mut tx, &resolved.rules, &employee, now).await?;
     let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
     let day = zones.local_date(employee.id, now);
@@ -857,7 +857,7 @@ pub async fn acknowledge_notice(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     let employee = own_employee(&mut tx, caller).await?;
-    let rules = resolve_for(&mut tx, &employee).await?.rules;
+    let rules = resolve_for(&mut tx, &employee, module.today()).await?.rules;
     let mut notice = notice_of(&mut tx, employee.id, &rules).await?;
     if input.version != notice.version {
         return Err(AppError {

@@ -592,6 +592,21 @@ async fn the_figures_shown_before_the_decision_are_the_figures_after_it() {
     approve(&w, &asked).await;
     let decided = read(&w, asked.id).await.effect.unwrap();
     assert_eq!((decided.before, decided.after), (shown.before, shown.after));
+    // Decided: the kept figures are fixed. The database refuses to write them again (d864-1, trigger of 0111).
+    {
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        let again = sqlx::query(
+            "UPDATE time_short_absences SET effect = '{}'::jsonb WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(asked.id)
+        .execute(&mut *tx)
+        .await;
+        assert!(
+            again.is_err(),
+            "the figures of a decided request do not change"
+        );
+    }
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let staff = people::directory::employee_facts(&mut tx, w.staff_employee)
         .await

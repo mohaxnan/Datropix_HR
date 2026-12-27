@@ -579,7 +579,7 @@ async fn check(
         return Ok(checked);
     };
     // His excuse policy, and what he already has of the SAME reason kind (waiting or approved).
-    let excuse = crate::policies::excuse_for(tx, employee).await?;
+    let excuse = crate::policies::excuse_for(tx, employee, date).await?;
     let used = usage(tx, employee.id, (date, month), reason).await?;
     match excuse.rules() {
         Some(rules) => {

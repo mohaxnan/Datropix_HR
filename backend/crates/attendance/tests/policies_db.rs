@@ -5,7 +5,7 @@
 
 mod sheet_world;
 
-use access::Principal;
+use access::{AccessControl, Caller, DataScope, Grants, GrantsFuture, Permission, Principal};
 use attendance::corrections::{self, CorrectionInput};
 use attendance::overtime_request::{
     self, OvertimePolicyProblem, OvertimePreviewQuery, OvertimeRequestInput,
@@ -17,7 +17,9 @@ use attendance::policies::{
 };
 use audit::RequestMeta;
 use chrono::{Duration, NaiveDate};
+use db::TenantTx;
 use kernel::{AppError, CivilDate, ErrorCode, Timestamp};
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use sheet_world::*;
@@ -105,12 +107,17 @@ async fn overtime_of(w: &World, employee: Uuid) -> Option<(Option<Uuid>, i32)> {
 }
 
 async fn premiums(w: &World, employees: &[Uuid]) -> Vec<i32> {
+    premiums_on(w, employees, w.module.today()).await
+}
+
+/// The overtime premiums of a pay month whose last day is `on`.
+async fn premiums_on(w: &World, employees: &[Uuid], on: NaiveDate) -> Vec<i32> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let facts = people::directory::facts_of(&mut tx, Some(employees), None, None)
         .await
         .unwrap();
     let ordered: Vec<_> = employees.iter().map(|id| facts[id].clone()).collect();
-    let found = attendance::policies::overtime_premiums(&mut tx, &ordered)
+    let found = attendance::policies::overtime_premiums(&mut tx, &ordered, on)
         .await
         .unwrap();
     tx.commit().await.unwrap();
@@ -663,4 +670,197 @@ async fn a_group_is_a_target_and_whoever_two_policies_name_is_reported_with_the_
         .execute(&mut *tx)
         .await;
     assert!(deleted.is_err(), "a group a policy names is not deleted");
+}
+
+/// A group by rules (nobody named).
+async fn rule_group(w: &World, name: &str, rules: Value) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind, rules) \
+         VALUES ($1, $2, $2, 'DYNAMIC', $3) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(name)
+    .bind(rules)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    group
+}
+
+/// The overtime policy "Double" for `group` alone, above the default policy. Answers (its id, the default's id).
+async fn double_for_group(w: &World, who: &Caller<'_>, group: Uuid) -> (Uuid, Uuid) {
+    let mut double = overtime("Double for the group", rate(OvertimeRate::Double, None));
+    double.applies_to_all = false;
+    double.group_ids = vec![group];
+    let double = manage::create(&w.module, who, &RequestMeta::default(), &double)
+        .await
+        .unwrap();
+    let default = list(w, TimePolicyKind::Overtime).await[0].id;
+    order(w, TimePolicyKind::Overtime, &[double.id, default]).await;
+    (double.id, default)
+}
+
+#[tokio::test]
+async fn a_group_is_judged_at_the_last_day_of_the_pay_month_not_when_it_is_calculated() {
+    let w = world().await;
+    // Everybody was hired on 2020-01-01: 82 full months of service on 30 November 2026, 83 on 31 December.
+    let veterans = rule_group(
+        &w,
+        "Synthetic veterans",
+        json!({"include": [{"conditions": [{"field": "SERVICE_MONTHS", "min": 83}]}], "exclude": []}),
+    )
+    .await;
+    double_for_group(&w, &caller(&w.owner), veterans).await;
+    let (november, december) = (
+        NaiveDate::from_ymd_opt(2026, 11, 30).unwrap(),
+        NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+    );
+    let staff = [w.staff_employee];
+    // November: not in the group yet, the legal premium. December: in it, double.
+    assert_eq!(premiums_on(&w, &staff, november).await, [5_000]);
+    assert_eq!(premiums_on(&w, &staff, december).await, [10_000]);
+    // November calculated again in January is still November: the clock of the server does not decide.
+    w.clock.set(
+        NaiveDate::from_ymd_opt(2027, 1, 15)
+            .unwrap()
+            .and_hms_opt(9, 0, 0)
+            .unwrap()
+            .and_utc(),
+    );
+    assert_eq!(premiums_on(&w, &staff, november).await, [5_000]);
+    assert_eq!(premiums_on(&w, &staff, december).await, [10_000]);
+    // The screen of today (January) follows today.
+    assert_eq!(premiums(&w, &staff).await, [10_000]);
+}
+
+/// Every right of the company, with or without the rights on personal data (T-0240).
+struct Rights {
+    personal: bool,
+}
+
+impl AccessControl for Rights {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = self.personal
+            || (permission != people::PERSONAL_READ && permission != people::PERSONAL_WRITE);
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
+    }
+}
+static EVERYTHING: Rights = Rights { personal: true };
+static NO_PERSONAL: Rights = Rights { personal: false };
+
+#[tokio::test]
+async fn the_members_of_a_personal_data_group_stay_hidden_from_a_reader_without_the_right() {
+    let w = world().await;
+    // A PERSONAL company field, and a group whose rule reads it.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let field: Uuid = sqlx::query_scalar(
+        "INSERT INTO employee_field_definitions (tenant_id, field_type, category, label_ar, label_en, position, options) \
+         VALUES ($1, 'SINGLE_CHOICE', 'PERSONAL', 'حقل تجريبي', 'Synthetic region', 1, $2) RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(json!([{"id": "n", "label_ar": "شمال", "label_en": "North"}]))
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let region = rule_group(
+        &w,
+        "Synthetic region group",
+        json!({"include": [{"conditions": [{"field": "CUSTOM_FIELD", "field_id": field, "values": ["n"]}]}],
+               "exclude": []}),
+    )
+    .await;
+    let full = Caller {
+        principal: w.owner,
+        access: &EVERYTHING,
+    };
+    let blind = Caller {
+        principal: w.owner,
+        access: &NO_PERSONAL,
+    };
+    double_for_group(&w, &full, region).await;
+    let mut draft = overtime("Draft", rate(OvertimeRate::Normal, None));
+    draft.applies_to_all = false;
+    draft.employee_ids = vec![w.staff_employee, w.manager_employee];
+
+    // With the right on personal data: counted, and the report is open.
+    let seen = manage::list(&w.module, &full, TimePolicyKind::Overtime)
+        .await
+        .unwrap();
+    assert!(!seen.conflicts.hidden);
+    assert!(
+        seen.items
+            .iter()
+            .all(|policy| !policy.employee_count_hidden)
+    );
+    let would = manage::conflicts_preview(&w.module, &full, None, &draft)
+        .await
+        .unwrap();
+    assert!(!would.hidden);
+    let his = manage::effective(&w.module, &full, w.staff_employee)
+        .await
+        .unwrap();
+    assert!(!his.hidden && his.overtime.is_some());
+
+    // Without it: the list counts nobody for any policy of the kind and lists no conflict ...
+    let seen = manage::list(&w.module, &blind, TimePolicyKind::Overtime)
+        .await
+        .unwrap();
+    assert_eq!(
+        seen.items.len(),
+        2,
+        "the policies themselves are his to read"
+    );
+    assert!(
+        seen.items
+            .iter()
+            .all(|policy| policy.employee_count_hidden && policy.employee_count == 0)
+    );
+    assert_eq!(
+        (
+            seen.conflicts.hidden,
+            seen.conflicts.count,
+            seen.conflicts.items.len()
+        ),
+        (true, 0, 0)
+    );
+    // ... a draft that names people (and no group) does not list who the SAVED group policy covers (B1) ...
+    let would = manage::conflicts_preview(&w.module, &blind, None, &draft)
+        .await
+        .unwrap();
+    assert_eq!((would.hidden, would.count, would.items.len()), (true, 0, 0));
+    // ... and which policy wins for somebody else is not said either.
+    let his = manage::effective(&w.module, &blind, w.staff_employee)
+        .await
+        .unwrap();
+    assert!(his.hidden);
+    assert_eq!(
+        (his.overtime, his.excuse, his.punch_correction),
+        (None, None, None)
+    );
+    // Naming the group himself stays refused.
+    let mut by_group = overtime("Another", rate(OvertimeRate::Normal, None));
+    by_group.applies_to_all = false;
+    by_group.group_ids = vec![region];
+    let error = manage::create(&w.module, &blind, &RequestMeta::default(), &by_group)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = manage::conflicts_preview(&w.module, &blind, None, &by_group)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
 }

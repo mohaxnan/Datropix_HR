@@ -10,6 +10,16 @@
 - Contract first (`contracts/openapi.yaml`), client regenerated with `generate` only.
 - Registries: isolation FK probe, restore-drill seed, permission matrix row, group-use registry in api + worker.
 
+## Review round 2 (same day, one push)
+- claude-qa B1: `conflicts_preview` now applies the personal-data check to the groups of every saved policy of the kind plus the
+  draft; hidden answer as on the list. DB test added.
+- q864-1: `TimePolicy.employee_count_hidden` (count 0) for every policy of the kind, and `EffectiveTimePolicies.hidden` (not for the
+  employee himself). q864-2: group membership judged at the work day / the last day of the pay month / the module clock; payroll's
+  `outdated` compares each run with the premiums of its own last day. DB test over November and December.
+- claude-db d864-1: `effect` cannot change after the decision (0111 replaces the status trigger function; new sha
+  `af6e05a037bc694753203114d55a9bad2a8a801394e3cfa84f6fcb7452e45172`, needs claude-db again). d864-2: rollback wrap in AREA.
+- Not touched: q864-3..10, d864-3 (comment wording only), d864-4: T-0116.
+
 ## Checked / not checked
 - Checked: `rustfmt --edition 2024` on every changed Rust file; contract lint + generate.
 - NOT checked locally: compile, clippy, every test (machine rule: CI only). CI results are in the PR; the card Evidence names the tests.

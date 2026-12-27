@@ -9618,7 +9618,8 @@ paths:
         conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
         saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
         The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
-        reads personal data you may not see; 404 for an unknown `policy_id`.
+        reads personal data you may not see; 404 for an unknown `policy_id`. When a SAVED policy of the kind names
+        such a group, the answer is `hidden` = true with nobody counted or listed, as on the list.
       parameters:
         - name: policy_id
           in: query
@@ -32914,7 +32915,10 @@ components:
           items:
             type: string
             format: uuid
-          description: "Employee groups it covers: whoever is a member on the day. Always sent."
+          description: >-
+            Employee groups it covers: whoever the group's rules name on the date asked about (the work day of a
+            request, the last day of a pay month, today on this screen), over the employee's record as it stands
+            now. Always sent.
         overtime:
           oneOf:
             - $ref: "#/components/schemas/OvertimeRules"
@@ -32938,7 +32942,12 @@ components:
         employee_count:
           type: integer
           format: int64
-          description: "Active employees for whom it wins today."
+          description: "Active employees for whom it wins today. 0 when `employee_count_hidden`."
+        employee_count_hidden:
+          type: boolean
+          description: >-
+            True: a policy of the kind names a group that reads personal data you may not see, so no policy of the
+            kind says how many it covers. Always sent.
         version:
           type: integer
           format: int32
@@ -33028,7 +33037,7 @@ components:
             type: string
             format: uuid
           description: >-
-            Employee groups (`/v1/people/groups`): the policy covers whoever is a member on the day (up to 500). A group
+            Employee groups (`/v1/people/groups`): the policy covers whoever the group's rules name on the date asked about (up to 500). A group
             that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY.
         overtime:
           oneOf:
@@ -33336,6 +33345,11 @@ components:
           oneOf:
             - $ref: "#/components/schemas/EffectivePunchCorrectionPolicy"
             - type: "null"
+        hidden:
+          type: boolean
+          description: >-
+            True: a policy names a group that reads personal data you may not see, so the three are null and say
+            nothing. Never true for your own policies. Always sent.
     SheetOvertimeRequest:
       type: object
       description: An overtime request on the day of a row.

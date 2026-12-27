@@ -7478,7 +7478,8 @@ export interface paths {
          *     conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
          *     saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
          *     The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
-         *     reads personal data you may not see; 404 for an unknown `policy_id`.
+         *     reads personal data you may not see; 404 for an unknown `policy_id`. When a SAVED policy of the kind names
+         *     such a group, the answer is `hidden` = true with nobody counted or listed, as on the list.
          */
         post: operations["previewTimePolicyConflicts"];
         delete?: never;
@@ -11046,6 +11047,8 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
             excuse: components["schemas"]["EffectiveExcusePolicy"] | null;
+            /** @description True: a policy names a group that reads personal data you may not see, so the three are null and say nothing. Never true for your own policies. Always sent. */
+            hidden?: boolean;
             overtime: components["schemas"]["EffectiveOvertimePolicy"] | null;
             punch_correction: components["schemas"]["EffectivePunchCorrectionPolicy"] | null;
         };
@@ -22939,12 +22942,14 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /**
              * Format: int64
-             * @description Active employees for whom it wins today.
+             * @description Active employees for whom it wins today. 0 when `employee_count_hidden`.
              */
             employee_count: number;
+            /** @description True: a policy of the kind names a group that reads personal data you may not see, so no policy of the kind says how many it covers. Always sent. */
+            employee_count_hidden?: boolean;
             employee_ids: string[];
             excuse: components["schemas"]["ExcuseRules"] | null;
-            /** @description Employee groups it covers: whoever is a member on the day. Always sent. */
+            /** @description Employee groups it covers: whoever the group's rules name on the date asked about (the work day of a request, the last day of a pay month, today on this screen), over the employee's record as it stands now. Always sent. */
             group_ids?: string[];
             /** Format: uuid */
             id: string;
@@ -23005,7 +23010,7 @@ export interface components {
              * @description Required to change: the `version` you read. Ignored on create.
              */
             expected_version?: number | null;
-            /** @description Employee groups (`/v1/people/groups`): the policy covers whoever is a member on the day (up to 500). A group that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY. */
+            /** @description Employee groups (`/v1/people/groups`): the policy covers whoever the group's rules name on the date asked about (up to 500). A group that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY. */
             group_ids?: string[];
             /** @description PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default). */
             is_default?: boolean | null;

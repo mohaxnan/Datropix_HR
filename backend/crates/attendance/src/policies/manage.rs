@@ -10,6 +10,7 @@ use std::collections::{HashMap, HashSet};
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, ErrorCode, FieldError, Timestamp};
 use people::groups::uses::{GroupUse, GroupUseFuture, GroupUseKind, GroupUseSource};
@@ -68,8 +69,14 @@ pub struct TimePolicy {
     /// company. Always sent (not required in the contract, see `punch_location`).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub is_default: bool,
-    /// Active employees for whom it wins today (for PUNCH_LOCATION: an employee's own policy counts first).
+    /// Active employees for whom it wins today (for PUNCH_LOCATION: an employee's own policy counts first). 0 when
+    /// `employee_count_hidden`.
     pub employee_count: i64,
+    /// True: a policy of the kind names a group that reads personal data you may not see, so no policy of the
+    /// kind says how many it covers (the numbers together would tell who is in the group). Always sent (not
+    /// required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub employee_count_hidden: bool,
     /// Send it back as `expected_version` to change or delete it.
     pub version: i32,
     pub created_at: Timestamp,
@@ -199,6 +206,11 @@ pub struct EffectiveTimePolicies {
     pub excuse: Option<EffectiveExcusePolicy>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub punch_correction: Option<EffectivePunchCorrectionPolicy>,
+    /// True: a policy names a group that reads personal data you may not see, so the three are null and say
+    /// nothing (which policy wins would tell whether he is in the group). Never true for your own policies.
+    /// Always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub hidden: bool,
 }
 
 // --- checks ---------------------------------------------------------------------------------------
@@ -338,6 +350,7 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
         punch_location: None,
         is_default: policy.is_default,
         employee_count,
+        employee_count_hidden: false,
         version: policy.version,
         created_at: Timestamp::from_datetime(policy.created_at),
         updated_at: Timestamp::from_datetime(policy.updated_at),
@@ -386,9 +399,31 @@ async fn standing(
     Ok((counts, found))
 }
 
-/// The list as the company's rules give it; [`list`] hides what its reader may not see.
-async fn list_in(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<TimePolicyList, AppError> {
-    let policies = load_kind(tx, kind).await?;
+/// The list of a kind as `caller` may see it, with the groups judged at `today`. When a policy of the kind names
+/// a group whose members he may not see (it reads personal data, T-0240), nobody is counted and no conflict is
+/// listed: who is in two policies, and how many each policy covers, would tell who is in the group.
+async fn list_in(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    kind: TimePolicyKind,
+    today: NaiveDate,
+) -> Result<TimePolicyList, AppError> {
+    let policies = load_kind(tx, kind, today).await?;
+    if members_hidden(tx, caller, &groups_of(&policies)).await? {
+        let items = policies
+            .iter()
+            .map(|policy| {
+                view(policy, 0).map(|shown| TimePolicy {
+                    employee_count_hidden: true,
+                    ..shown
+                })
+            })
+            .collect::<Result<_, _>>()?;
+        return Ok(TimePolicyList {
+            items,
+            conflicts: hidden_conflicts(),
+        });
+    }
     let (counts, found) = standing(tx, &policies).await?;
     let items = policies
         .iter()
@@ -398,6 +433,38 @@ async fn list_in(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<TimePolicyLi
         items,
         conflicts: reported(found),
     })
+}
+
+/// Every group the policies name.
+fn groups_of(policies: &[PolicyRow]) -> Vec<Uuid> {
+    let mut groups: Vec<Uuid> = policies
+        .iter()
+        .flat_map(|policy| policy.group_ids.iter().copied())
+        .collect();
+    groups.sort_unstable();
+    groups.dedup();
+    groups
+}
+
+fn hidden_conflicts() -> TimePolicyConflicts {
+    TimePolicyConflicts {
+        hidden: true,
+        ..TimePolicyConflicts::default()
+    }
+}
+
+/// True when one of `groups` reads personal data and the caller may not read it: what tells who its members are
+/// is then hidden from him ([`require_group_reader`]).
+async fn members_hidden(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    groups: &[Uuid],
+) -> Result<bool, AppError> {
+    match require_group_reader(tx, caller, groups).await {
+        Ok(()) => Ok(false),
+        Err(error) if error.code == ErrorCode::Forbidden => Ok(true),
+        Err(error) => Err(error),
+    }
 }
 
 /// 403 when one of `groups` reads personal data and the caller may not read it (the rule of every reader of a
@@ -414,8 +481,13 @@ async fn require_group_reader(
     people::groups::require_personal_right(tx, rights, groups).await
 }
 
-async fn shown(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Result<TimePolicy, AppError> {
-    list_in(tx, kind)
+async fn shown(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    (kind, id): (TimePolicyKind, Uuid),
+    today: NaiveDate,
+) -> Result<TimePolicy, AppError> {
+    list_in(tx, caller, kind, today)
         .await?
         .items
         .into_iter()
@@ -702,27 +774,11 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, ATTENDANCE_READ).await?;
-    if load_kind(&mut tx, kind).await?.is_empty() {
+    if load_kind(&mut tx, kind, module.today()).await?.is_empty() {
         lock_kind(&mut tx, kind).await?;
         ensure_default(&mut tx, kind).await?;
     }
-    let mut list = list_in(&mut tx, kind).await?;
-    // Who is in two policies tells who is in a group: not for a reader who may not see the group's members.
-    let groups: Vec<Uuid> = list
-        .items
-        .iter()
-        .flat_map(|policy| policy.group_ids.iter().copied())
-        .collect();
-    match require_group_reader(&mut tx, caller, &groups).await {
-        Ok(()) => {}
-        Err(error) if error.code == ErrorCode::Forbidden => {
-            list.conflicts = TimePolicyConflicts {
-                hidden: true,
-                ..TimePolicyConflicts::default()
-            };
-        }
-        Err(error) => return Err(error),
-    }
+    let list = list_in(&mut tx, caller, kind, module.today()).await?;
     tx.commit().await?;
     Ok(list)
 }
@@ -750,8 +806,15 @@ pub async fn conflicts_preview(
     }
     check_targets(&mut tx, &n).await?;
     check_employee_groups(&mut tx, caller, &n).await?;
-    let mut policies = load_kind(&mut tx, input.kind).await?;
-    let now = chrono::Utc::now();
+    let today = module.today();
+    let mut policies = load_kind(&mut tx, input.kind, today).await?;
+    // The answer names people by the policies that cover them: also the groups of the SAVED policies, which the
+    // check of a save above does not look at. Hidden as on the list when he may not see one of them.
+    if members_hidden(&mut tx, caller, &groups_of(&policies)).await? {
+        tx.commit().await?;
+        return Ok(hidden_conflicts());
+    }
+    let now = module.now();
     let mut draft = PolicyRow {
         id: policy_id.unwrap_or_else(Uuid::nil),
         kind: input.kind,
@@ -768,7 +831,7 @@ pub async fn conflicts_preview(
         created_at: now,
         updated_at: now,
     };
-    fill_group_members(&mut tx, std::slice::from_mut(&mut draft), None).await?;
+    fill_group_members(&mut tx, std::slice::from_mut(&mut draft), None, today).await?;
     place(&mut policies, draft);
     let (_, found) = standing(&mut tx, &policies).await?;
     tx.commit().await?;
@@ -842,7 +905,7 @@ pub async fn get(
         .await?;
     caller.require(&mut tx, ATTENDANCE_READ).await?;
     let kind = kind_of(&mut tx, id).await?;
-    let policy = shown(&mut tx, kind, id).await?;
+    let policy = shown(&mut tx, caller, (kind, id), module.today()).await?;
     tx.commit().await?;
     Ok(policy)
 }
@@ -905,7 +968,7 @@ pub async fn create(
     if n.is_default == Some(true) {
         set_default(&mut tx, input.kind, id).await?;
     }
-    let created = shown(&mut tx, input.kind, id).await?;
+    let created = shown(&mut tx, caller, (input.kind, id), module.today()).await?;
     record(
         &mut tx,
         caller,
@@ -941,7 +1004,7 @@ pub async fn update(
         return Err(crate::invalid("kind", "KIND_FIXED"));
     }
     lock_kind(&mut tx, kind).await?;
-    let before = shown(&mut tx, kind, id).await?;
+    let before = shown(&mut tx, caller, (kind, id), module.today()).await?;
     if before.version != expected {
         return Err(stale());
     }
@@ -979,7 +1042,7 @@ pub async fn update(
         }
         _ => {}
     }
-    let after = shown(&mut tx, kind, id).await?;
+    let after = shown(&mut tx, caller, (kind, id), module.today()).await?;
     let change = (Some(audit_of(&before)), Some(audit_of(&after)));
     record(&mut tx, caller, meta, (POLICY_UPDATE, id), change).await?;
     tx.commit().await?;
@@ -1011,7 +1074,7 @@ pub async fn delete(
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     let kind = kind_of(&mut tx, id).await?;
     lock_kind(&mut tx, kind).await?;
-    let list = list_in(&mut tx, kind).await?;
+    let list = list_in(&mut tx, caller, kind, module.today()).await?;
     let before = list
         .items
         .iter()
@@ -1074,7 +1137,7 @@ pub async fn order(
     caller.require(&mut tx, SHIFT_MANAGE).await?;
     lock_kind(&mut tx, input.kind).await?;
     ensure_default(&mut tx, input.kind).await?;
-    let stored = load_kind(&mut tx, input.kind).await?;
+    let stored = load_kind(&mut tx, input.kind, module.today()).await?;
     let wanted: HashSet<Uuid> = input.policy_ids.iter().copied().collect();
     let present: HashSet<Uuid> = stored.iter().map(|policy| policy.id).collect();
     if wanted.len() != input.policy_ids.len() || wanted != present {
@@ -1095,7 +1158,7 @@ pub async fn order(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("order time policies"))?;
-    let list = list_in(&mut tx, input.kind).await?;
+    let list = list_in(&mut tx, caller, input.kind, module.today()).await?;
     let first = input.policy_ids.first().copied().unwrap_or_default();
     let change = (
         Some(json!({ "kind": input.kind, "policy_ids": before })),
@@ -1119,10 +1182,26 @@ pub async fn effective(
     let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
     let chains = crate::book::unit_chains(&mut tx, std::slice::from_ref(&employee)).await?;
     let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let only = Some(employee.id);
-    let overtime = load_kind_for(&mut tx, TimePolicyKind::Overtime, only).await?;
-    let excuse = load_kind_for(&mut tx, TimePolicyKind::Excuse, only).await?;
-    let correction = load_kind_for(&mut tx, TimePolicyKind::PunchCorrection, only).await?;
+    let (only, today) = (Some(employee.id), module.today());
+    let overtime = load_kind_for(&mut tx, TimePolicyKind::Overtime, only, today).await?;
+    let excuse = load_kind_for(&mut tx, TimePolicyKind::Excuse, only, today).await?;
+    let correction = load_kind_for(&mut tx, TimePolicyKind::PunchCorrection, only, today).await?;
+    // Which policy wins for somebody tells whether he is in a group a policy names: not for a reader who may not
+    // see that group's members. His own policy is always his to read.
+    let own = employee.membership_id == Some(caller.principal.membership_id);
+    let mut groups = groups_of(&overtime);
+    groups.extend(groups_of(&excuse));
+    groups.extend(groups_of(&correction));
+    if !own && members_hidden(&mut tx, caller, &groups).await? {
+        tx.commit().await?;
+        return Ok(EffectiveTimePolicies {
+            employee_id: employee.id,
+            overtime: None,
+            excuse: None,
+            punch_correction: None,
+            hidden: true,
+        });
+    }
     tx.commit().await?;
     let overtime = resolve(&overtime, employee.id, chain, OvertimeRules::builtin())?;
     let excuse = resolve(&excuse, employee.id, chain, ExcuseRules::builtin())?;
@@ -1151,6 +1230,7 @@ pub async fn effective(
                 rules,
             }
         }),
+        hidden: false,
     })
 }
 

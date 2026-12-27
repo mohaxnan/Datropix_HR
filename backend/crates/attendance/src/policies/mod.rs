@@ -1,7 +1,7 @@
 //! Named attendance policies (card T-0237, migration 0066): overtime, excuse, punch correction and (T-0242, migration
 //! 0072) punch location, whose rules and per-employee override live in [`crate::punch_location`]. Each kind is
 //! an ordered list; a policy covers everybody, or chosen org units (with their sub-units), employee groups
-//! (slice 2, migration 0111: whoever is a member today) and employees. When an employee is covered by several
+//! (slice 2, migration 0111: whoever the group's rules name on the date asked about) and employees. When an employee is covered by several
 //! policies of a kind, the one with the lowest position wins ([`winner`]); [`conflicts`] names those employees.
 //!
 //! - A kind without any policy behaves as before the policies existed ([`Resolved::Builtin`]): overtime paid at
@@ -18,6 +18,7 @@ pub mod manage;
 
 use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::{AppError, FieldError};
 use people::directory::EmployeeFacts;
@@ -467,7 +468,7 @@ pub(crate) struct PolicyRow {
     pub employee_ids: Vec<Uuid>,
     /// The employee groups it names (migration 0111).
     pub group_ids: Vec<Uuid>,
-    /// The members of those groups today ([`load_kind`] reads them; membership is never stored).
+    /// The members of those groups on the date [`load_kind`] was asked about (membership is never stored).
     pub group_members: HashSet<Uuid>,
     pub rules: Value,
     /// PUNCH_LOCATION only: the policy of everybody no policy covers (T-0242).
@@ -601,8 +602,9 @@ fn resolve<T: for<'de> Deserialize<'de>>(
 pub(crate) async fn load_kind(
     tx: &mut TenantTx,
     kind: TimePolicyKind,
+    on: NaiveDate,
 ) -> Result<Vec<PolicyRow>, AppError> {
-    load_kind_for(tx, kind, None).await
+    load_kind_for(tx, kind, None, on).await
 }
 
 /// [`load_kind`] when only one employee is asked about: the groups are read for him alone, so
@@ -611,6 +613,7 @@ pub(crate) async fn load_kind_for(
     tx: &mut TenantTx,
     kind: TimePolicyKind,
     only: Option<Uuid>,
+    on: NaiveDate,
 ) -> Result<Vec<PolicyRow>, AppError> {
     let rows: Vec<PolicyRecord> = sqlx::query_as(
         "SELECT p.id, p.kind, p.name, p.position, p.applies_to_all, p.rules, p.is_default, p.version, p.created_at, \
@@ -632,16 +635,19 @@ pub(crate) async fn load_kind_for(
         .into_iter()
         .map(PolicyRecord::into_row)
         .collect::<Result<Vec<_>, _>>()?;
-    fill_group_members(tx, &mut policies, only).await?;
+    fill_group_members(tx, &mut policies, only, on).await?;
     Ok(policies)
 }
 
-/// Who is in the groups the policies name, today (`only`: just that employee). One read of the people for all
-/// the groups; none when no policy names a group.
+/// Who is in the groups the policies name on the date `on` (`only`: just that employee): the work day of a
+/// request, the last day of a pay month, today for a list. The group's date rules (service months, probation) are
+/// judged at `on`; the employee's record and the named people are read as they stand now (people keeps no dated
+/// membership). One read of the people for all the groups; none when no policy names a group.
 pub(crate) async fn fill_group_members(
     tx: &mut TenantTx,
     policies: &mut [PolicyRow],
     only: Option<Uuid>,
+    on: NaiveDate,
 ) -> Result<(), AppError> {
     let mut groups: Vec<Uuid> = policies
         .iter()
@@ -652,8 +658,7 @@ pub(crate) async fn fill_group_members(
     if groups.is_empty() {
         return Ok(());
     }
-    let today = crate::compute::local_date(chrono::Utc::now());
-    let members = people::groups::resolve::resolve(tx, &groups, only, today).await?;
+    let members = people::groups::resolve::resolve(tx, &groups, only, on).await?;
     for policy in policies {
         policy.group_members = policy
             .group_ids
@@ -717,19 +722,21 @@ pub(crate) async fn overtime_for(
     tx: &mut TenantTx,
     employee: Uuid,
     units: &[Uuid],
+    on: NaiveDate,
 ) -> Result<Resolved<OvertimeRules>, AppError> {
-    let policies = load_kind_for(tx, TimePolicyKind::Overtime, Some(employee)).await?;
+    let policies = load_kind_for(tx, TimePolicyKind::Overtime, Some(employee), on).await?;
     resolve(&policies, employee, units, OvertimeRules::builtin())
 }
 
-/// The excuse policy of one employee (short absences, slice 2).
+/// The excuse policy of one employee for the work day `on` (short absences, slice 2).
 pub(crate) async fn excuse_for(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
+    on: NaiveDate,
 ) -> Result<Resolved<ExcuseRules>, AppError> {
     let units = chains(tx, std::slice::from_ref(employee)).await?;
     let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let policies = load_kind_for(tx, TimePolicyKind::Excuse, Some(employee.id)).await?;
+    let policies = load_kind_for(tx, TimePolicyKind::Excuse, Some(employee.id), on).await?;
     resolve(&policies, employee.id, chain, ExcuseRules::builtin())
 }
 
@@ -837,10 +844,12 @@ pub fn excuse_verdict(
 pub(crate) async fn punch_correction_for(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
+    on: NaiveDate,
 ) -> Result<Resolved<PunchCorrectionRules>, AppError> {
     let units = chains(tx, std::slice::from_ref(employee)).await?;
     let chain = units.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let policies = load_kind_for(tx, TimePolicyKind::PunchCorrection, Some(employee.id)).await?;
+    let policies =
+        load_kind_for(tx, TimePolicyKind::PunchCorrection, Some(employee.id), on).await?;
     resolve(
         &policies,
         employee.id,
@@ -850,12 +859,16 @@ pub(crate) async fn punch_correction_for(
 }
 
 /// The part of the hourly basic wage paid on top of the hourly wage for overtime, per employee, from the
-/// overtime policy that covers him now (payroll, T-0237). Without a policy: the legal 50 %.
+/// overtime policy that covers him (payroll, T-0237). Without a policy: the legal 50 %. `on` = the last day of
+/// the pay month: a group a policy names is judged at that date ([`fill_group_members`]), so a month calculated
+/// again later does not follow a group rule that only holds since. The policies, their order and the org units
+/// are the ones of now, as before.
 pub async fn overtime_premiums(
     tx: &mut TenantTx,
     employees: &[EmployeeFacts],
+    on: NaiveDate,
 ) -> Result<HashMap<Uuid, i32>, AppError> {
-    let policies = load_kind(tx, TimePolicyKind::Overtime).await?;
+    let policies = load_kind(tx, TimePolicyKind::Overtime, on).await?;
     if policies.is_empty() {
         return Ok(employees.iter().map(|e| (e.id, LEGAL_PREMIUM_BP)).collect());
     }
