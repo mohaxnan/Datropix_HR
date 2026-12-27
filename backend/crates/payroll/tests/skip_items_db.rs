@@ -166,7 +166,7 @@ async fn world() -> World {
 async fn write(w: &World, statements: &[&'static str]) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     for sql in statements {
-        sqlx::query(sql)
+        sqlx::query(*sql)
             .bind(w.tenant.tenant_id.as_uuid())
             .bind(w.employee)
             .execute(&mut *tx)
@@ -749,7 +749,7 @@ async fn a_month_nobody_is_paid_in_needs_no_confirmation_and_another_company_fin
         &w,
         &stranger,
         january,
-        Uuid::new_v4(),
+        Uuid::now_v7(),
         PayrollSkipItemOutcome::Cancelled,
         REASON,
     )
@@ -760,7 +760,7 @@ async fn a_month_nobody_is_paid_in_needs_no_confirmation_and_another_company_fin
         &w,
         &w.hr,
         january,
-        Uuid::new_v4(),
+        Uuid::now_v7(),
         PayrollSkipItemOutcome::Cancelled,
         REASON,
     )
