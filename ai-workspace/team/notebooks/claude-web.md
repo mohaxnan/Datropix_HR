@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 web: pay groups, PR #866)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1901,3 +1901,14 @@
 - Mocks: `timePoliciesHandlers` (`group_ids`, `db.groups` via `linkPolicyGroups`, `conflictsOf`, `/conflicts` route, hidden), `shortAbsenceHandlers` (kind, policy,
   `policy_problem`, `day_effect`, the 400 / 409 refusals; rows keep kind / reason_kind / policy_id / effect).
 - Not written yet: component tests of the short-absence dialog and approval card for slice 2 (only model tests exist); `web/AREA.md` line; card Evidence.
+
+## 2026-12-28 (later) — T-0237 slice 2 part 1 web, PR #878 made green on the Mac and marked ready
+- Local runs are allowed on the Mac (`export PATH=/opt/homebrew/opt/node@24/bin:$PATH`, `npm ci` at the root, then the four commands of CI's node job).
+  Final: lint 0, typecheck 0, web 211 files / 3229 tests, i18n 32, build entry 93.8 kB / start-up 450.2 kB.
+- Server fact that changes the screen: `policies::conflicts` also reports a named policy BELOW a policy for everybody (it never applies), and a new
+  policy goes to the bottom (`new_position`; only PUNCH_LOCATION goes above a last catch-all). So in a company whose default policy covers everybody,
+  every new named policy shows the report first and saves on the second press. The copy says "named by a policy that does not apply to them".
+- i18n trap: a pure template such as «{{name}}» fails "Arabic strings contain Arabic letters". Put a word in it (سياسة «{{name}}»), do not add it to `allowedLatin`.
+- Test helpers: `limitPersonal(api, limits)` and `withFigures(api, after)` in `shortAbsence.test.tsx`; a 409 between preview and submit is made by
+  `api.store(...)` after the preview was read. punch places `writes` leaves `/v1/time/policies/conflicts` out.
+- Under load 110+ (three builders at once) `cancelLeave.test.tsx` and `fieldsCreate.test.tsx` failed once in a full run and pass alone: not from this card.
