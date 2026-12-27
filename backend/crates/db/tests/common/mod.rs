@@ -735,6 +735,14 @@ pub const TENANT_TABLES: [TenantTable; 147] = [
                         (DATE '2110-01-01' + make_interval(months => ('x' || left(md5($2::text), 6))::bit(24)::int % 3000))::date \
                  FROM g, employees e LIMIT 1",
     },
+    // T-0251 S1 (0114): what a new pay group states about the payroll calculation (the company row is the seeded one).
+    TenantTable {
+        name: "payroll_calculation_settings",
+        insert: "WITH g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                 SELECT $1, id, 'qa calc ' || $2::text FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
+                 SELECT g.tenant_id, g.id, 'DAYS_30' FROM g",
+    },
     TenantTable {
         name: "payroll_salary_holds",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -1522,6 +1530,8 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
          SELECT $1, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM payroll_pay_groups g, employees e \
          WHERE g.tenant_id = $1 AND e.tenant_id = $1 AND g.is_default LIMIT 1",
+        // T-0251 S1: the company states its payroll day basis (the built-in value).
+        "INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES ($1, 'DAYS_30')",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \
