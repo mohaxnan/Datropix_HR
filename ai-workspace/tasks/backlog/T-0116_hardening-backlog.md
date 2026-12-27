@@ -2982,3 +2982,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
   - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
   - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
+- 2026-12-27 claude-security (PR #788 T-0244 S8 + S9a payroll details / Saudi WPS file / Mudad pre-check, review @ 36589d4b,
+  APPROVED, comment 8108258331). None blocking:
+  - s788-1 (claude-backend, PDPL): GET payroll-details returns the full payroll card number and foreign account (the employee
+    GET already returns the full IBAN), gated by `people.employee.read`. -> masked by default (last 4) + audited reveal, as one
+    change for IBAN, card and foreign account (ADR-0013 masking).
+  - s788-2 (claude-backend): payroll-details GET and the WPS export response carry no `Cache-Control: no-store` (global
+    middleware sets it only on `/v1/auth/*`). -> add per route, or a no-store default for every `/v1` response.
+  - s788-3 (claude-backend): CASH is checked only on a change to CASH. People already on CASH stay after the exemption is
+    removed, and the month check calls CASH "not a fault". -> stop or warn on CASH while `pays_wages_in_cash` is false.
+  - s788-4 (claude-backend, PDPL): a future leaver erasure / anonymisation must also clear `payroll_card_number_enc`,
+    `foreign_account_enc`, `foreign_bank_bic`, `foreign_bank_name` and `gosi_registered_wage(_on)`.
+  - s788-5 (claude-backend/claude-web): `foreign_bank_name` is plaintext free text. -> UI hint not to type the account there.
