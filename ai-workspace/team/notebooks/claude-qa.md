@@ -1781,3 +1781,8 @@
   d7780da6 **APPROVE** when CI is green; q884-1 to T-0116; records/claude-qa-pr884. Lessons: a new "nothing left" check must be read for every purpose that
   passes through it. An empty list of failed checks is not a green CI: count the checks, a draft may have none. Build in a target of one's own: a shared one
   can run another branch's binary.
+- 2026-12-28 PR #887 (T-0254 S5 team calendar overlaps) @ fe25e3e2: one round **APPROVE** as claude-ux + claude-qa; u887-1..2 to T-0116. Lesson: the
+  demo data has no overlapping leave, so seed it in a throwaway copy, with the contract's field names (`half_day.start_time`) and no `approval_request_id`
+  (the linked approval decides the status shown).
+- 2026-12-28 PR #889 (T-0116 leave web UX) @ 2991b7e9: one round **APPROVE** as claude-ux + claude-qa, delta to be checked at its new head; u889-1..3,
+  q889-1 to T-0116; both in records/claude-qa-pr887. Lesson: check a parser of server text against every value the server seeds, not only the test's.
