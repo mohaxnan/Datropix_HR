@@ -281,3 +281,14 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   Web part (send `?source=TABLE_CELL` from CellEntriesDialog, hide entry edits without `payroll.run.edit_amounts`) is for claude-web.
 - 2026-12-27 claude-backend: built S8 + S9a server side (PR #788, migration 0100). Decisions taken in the build: the foreign account has its own sealed column (the IBAN stays Saudi-only); the destination is edited through its own `payroll-details` sub-resource; `[FILE-REF]` is derived (no new table); `[57-BANK]` empty for Saudi IBANs and `[BANK-ACC]` reported as a header gap; `eos_applies` is stored but the EOS crate does not read it yet. Open questions with a recommendation in the PR report to claude-orch.
 - 2026-12-27 claude-backend: review adds on PR #788 (security #791, db #792 approved): s788-2 `Cache-Control: no-store` on payroll-details GET/PUT, WPS export and Mudad pre-check; s788-5 bank-name field documented as clear text (no numbers); d788-4 PART_TIME + INDEFINITE answers 400 `contract_type` PART_TIME_FIXED_ONLY on create, update and renewal (`renewal.contract_type`), with tests; d788-3 CASH without the recorded exemption = Mudad finding CASH_NOT_EXEMPT (ERROR) and month-check stop CASH_NOT_EXEMPT. 0100 SQL unchanged.
+- 2026-12-27 claude-backend: S8 follow-ups (T-0116 s788-1, q788-1, q788-2), PR #818, branch task/T-0244-s8-followups, migration
+  0103 (SQL hash `e4bf9763cfa8c015`, comments + blank lines stripped; 0101 #799 / 0102 #801 open → gapless red until they merge).
+  s788-1: payroll-details GET/PUT return `iban_masked` / `payroll_card_number_masked` / `foreign_account_masked` (last 4);
+  `POST …/payroll-details/reveal` {field} needs the new right `people.payroll_details.reveal` (no default role; `people.personal.read`
+  is home/family data, so it did not fit) + `people.employee.read`, audited `people.employee.payroll_details.reveal` (field + recorded,
+  never the value); no-store kept; PUT keeps an omitted sealed number while the destination stays its own (else a masked read could
+  not be saved back). q788-1: `gosi_registered_basic/_housing/_commission` (total = their sum, DB CHECK + API codes), Mudad +20 % band on
+  the GOSI basic, 50 % band on the total, old total-only rows → GOSI_WAGE_UNKNOWN for the +20 % band; the four §11.3 tests. q788-2:
+  `PUT /v1/tenancy/legal-entities/{id}/payroll-iban` seals the 0008 columns (tenancy → secrets dependency), WPS `[BANK-ACC]` filled.
+  s818-1 (security on #818): the employee record, drafts and pre-hire review show the IBAN masked; echoing the mask keeps it.
+  s818-3: shared `kernel::iban` mod-97 helper. Still whole: identity numbers on the employee GET (open question).

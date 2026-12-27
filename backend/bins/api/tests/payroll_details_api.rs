@@ -52,7 +52,19 @@ async fn numbers_are_masked_revealed_with_the_right_and_never_cached() {
     )
     .await;
     assert_eq!(response.status(), StatusCode::CREATED);
-    let employee = json_body(response).await["id"].as_str().unwrap().to_owned();
+    let created = json_body(response).await;
+    let employee = created["id"].as_str().unwrap().to_owned();
+    // s818-1: the employee record shows the IBAN masked too, on create and on every read.
+    assert_eq!(created["iban"], json!("********************7519"));
+    let response = send(
+        app_as(db.app_user().clone(), admin),
+        request("GET", &format!("/v1/people/employees/{employee}"), None),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let record = json_body(response).await;
+    assert_eq!(record["iban"], json!("********************7519"));
+    assert!(!record.to_string().contains("SA038"));
 
     // HR reads the details masked, never cached.
     let uri = format!("/v1/people/employees/{employee}/payroll-details");

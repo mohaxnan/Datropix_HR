@@ -1636,3 +1636,9 @@
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
   junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
 
+- 2026-12-27 T-0244 S8 follow-ups (PR #818, migration 0103): masking a sealed number on a full-replace PUT needs "omitted =
+  keep" (`common::present` + a `Change { Keep, Clear, Set }` + `CASE WHEN $keep THEN col ELSE $new END`), else a masked read
+  cannot be saved back. A reveal is its own right + audit (field + recorded, never the value) and goes on payroll
+  `NO_INPUT_ACTIONS` with every new read-only/bank-header action, or runs get marked as changed. A new right needs: people
+  `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
+  hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.

@@ -228,6 +228,15 @@ struct Valid {
     wage_on: Option<NaiveDate>,
 }
 
+/// What a full-replace write of a masked field means (T-0116 s818-1): the masked value sent back unchanged keeps the
+/// stored one; anything else is the new value as given.
+pub(crate) fn unmask(given: &Option<String>, stored: Option<&str>) -> Option<String> {
+    match (given.as_deref(), stored) {
+        (Some(given), Some(stored)) if given == mask(stored) => Some(stored.to_owned()),
+        _ => given.clone(),
+    }
+}
+
 /// `value` with every character but the last 4 replaced by `*` (all of them when it has 4 or fewer).
 pub fn mask(value: &str) -> String {
     let count = value.chars().count();
@@ -237,28 +246,6 @@ pub fn mask(value: &str) -> String {
         .enumerate()
         .map(|(at, c)| if at < hidden { '*' } else { c })
         .collect()
-}
-
-/// The check digits of an IBAN (ISO 13616, mod 97 = 1). `value` is compact upper case.
-pub(crate) fn iban_checksum_ok(value: &str) -> bool {
-    if value.len() < 5 || !value.bytes().all(|b| b.is_ascii_alphanumeric()) {
-        return false;
-    }
-    let (head, tail) = value.split_at(4);
-    let mut remainder: u32 = 0;
-    for byte in tail.bytes().chain(head.bytes()) {
-        let digits = if byte.is_ascii_digit() {
-            u32::from(byte - b'0')
-        } else {
-            u32::from(byte - b'A') + 10
-        };
-        remainder = if digits >= 10 {
-            (remainder * 100 + digits) % 97
-        } else {
-            (remainder * 10 + digits) % 97
-        };
-    }
-    remainder == 1
 }
 
 /// Two letters then two digits: the shape of an IBAN.
@@ -276,7 +263,7 @@ fn is_card_number(value: &str) -> bool {
 fn is_foreign_account(value: &str) -> bool {
     (1..=34).contains(&value.len())
         && value.bytes().all(|b| b.is_ascii_alphanumeric())
-        && (!looks_like_iban(value) || iban_checksum_ok(value))
+        && (!looks_like_iban(value) || kernel::iban::checksum_ok(value))
 }
 
 pub(crate) fn is_bic(value: &str) -> bool {
@@ -853,15 +840,6 @@ mod tests {
     }
 
     #[test]
-    fn iban_check_digits() {
-        // Synthetic numbers with valid check digits (ISO 13616 examples).
-        assert!(iban_checksum_ok("GB82WEST12345698765432"));
-        assert!(iban_checksum_ok("SA0380000000608010167519"));
-        assert!(!iban_checksum_ok("GB82WEST12345698765433"));
-        assert!(!iban_checksum_ok("GB8"));
-    }
-
-    #[test]
     fn a_payroll_card_has_twenty_digits() {
         let ok = PayrollDetailsInput {
             payroll_card_number: Some(Some("1234 5678 9012 3456 7890".into())),
@@ -1023,6 +1001,18 @@ mod tests {
         assert!(bank.card == Change::Clear && bank.foreign_account == Change::Clear);
         let foreign = validate(&input(SalaryDestination::ForeignBankAccount)).unwrap();
         assert!(foreign.foreign_account == Change::Keep && foreign.card == Change::Clear);
+    }
+
+    #[test]
+    fn the_mask_sent_back_keeps_the_stored_value() {
+        let stored = Some("SA0380000000608010167519");
+        let echo = Some(mask("SA0380000000608010167519"));
+        assert_eq!(unmask(&echo, stored).as_deref(), stored);
+        let typed = Some("SA4420000001234567891234".to_owned());
+        assert_eq!(unmask(&typed, stored), typed);
+        assert_eq!(unmask(&None, stored), None);
+        // A mask of nothing stored stays as given (and fails the format check).
+        assert_eq!(unmask(&echo, None), echo);
     }
 
     #[test]

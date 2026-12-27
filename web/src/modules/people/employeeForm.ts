@@ -100,8 +100,13 @@ export function idNumberError(idType: string, raw: string): string | null {
   return null;
 }
 
+/** The masked IBAN the server sends on every read (T-0116 s818-1): `*` for all but the last 4 characters. */
+export const MASKED_IBAN_PATTERN = /^\*+[0-9A-Z]{0,4}$/;
+
 export function ibanError(raw: string): string | null {
   const value = normalizeIban(raw);
+  // Sent back unchanged, the mask keeps the stored IBAN on the server.
+  if (MASKED_IBAN_PATTERN.test(value)) return null;
   if (!SAUDI_IBAN_PATTERN.test(value)) return 'iban_format';
   if (!ibanChecksumOk(value)) return 'iban_checksum';
   return null;

@@ -1234,7 +1234,11 @@ async fn the_payroll_iban_is_sealed_and_read_only_by_the_bank_file() {
             error.details[0].field.as_str(),
             error.details[0].code.as_str()
         ),
-        (ErrorCode::ValidationFailed, "payroll_iban", "INVALID_FORMAT")
+        (
+            ErrorCode::ValidationFailed,
+            "payroll_iban",
+            "INVALID_FORMAT"
+        )
     );
     let cleared = legal_entities::set_payroll_iban(
         db.app_user(),

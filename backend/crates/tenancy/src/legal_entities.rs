@@ -454,34 +454,14 @@ impl SealedColumn {
     }
 }
 
-/// The IBAN without spaces, upper case, if it is a Saudi IBAN with valid check digits (ISO 13616, mod 97 = 1).
+/// The IBAN without spaces, upper case, if it is a Saudi IBAN with valid check digits.
 fn saudi_iban(value: &str) -> Option<String> {
     let compact: String = value
         .chars()
         .filter(|c| !c.is_whitespace())
         .collect::<String>()
         .to_ascii_uppercase();
-    let digits_ok = compact.len() == 24
-        && compact.starts_with("SA")
-        && compact[2..].bytes().all(|b| b.is_ascii_digit());
-    if !digits_ok {
-        return None;
-    }
-    let (head, tail) = compact.split_at(4);
-    let mut remainder: u32 = 0;
-    for byte in tail.bytes().chain(head.bytes()) {
-        let number = if byte.is_ascii_digit() {
-            u32::from(byte - b'0')
-        } else {
-            u32::from(byte - b'A') + 10
-        };
-        remainder = if number >= 10 {
-            (remainder * 100 + number) % 97
-        } else {
-            (remainder * 10 + number) % 97
-        };
-    }
-    (remainder == 1).then_some(compact)
+    kernel::iban::is_saudi_with_checksum(&compact).then_some(compact)
 }
 
 fn keyring_of(keyring: Option<&Keyring>) -> Result<&Keyring, AppError> {

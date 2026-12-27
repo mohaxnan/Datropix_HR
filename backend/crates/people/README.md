@@ -50,7 +50,8 @@ contract block in `contracts/openapi.yaml`).
   role) + `people.employee.read`, audited as `people.employee.payroll_details.reveal` (field, never the value). An omitted
   sealed number on PUT is kept while the destination stays its own. The GOSI wage is stored per part (basic, housing,
   commission) with their total; a row with only the total leaves the Mudad +20 % band unchecked. The bank file reads the
-  whole numbers server side (`payroll::bank_details`).
+  whole numbers server side (`payroll::bank_details`). The employee record, its drafts and the pre-hire review show the IBAN
+  masked too (s818-1); the masked value sent back unchanged keeps the stored IBAN (echo keep). The new hire's own form shows his own.
 - `papers` (T-0208): the paper of a decision. A move: owner type `employment_change_paper`. A change of pay or contract: its line in
   the history, `employment_event_paper` (`Contract.history_event_id` names the line a save wrote). `people.employee.read` opens,
   `people.employee.write` adds and removes, never on one's own record; closed with a CANCELLED or FAILED move.
