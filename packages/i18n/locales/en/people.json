@@ -2321,7 +2321,6 @@
       "returnedNote": "HR's note when the file was sent back",
       "review": {
         "edit": "Edit",
-        "editStep": ": {{step}}",
         "requiredEmpty": "Required, empty",
         "missingTitle": "Before sending, complete or correct the following:",
         "missingItem": "{{step}}: {{item}}",

@@ -2361,7 +2361,6 @@
       "returnedNote": "ملاحظة الموارد البشرية عند إعادة الملف",
       "review": {
         "edit": "تعديل",
-        "editStep": ": {{step}}",
         "requiredEmpty": "مطلوب، لم يُعبّأ",
         "missingTitle": "قبل الإرسال، أكمل ما يلي أو صحّحه:",
         "missingItem": "{{step}}: {{item}}",

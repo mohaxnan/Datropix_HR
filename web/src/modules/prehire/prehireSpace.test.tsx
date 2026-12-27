@@ -214,8 +214,8 @@ describe('his own space', () => {
     await user.click(confirm.getByRole('button', { name: 'Send' }));
     expect(await screen.findByRole('heading', { name: 'Your file was sent' })).toBeInTheDocument();
     expect(entry.space.status).toBe('SUBMITTED');
-    // Three saves, then the send itself counts; walking to the review added no save.
-    expect(entry.space.version).toBe(4);
+    // Three saves; walking to the review and sending added none.
+    expect(puts(seen)).toBe(3);
     expect(entry.data).toMatchObject({
       birth_date: { gregorian: '1999-04-01', hijri: null, calendar_source: 'GREGORIAN' },
       emergency_contacts: [{ name: 'Sara', relationship: 'SIBLING', phone: '0501234567', second_phone: null, call_order: 1 }],

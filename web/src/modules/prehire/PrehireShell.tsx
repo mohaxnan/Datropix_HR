@@ -75,7 +75,7 @@ export function PrehireShell({ children }: { children: ReactNode }) {
       ) : null}
       {asking ? (
         <Dialog open onOpenChange={(open) => (!open ? setAsking(false) : undefined)}>
-          <DialogContent closeLabel={people.t('common.cancel')} aria-describedby={undefined}>
+          <DialogContent closeLabel={auth.t('account.close')} aria-describedby={undefined}>
             <DialogTitle>{people.t('prehire.space.dirty')}</DialogTitle>
             <DialogFooter>
               <Button type="button" variant="outline" onClick={() => setAsking(false)}>

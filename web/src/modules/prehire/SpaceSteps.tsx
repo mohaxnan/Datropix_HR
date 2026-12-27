@@ -316,7 +316,7 @@ export function ReviewBlocks({
                 <Button type="button" size="sm" variant="outline" onClick={() => onEdit(step.id)}>
                   <PencilIcon aria-hidden="true" />
                   {t('prehire.steps.review.edit')}
-                  <span className="sr-only">{t('prehire.steps.review.editStep', { step: t(step.titleKey) })}</span>
+                  <span className="sr-only">: {t(step.titleKey)}</span>
                 </Button>
               </div>
             </section>
