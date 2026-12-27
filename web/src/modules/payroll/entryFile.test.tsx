@@ -17,7 +17,7 @@ import { MAX_ENTRY_FILE } from './useEntryFile';
 // The entries of a run from one Excel file (T-0170): template → check → save → calculate.
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const FILE = '*/v1/payroll/runs/:runId/entries-excel';
 const OPEN = 'أدخل البنود من ملف إكسل';

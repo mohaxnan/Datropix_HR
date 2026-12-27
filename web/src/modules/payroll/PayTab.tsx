@@ -12,6 +12,7 @@ import type { PayEmployee } from './EmployeeEntryDialog';
 import { EmployeePaySections } from './EmployeePaySections';
 import { callDelete, payrollApi } from './payrollApi';
 import { CourtDecisionsSection } from './sending/CourtDecisions';
+import { SalaryHoldsSection } from './holds/SalaryHolds';
 import { type ComponentErrors, type ComponentValues, serverErrors, validateComponent } from './payrollModel';
 import type { EmployeePay, PayComponent } from './payrollTypes';
 import { Sar, moneyClasses, tdClasses, thClasses } from './payrollUi';
@@ -40,6 +41,7 @@ export function PayTab({ employee }: { employee: PayEmployee }) {
       ) : null}
       <MonthlyPay employeeId={employee.id} pay={pay} />
       {permissions.can(PERMISSION.payrollRunRead) ? <CourtDecisionsSection key={`court-${employee.id}`} employeeId={employee.id} name={employee.name} /> : null}
+      {permissions.can(PERMISSION.payrollRunRead) ? <SalaryHoldsSection key={`holds-${employee.id}`} employeeId={employee.id} name={employee.name} /> : null}
     </div>
   );
 }

@@ -95,6 +95,7 @@ import {
 import { reopenedSinceSent } from './reopen/reopenModel';
 import { useReturnToRow } from './returnToRow';
 import { RunSummary } from './RunSummary';
+import { RunExclusions } from './holds/RunExclusions';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -171,9 +172,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  // The entries are money: their own right (T-0244 S3); calculating and sending stay with mayManage.
+  const mayEditAmounts = permissions.can(PERMISSION.payrollRunEditAmounts);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
-  const halves = useHalfMoves(run, items, open && mayManage && entries.state.status === 'ready');
+  const halves = useHalfMoves(run, items, open && mayEditAmounts && entries.state.status === 'ready');
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
@@ -264,7 +267,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     run,
     entries,
     items,
-    editable: open && mayManage,
+    editable: open && mayEditAmounts,
     changed,
     onSaved: saved,
     onSavedMany: savedMany,
@@ -303,7 +306,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
       <HalfMoves
         halves={halves}
         run={run}
@@ -319,7 +322,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         stops={stops}
         run={run}
         entries={items}
-        editable={open && mayManage}
+        editable={open && mayEditAmounts}
         onEdited={edited}
         onDeleted={removed}
         onStale={() => {
@@ -363,6 +366,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunTotals run={run} outdated={open && changed} />
       {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
       {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
+      {run.calculated_at ? <RunExclusions key={`exclusions-${run.calculated_at}`} run={run} outdated={open && changed} /> : null}
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
@@ -370,7 +374,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       ) : null}
       <EntryFileSection
         run={run}
-        editable={open && mayManage}
+        editable={open && mayEditAmounts}
         onClosed={fileClosed}
         onCalculate={() => {
           // If calculating fails, the bar still says which items are not in the numbers.
@@ -390,7 +394,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           ]}
         />
       </div>
-      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
+      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />}
       {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
         <>
           {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
@@ -1087,6 +1091,7 @@ function EmployeesSection({
           existing={items}
           initialKind={adding.kind}
           fixedKind
+          source="TABLE_CELL"
           title={(kind) => t(`row.title.${kind}`, { name: adding.name })}
           description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
           submitLabel={(kind) => t(`add.save.${kind}`)}

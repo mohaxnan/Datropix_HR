@@ -18,7 +18,7 @@ import type { EntryLegalWarning, RunEntryInput } from './payrollTypes';
 // Joining two names, the legal basis of a deduction name, and the hints in the run (T-0170 server part 3).
 vi.setConfig({ testTimeout: 30_000 });
 
-const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const TILL = 'عجز الصندوق';
 const CASHIER = 'نقص الكاشير';
 const JOIN = '*/v1/payroll/company-entry-names/:code/join';

@@ -1,9 +1,13 @@
 import type { ApiFailure } from '@/lib/apiResult';
 import { toLatinDigits } from '@/lib/digits';
+import { PERMISSION, type Permissions } from '@/lib/permissions';
 import { ENTRY_TYPES, formatHours, parseDays, parseOvertime, parseSar, sarInputValue } from './payrollModel';
 import type { PayslipCorrection, PayslipCorrectionDraft, PayslipCorrectionLine, PayslipCorrectionStart } from './payrollTypes';
 
 /** The rules of a correction that the screen must know (backend `corrections.rs`, T-0203), without React. */
+
+/** Store or close a correction of a locked payslip: it moves money, so the server asks for both rights (T-0244 S3, s775-1). */
+export const mayCorrect = ({ can }: Pick<Permissions, 'can'>) => can(PERMISSION.payrollRunManage) && can(PERMISSION.payrollRunEditAmounts);
 
 /** What a typed value is counted in. */
 export type ValueUnit = 'DAYS' | 'MINUTES' | 'AMOUNT';

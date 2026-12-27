@@ -245,6 +245,11 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
   older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
   PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
+- S3 web (claude-web, branch task/T-0244-s3-web): `web/src/modules/payroll/editAmounts.test.tsx` 9/9 (TABLE_CELL from
+  the cell and the row "+", ENTRY_LIST from the entries tab, manage-only = no add / Excel / cell edit + the one line +
+  send still offered, amounts-only = add without send, 403 → missing-right sentence, court decision with both / either
+  alone, `mayCorrect`, roles reach `notYet`). Local: `tsc -p web` 0 errors, `eslint src` 0, vitest payroll + roles +
+  settings + components 46 files / 888 tests green after one text fix (sending.test `stops.who`), `packages/i18n` 32/32.
 - S4 server (claude-backend, branch task/T-0244-s4-operations, migration 0102): table `async_operations` (jobs crate,
   `jobs::operations`: start / find / begin_attempt / succeed / fail / requeue), `payroll::run_operations` (start, read,
   `RunActionHandler` registered in `bins/worker` for `payroll.run.calculate|review|lock`, 5 attempts, backoff 10 s..2 min,
@@ -262,6 +267,16 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   client generation run (node). CI: see the PR.
 
 ## Log
+- 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:
+  run page `RunExclusions` (exclusions by reason in the server's order, count, ar + en explanation, link per person: SALARY_HELD →
+  Pay tab, NO_CONTRACT / CONTRACT_ENDED → contracts, NET_ZERO / NET_NEGATIVE → payslip; hidden on 403 / 404 / NOT_CALCULATED / none);
+  Pay tab `SalaryHoldsSection` (list under payroll.run.read; form under payroll.run.manage: reference, debt kind NAFAQA / OTHER with
+  its cap line, from month, share % or monthly amount (one), reason 10–300); `ReleaseHoldDialog` (STOP default / GIVE_BACK with
+  cancel reference; preview read from his payslips from `from_month`: stays held / given back / calculated again / blocked by a sent
+  unlocked month; then the response's `given_back[]` and `recalculate[]`); a sentence for every hold / release / exclusions code
+  (`holdsModel.ts`); SALARY_HOLD_LIMITED text names the debt-kind cap. Mock `mocks/salaryHoldsMock.ts` (holds.rs / exclusions.rs
+  order and codes); summary `left_out` from it. Open: no preview endpoint on the server (the dialog reads pay history + payslips,
+  at most 36 months), see PR questions.
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
   run with a SALARY_HELD line is refused (409 `run` RUN_SETTLED_DEDUCTIONS), in the service only (claude-orch OK; the DB
   trigger of 0097 gets it in a later migration, T-0116 row). Test in holds_db.rs. TENANT_TABLES 142.
@@ -333,6 +348,23 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
   `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
   payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
+- 2026-12-27 claude-web: S3 web (branch task/T-0244-s3-web from main 7155b39f). `PERMISSION.payrollRunEditAmounts`.
+  Run page: the table cell, the "+" in a row, the entries tab, the Excel file, half-moves and sending stops follow
+  `payroll.run.edit_amounts`; calculate / send keep `payroll.run.manage`; a manager without the amounts right reads one
+  line (`amountsRight.noRight`) instead of "nothing can be changed". The cell's entry list and the row's "+" send
+  `?source=TABLE_CELL`; every other single write sends `ENTRY_LIST` (payrollApi default); bulk / Excel send nothing (the
+  server sets BULK / EXCEL). Employee pay tab: add / delete / entry files on the amounts right, recalculate on manage.
+  Both rights (s775-1): difference consent (run attendance block), court decision record / end (pay tab + sending stops),
+  payslip correction link, close buttons and the store button of the correction page (disabled + reason without both);
+  `correctionModel.mayCorrect`. A plain 403 on these writes shows the missing-right sentence (`SaveFailureMessage` /
+  `FormDialog` prop `denied`; a 403 with details, e.g. OWN_PAYSLIP, keeps its own text). Roles: `payroll.run.edit_amounts`
+  in `REACH_NOT_YET_CODES` (company-wide only on the server, as manage); its ar + en label was already there (#775).
+  Mock role payroll_maker gets it. Tests: `payroll/editAmounts.test.tsx` (9); every payroll test that held manage holds
+  edit_amounts too (the 0099 migration does the same for every role).
+- 2026-12-27 claude-web: #816 claude-ux APPROVE (comment 8111001521); u816-1..5 applied with the review's exact ar + en:
+  `amountsRight.noRight`, `closed.noRight`, `fix.refused.OWN_PAYSLIP`, roles label `payroll_run_edit_amounts` (orch: in
+  #816), `UncalculatedBar` without manage → `bar.staleOther` / `bar.draftOther` (test in editAmounts.test.tsx, 10/10).
+  u816-6..8 → T-0116 (orch).
 - 2026-12-27 claude-backend: S4 server built (branch task/T-0244-s4-operations, migration 0102 given by claude-orch; 0097-0101
   open PRs, gapless check red until they merge). Reopen and payslips/pdf left for a follow-up (see Evidence). Touched outside
   the slice list, flagged: `web/src/modules/payroll/payrollApi.ts` (review typed as the 200 form so the web compiles with

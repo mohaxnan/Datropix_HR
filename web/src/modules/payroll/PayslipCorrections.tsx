@@ -12,7 +12,7 @@ import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { saveBlob } from '@/modules/letters/lettersModel';
 import { usePdfLanguage } from '@/modules/me/meUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
-import { isChangedLine, refusalOf, waysToClose } from './correctionModel';
+import { isChangedLine, mayCorrect, refusalOf, waysToClose } from './correctionModel';
 import { CorrectionBadge, DifferenceSentence, Quantity } from './correctionUi';
 import { PAYROLL_PATHS } from './paths';
 import { payrollApi } from './payrollApi';
@@ -27,14 +27,16 @@ export function PayslipCorrectionsSection({ run, employeeId, justSaved }: { run:
   const client = useApiClient();
   const permissions = usePermissions();
   const mayRead = permissions.can(PERMISSION.payrollRunRead);
-  const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  // A correction moves money: both rights (T-0244 S3, s775-1).
+  const manages = permissions.can(PERMISSION.payrollRunManage);
+  const mayManage = mayCorrect(permissions);
   const list = useApiLoad(
     () => (mayRead ? payrollApi.corrections(client, run.id, employeeId) : Promise.resolve({ data: { items: [] }, response: new Response() })),
     [client, run.id, employeeId, mayRead],
   );
   const [notice, setNotice] = useState<string | null>(justSaved ? t('fix.saved') : null);
   const items = list.state.status === 'ready' ? list.state.data.items : [];
-  if (!mayManage && list.state.status === 'ready' && items.length === 0) return null;
+  if (!manages && list.state.status === 'ready' && items.length === 0) return null;
   return (
     <section aria-labelledby="payslip-corrections" className="mx-auto mb-6 max-w-3xl print:hidden">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -43,6 +45,7 @@ export function PayslipCorrectionsSection({ run, employeeId, justSaved }: { run:
             {t('fix.sectionTitle')}
           </h2>
           <p className="text-sm text-muted-foreground">{t('fix.sectionHelp')}</p>
+          {manages && !mayManage ? <p className="text-sm text-muted-foreground">{t('amountsRight.noRightBoth')}</p> : null}
         </div>
         {mayManage ? (
           <Button asChild variant="outline">
@@ -99,7 +102,7 @@ export function CorrectionCard({
   const lineLabel = useLineLabel();
   const permissions = usePermissions();
   const [closing, setClosing] = useState<PayslipCorrectionCancelReason | null>(null);
-  const ways = permissions.can(PERMISSION.payrollRunManage) ? waysToClose(one, all) : { mistake: false, settled: false };
+  const ways = mayCorrect(permissions) ? waysToClose(one, all) : { mistake: false, settled: false };
   const changed = one.figures.lines.filter(isChangedLine);
   const who = pick(one.employee.full_name_ar, one.employee.full_name_en);
   const difference = one.figures.net_difference;
@@ -284,6 +287,7 @@ function CloseDialog({
       description={t(`${texts}.text`, { amount: formatSar(one.still_owed) })}
       saving={saving}
       failure={refused ? null : failure}
+      denied={t('amountsRight.deniedBoth')}
       hasErrors={false}
       // A refusal means that it changed elsewhere: the list behind is read again.
       onClose={() => (refused ? onClosed(t('fix.readAgain')) : onClose())}

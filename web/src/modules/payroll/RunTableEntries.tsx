@@ -195,7 +195,7 @@ export function UncalculatedBar({
       >
         <div role="status" className="min-w-0 flex-1 basis-60">
           <p className="font-semibold">{counts.length > 0 ? `${t('bar.label')}: ${counts.join(' · ')}` : t('bar.changed')}</p>
-          <p>{t(draft ? 'bar.draft' : 'bar.stale')}</p>
+          <p>{t(draft ? (mayManage ? 'bar.draft' : 'bar.draftOther') : mayManage ? 'bar.stale' : 'bar.staleOther')}</p>
         </div>
         {mayManage ? (
           <Button type="button" className="max-sm:h-11 max-sm:w-full" disabled={calculating} onClick={onCalculate}>
@@ -222,10 +222,21 @@ export function CalculateFailure({ failure }: { failure: ApiFailure | null }) {
   );
 }
 
-/** Why nothing can be changed in this table, and who can open it again. Null while it can be changed. */
-export function ClosedNote({ run, returned, mayManage }: { run: PayrollRun; returned: RunReturn; mayManage: boolean }) {
+/**
+ * Why nothing can be changed in this table, and who can open it again. Null while it can be changed.
+ * `mayEdit` = the right to change its amounts (T-0244 S3); a manager without it is told that one.
+ */
+export function ClosedNote({ run, returned, mayManage, mayEdit }: { run: PayrollRun; returned: RunReturn; mayManage: boolean; mayEdit: boolean }) {
   const { t } = usePayrollTranslation();
-  if (isOpenRun(run) && mayManage) return null;
+  if (isOpenRun(run) && mayEdit) return null;
+  // He still calculates and sends it: only the amounts are closed to him.
+  if (isOpenRun(run) && mayManage) {
+    return (
+      <InlineMessage tone="info" role="status" className="mb-4">
+        {t('amountsRight.noRight')}
+      </InlineMessage>
+    );
+  }
   const sentBack = returned.kind === 'returned' || returned.kind === 'rejected';
   const reason = isOpenRun(run) ? 'noRight' : run.status === 'REVIEWED' && sentBack ? 'sentBack' : run.status;
   return (

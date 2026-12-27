@@ -140,6 +140,7 @@ export function MoveEntryDialog({
       description={half ? undefined : t('move.lead', { amount: say(whole), month: monthLabel(run.month) })}
       saving={saving || finishing.saving}
       failure={half ? finishing.failure : failure}
+      denied={t('amountsRight.denied')}
       hasErrors={!!error}
       onClose={() => onClose(half !== null)}
       onSubmit={submit}
