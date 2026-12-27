@@ -39,6 +39,8 @@
 //! - [`open_payments`] — who is still due over all months, in one list (T-0231);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`carry`] — an unpaid salary is paid together with the next one, beside its net pay (T-0150);
+//! - [`exclusions`] — who a calculated run does not pay and why, stored by the calculation (T-0244);
+//! - [`holds`] — a part of a salary held on a court order, given back as a correction on release (T-0244);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -65,8 +67,10 @@ pub mod demo;
 pub mod entry_files;
 pub mod entry_import;
 pub mod entry_names;
+pub mod exclusions;
 pub mod gosi;
 pub mod history;
+pub mod holds;
 mod inputs;
 mod legal_limits;
 pub mod month;
@@ -78,6 +82,7 @@ pub mod payments;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod receipts;
+pub mod reopen;
 pub mod reporting;
 pub mod run_attendance;
 pub mod run_delete;
@@ -112,6 +117,8 @@ pub const RUN_MANAGE: Permission = Permission::new("payroll.run.manage");
 pub const RUN_EDIT_AMOUNTS: Permission = Permission::new("payroll.run.edit_amounts");
 /// Lock an approved run.
 pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
+/// Reopen a locked run with a written reason (T-0244 S2). Held by no default role: the company gives it by hand.
+pub const RUN_REOPEN: Permission = Permission::new("payroll.run.reopen");
 /// Export the bank transfer (WPS) file.
 pub const RUN_EXPORT: Permission = Permission::new("payroll.run.export");
 /// Manage recurring pay components and GOSI rates.
@@ -143,6 +150,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: RUN_LOCK,
         description: "Lock an approved payroll run",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: RUN_REOPEN,
+        description: "Reopen a locked payroll run with a written reason while nothing of it was paid, corrected or settled",
+        roles: &[],
     },
     PermissionDef {
         permission: RUN_EXPORT,

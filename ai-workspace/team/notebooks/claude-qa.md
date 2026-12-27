@@ -1655,3 +1655,32 @@
   clock and `created_at` from the DB clock; q766-3: a test assertion behind a wall-clock `if`). Records branch
   records/qa-pr766. Lesson: when a "done for this period" check compares a computed instant with a DEFAULT now() column,
   ask whether both come from the same clock. Also grep tests for `if now` branches that silently skip assertions.
+- 2026-12-27 PR #788 (T-0244 S8 + S9a: Saudi WPS file, Mudad pre-check, GOSI regime by `gosi_prior_periods`, 0100) @ 39a81ea0:
+  one round **APPROVE**, no blocker; q788-1..10 -> T-0116 (Majors: Mudad basic band against a contributory wage, `[BANK-ACC]` left
+  empty although the sealed column exists, `[FILE-REF]` not stored per export, `eos_applies` unread by EOS). PR #789 (ux771-1 NOT_RENEW
+  cap) @ b6533f75 **APPROVE**. PR #785 draft, diagnostics only -> not approved yet (baseline start-up 544.1/545 kB). Records branch
+  records/qa-pr788-789-785. Lesson: when a field is named "registered wage", check which wage the rule it feeds compares with (basic vs
+  contributory). And when the spec says "store each issued reference", a deterministic hash is a different design: list what changes.
+- 2026-12-27 PR #799 (T-0244 S5 months in order, 0101) @ bc896f72: **CHANGES REQUESTED**. B1 wrong pay: `loans::postpone_month`
+  moves every installment with `due_month >= skipped month` with no upper bound, so a loan that starts after the skipped month moves
+  too, and skip -> unskip -> skip moves the schedule twice; fix = move only loans with an installment inside the skipped month. B2 build
+  red: `reports/src/payroll.rs:173` exhaustive match misses SKIPPED. q799-1..5 -> T-0116. PR #801 (T-0244 S4 queued run actions, 0102)
+  @ 1d2e7f03: **CHANGES REQUESTED only for red CI** (test E0521 `&'static str`, contract `AsyncOperation.required` drift, gitleaks
+  false positive on a uuid literal named `key`); content approved, no design blocker; q801-1..6 -> T-0116. Records branch
+  records/qa-pr799-pr801. Lessons: a "move this month and later" UPDATE needs the "has something in this month" guard at loan level,
+  and an undo that leaves moves in place makes a second skip move again. Check every exhaustive `match` on an enum that gains a variant
+  (`grep -rn "Enum::LastVariant =>"`). gitleaks generic-api-key fires on `let key = "<uuid>"`.
+- 2026-12-27 PR #785 re-review (q785-1 only) @ 904cab00: **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
+  (`layout/deferredControls`). Sizes checked in the CI node logs: start-up 544.1 -> 447.9 kB, entry 166.9 -> 91.6 kB. Budgets re-set to
+  495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
+  branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
+  the real control, and what a failed chunk does (before, the control could not fail on its own).
+- 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
+  hold, 0098) @ 428582bc: CHANGES REQUESTED, blocker q779-B1; re-check @ 11c65a7a: B1 closed (`to_month` per plain release + SALARY_HELD in the reopen guard), APPROVE. `holds::orders_of` reads only open holds, so after a
+  plain release the lock's input recalculation (or an S2 reopen) of a sent month drops SALARY_HELD and pays out the
+  court's money. Both heads moved three times during the review; I re-read each delta. q776-2..5, q779-2..6 → T-0116. Merge order: #776, then main into #779. Records
+  branch records/qa-pr776-779. Lesson: for "undo a final state", list every side effect of reaching it: DB rows
+  (places, settled installments), but also things outside the DB that the system only audits (an exported bank file,
+  a sent notice). The guard usually covers only the first kind. Also: re-fetch the head before posting. And when a
+  rule reads "current" state (an open hold), ask what every LATER recalculation of a sent month reads: the lock's
+  input check and a reopen both recalculate.

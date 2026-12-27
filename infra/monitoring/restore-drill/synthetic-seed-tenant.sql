@@ -413,10 +413,24 @@ WHERE e.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, net_difference, employer_difference, reason, created_by_membership_id)
 SELECT p.tenant_id, p.run_id, p.employee_id, 1, p.lines, p.lines, 0, 0, 'Synthetic reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = p.tenant_id ORDER BY m.id LIMIT 1)
 FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
+-- T-0244 S2 (migration 0097): the copy a reopening keeps of each payslip.
+INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, gross_amount, deduction_amount,
+                                       net_amount, employer_contribution, lines, facts, warnings, locked_at)
+SELECT p.tenant_id, p.run_id, 1, p.employee_id, p.employee_code, p.gross_amount, p.deduction_amount, p.net_amount,
+       p.employer_contribution, p.lines, p.facts, p.warnings, now()
+FROM payroll_payslips AS p WHERE p.tenant_id = :'tenant'::uuid;
 -- T-0229 (migration 0060): a court decision and a consent to an attendance difference per employee.
 INSERT INTO payroll_court_decisions (tenant_id, employee_id, reference, decided_on, share_bp, created_by_membership_id)
 SELECT e.tenant_id, e.id, 'SYN-1', DATE '2026-01-01', 6000, (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
+-- T-0244 S7 (migration 0098): a part of a salary held on a court order per employee, and each payslip left out with it.
+INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, share_bp, debt_kind, reason, created_by_membership_id)
+SELECT e.tenant_id, e.id, DATE '2026-03-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, 'OTHER', 'Synthetic hold reason', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
+FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;
+INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, hold_id)
+SELECT p.tenant_id, p.run_id, p.employee_id, 'SALARY_HELD', h.id
+FROM payroll_payslips AS p JOIN payroll_salary_holds AS h ON h.tenant_id = p.tenant_id AND h.employee_id = p.employee_id
+WHERE p.tenant_id = :'tenant'::uuid;
 INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, created_by_membership_id)
 SELECT e.tenant_id, e.id, DATE '2026-01-01', -100, ARRAY[e.id], DATE '2026-02-01', (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = e.tenant_id ORDER BY m.id LIMIT 1)
 FROM employees AS e WHERE e.tenant_id = :'tenant'::uuid;

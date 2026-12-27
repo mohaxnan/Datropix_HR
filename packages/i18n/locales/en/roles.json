@@ -70,6 +70,7 @@
     "payroll_run_manage": "Prepare and calculate a payroll run and send it for approval",
     "payroll_run_edit_amounts": "Change the amounts in the run table: add, change and delete additions, deductions and overtime",
     "payroll_run_lock": "Approve a payroll run for good (lock)",
+    "payroll_run_reopen": "Reopen a locked payroll run with a reason",
     "payroll_run_export": "Export the bank transfer file",
     "payroll_component_manage": "Manage fixed pay components and insurance rates",
     "payroll_payslip_read_own": "View and download own payslip",
@@ -506,6 +507,7 @@
   "holders_one": "{{count}} user has it",
   "holders_other": "{{count}} users have it",
   "permNote": {
+    "payroll_run_reopen": "Without it nobody can reopen a payroll run after its lock. No default role but the company owner holds it: give it by hand to someone you trust. A run with a recorded payment, a corrected payslip or a later run of the same legal entity already sent is never reopened.",
     "leave_request_outside_window": "Without it nobody can record a leave that starts outside the window the company or the leave type sets. By default the HR manager and HR specialist roles hold it; your company can change that."
   },
   "members": {

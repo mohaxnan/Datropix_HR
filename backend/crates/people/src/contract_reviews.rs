@@ -226,7 +226,8 @@ pub struct ContractDecisionInput {
     /// 1–500 characters.
     pub reason: String,
     /// END / NOT_RENEW only; not before today. END: within the probation (default today);
-    /// NOT_RENEW: default the contract's end date (today when that passed).
+    /// NOT_RENEW: default the contract's end date (today when that passed); while that date has
+    /// not passed, not after it (LAST_DAY_AFTER_END).
     pub last_working_day: Option<CivilDate>,
     /// RENEW only (required there).
     pub renewal: Option<RenewalInput>,
@@ -251,6 +252,10 @@ pub struct ContractDecision {
     /// END / NOT_RENEW.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub last_working_day: Option<CivilDate>,
+    /// NOT_RENEW: the last working day is before the contract's end date, so the contract ends
+    /// early and compensation may be owed (Art. 77). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub early_end: bool,
     /// RENEW: the contract made.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub next_contract: Option<Contract>,
@@ -818,6 +823,8 @@ pub async fn decide(
         decided_on: CivilDate::from_naive(today),
         new_probation_end_date: new_probation_end.map(CivilDate::from_naive),
         last_working_day: last_working_day.map(CivilDate::from_naive),
+        early_end: decision == ReviewDecision::NotRenew
+            && last_working_day.is_some_and(|day| day < due.due),
         next_contract,
         exit_case_id,
         history_event_id,
@@ -997,6 +1004,10 @@ fn check_decision(
             check.fail("last_working_day", "BEFORE_TODAY");
         } else if decision == ReviewDecision::End && day > due.due && today <= due.due {
             check.fail("last_working_day", "PROBATION_OVER");
+        } else if decision == ReviewDecision::NotRenew && day > due.due && today <= due.due {
+            // Work going on after the end renews the contract or makes it open-ended
+            // (R-CT-04, R-CT-06); once the end has passed, the late rules apply.
+            check.fail("last_working_day", "LAST_DAY_AFTER_END");
         }
         let kind = if decision == ReviewDecision::End {
             EndKind::Probation

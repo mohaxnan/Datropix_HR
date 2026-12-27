@@ -83,10 +83,20 @@ jobs:
           && github.event.workflow_run.head_repository.full_name == github.repository)
     runs-on: ubuntu-24.04
     timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read # ci-throughput: the last successful main run (docs-only dry-run skip)
     outputs:
       mode: ${{ steps.decide.outputs.mode }}
       sha: ${{ steps.decide.outputs.sha }}
     steps:
+      # Only for the docs-only check below (git diff of two trees); nothing from the checkout is executed.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+
       - name: Decide mode and commit
         id: decide
         env:
@@ -138,6 +148,32 @@ jobs:
               fi
             fi
           fi
+          # ci-throughput: a DRY run after a main merge whose tree differs from the last successful main run's tree
+          # only in docs (ai-workspace/ or *.md outside backend/, web/, packages/, infra/) builds nothing: the images
+          # and the web bundle would be byte-for-byte the inputs already built. Fail closed: no usable last run, the
+          # same commit, a fetch error or any other path → the normal dry run. Live mode is never skipped.
+          if [ "$mode" = dry-run ] && [ "$EVENT" = workflow_run ]; then
+            base=$(gh api "repos/$REPO/actions/workflows/deploy-staging.yml/runs?branch=main&event=workflow_run&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+            if [[ $base =~ ^[0-9a-f]{40}$ ]] && [ "$base" != "$sha" ] \
+              && git fetch -q --no-tags --depth=1 origin "$base" 2>/dev/null \
+              && git diff -z --name-only --no-renames "$base" "$sha" > "$RUNNER_TEMP/changed.z"; then
+              code=0; total=0
+              while IFS= read -r -d '' path; do
+                total=$((total + 1))
+                case "$path" in
+                  *$'\n'*|backend/*|web/*|packages/*|infra/*) code=$((code + 1)) ;;
+                  ai-workspace/*|*.md) ;;
+                  *) code=$((code + 1)) ;;
+                esac
+              done < "$RUNNER_TEMP/changed.z"
+              echo "since the last successful main run ($base): $total path(s), $code non-docs"
+              if [ "$total" -gt 0 ] && [ "$code" -eq 0 ]; then
+                mode=skip
+                echo "::notice title=staging dry run NOT NEEDED::only docs changed since $base (its run built the same images). Nothing built, nothing deployed."
+              fi
+            fi
+          fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
           echo "### deploy-staging: $mode for \`$sha\` ($EVENT)" >> "$GITHUB_STEP_SUMMARY"
@@ -147,6 +183,7 @@ jobs:
   build:
     name: build
     needs: plan
+    if: needs.plan.outputs.mode != 'skip'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # packages: read only: the base images are this repo's GHCR copies (T-0275, .github/image-mirror.txt).
