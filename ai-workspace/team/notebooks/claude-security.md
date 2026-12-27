@@ -1105,3 +1105,12 @@
   employees; app_user INSERT; doc 404 vs 409; per-batch right re-check; retry attribution; tests; `store_generated` pub).
 - Lesson (general): for a "current version" stamp, list every state change that alters meaning without touching the
   stamp (reopen kept `calculated_at`). And a delayed one-shot cleanup job needs a periodic backstop sweep.
+
+## 7i. 2026-12-27 — PR #852 T-0250 S1 pay groups (migration 0110)
+- APPROVED @ d6e43a34 (comment 8124120265). Both tables RLS+FORCE, composite tenant FKs everywhere (member -> group carries
+  legal_entity_id too), 4 FK probes, registry 144 -> 146, rights = run.read / run.manage like /payroll/runs, all writes audited.
+- Foreign employee on /members -> 400 NOT_IN_LEGAL_ENTITY (uniform, no oracle) — accepted, s852-1.
+- Backlog s852-1..7 (cross-tenant tests, lock order run insert vs placement, member legal entity not DB-checked, GET writes,
+  worker grant, audit entity, group reach deferred).
+- Lesson (general): when a rule "X never changes once Y exists" is enforced by an advisory lock, check that EVERY writer of Y
+  takes the lock BEFORE its insert, not after (an after-insert lock lets the other side pass an uncommitted row).

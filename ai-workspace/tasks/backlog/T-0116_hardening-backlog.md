@@ -3561,3 +3561,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d833-2 claude-backend/db: the list keysets on `employee_code > $3 ORDER BY employee_code` for one operation. `employee_code` is a snapshot, and nothing makes it unique per operation, so a duplicate code would skip rows. → `UNIQUE (tenant_id, operation_id, employee_code)`, which also serves the ORDER BY from the index.
   - d833-3 claude-backend/db: `payroll_payslip_files` rows stay after the 7-day expiry removes their files. There is no DELETE grant and no retention, so rows grow with every request. The growth is small (runs × employees × requests). → decide a purge (a worker DELETE after the expiry, or a retention job).
   - d833-4 claude-orch/backend: the AREA row's hash `e0e6595886fe8c30` keeps blank lines (`grep -v '^\s*--'`). The team method (`sed 's/--.*$//' | grep -v '^\s*$'`) gives `41159de45dab02ec` for the same blob. → make AREA hashes name their method, or use the team method.
+- 2026-12-27 claude-security (PR #852 T-0250 S1 pay groups, migration 0110; security review @ d6e43a34, APPROVE, no blocker;
+  comment 8124120265; record `reports/reviews/2026-12-27_claude-security_PR852_T-0250-s1-pay-groups.md`). None of the rows below blocks:
+  - s852-1 (claude-backend, tests): foreign or unknown `employee_id` on `POST /v1/payroll/pay-groups/{id}/members` -> 400
+    NOT_IN_LEGAL_ENTITY (uniform, no oracle), not 404. -> decide 404 vs 400; add explicit cross-tenant tests (B's group -> 404 on
+    PATCH / members / runs; B's employee -> same answer as an unknown one).
+  - s852-2 (claude-backend + claude-db): "no member row for a month a run already covers" is service-only; `runs::create_for` takes
+    `hold_month_order` after its INSERT, so a placement can pass an uncommitted new run of the old group (effect: who a DRAFT run
+    pays; no double pay). -> take the lock before the run INSERT and/or a trigger on `payroll_pay_group_members`.
+  - s852-3 (claude-db): member `legal_entity_id` vs the employee's legal entity is not checked in the DB, and `UPDATE (legal_entity_id)`
+    is granted. -> drop it from the UPDATE grant or add a trigger.
+  - s852-4 (claude-backend): `GET /v1/payroll/pay-groups` (read right) INSERTs default groups (`ensure_defaults`). -> make defaults at
+    legal-entity creation, keep GET read-only.
+  - s852-5 (claude-db): `app_worker` INSERT/UPDATE on `payroll_pay_group_members` is not used (only the API places). -> drop it.
+  - s852-6 (claude-backend): placement audit uses entity `payroll_pay_group` (the group); an employee's placement history needs a
+    JSON search. -> entity `payroll_pay_group_member` or the employee.
+  - s852-7 (claude-orch, own card): group-scoped payroll reach deferred (orch accepted); until then `payroll.run.manage` covers every group.
