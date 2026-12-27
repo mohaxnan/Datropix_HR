@@ -1649,4 +1649,8 @@
   Papers re-read (`GET /v1/prehire/me`, papers only) on leaving `papers` and on opening `review`; review send uses the real papers.
 - `ListPart` returns focus to the opener button after its dialog (u731 item).
 - Trap: the focus effect skips the very first screen when the browser already has focus (page load), else focuses the h2.
-- Removed key `prehire.space.save`; reworded `formSubtitle`, `howSaved`, `howSavedPapers`.
+- Removed keys `prehire.space.save`, `space.howSavedPapers` (u800-4 → `steps.papersSaved`); reworded `formSubtitle`, `howSaved`.
+- claude-ux u800-1..6 applied; u800-6 = `prehire/unsavedEntries.ts` flag (page sets, `PrehireShell` asks before sign-out).
+- 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
+  there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
+  (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.

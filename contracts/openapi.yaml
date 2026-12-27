@@ -22858,6 +22858,9 @@ components:
           $ref: "#/components/schemas/ReviewDecision"
         due_date:
           $ref: "#/components/schemas/CivilDate"
+        early_end:
+          type: boolean
+          description: "NOT_RENEW: the last working day is before the contract's end date, so the contract ends early and compensation may be owed (Art. 77). Always sent."
         employee_id:
           type: string
           format: uuid
@@ -22918,7 +22921,7 @@ components:
         last_working_day:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: "END / NOT_RENEW only; not before today. END: within the probation (default today); NOT_RENEW: default the contract's end date (today when that passed)."
+              description: "END / NOT_RENEW only; not before today. END: within the probation (default today); NOT_RENEW: default the contract's end date (today when that passed); while that date has not passed, not after it (LAST_DAY_AFTER_END)."
             - type: "null"
         reason:
           type: string
