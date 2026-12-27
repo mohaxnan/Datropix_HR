@@ -50,6 +50,8 @@
   §13 (R-SK-01..12): a skip is lawful when no wage is due or it was paid outside the system; guard = warn + reason + "paid outside"
   confirmation; caps are monthly and the engine already applies them, so penalties need not move; risk = items already taken outside.
   Lawyer Q46–Q47.
+  Same PR #824, §14 (u822-21): refuse `eos_applies=false` on FULL_TIME (Arts. 84, 8); exit-time cases (Arts. 54, 80, 85) are exit
+  reasons; flexible work and training contracts have no EOS by text; part-time stays on Q-PT1. BOE: Chapter 14 (Art. 222) is repealed.
 ## 3. Decisions that bind my area (links + one-line why)
 - CONSTRAINTS.md §1 — source-of-truth order; two files disagree → issue, never pick silently.
 - QUALITY.md A.2 — every fact has a source URL + access date; unsure = UNVERIFIED/unknown.

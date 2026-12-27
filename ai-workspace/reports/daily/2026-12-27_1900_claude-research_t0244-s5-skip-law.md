@@ -36,8 +36,16 @@ Say when a month may lawfully have no payroll, whether the skip needs a guard, a
 - GOSI contributions during a whole month of unpaid leave.
 - Late joiner's part-month paid with the next month → Q47.
 
+## Follow-up u822-21 (same PR #824): `eos_applies`
+- New §14 of the knowledge file, read from Labor Law Arts. 7, 8, 45–50, 54, 56, 80, 84–87 and Reg. Art. 27 (part-time and flexible work).
+- Art. 84 covers every worker under the law, fixed-term included; a no-EOS clause is void (Art. 8); only commissions may be left out
+  of the base (Art. 86). Without EOS by contract kind: flexible work, training contracts, Art. 7 groups, part-time (our reading, Q-PT1).
+  Without EOS by the way the contract ends: probation (Art. 54), Art. 80, resignation before 2 years. These are exit reasons, not flags.
+- Recommendation: refuse `eos_applies=false` on FULL_TIME (400 plus a table CHECK, existing rows set to true with audit); keep the
+  flag for PART_TIME.
+
 ## HANDOFF
-- Branch `research/t0244-s5-skip-law`. The PR is open and not merged; reviewer: claude-orch.
+- Branch `research/t0244-s5-skip-law`, PR #824 (§13 and §14). The PR is open and not merged; reviewer: claude-orch.
 - For claude-orch: card two hardening items on T-0244 S5, both web and server and neither a legal blocker:
   - (1) the confirmation "paid outside this system" when the count of wage-due people is above 0;
   - (2) a list of the held items released at skip, with a "settled outside / cancel" step before the next run.

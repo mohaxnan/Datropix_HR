@@ -7,7 +7,7 @@
 |-------|-------|
 | Card | T-0244 slices S8 + S9 (research part; rows 6 and 7 of the gap table); §13 = slice S5 (skipped months) |
 | Author / area owner | claude-research |
-| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance). Third pass 2026-12-27: §13 (S5 skipped months, PR #799) |
+| Researched | 2026-12-27 (official texts downloaded and read the same day unless the source table says otherwise). Second pass 2026-12-27: §7 aligned with PR #788, new §11 (q788-1), §12 (S9: GOSI file, Mudad acceptance). Third pass 2026-12-27: §13 (S5 skipped months, PR #799). Fourth pass: §14 (u822-21, `eos_applies`) |
 | Reads with | `saudi-labor-rules.md` §8 (GOSI) and §9 (WPS), §14 rows 7a–7c; `gov-integrations.md` §2, §3, §8 |
 | Code read | main `8070a335`: `backend/crates/payroll/src/wps.rs`, `gosi.rs`, `payments.rs`, `payslips.rs`; `backend/migrations/0008`, `0015`, `0020`, `0056`. Second pass: PR #788 head `39a81ea0` (branch `task/T-0244-s8-wps`): `migrations/0100_payroll_people_fields.sql`, `payroll/src/mudad.rs`, `wps.rs`, `summary.rs`, `people/src/payroll_details.rs`, `contracts.rs` |
 
@@ -211,7 +211,7 @@ Personal data in a trial run gets the same protection as in a live run (PDPL; `p
 | D2 | Values | (a) FULL_TIME / PART_TIME; (b) + FLEXIBLE now | **(a)**, enum open for FLEXIBLE later | Flexible work has its own rules (no leave pay, no EOS, hourly, Saudis only, §1.2); building it is a new card, not S8 |
 | D3 | Who decides the kind | (a) declared by HR; (b) derived from hours | **(a) declared + warning** | The threshold is relative and open (Q-PT2); the contract is the legal fact. Warn when PART_TIME hours ≥ half of the usual day, or FULL_TIME hours < half |
 | D4 | Fixed term for part-time | (a) DB CHECK `PART_TIME ⇒ contract_type = FIXED`; (b) warning | **(a) CHECK** | Reg. Art. 27 first (1) is mandatory text (HIGH); existing rows default to FULL_TIME so the check cannot fail on deploy |
-| D5 | Part-time EOS | (a) no EOS by default, company may grant it in the contract; (b) full Art. 84 EOS | **(a)**, setting per contract `eos_applies` default **true for FULL_TIME, false for PART_TIME**, HR can switch on; lawyer Q-PT1 | Silence of the minister's list (R-PT-12, MEDIUM). A wrong "no" underpays, so the screen tells HR to confirm with the contract |
+| D5 | Part-time EOS | (a) no EOS by default, company may grant it in the contract; (b) full Art. 84 EOS | **(a)**, setting per contract `eos_applies` default **true for FULL_TIME, false for PART_TIME**, HR can switch on; lawyer Q-PT1 | Silence of the minister's list (R-PT-12, MEDIUM). A wrong "no" underpays, so the screen tells HR to confirm with the contract. **FULL_TIME may not be set to false** (Arts. 84, 8: §14, u822-21) |
 | D6 | Part-time leave, holidays, overtime | (a) same rules as full-time; (b) pro-rated | **(a) same rules** (days; pay at his own wage) | R-PT-07, R-PT-08 (HIGH) |
 | D7 | Part-time GOSI rates | (a) same as full-time by nationality + regime; (b) own rate rows | **(a)** until GOSI text is read | No source for a difference (R-PT-10 UNVERIFIED); our rates are data, so a later row can change it |
 | D8 | Salary destination per employee | (a) one enum on `employees` + account fields; (b) a separate accounts table (several accounts) | **(a)** now: `BANK_ACCOUNT_KSA` / `PAYROLL_CARD` / `FOREIGN_BANK_ACCOUNT` / `CASH` | One destination per salary is what WPS carries; split salaries are not a need we have. `CASH` only selectable while the tenant's exemption setting is on (same rule as `payments.rs`) |
@@ -503,3 +503,88 @@ own month.
 - Paying a late joiner's first part-month with the next month's wage → Q47.
 - The regulation text (P2) was read from a copy downloaded on 2026-12-24 from the same URL. The Labor Law (P1) and the Mudad guide
   (P5) were downloaded again and read on 2026-12-27.
+
+---
+
+## 14. u822-21: may HR switch off `eos_applies` on a contract? (fourth pass, 2026-12-27)
+
+The question: PR #822 lets HR untick `eos_applies` on any contract (§7, D5). claude-ux says that for a full-time worker this is void
+under Arts. 84 and 8. The texts below come from P1 (Labor Law, Bureau of Experts, read 2026-12-27) and P2 (Reg. Art. 27, the
+regulation copy of 2026-12-24).
+
+### الخلاصة بالعربي
+
+- **المكافأة حق نظامي لكل عامل يخضع لنظام العمل** عند انتهاء علاقة العمل بأي سبب، للعقد المحدد المدة وغير المحدد (م 84).
+  وشرط إسقاطها في العقد **باطل** (م 8)، إلا ما يكون أكثر فائدة للعامل. والاستثناء الوحيد المسموح بالاتفاق هو إخراج
+  العمولات والنسب من أجر الحساب (م 86).
+- **لا تُستحق المكافأة نظامًا في حالات محددة:**
+  - **حالات تتعلق بنوع العقد:**
+    - العمل المرن، بنص اللائحة؛
+    - عقد التأهيل والتدريب، ومنه تدريب الطلاب، لأنه ليس عقد عمل؛
+    - من استثنتهم المادة 7؛
+    - العمل لبعض الوقت، على قراءتنا، وهي سؤال للمحامي.
+  - **حالات تتعلق بطريقة الانتهاء، لا بالعقد:**
+    - الإنهاء خلال فترة التجربة (م 54)؛
+    - الفسخ في حالات المادة 80؛
+    - الاستقالة قبل سنتين (م 85).
+- **التوصية:** الخادم **يرفض** `eos_applies=false` على عقد دوام كامل (400). على عقد العمل لبعض الوقت يبقى الخيار كما هو. وحالات
+  الانتهاء يحسبها محرك نهاية الخدمة من سبب الانتهاء، لا من مفتاح في العقد.
+
+### 14.1 What the texts say
+
+| ID | Finding | Source | Confidence |
+|----|---------|--------|------------|
+| R-EO-01 | "إذا انتهت علاقة العمل وجب على صاحب العمل أن يدفع" an award: half a month per year for the first five years, a month per year after, on the last wage, pro rata for part years. The article sets no condition on the contract type: it covers fixed-term and open-ended contracts and any way the relationship ends; Arts. 85 and 80 then cut it in named cases | P1 Art. 84 | HIGH |
+| R-EO-02 | Every condition against the law is void, and so is every release or settlement of the worker's rights under the law made while the contract runs, "ما لم يكن أكثر فائدة للعامل" (unless more beneficial to the worker). A contract clause "no EOS" for a worker the law covers is therefore void | P1 Art. 8 | HIGH |
+| R-EO-03 | The only agreed reduction the law allows, "استثناء من حكم المادة (الثامنة)": the parties may leave commissions, sales percentages and similar variable elements out of the wage the award is computed on | P1 Art. 86 | HIGH |
+| R-EO-04 | Renewals of a fixed-term contract extend the original period for rights that depend on length of service | P1 Art. 56 | HIGH |
+| R-EO-05 | **Ending by the way the contract ends, not by a contract term.** If the contract ends during probation, "لا يستحق العامل مكافأة نهاية الخدمة عن ذلك" | P1 Art. 54 (M/46 text) | HIGH |
+| R-EO-06 | The employer may end the contract without award, notice or compensation only in the cases listed in Art. 80 | P1 Art. 80 | HIGH |
+| R-EO-07 | Resignation: one third after 2 to 5 years, two thirds after 5 to 10 years, the full award after 10 years. Nothing before 2 years. Full award when the worker leaves because of force majeure, or for a woman who ends the contract within 6 months of marriage or 3 months of giving birth | P1 Arts. 85, 87 | HIGH |
+| R-EO-08 | **Flexible work** (Reg. Art. 27 second): "لا يلزم صاحب العمل تعويض العامل ... بمكافأة نهاية الخدمة" | P2 Reg. Art. 27 second (5) | HIGH |
+| R-EO-09 | **Part-time:** the Labor Law reaches part-timers only for safety, occupational health, work injuries "وما يقرره الوزير". The minister's rules list leave, weekly rest, holidays and overtime, not EOS (R-PT-03, R-PT-07, R-PT-12) | P1 Arts. 5(5), 120; P2 Reg. Art. 27 first | MEDIUM (reading from silence; lawyer Q-PT1) |
+| R-EO-10 | **Training and qualification contract** (Arts. 45–49) is not a work contract (Art. 50 defines that). Art. 49 applies to it only the rules on annual leave, holidays, maximum hours, rest, safety, work injuries "وما يقرره الوزير", and EOS is not among them. The trainee gets a training allowance ("مكافأة") fixed in the contract. Reg. Art. 16 bis (1) covers training of students and graduates under Art. 47. **A student employed on a normal work contract is a worker like any other**: no text excludes students as such | P1 Arts. 45–50; P2 Reg. Art. 16 bis | HIGH (texts); "student on a work contract has EOS" MEDIUM-HIGH |
+| R-EO-11 | Outside the Labor Law altogether (Art. 7, as amended by M/44): family members of the employer working in an establishment that employs nobody else, club and federation players and coaches, domestic workers, agricultural workers and private shepherds, and non-Saudis coming for a set task of at most two months | P1 Art. 7 | HIGH (list); their own regulations not read |
+
+### 14.2 Answers
+
+1. **Does Art. 84 apply to every worker, part-time and fixed-term included?** It covers every worker under the Labor Law, both
+   **fixed-term** (expiry is an end of the relationship, R-EO-01, R-EO-04) and open-ended. **Part-time**: the law reaches part-timers
+   only as far as the minister decides, and the minister's rules leave EOS out. So, on our reading, Art. 84 does not apply to them
+   unless their contract grants it (R-EO-09, MEDIUM, Q-PT1).
+2. **Does Art. 8 void a waiver in the contract?** Yes. A clause or release that drops a right the law gives is void while the contract
+   runs, unless it is better for the worker (R-EO-02). Only commissions and similar variable elements may be left out of the base
+   (R-EO-03).
+3. **When does EOS lawfully not apply?**
+
+| Case | EOS? | Where it belongs in our system |
+|------|------|--------------------------------|
+| Flexible work (Saudis only, Reg. Art. 27 second) | **No**, by text (R-EO-08) | Contract kind FLEXIBLE (not built; D2) |
+| Part-time under the part-time rules | **No unless granted**, our reading (R-EO-09) | Contract kind PART_TIME, `eos_applies` default false, HR may switch on (D5) |
+| Training / qualification contract, including student training | **No**, it is not a work contract; the training allowance is fixed in the contract (R-EO-10) | A separate contract kind if ever built; not a FULL_TIME contract with the flag off |
+| Student on an ordinary work contract (summer or part of the year) | **Yes**, as any worker (full-time), or as a part-timer (R-EO-10) | Normal contract kind |
+| Persons outside the Labor Law (Art. 7) | Not under the Labor Law (R-EO-11) | Not a case for this flag; their own regulations apply (not read) |
+| Ended during probation | **No** (R-EO-05) | Exit reason, computed by the EOS engine (T-0152), never a contract flag |
+| Ended under Art. 80 | **No** (R-EO-06) | Exit reason |
+| Resignation before 2 years; a third or two thirds later | **Nothing / part** (R-EO-07) | Exit reason and service length |
+
+4. **What the server should do:** **refuse**, for FULL_TIME only:
+   - **FULL_TIME:** `eos_applies=false` → 400 on field `eos_applies`. The error code is the backend's to name, for example
+     `EOS_REQUIRED_FULL_TIME`. This holds on create, update and renewal. The UI shows the box ticked and disabled, with one line:
+     "مكافأة نهاية الخدمة حق نظامي للعامل بدوام كامل (المادتان 84 و8)". A warning is not enough: the clause is void, so a saved
+     `false` could only ever underpay at exit (the worker's claim, and the court's power under Art. 94). Dropping the flag would remove
+     the lawful part-time choice.
+   - **PART_TIME:** keep the flag. The default stays false and HR may switch it on (D5, until Q-PT1 is answered).
+   - **Existing rows:** before the CHECK goes in, any FULL_TIME contract with `false` is set to `true` with an audit entry. The flag is
+     not yet read by the EOS calculation (q788-5), so no award changes.
+   - A table CHECK `employment_kind <> 'FULL_TIME' OR eos_applies` keeps it true in the database too, as with
+     `contracts_part_time_fixed_term`.
+   - When FLEXIBLE or a training contract kind is built, `eos_applies` is false and fixed for them by the same CHECK pattern.
+     That is a new card, not this fix.
+   - Exit-time cases (probation, Art. 80, resignation) stay with the EOS engine and the exit reason. They never come from this flag.
+
+### 14.3 Not verified
+
+- Part-time EOS (Q-PT1, already on the lawyer list).
+- The regulations for the Art. 7 groups (not read; not in scope of an HR system for private-sector workers).
+- The time limit for an EOS claim: the BOE page marks Chapter 14 (Art. 222) as repealed by decree M/1 of 1435H, so it is not cited.
