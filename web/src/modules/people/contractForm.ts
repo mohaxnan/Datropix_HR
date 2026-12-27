@@ -1,6 +1,6 @@
 import { addDays, isCivilDate } from '@datropix/date-utils';
 import { toLatinDigits } from '@/lib/digits';
-import type { Contract, ContractInput, ContractType } from './peopleTypes';
+import type { Contract, ContractInput, ContractType, EmploymentKind } from './peopleTypes';
 
 /** Contract form (T-0117 `ContractInput`). Money is typed in riyals and sent as integer halalas. */
 
@@ -148,7 +148,87 @@ export function contractServerErrors(details: ReadonlyArray<{ field: string; cod
             ? 'people:contractForm.error.probationTooLong'
             : code === 'NON_SAUDI_FIXED_ONLY'
               ? 'people:contractForm.error.nonSaudiFixed'
-              : 'people:form.error.invalid';
+              : code === 'PART_TIME_FIXED_ONLY'
+                ? 'people:contractForm.error.partTimeFixed'
+                : 'people:form.error.invalid';
+  }
+  return errors;
+}
+
+// --- the kind of employment (T-0244 S8, knowledge/payroll-exports-and-part-time.md §7) -----------------
+
+export const EMPLOYMENT_KINDS: readonly EmploymentKind[] = ['FULL_TIME', 'PART_TIME'];
+
+/**
+ * Full or part time, the work days of a week and whether the end-of-service award applies. Kept apart from
+ * `ContractValues`, which the new-hire draft shares (its contract has none of these yet).
+ */
+export interface KindValues {
+  employment_kind: EmploymentKind;
+  work_days_per_week: string;
+  eos_applies: boolean;
+  /** HR changed the end-of-service choice himself: a change of kind no longer resets it. */
+  eosChosen: boolean;
+}
+export type KindField = 'employment_kind' | 'work_days_per_week';
+export type KindErrors = Partial<Record<KindField | 'contract_type' | 'eos_applies', string>>;
+
+/** The server's default on create: the award applies to full time, not to part time, unless HR says otherwise. */
+export const eosDefault = (kind: EmploymentKind) => kind === 'FULL_TIME';
+
+/**
+ * Full time: the award is the worker's right under the Labor Law (Arts. 84 and 8) and a contract term can't remove it,
+ * so the choice is fixed to "applies" (orch decision on u822-21; the server refuses false with EOS_REQUIRED_FULL_TIME).
+ */
+export const eosFixed = (kind: EmploymentKind) => kind === 'FULL_TIME';
+
+export function emptyKindValues(): KindValues {
+  return { employment_kind: 'FULL_TIME', work_days_per_week: '', eos_applies: true, eosChosen: false };
+}
+
+export function kindValues(contract: Contract): KindValues {
+  const kind = contract.employment_kind ?? 'FULL_TIME';
+  return {
+    employment_kind: kind,
+    work_days_per_week: contract.work_days_per_week == null ? '' : String(contract.work_days_per_week),
+    eos_applies: eosFixed(kind) || (contract.eos_applies ?? eosDefault(kind)),
+    eosChosen: false,
+  };
+}
+
+/** A new kind; the end-of-service choice follows it until HR sets it himself (as the server does on a kind change). */
+export function withKind(values: KindValues, kind: EmploymentKind): KindValues {
+  if (eosFixed(kind)) return { ...values, employment_kind: kind, eos_applies: true };
+  return { ...values, employment_kind: kind, eos_applies: values.eosChosen ? values.eos_applies : eosDefault(kind) };
+}
+
+/** Checked like the server: work days 1–7; part time only on a fixed-term contract (400 `contract_type` PART_TIME_FIXED_ONLY). */
+export function validateKind(values: KindValues, contractType: string): KindErrors {
+  const errors: KindErrors = {};
+  const days = toLatinDigits(values.work_days_per_week.trim());
+  if (days && (!/^[0-9]$/.test(days) || Number(days) < 1 || Number(days) > 7)) errors.work_days_per_week = 'people:contractForm.error.workDays';
+  if (values.employment_kind === 'PART_TIME' && contractType !== 'FIXED') errors.contract_type = 'people:contractForm.error.partTimeFixed';
+  return errors;
+}
+
+/** The kind fields of the request body; call only after `validateKind` found nothing. */
+export function toKindInput(values: KindValues): Pick<ContractInput, 'employment_kind' | 'work_days_per_week' | 'eos_applies'> {
+  const days = toLatinDigits(values.work_days_per_week.trim());
+  return {
+    employment_kind: values.employment_kind,
+    work_days_per_week: days ? Number(days) : null,
+    eos_applies: eosFixed(values.employment_kind) || values.eos_applies,
+  };
+}
+
+/** Server `details` on the kind fields → field → i18n key. */
+export function kindServerErrors(details: ReadonlyArray<{ field: string; code: string }>): KindErrors {
+  const errors: KindErrors = {};
+  for (const { field, code } of details) {
+    if (field === 'work_days_per_week') errors.work_days_per_week = 'people:contractForm.error.workDays';
+    else if (field === 'employment_kind') errors.employment_kind = 'people:form.error.invalid';
+    else if (field === 'contract_type' && code === 'PART_TIME_FIXED_ONLY') errors.contract_type = 'people:contractForm.error.partTimeFixed';
+    else if (code === 'EOS_REQUIRED_FULL_TIME') errors.eos_applies = 'people:contractForm.error.eosFullTime';
   }
   return errors;
 }

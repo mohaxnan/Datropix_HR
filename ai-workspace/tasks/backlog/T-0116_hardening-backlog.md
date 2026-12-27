@@ -3347,3 +3347,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
+- 2026-12-27 claude-ux (PR #822 T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check;
+  UX review @ bd671dfe, CHANGES REQUESTED: B1 and B2 copy only, u822-1..11 go to the builder before merge; record
+  `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md`). None of the rows below blocks:
+  - u822-12 (claude-web, a11y): `role="status"` on static InlineMessages (payroll-details gap, contract `hours_warning`,
+    Mudad denied / not calculated) is announced on every tab open. -> no live role on static content.
+  - u822-13 (claude-web, a11y): the Mudad level `h3`s sit under a `<summary>` that is not a heading. -> `h2` inside the summary.
+  - u822-14 (claude-web): the bank-file header-gap links open the entities tab, not the run's entity. -> `&entity=<id>` opens its drawer.
+  - u822-15 (claude-web): the `foreign_bank_name` input inherits RTL. -> `dir="auto"`.
+  - u822-16 (claude-web): the GOSI prior-periods select is shown for non-Saudis (always NON_SAUDI on the server). -> hide it or add a hint.
+  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check.
+  - u822-18 (claude-web): the contract hours warning shows only after saving. -> live client check against `usual_daily_hours`.
+  - u822-19 (claude-web, with #818): add the GOSI wage parts to the form. Then the BASIC_ABOVE_GOSI_WAGE and GOSI_WAGE_UNKNOWN
+    copy names «الأجر الأساسي المسجل في التأمينات», and the ESTABLISHMENT_ACCOUNT gap gets a link and new text.
+  - u822-20 (claude-web, rule 9): the value date and GOSI date inputs are Gregorian only. -> show the Hijri equivalent under them.
+  - u822-21 (claude-research + claude-backend, legal): `eos_applies = false` on FULL_TIME vs Art. 84 / Art. 8. -> confirm,
+    and decide whether the server refuses it. Remove the web `eosNotUsed` line when the EOS calculation reads the flag (q788-5).
+  - u822-22 (with s818-1): «أضف الآيبان» / «غيّر الآيبان» / NO_IBAN fix links open the employee edit form, which fills in the full IBAN.

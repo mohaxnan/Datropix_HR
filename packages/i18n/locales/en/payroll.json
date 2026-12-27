@@ -78,7 +78,7 @@
     "review": "Reviewed — send for approval",
     "reviewHint": "Check the table and the changes from last month, then send the run for approval. After that it can't be edited.",
     "lock": "Lock run",
-    "wps": "Download WPS file",
+    "wps": "Bank file (WPS)",
     "preparing": "Preparing the file…",
     "waitingApproval": "The run was sent for approval and can't be edited until it is decided.",
     "openRequest": "Open the approval request",
@@ -702,8 +702,8 @@
   },
   "wps": {
     "nobody": "None of those chosen goes into the bank file, so nothing was downloaded.",
-    "done_one": "WPS file downloaded: 1 employee, total",
-    "done_other": "WPS file downloaded: {{count}} employees, total",
+    "done_one": "Bank file (WPS) downloaded: 1 employee, total",
+    "done_other": "Bank file (WPS) downloaded: {{count}} employees, total",
     "skipped_one": "1 employee left out of the file:",
     "skipped_other": "{{count}} employees left out of the file:",
     "reason": {
@@ -711,8 +711,21 @@
       "NET_NOT_POSITIVE": "net pay is zero or less",
       "NO_IBAN": "no IBAN",
       "NO_ID_NUMBER": "no national ID or iqama number",
-      "WITH_LATER_SALARY": "Paid with a later salary"
-    }
+      "WITH_LATER_SALARY": "Paid with a later salary",
+      "CASH": "Paid in cash, not through the bank",
+      "MISSING_ACCOUNT": "The payroll card or the account abroad has no number on file",
+      "SPLIT_MISMATCH": "The payslip's lines don't add up to the net pay"
+    },
+    "reference": "File reference:",
+    "gaps": "The file's header still lacks what the bank needs:",
+    "gapFix": "Record it under legal entities",
+    "gap": {
+      "PAYROLL_BANK": "The payroll bank (SARIE code) of the legal entity.",
+      "BANK_ESTABLISHMENT_ID": "The establishment ID the bank gave the company.",
+      "ESTABLISHMENT_ACCOUNT": "The company's payroll account (IBAN). It can't be recorded in the system yet: the bank fills it in from your agreement with it.",
+      "MHRSD_ESTABLISHMENT_NUMBER": "The establishment file number at the Ministry of Human Resources (labor office code and file sequence)."
+    },
+    "reasonUnknown": "Another reason"
   },
   "gosi": {
     "SAUDI_LEGACY": "Saudi (previous scheme)",
@@ -2478,7 +2491,24 @@
     "peopleNew": "New in this run",
     "peopleRemoved": "No longer in the run",
     "peopleChanged": "Pay changed",
-    "withheld": "The details are shown only to readers with the payroll right."
+    "withheld": "The details are shown only to readers with the payroll right.",
+    "destinations": "Where the salaries go",
+    "destinationsCaption": "Employees and their net pay by where the salary goes (SAR)",
+    "destinationsColumn": "Salary goes to",
+    "destination": {
+      "BANK_ACCOUNT_KSA": "Bank account in the Kingdom",
+      "PAYROLL_CARD": "Payroll card",
+      "FOREIGN_BANK_ACCOUNT": "Bank account abroad",
+      "CASH": "Cash",
+      "MISSING_ACCOUNT": "No account number on file"
+    },
+    "kinds": "Full and part time",
+    "kindsCaption": "Employees and their net pay by kind of employment (SAR)",
+    "kindsColumn": "Employment",
+    "kind": {
+      "FULL_TIME": "Full time",
+      "PART_TIME": "Part time"
+    }
   },
   "reopen": {
     "button": "Reopen the run",
@@ -2624,5 +2654,101 @@
         "denied": "You do not have the right to manage payroll runs."
       }
     }
+  },
+  "bankFile": {
+    "title": "Bank file (WPS) for {{month}}",
+    "about": "Give this file to the bank. The bank pays the salaries and gives back a stamped file: upload that returned file to Mudad, not this one. The system sends this file nowhere.",
+    "make": "Make the bank file",
+    "close": "Close",
+    "valueDate": "Payment date",
+    "valueDateHint": "The day the bank pays. Today or later.",
+    "wageType": "What the file pays",
+    "wage": {
+      "WAGES": "Monthly wages",
+      "SETTLEMENTS": "Other dues (settlements)"
+    },
+    "wageTypeHint": {
+      "WAGES": "The month's salary, with the basic pay in its own column.",
+      "SETTLEMENTS": "Money paid apart from the month's wage, such as late wages or final dues: the basic pay column is zero."
+    },
+    "language": "Language of the names",
+    "languageHint": "The file has one language for the names and the description.",
+    "lang": {
+      "AR": "Arabic",
+      "EN": "English"
+    },
+    "next": "Next",
+    "nextText": "Hand the file to the payroll bank. When the bank has paid, it returns a stamped file: upload that file to Mudad.",
+    "error": {
+      "valueDateRequired": "Enter the payment date.",
+      "valueDateFormat": "Enter a date such as 2026-12-31.",
+      "IN_THE_PAST": "The payment date can't be in the past."
+    }
+  },
+  "mudad": {
+    "title": "Mudad pre-check",
+    "hint": "What Mudad may say of this run once the bank has paid it.",
+    "about": "Checked here only: nothing is sent to Mudad or GOSI. Mudad checks the file the bank returns; these are the checks the system can do before.",
+    "loading": "Checking the run…",
+    "denied": "You don't have the right to read this run's check.",
+    "notCalculated": "Calculate the run first.",
+    "failed": "The check could not be loaded.",
+    "outdated": "The run changed after it was calculated: calculate it again, then check.",
+    "inFile": "Employees the bank file would pay: {{n}}",
+    "nothing": "No findings in the checks the system can run. Mudad may still show others when it matches the bank file with GOSI.",
+    "level": {
+      "ERROR": "Rows Mudad will refuse — employees: {{n}}",
+      "VIOLATION": "Labor rule violations to justify — employees: {{n}}",
+      "ALERT": "Alerts — employees: {{n}}",
+      "UNCHECKED": "Not checked: data is missing — employees: {{n}}"
+    },
+    "levelHelp": {
+      "ERROR": "Put these right before the file goes to the bank.",
+      "VIOLATION": "Mudad records these; you justify them there, or put the data right here.",
+      "ALERT": "Mudad shows these; check that they are right.",
+      "UNCHECKED": "The system can't check these until the missing data is recorded."
+    },
+    "codeUnknown": "A finding this screen doesn't know yet.",
+    "code": {
+      "NOT_SPLIT": "The payslip's lines don't add up to the net pay (basic + housing + other − deductions).",
+      "DEDUCTIONS_OVER_HALF": "Deductions are more than half of the earnings.",
+      "BASIC_ABOVE_GOSI_WAGE": "The basic pay is more than 20% above the wage registered at GOSI (not checked for workers over 50).",
+      "BASIC_BELOW_HALF_GOSI_WAGE": "The basic pay is less than half the wage registered at GOSI.",
+      "GOSI_WAGE_UNKNOWN": "The wage registered at GOSI isn't recorded, so the basic pay can't be compared with it.",
+      "NOT_IN_FILE": "Not in the bank file ({{reason}}): Mudad will show him as not paid, and you justify it there.",
+      "PAID_TWICE": "Another legal entity of the company already paid him a salary this month.",
+      "OVER_30_DAYS_SINCE_LAST_WAGE": "More than 30 days since his last paid salary.",
+      "CASH_NOT_EXEMPT": "Paid in cash, but the company has no recorded exemption from paying through a bank (Art. 90)."
+    },
+    "valueAny": "Amount:",
+    "limitAny": "Limit:",
+    "value": {
+      "NOT_SPLIT": "Net pay:",
+      "DEDUCTIONS_OVER_HALF": "Deductions:",
+      "BASIC_ABOVE_GOSI_WAGE": "Basic pay:",
+      "BASIC_BELOW_HALF_GOSI_WAGE": "Basic pay:"
+    },
+    "limit": {
+      "NOT_SPLIT": "Sum of the lines:",
+      "DEDUCTIONS_OVER_HALF": "Half the earnings:",
+      "BASIC_ABOVE_GOSI_WAGE": "Highest without a finding:",
+      "BASIC_BELOW_HALF_GOSI_WAGE": "Lowest without a finding:"
+    },
+    "fix": {
+      "payslip": "Open the payslip",
+      "gosiWage": "Record the GOSI wage",
+      "cashExemption": "Record the cash exemption",
+      "salaryDestination": "Change where his salary goes",
+      "openSalaries": "Salaries not paid yet",
+      "skip": {
+        "NO_IBAN": "Add the IBAN",
+        "NO_ID_NUMBER": "Add the ID or iqama number",
+        "CASH": "Change where his salary goes",
+        "MISSING_ACCOUNT": "Add the account number",
+        "NET_NOT_POSITIVE": "Open the payslip",
+        "SPLIT_MISMATCH": "Open the payslip"
+      }
+    },
+    "wageTypeHint": "Pick what you will pick in the bank file: the check depends on it."
   }
 }
