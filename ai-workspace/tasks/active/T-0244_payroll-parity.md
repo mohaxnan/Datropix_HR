@@ -150,8 +150,28 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
+- S4 server (claude-backend, branch task/T-0244-s4-operations, migration 0102): table `async_operations` (jobs crate,
+  `jobs::operations`: start / find / begin_attempt / succeed / fail / requeue), `payroll::run_operations` (start, read,
+  `RunActionHandler` registered in `bins/worker` for `payroll.run.calculate|review|lock`, 5 attempts, backoff 10 s..2 min,
+  15 min timeout). `POST …/calculate|review|lock` with `Prefer: respond-async` + uuid `Idempotency-Key` → 202 `AsyncOperation`
+  + `Retry-After: 2`, `Location`, `Preference-Applied`; same key → same operation; another run / `accept_repeats` / person →
+  422 `idempotency_key` IDEMPOTENCY_KEY_REUSED; `Prefer` without key → 400 `idempotency_key` REQUIRED, key without `Prefer` →
+  400 `prefer` REQUIRED. `GET /v1/operations/{operation_id}` (own, or `payroll.run.read`; else 404). The job runs the same
+  functions as the synchronous endpoints as the member who asked (rights re-checked; suspended → FAILED FORBIDDEN);
+  PAYROLL_BUSY / 5xx → job retry; other refusals → FAILED with code + details; a lost worker after the commit → the next
+  attempt reports the move made since the operation was asked (no second result). Synchronous form kept (web not moved).
+  NOT in this PR: reopen (PR #776 not merged), payslips/pdf (open question: where the PDF bytes live), web polling.
+  Tests: `crates/payroll/tests/run_operations_db.rs` (7), unit tests in `jobs/src/operations.rs`, `payroll/src/run_operations.rs`,
+  `api/src/routes/operations.rs`, worker wiring test; db `TENANT_TABLES` (140) + platform seed; restore-drill seed.
+  Local compile / test: not run (no local cargo, machine limit); rustfmt run on every changed Rust file; contract lint +
+  client generation run (node). CI: see the PR.
+
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
+- 2026-12-27 claude-backend: S4 server built (branch task/T-0244-s4-operations, migration 0102 given by claude-orch; 0097-0101
+  open PRs, gapless check red until they merge). Reopen and payslips/pdf left for a follow-up (see Evidence). Touched outside
+  the slice list, flagged: `web/src/modules/payroll/payrollApi.ts` (review typed as the 200 form so the web compiles with
+  the 202 in the contract), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, db `tests/common/mod.rs`.

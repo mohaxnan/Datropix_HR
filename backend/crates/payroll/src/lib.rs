@@ -32,6 +32,8 @@
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`deduction_limit`] — half of the wage due, court decisions, consent to take money back (T-0229);
 //! - [`sending`] — who stops a run from being sent, why and what to do (T-0229);
+//! - [`run_operations`] — calculate, send and lock as queued operations with an idempotency key, run by a
+//!   job as the member who asked (T-0244 S4);
 //! - [`summary`] — the summary of a run: totals, items, payment methods, people, the previous locked run (T-0244);
 //! - `overtime` — open runs whose overtime was priced with another company rule (T-0218);
 //! - [`payments`] — who was paid from a locked run and who is still due: a record, no transfer (T-0150);
@@ -81,6 +83,7 @@ pub mod receipts;
 pub mod reporting;
 pub mod run_attendance;
 pub mod run_delete;
+pub mod run_operations;
 pub mod run_table;
 pub mod runs;
 pub mod sending;

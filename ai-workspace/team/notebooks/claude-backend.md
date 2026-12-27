@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -20,6 +21,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S4 server PR #801 (branch task/T-0244-s4-operations, agent worktree, migration 0102 given by orch;
+  0097-0101 open PRs, gapless red until they merge; claude-db sign-off + claude-qa asked). `async_operations` + `jobs::operations`
+  (start under an advisory lock keyed tenant/kind/key, read folds the job state in: an ended job with an open operation =
+  FAILED JOB_FAILED), `payroll::run_operations` (start / read / `RunActionHandler` for payroll.run.calculate|review|lock, run as
+  the requester through `access::RoleAccess`, PAYROLL_BUSY + 5xx = job retry, attempt > 1 checks "move already made after the
+  operation was asked" by calculated_at / reviewed_at / locked_at >= created_at), api `routes/operations.rs` (`queued_key`,
+  `accepted` = 202 + Retry-After / Location / Preference-Applied, 422 by overriding the status of the standard error),
+  `GET /v1/operations/{operation_id}`. Open: reopen after #776; payslips/pdf (where the bytes live); web polling.
+  LESSONS: the worker runs as app_worker — any API function moved into a job needs app_worker grants on every column it
+  writes (script: GRANT statements to app_user without app_worker); a second 2xx response in the contract turns the typed
+  client's `data` into a union, so web calls on that path break unless typed (draft client); `cargo` cannot run here, but
+  `rustfmt --edition 2024 <file>` and the node contract tools can.
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
