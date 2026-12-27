@@ -42,14 +42,21 @@ kept, flagged, listed for HR and used for a day only after HR accepts it (card T
 - attendance 169 unit + 113 DB passed; db 109 passed / 2 expected red (sequence tests); matrix 9 / 9; payroll sheet_pay_db 22 / 22;
   isolation 38 / 38; clippy per crate and fmt clean; contract check OK. Probe: the new tests fail on the old code.
 
+## q883-2: flexible days in the punch reminders (after the merge of main ea303571c, PR #883)
+- `punch_reminders.rs`: "before late" from the latest start + grace; the two end reminders at the end the person owes
+  (`end_moment` over `DayPlan::end_moved_by` = the judged day's own minutes); the due search covers ends moved by up to the
+  flexible minutes (night shift too) and sends nothing at the plain end; accepted punches and approved absences are read batched,
+  only when such a reminder is near. "Before start" stays at the earliest start. "He is in" stays read from raw punches.
+- attendance 180 unit + 120 DB passed; tenancy 27 + 10; probe: the two new DB tests fail on the reminder code of main.
+
 ## HANDOFF - next steps, in order
-1. PR #877 is pushed with the review fix: second review by claude-qa (+ claude-db only if it wants; the SQL did not change). CI: the
-   two sequence tests stay red until 0114-0116 merge.
-2. When PR #883 (T-0265 punch reminders) is on main: merge main here and do q883-2 as a second small push: "before late" from the
-   latest start + grace, the two end reminders at the moved end through `DayPlan::moved_minutes` (never a second formula), the due
-   search wide enough for ends moved by the flexible minutes (night shift too), no query per employee per minute; tests per the brief.
+1. The q883-2 commit is LOCAL (not pushed): push it when claude-orch says (a push would cancel the CI run of 1b7e362d), then
+   apply the prepared PR description (it names the reminders part).
+2. Second review of PR #877 by claude-qa (the SQL of 0117 did not change). CI: the two sequence tests stay red until 0114-0116 merge.
 3. Left to CI: the other crates, the api tests beside the matrix, workspace clippy + force-warn, the restore drill (Docker), web.
 4. After the merge: the web slice of S1 (pattern editor fields, HR list of outside punches on the day), then S2.
+5. Open in T-0116 around the reminders: q883-1 (start shortly after midnight), q883-3 (approved absence does not silence),
+   q883-5 (cost per minute; a flexible day adds two batched reads while an end reminder is near).
 
 ## Decisions (for the reviewer)
 - Leaving before the moved end is `early_leave_minutes`, not `short_minutes` (the card says "30 minutes short"). Payroll does NOT treat the

@@ -1862,3 +1862,7 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0255 q883-2 (reminders on flexible days): a moment that depends on the person's own punch cannot be found by
+  the cheap "who is due this minute" search; hold it as a candidate over the whole range it can move in, read the per-person
+  facts batched, then decide with the one function the judged day uses (`compute_day` for the check-in +
+  `DayPlan::end_moved_by`). BSD `sed` needs `-E` for `|`: a basic-regex `\|` silently matches nothing (conflict markers stayed).

@@ -551,6 +551,19 @@ impl DayPlan {
         })
     }
 
+    /// T-0255: the minutes the end of `date` moved for a person with this check-in and these approved
+    /// absences: [`Self::moved_minutes`] from the day's start, for a reader outside the day computation (the
+    /// punch reminders). 0 on a day that is not flexible.
+    pub fn end_moved_by(
+        &self,
+        date: NaiveDate,
+        check_in: Option<DateTime<Utc>>,
+        away: &[Away],
+    ) -> i64 {
+        self.bounds(date)
+            .map_or(0, |(start, _)| self.moved_minutes(start, check_in, away))
+    }
+
     /// T-0255: the hours of each period that are after its check-in window and before its
     /// check-out window (both ends exclusive): a punch there belongs to neither. Empty unless the
     /// pattern has both a check-in cut-off and a check-out opening, so every older pattern has none.

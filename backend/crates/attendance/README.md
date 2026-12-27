@@ -225,4 +225,11 @@ Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQ
 ## Punch reminders (T-0265)
 `src/punch_reminders.rs`: four reminders around the shift to the employee who checks in himself (settings
 `time.punch_reminder.*`, minutes, 0 = off), sent by the per-minute job `time.punch_reminders.send` as the in-app
-notification PUNCH_REMINDER. It reads the shift book and the day plan; it must not change `compute.rs`.
+notification PUNCH_REMINDER. It reads the shift book and the day plan; it must not change the day computation.
+On a day with a flexible start (T-0255): "before start" stays at the earliest start; "before late" counts the grace
+from the latest allowed start; "before end" and "after end" come at the end the person owes, which is the shift end
+moved by `DayPlan::end_moved_by` (the minutes the judged day itself uses: his check-in as the day reads it, never the
+minutes of an approved short absence). The job looks for an end reminder from its earliest moment up to the flexible
+minutes later, and only then reads the person's punches, accepted punches and approved absences (batched, never per
+person); nothing is sent at the plain end to a person whose end moved. Whether he "is in" is still read from the raw
+punches of the day's window, not from the judged day.
