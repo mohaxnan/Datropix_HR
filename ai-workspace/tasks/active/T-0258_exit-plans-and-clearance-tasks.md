@@ -6,7 +6,7 @@
 | Deliverable | The company builds its own exit plans; clearance tasks run in order or in parallel and reach the right person |
 | Role | claude-backend → claude-web (claude-db for each migration) |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server part 1 in REVIEW (PR number in the log), migration 0113 (claude-db sign-off pending); S1 part 2 (changes on one case), S1 screen, S2-S4 open |
+| Status | ACTIVE — S1 server part 1 in REVIEW (PR #867), migration 0113 (claude-db sign-off pending); S1 part 2 (changes on one case), S1 screen, S2-S4 open |
 | Priority | P1 (S3 is P2) |
 | Size | L (4 slices) |
 | Depends on | T-0148 A3 (task rules, built in T-0199), T-0152 S3 (clearance gate), T-0240 (groups), T-0154 (loans); S2 "area head" needs T-0249 S2; S3 needs T-0209 (richer task rules) |
@@ -139,3 +139,5 @@ the company sets and are assigned by role in the org structure, with a warning w
   stripped sha256 `40ea5b78724344a0dac669930b1def3522ec651b3e4c2d870e31d85ba41e4081`), `tasks::exit_plans`,
   8 operations under `/v1/exit-plans` and `/v1/exit-plan-match`, the engine start / cancel, the two events of
   `eos::exit_cases`. Card → active/. Decisions and what is open: section "S1 as built".
+- 2026-12-27 claude-backend: PR #867 opened. main merged in after #852 (0110) landed; AREA.md rows kept in order.
+  Not compiled locally (machine limit); CI is the first compiler. Needs claude-db sign-off on 0113 and claude-qa review.

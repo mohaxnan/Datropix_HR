@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0258 S1 server #867)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
@@ -27,6 +28,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
+  open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
+  An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
+  default). Choice for a leaver in tasks::exit_plans::choose: named > audience rules > everyone > default. eos::exit_cases
+  confirm/cancel publish record.state_changed (EOS_SETTLEMENT, EXIT_CONFIRMED / EXIT_CANCELLED, source_ref = case id); the
+  engine opens the plan once per case and ends its tasks on cancel. Rules API refuses the exit event (USE_EXIT_PLANS).
+  Permission reused: tasks.rule.manage. Nothing seeded. OPEN: per-case changes (ad-hoc task, remove/reassign, "no plan",
+  reason + audit; AC S1-2), GroupUseKind for the plan audience (people files held by T-0240/#852), web, S2-S4.
+  Lesson: the card said "one seeded exit plan exists"; it never did in code. Check a card's premise against main before design.
+  Lesson: result_to on a line is read only for request events; on record events it would be dropped silently, so refuse it.
 - 2026-12-27 IN REVIEW (draft) T-0250 S1 pay groups PR #852 (branch task/T-0250-s1-pay-groups from main dab32391, agent worktree,
   migration 0110 given by orch incl. the claude-db part; 0107-0109 open, gapless red until they merge). `payroll::pay_groups`
   (default group per legal entity made on first use, dated membership, `crew()` = who a run pays, `RunTarget` Entity|Group,
