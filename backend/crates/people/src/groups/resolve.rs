@@ -8,9 +8,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use approvals::condition::Facts;
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
+use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -209,6 +211,64 @@ pub(crate) async fn people(
         }
     }
     Ok(people)
+}
+
+/// The `employee.*` facts a path condition reads about one employee on `today` (approvals
+/// `fact_catalog::EMPLOYEE_FACTS`, T-0236 slice 6): what a group condition reads of [`Person`], by the
+/// same rules (the latest contract; full months since the hire date; in probation until its last day),
+/// so "in the group" and "the condition holds" never disagree. Unlike [`people`] the employee may
+/// have any status: a request about somebody who has left still finds its path. A fact he does not
+/// have is left out. Empty = no such employee in this tenant.
+pub(crate) async fn condition_facts(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    today: NaiveDate,
+) -> Result<Facts, AppError> {
+    let row: Option<PersonRow> = sqlx::query_as(
+        "SELECT e.id, e.legal_entity_id, e.org_unit_id, e.work_location_id, e.position_id, e.manager_id, \
+           e.hire_date, c.contract_type, c.probation_end_date \
+         FROM employees e \
+         LEFT JOIN LATERAL ( \
+           SELECT contract_type, probation_end_date FROM contracts \
+           WHERE tenant_id = e.tenant_id AND employee_id = e.id \
+           ORDER BY start_date DESC, id DESC LIMIT 1) c ON true \
+         WHERE e.tenant_id = $1 AND e.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read condition facts"))?;
+    let mut facts = Facts::new();
+    let Some((_, entity, unit, location, position, manager, hired, contract_type, probation_end)) =
+        row
+    else {
+        return Ok(facts);
+    };
+    let ids = [
+        ("legal_entity_id", Some(entity)),
+        ("org_unit_id", unit),
+        ("work_location_id", location),
+        ("position_id", position),
+        ("manager_id", manager),
+    ];
+    for (key, id) in ids {
+        if let Some(id) = id {
+            facts.insert(key.to_owned(), Value::String(id.to_string()));
+        }
+    }
+    if let Some(contract_type) = contract_type {
+        facts.insert("contract_type".to_owned(), Value::String(contract_type));
+    }
+    facts.insert(
+        "service_months".to_owned(),
+        Value::from(approvals::audience::full_months(hired, today)),
+    );
+    facts.insert(
+        "in_probation".to_owned(),
+        Value::Bool(probation_end.is_some_and(|end| today <= end)),
+    );
+    Ok(facts)
 }
 
 /// The direct manager of every employee of the company, former ones too (a line may pass through

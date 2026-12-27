@@ -97,6 +97,12 @@ async fn list(w: &World, kind: TimePolicyKind) -> Vec<TimePolicy> {
         .items
 }
 
+/// The default policy of the kind: the one for everybody, the last one after a new policy that names people.
+async fn default_of(w: &World, kind: TimePolicyKind) -> Uuid {
+    let policies = list(w, kind).await;
+    policies.last().filter(|p| p.applies_to_all).unwrap().id
+}
+
 /// The overtime policy that wins for `employee`: (its id, its multiplier).
 async fn overtime_of(w: &World, employee: Uuid) -> Option<(Option<Uuid>, i32)> {
     manage::effective(&w.module, &caller(&w.hr), employee)
@@ -150,20 +156,15 @@ async fn the_policy_higher_in_the_list_wins_and_pays_its_rate() {
     assert_eq!((default.position, default.employee_count), (1, 6));
     assert_eq!(default.overtime, Some(OvertimeRules::builtin()));
 
-    // A double rate for the warehouse goes below it: the default still wins.
+    // A double rate for the warehouse goes above the policy for everybody and pays at once: for the warehouse,
+    // not for anybody else. The default moved one down.
     let mut warehouse = overtime("Warehouse", rate(OvertimeRate::Double, None));
     warehouse.applies_to_all = false;
     warehouse.org_unit_ids = vec![w.unit];
     let warehouse = create(&w, &w.owner, &warehouse).await.unwrap();
-    assert_eq!(warehouse.position, 2);
-    assert_eq!(warehouse.employee_count, 0);
+    assert_eq!(warehouse.position, 1);
+    assert_eq!(warehouse.employee_count, 1);
     let ids = (Some(default.id), Some(warehouse.id));
-    assert_eq!(
-        overtime_of(&w, w.unit_employee).await,
-        Some((ids.0, 15_000))
-    );
-    // Moved to the top it wins for the warehouse, not for anybody else.
-    order(&w, TimePolicyKind::Overtime, &[warehouse.id, default.id]).await;
     assert_eq!(
         overtime_of(&w, w.unit_employee).await,
         Some((ids.1, 20_000))
@@ -175,6 +176,18 @@ async fn the_policy_higher_in_the_list_wins_and_pays_its_rate() {
     assert_eq!(
         premiums(&w, &[w.unit_employee, w.staff_employee]).await,
         [10_000, 5_000]
+    );
+    // Moved below the default it applies to nobody; moved up again it wins for the warehouse.
+    order(&w, TimePolicyKind::Overtime, &[default.id, warehouse.id]).await;
+    assert_eq!(
+        overtime_of(&w, w.unit_employee).await,
+        Some((ids.0, 15_000))
+    );
+    assert_eq!(premiums(&w, &[w.unit_employee]).await, [5_000]);
+    order(&w, TimePolicyKind::Overtime, &[warehouse.id, default.id]).await;
+    assert_eq!(
+        overtime_of(&w, w.unit_employee).await,
+        Some((ids.1, 20_000))
     );
 
     // A named employee at the top beats his unit; 2.5 pays 1.5 × the hourly basic on top.
@@ -277,7 +290,7 @@ async fn the_policy_higher_in_the_list_wins_and_pays_its_rate() {
         .await
         .unwrap();
     }
-    // The reordering above moved its version on.
+    // The saves and the reordering above moved its version on.
     let current = manage::get(&w.module, &caller(&w.hr), default.id)
         .await
         .unwrap();
@@ -463,7 +476,7 @@ async fn a_punch_correction_follows_the_window_and_the_monthly_cap_of_his_policy
         expected_version: None,
     };
     let policy = create(&w, &w.owner, &input).await.unwrap();
-    let default = list(&w, TimePolicyKind::PunchCorrection).await[0].id;
+    let default = default_of(&w, TimePolicyKind::PunchCorrection).await;
     order(&w, TimePolicyKind::PunchCorrection, &[policy.id, default]).await;
 
     // Today is the 11th of December.
@@ -570,7 +583,7 @@ async fn a_group_is_a_target_and_whoever_two_policies_name_is_reported_with_the_
     by_name.applies_to_all = false;
     by_name.employee_ids = vec![w.staff_employee];
     let by_name = create(&w, &w.owner, &by_name).await.unwrap();
-    let default = list(&w, TimePolicyKind::Overtime).await[0].id;
+    let default = default_of(&w, TimePolicyKind::Overtime).await;
     order(
         &w,
         TimePolicyKind::Overtime,
@@ -697,7 +710,7 @@ async fn double_for_group(w: &World, who: &Caller<'_>, group: Uuid) -> (Uuid, Uu
     let double = manage::create(&w.module, who, &RequestMeta::default(), &double)
         .await
         .unwrap();
-    let default = list(w, TimePolicyKind::Overtime).await[0].id;
+    let default = default_of(w, TimePolicyKind::Overtime).await;
     order(w, TimePolicyKind::Overtime, &[double.id, default]).await;
     (double.id, default)
 }

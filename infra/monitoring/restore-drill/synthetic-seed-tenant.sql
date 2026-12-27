@@ -700,6 +700,11 @@ INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, 
 SELECT e.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01'
 FROM employees AS e JOIN payroll_pay_groups AS g ON g.tenant_id = e.tenant_id AND g.legal_entity_id = e.legal_entity_id
 WHERE e.tenant_id = :'tenant'::uuid AND NOT g.is_default;
+-- T-0251 S1 (migration 0114): the company states its payroll day basis (the built-in value), and the second pay group
+-- its proration. The runs below take them when they are inserted.
+INSERT INTO payroll_calculation_settings (tenant_id, day_basis) VALUES (:'tenant'::uuid, 'DAYS_30');
+INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, proration)
+SELECT tenant_id, id, 'CALENDAR_DAYS' FROM payroll_pay_groups WHERE tenant_id = :'tenant'::uuid AND NOT is_default;
 -- T-0150 (migration 0056): a locked month; every payment is recorded, then the first one is undone.
 INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end)
 SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM legal_entities WHERE tenant_id = :'tenant'::uuid;
