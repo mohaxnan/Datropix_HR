@@ -105,7 +105,7 @@ export function LogRow({
       <div className="flex flex-col gap-0.5">
         {explainDelivery(entry).map((line) => (
           <p key={line.key} className={entry.status === 'OUTCOME_UNKNOWN' && line.key === 'log.explain.unknown_help' ? 'text-warning-fg' : undefined}>
-            {t(`email.${line.key}`, line.at ? { time: dates.instant(line.at) } : undefined)}
+            {t(`email.${line.key}`, line.at ? { time: dates.instant(line.at) } : {})}
           </p>
         ))}
       </div>

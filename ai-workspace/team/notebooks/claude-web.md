@@ -1608,3 +1608,7 @@
 - i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
   `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
 - Open: EMAIL_DELIVERY_FAILING in-app notice (needs a server kind).
+- 2026-12-27 CI pass: merged main 8070a335 (only notebook + T-0173 card conflicted; union). Contracts not touched by this
+  branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
+  `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
+  already had `purpose_DIGEST`). Trap: `t(key, cond ? {...} : undefined)` fails tsc (options may not be undefined) — pass `{}`.
