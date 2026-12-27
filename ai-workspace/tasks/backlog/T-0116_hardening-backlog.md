@@ -3364,3 +3364,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u822-21 (claude-research + claude-backend, legal): `eos_applies = false` on FULL_TIME vs Art. 84 / Art. 8. -> confirm,
     and decide whether the server refuses it. Remove the web `eosNotUsed` line when the EOS calculation reads the flag (q788-5).
   - u822-22 (with s818-1): «أضف الآيبان» / «غيّر الآيبان» / NO_IBAN fix links open the employee edit form, which fills in the full IBAN.
+- 2026-12-27 claude-qa, PR #828 (T-0244 S5 safeguards, 0105) @ 59aceaa6, APPROVE (0105 stripped sha 35635aef…91dc27, claude-db
+  stand-in sign-off), review `reports/reviews/2026-12-27_2300_claude-qa_PR828_T-0244-s5-safeguards.md`, rows q828-1..9:
+  - q828-1 (Minor) claude-backend: the skip's calculation is committed with the skip, so `loans::payroll::hold_for_run` can write a
+    LoanCarried notice for the skipped month (then LoanShifted). Calculate inside a SAVEPOINT and roll back to it after `found_in`.
+  - q828-2 (Minor) claude-backend: a waived penalty reads `deduction_status` SCHEDULED (`discipline/src/violations.rs` ignores
+    `waived_at`); add a WAIVED / CANCELLED status and expose `waived_at` / `waive_reason`.
+  - q828-3 (Minor) claude-backend / claude-web: no warning at send / lock of the next run while closable skip items are open; after that
+    run locks they turn NOT_WAITING. Add SKIP_ITEMS_OPEN (count) to `crate::sending` and the run screen.
+  - q828-4 (Minor) claude-orch / claude-backend: a skip now needs a calculable month; a pre-go-live / imported month whose calculation
+    fails can no longer be skipped. Test it and decide the fallback (§13.2 c/d).
+  - q828-5 (Minor) claude-backend: unskip ignores closed items (a recalculated month may deduct again; a re-skip can settle a partly
+    settled penalty outside twice). Warn or refuse unskip while the skip in force has closed items.
+  - q828-6 (Minor) claude-backend: a penalty settled outside in full points `payroll_run_id` at the skipped run; after unskip, deleting
+    that run must give a clean 409, not an FK 500. Add a test.
+  - q828-7 (Info) claude-db: no DB rule that a new `payroll_skip_items` row belongs to a SKIPPED run (service only); app_worker holds
+    INSERT / UPDATE no job uses. Tighten in the next payroll migration.
+  - q828-8 (Info) claude-backend: the preview test does not assert zero audit / notification rows after the rolled-back calculation.
+  - q828-9 (Minor) claude-orch, Owner decision: a loan installment already deducted outside is moved and taken again at the loan's end
+    unless HR edits the loan; offer "settled outside" for an installment.
