@@ -24,3 +24,17 @@
 - Not built in S1: HR sending for somebody else, papers, a company reason list, telling HR that a case was opened,
   the request in the self-service summary. S2-S6 not started.
 - Watch: the gapless red is expected; any other red is mine.
+
+## HANDOFF (exact, written before the move to another computer)
+- PR: #876 "T-0257: resignation request that opens an exit case (S1 server)", branch `task/T-0257-s1-server`.
+  Code head: `98f81175` (merge of main after #864 / 0111); this report is the one commit on top of it.
+- Done: everything of the S1 server slice is committed and pushed (migration 0115, eos module + worker job, approvals
+  kind, contract + regenerated client, tests, registries, AREA row, README, card in active/, notebook).
+- NOT verified: nothing was compiled or tested. The first push had a conflict with main (AREA.md), so CI never ran on
+  it. CI of the head above is the first run: expect compile or test reds to fix.
+- Next, in order: 1. read `gh pr checks 876`; a red of the gapless migration test (0112-0114 still open: #865, #867,
+  #868) is expected, every other red is to be fixed on this branch. 2. Logs: `gh api
+  repos/mohaxnan/Datropix_HR/actions/jobs/<id>/logs`. 3. When green: card to review/ (claude-qa, claude-db for 0115).
+  4. Whenever one of #865 / #867 / #868 merges first, merge main again (AREA.md will conflict: keep both rows) and
+  regenerate the client (`node src/cli.mjs generate` in contracts/tools, never `check`).
+- On the new computer: a worktree has no `contracts/tools/node_modules`; the junction used here is local and ignored.
