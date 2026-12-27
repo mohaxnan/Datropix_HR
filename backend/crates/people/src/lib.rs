@@ -39,6 +39,7 @@ pub mod grades;
 pub mod groups;
 pub mod heads;
 pub mod home;
+pub mod identity_numbers;
 pub mod insights;
 pub mod letters;
 pub mod org_units;
@@ -73,7 +74,9 @@ pub const PERSONAL_READ: Permission = Permission::new("people.personal.read");
 /// Change home address, personal e-mail, emergency contacts and dependants (T-0200).
 pub const PERSONAL_WRITE: Permission = Permission::new("people.personal.write");
 /// Show a whole account number of an employee (IBAN, payroll card, foreign account), one at a time and audited
-/// (T-0116 s788-1); every other read shows them masked.
+/// (T-0116 s788-1); every other read shows them masked. The same right shows a whole identity number (national ID,
+/// iqama, passport, identity document; T-0116 q818-1, `identity_numbers`): the catalog text stays as migrated
+/// (0103), the roles editor shows the translated label that names both.
 pub const PAYROLL_DETAILS_REVEAL: Permission = Permission::new("people.payroll_details.reveal");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission).

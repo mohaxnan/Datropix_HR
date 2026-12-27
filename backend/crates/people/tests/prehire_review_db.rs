@@ -1133,3 +1133,112 @@ async fn private_fields_of_a_review_need_the_personal_rights_and_their_opening_i
     }
     db.drop_database().await;
 }
+
+/// T-0116 q818-1: HR reviews the identity numbers masked to the last 4; the masks sent back with HR's decision keep
+/// the values (no change, no format refusal); publishing writes the whole numbers; the new hire's own form keeps his
+/// own numbers whole (orch decision #818-3).
+#[tokio::test]
+async fn hr_reviews_identity_numbers_masked_and_the_masks_sent_back_keep_them() {
+    let db = TestDb::create().await;
+    let company = company(&db).await;
+    let keyring = keyring();
+    context!(hr, db, keyring, company.hr);
+    let field = |code: &str| PrehireFormFieldInput {
+        code: code.into(),
+        required: true,
+    };
+    form::update(
+        &hr,
+        &meta(),
+        &PrehireFormInput {
+            fields: vec![
+                field("first_name_ar"),
+                field("national_id"),
+                field("passport_number"),
+            ],
+            papers: vec![],
+        },
+    )
+    .await
+    .unwrap();
+    let draft = drafts::create(&hr, &meta(), &draft_data(&company, "PR-9"))
+        .await
+        .unwrap();
+    let (tx, space) = prehire::invite(
+        &hr,
+        &meta(),
+        draft.id,
+        &PrehireInviteInput {
+            email: "unused-here@example.test".into(),
+            sections: vec![PrehireSection::Personal],
+        },
+    )
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let person = join(&db, company.tenant, space.id).await;
+    context!(me, db, keyring, person);
+    let entries = PrehireData {
+        first_name_ar: Some("سارة".into()),
+        national_id: Some("1000000001".into()),
+        passport_number: Some("A1234567".into()),
+        ..PrehireData::default()
+    };
+    fill_and_send(&db, &me, person, entries).await;
+    let mine = own::get(&me).await.unwrap();
+    assert_eq!(mine.data.national_id.as_deref(), Some("1000000001"));
+    assert_eq!(mine.data.passport_number.as_deref(), Some("A1234567"));
+
+    let start = review::get(&hr, &meta(), draft.id).await.unwrap();
+    for data in [&start.submitted, &start.reviewed, &start.draft] {
+        assert_eq!(data.national_id.as_deref(), Some("******0001"));
+    }
+    assert_eq!(start.submitted.passport_number.as_deref(), Some("****4567"));
+    // HR accepts with the masked values his screen holds: kept, nothing counted as changed.
+    let decided = decide(
+        &hr,
+        draft.id,
+        PrehireSection::Personal,
+        start.space.version,
+        Some(PrehireData {
+            first_name_ar: start.submitted.first_name_ar.clone(),
+            national_id: start.submitted.national_id.clone(),
+            passport_number: start.submitted.passport_number.clone(),
+            ..PrehireData::default()
+        }),
+    )
+    .await;
+    let personal = section_of(&decided, PrehireSection::Personal);
+    assert!(personal.accepted);
+    assert!(personal.changed_fields.is_empty(), "{personal:?}");
+    assert_eq!(
+        decided.reviewed.passport_number.as_deref(),
+        Some("****4567")
+    );
+
+    let employee = review::publish(
+        &hr,
+        &meta(),
+        draft.id,
+        &PrehirePublishInput {
+            version: decided.space.version,
+            draft_version: decided.draft_version,
+            sign_in: PrehireSignIn::Link,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(employee.passport_number.as_deref(), Some("****4567"));
+    // The whole numbers reached the employee.
+    let shown = people::identity_numbers::reveal(
+        &hr,
+        &meta(),
+        employee.id,
+        &people::identity_numbers::IdentityNumberRevealInput {
+            field: people::identity_numbers::IdentityNumberField::PassportNumber,
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(shown.value.as_deref(), Some("A1234567"));
+}
