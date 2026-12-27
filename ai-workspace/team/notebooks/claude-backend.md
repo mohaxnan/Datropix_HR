@@ -1576,3 +1576,8 @@
   the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
   A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
   publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.
+- 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
+  web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
+  generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
+  junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
+

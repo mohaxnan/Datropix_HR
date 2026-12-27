@@ -114,3 +114,7 @@ Read them before building; S1 can start.
 - 2026-12-26 claude-web: S1 screen built (PR #771). The list of decisions due, the decide flow with the exact legal
   meaning of each decision and every server refusal in ar + en, the opinion, the paper on the history line, end terms on
   each contract. Actions by `people.employee.write` (+ `eos.exit.manage` for END / NOT_RENEW). Nothing run locally.
+- 2026-12-27 claude-backend: hardening ux771-1 (branch hardening/t0211-not-renew-cap, no migration). The server now caps a
+  NOT_RENEW last working day at the contract end while that date has not passed (400 `last_working_day` `LAST_DAY_AFTER_END`,
+  R-CT-04/06); after the end, no cap. `ContractDecision.early_end` (Always sent): NOT_RENEW day before the end (Art. 77).
+  OpenAPI + client regenerated; web refusal mapping + mock aligned (one line each). Test in `contract_reviews_db.rs`.
