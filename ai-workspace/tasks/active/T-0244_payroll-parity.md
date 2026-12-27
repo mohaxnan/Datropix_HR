@@ -352,7 +352,7 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - Setting `time.sheet_review_by_chain` (boolean, default false; the card's name `attendance.review_by_chain` was changed to
   the `time.sheet_*` family). Request kind `attendance_review` (module `time`, not money, facts: month, legal entity names,
   employee_count; returned = final, a new confirmation sends a new request). Migration `0116_attendance_sheet_review.sql`,
-  stripped sha256 `420f5924d170e478c997225c9f230de9e7e838d190480f10ad23c946a020fd07`.
+  stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` (since 2026-12-28; the first version was `420f5924...`).
 - Confirm with the setting on = version written + request sent in one transaction; `review_request_id` on the sheet and on
   the confirm answer. While it waits: days frozen, manual reopen 409 `month` IN_REVIEW, pay reads the sheet as not
   confirmed (`sheet::pay::versions_in_force`, `pay_month`, `confirmed_at`), so payroll needs no change: trial calculation,
@@ -372,7 +372,8 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - q864-3 and q864-7 do not belong to this slice (excuse figures and excuse limits); they stay in T-0116.
 
 ### Evidence — S6 server, first compile and tests (claude-backend, 2026-12-28, branch `task/T-0244-s6-attendance`)
-- Merged `origin/main` (0112); AREA.md rows in number order; client regenerated (no diff). Migration 0116 unchanged (same sha256).
+- Merged `origin/main` (0112); AREA.md rows in number order; client regenerated (no diff). Migration 0116 unchanged in that
+  step (changed later the same day, see the next evidence block).
 - Compile errors fixed (2): `tenancy` `SETTINGS` length 76 -> 77 (main added a setting); `attendance/src/sheet/confirm.rs`
   `confirmed_notice` returned the count of `alerts::notify` where `()` was declared.
 - Payroll-level tests added in `backend/crates/payroll/tests/sheet_pay_db.rs` (3): setting on (trial + 409
@@ -387,6 +388,21 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - NOT run locally (disk limit of the machine, stopped under 12 GB free on claude-orch's rule): the rest of `-p payroll`,
   `-p reports`, db (incl. `bootstrap_master`), api (`permission_matrix`, `money_types`), the isolation suite,
   `contracts/tools` `npm run ci`. The full workspace suite was not run locally at all.
+
+### Evidence — S6 server, CI isolation fixes (claude-backend, 2026-12-28)
+- CI of `50c61e74` : backend tests green apart from the two expected gapless reds; the isolation job found two defects:
+  (1) `sql7` FK probe: `app_worker` had no INSERT on `time_sheet_versions.review_request_id` (42501). 0116 edited in place:
+  `GRANT INSERT (review_request_id) ... TO app_user, app_worker` (as the table's other INSERT columns in 0039; only the api
+  code writes it). New stripped sha256 `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3` (claude-db signs this one).
+  (2) static scan: `sheet/review.rs` `waiting` passed `if lock { LOCKED } else { READ }` to `sqlx::query_as`; now one
+  `query_as` per branch, same behaviour. No other case of either pattern in the diff of the slice.
+- Merged `origin/main` again (#880).
+- Run locally after the fixes, one crate at a time: fmt clean; workspace clippy clean; isolation suite 38/38 with its fmt and
+  clippy clean; `-p attendance` 263/263; `-p payroll --test sheet_pay_db` 25/25; `-p db` without `bootstrap_master` 108/110
+  (the 2 reds are the expected gapless ones: `versions_are_a_gapless_sequence_from_one`,
+  `migrate_runs_up_from_an_empty_database_and_is_idempotent`); `-p api --test permission_matrix --test money_types` 10/10;
+  `-p reports` 72/72 (2 skipped by the suite); `npm --prefix contracts/tools run ci` exit 0; client regenerated, no diff.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries (CI runs them).
 
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
@@ -552,3 +568,5 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   before the move to another computer; CI not seen yet. See "Evidence — S6 server". Card stays ACTIVE.
 - 2026-12-28 claude-backend: S6 server compiled for the first time (2 compile fixes), 3 payroll-level tests added, touched
   crates green locally; remaining checks stopped by the disk limit. See "Evidence — S6 server, first compile and tests".
+- 2026-12-28 claude-backend: two isolation-job defects of S6 fixed (grant of `review_request_id` to `app_worker` in 0116,
+  new sha256 `175f59b5...`; one `query_as` per branch in `sheet/review.rs`). See "Evidence — S6 server, CI isolation fixes".

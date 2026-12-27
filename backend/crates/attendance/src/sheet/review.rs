@@ -186,13 +186,23 @@ async fn waiting(
          JOIN time_sheet_versions v ON v.tenant_id = s.tenant_id AND v.id = s.current_version_id \
          WHERE s.tenant_id = $1 AND s.id = $2 AND s.review_pending AND v.review_request_id = $3 \
          FOR NO KEY UPDATE OF s";
-    sqlx::query_as(if lock { LOCKED } else { READ })
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(sheet)
-        .bind(request)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(|error| db::DbError::from(error).into())
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let found = if lock {
+        sqlx::query_as(LOCKED)
+            .bind(tenant)
+            .bind(sheet)
+            .bind(request)
+            .fetch_optional(&mut **tx)
+            .await
+    } else {
+        sqlx::query_as(READ)
+            .bind(tenant)
+            .bind(sheet)
+            .bind(request)
+            .fetch_optional(&mut **tx)
+            .await
+    };
+    found.map_err(|error| db::DbError::from(error).into())
 }
 
 fn retry(what: &'static str) -> impl Fn(AppError) -> JobFailure {

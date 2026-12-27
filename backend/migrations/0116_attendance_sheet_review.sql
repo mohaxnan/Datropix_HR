@@ -45,8 +45,9 @@ $do$;
 CREATE UNIQUE INDEX IF NOT EXISTS time_sheet_versions_review_request
     ON time_sheet_versions (tenant_id, review_request_id) WHERE review_request_id IS NOT NULL;
 
--- Only the api sends a sheet for review.
-GRANT INSERT (review_request_id) ON time_sheet_versions TO app_user;
+-- Both roles, as the other INSERT columns of this table in 0039. Only the api code writes it: it sends a sheet for
+-- review; the worker never inserts a version.
+GRANT INSERT (review_request_id) ON time_sheet_versions TO app_user, app_worker;
 
 -- (2) -------------------------------------------------------------------------------------------
 

@@ -1811,3 +1811,8 @@
   behind a `;` committed conflict markers: chain with `&&` only, and grep `^<<<<<<<` anchored (the notebook holds the
   literal marker text inline). Payroll tests can drive a sheet review end to end with `sheet::ReviewDecisionHandler` +
   `LockedMonths` and a `jobs::Worker` on `app_worker`.
+- 2026-12-28 lesson (T-0244 S6, isolation job): (1) a new column on a table whose INSERT columns are granted to
+  `app_user` AND `app_worker` gets the same two roles, even when only the api writes it: the FK probe (`sql7`) inserts as
+  `app_worker`. (2) `tests/static_scan.rs` wants the query text AT the sqlx call to be a literal, `concat!` or an UPPER_CASE
+  constant: `query_as(if x { A } else { B })` fails; call `query_as` in each branch. Both are found only by the isolation
+  suite (`cargo test --manifest-path tests/isolation/Cargo.toml`), never by the crate tests: run it before the first push.

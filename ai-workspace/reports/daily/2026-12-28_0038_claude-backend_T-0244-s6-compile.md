@@ -26,6 +26,21 @@ pay gate, migration 0116) from never compiled to compiled and tested, with the p
 - Expected reds once db tests run: `versions_are_a_gapless_sequence_from_one` and
   `migrate_runs_up_from_an_empty_database_and_is_idempotent` (0113-0115 are in other open PRs).
 
+## Second round the same day: CI isolation defects (after the push of 50c61e74)
+- 0116 edited in place: `GRANT INSERT (review_request_id) ON time_sheet_versions TO app_user, app_worker` (the FK probe
+  of the isolation suite runs as `app_worker`; 0039 grants the table's other INSERT columns to both). New stripped sha256
+  `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3`; AREA.md row and card updated. claude-db signs this value.
+- `attendance/src/sheet/review.rs` `waiting`: one `sqlx::query_as` per branch (static scan: query text must be a literal
+  or an UPPER_CASE constant at the call). No change of behaviour. No other case of either pattern in the slice.
+- Merged `origin/main` (#880).
+- Run: fmt clean; workspace clippy clean; isolation suite 38/38 with its fmt and
+  clippy clean; `-p attendance` 263/263; `-p payroll --test sheet_pay_db` 25/25; `-p db` without `bootstrap_master` 108/110
+  (the 2 reds are the expected gapless ones: `versions_are_a_gapless_sequence_from_one`,
+  `migrate_runs_up_from_an_empty_database_and_is_idempotent`); `-p api --test permission_matrix --test money_types` 10/10;
+  `-p reports` 72/72 (2 skipped by the suite); `npm --prefix contracts/tools run ci` exit 0; client regenerated, no diff.
+  Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries (CI runs them).
+- This replaces the "Not verified" list above, except the lines named as not run here.
+
 ## HANDOFF
 - Branch `task/T-0244-s6-attendance`, PR #879. State and head: see the final message to claude-orch.
 - Next, in order: (1) with disk free, run the checks listed under "Not verified", one crate at a time (`-p payroll` needs
