@@ -1,4 +1,5 @@
 import { useDateFormatters } from '@/lib/date';
+import { takenX100 } from '@/modules/leave/halfDayModel';
 import { PRIVATE_LEAVE_CODE } from '@/modules/leave/leaveTypes';
 import { useLeaveTranslation } from '@/modules/leave/useLeaveTranslation';
 import { type LeaveReport, reportsApi } from './reportsApi';
@@ -12,7 +13,10 @@ const BALANCE_COLUMNS = [
   ['available', 'available_x100'],
 ] as const;
 
-/** `/reports/leave` — balances per employee and leave type on a day, and the days taken in the period. */
+/**
+ * `/reports/leave` — balances per employee and leave type on a day, and the days taken in the period. The days taken
+ * are read in hundredths (`taken_in_period_x100`, q865-5): `taken_in_period_days` drops a half day (T-0253).
+ */
 export function LeaveReportPage() {
   return (
     <ReportScreen<LeaveReport>
@@ -57,7 +61,7 @@ function Leave({ data }: { data: LeaveReport }) {
                 <th scope="row" className={`${tdClasses} font-medium`}>{typeName(type.leave_type_code, type.name_ar, type.name_en)}</th>
                 <td className={tdClasses}>{t('count.employees', { count: type.employee_count })}</td>
                 <td className={numClasses}><X100 value={type.available_x100} /></td>
-                <td className={numClasses}>{type.taken_in_period_days}</td>
+                <td className={numClasses}><X100 value={takenX100(type)} /></td>
               </tr>
             ))}
           </ReportTable>
@@ -88,7 +92,7 @@ function Leave({ data }: { data: LeaveReport }) {
                   <X100 value={row[field]} />
                 </td>
               ))}
-              <td className={numClasses}>{row.taken_in_period_days}</td>
+              <td className={numClasses}><X100 value={takenX100(row)} /></td>
             </tr>
           ))}
         </ReportTable>

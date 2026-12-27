@@ -157,6 +157,7 @@ function TypesTable({
               type.event_rule === 'REQUIRED' ? t('types.eventRequired') : type.event_rule === 'OPTIONAL' ? t('types.eventOptional') : null,
               type.self_service === false ? t('types.hrOnly') : null,
               type.private ? t('types.privateShort') : null,
+              type.half_day_allowed ? t('types.halfDay.short') : null,
             ].filter(Boolean);
             const name = pick(type.name_ar, type.name_en);
             return (

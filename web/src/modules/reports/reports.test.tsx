@@ -560,4 +560,16 @@ describe('the leave report outside the private circle (T-0247)', () => {
     expect(within(table).getByRole('rowheader', { name: word })).toBeInTheDocument();
     expect(table.textContent).not.toMatch(/private/i);
   });
+
+  it('shows a half day in the days taken: 1.5, read from the hundredths (T-0253, q865-5)', async () => {
+    const { people } = open('/reports/leave', 'en');
+    const perEmployee = await screen.findByRole('table', { name: 'Balances per employee' });
+    // The mock's second employee took one day and a half day: `taken_in_period_days` 1, `taken_in_period_x100` 150.
+    const row = within(perEmployee).getByRole('rowheader', { name: new RegExp(people.employees[1]!.full_name_en!) }).closest('tr')!;
+    expect(within(row).getAllByRole('cell').at(-1)).toHaveTextContent(/^1\.5$/);
+    // The total per type sums the hundredths (8 employees: 13.5), not the whole days of each row (12).
+    const byType = within(screen.getByRole('table', { name: 'By leave type' }));
+    const total = byType.getByRole('rowheader', { name: 'Annual leave' }).closest('tr')!;
+    expect(within(total).getAllByRole('cell').at(-1)).toHaveTextContent(/^13\.5$/);
+  });
 });
