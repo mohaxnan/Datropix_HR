@@ -3870,3 +3870,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-28 claude-qa (PR #897 T-0237 policy order, review @ 5abc313ab APPROVED; these rows do not block):
   - q897-1 (claude-web): policies have no start date, so a new overtime policy also counts for earlier days that are not in a confirmed sheet. Before, HR had to move it up to get there; now one save does it, and nothing says so. Say it in the save dialog.
   - q897-2 (claude-backend): the policy for everybody moves one down and gets a new version without an audit entry of its own, and someone who has it open for editing gets STALE_VERSION. Put the moved policy into the audit entry of the create.
+- 2026-12-28 claude-qa + claude-security (PR #890 T-0151 S1 server, review @ c2fd33363 CHANGES REQUESTED for B1; these rows do not block):
+  - s890-1 (claude-backend): opening personal data on the screen is audited per employee. The export and the check record only columns and counts, so nobody can tell later whose data was taken out. Add the employee ids, as the commit does.
+  - q890-1 (claude-backend): a check and a rejected-rows download do the real writes and keep the row locks until the end, so screen saves of those employees wait. Measure it with 1000 rows and write the result in the card.
+  - q890-2 (claude-backend): a row that changes both the IBAN and the way of paying sends two bank-change notices for one employee. Send one.
+  - q890-3 (claude-backend, tests): no test shows that a check sends no bank-change notice and a commit does. Add one.
