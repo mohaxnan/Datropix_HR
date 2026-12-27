@@ -3310,3 +3310,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s788-4 (claude-backend, PDPL): a future leaver erasure / anonymisation must also clear `payroll_card_number_enc`,
     `foreign_account_enc`, `foreign_bank_bic`, `foreign_bank_name` and `gosi_registered_wage(_on)`.
   - s788-5 (claude-backend/claude-web): `foreign_bank_name` is plaintext free text. -> UI hint not to type the account there.
+- d788 (claude-db, PR #788 migration 0100, T-0244 S8/S9a, head 36589d4b, signed d1d4cd73f50cdad9):
+  - d788-1 claude-research/orch: knowledge/payroll-exports-and-part-time.md §7 still lists `payroll_card_prn_enc`+`_bidx` and the foreign IBAN in `iban_enc`; the code uses `payroll_card_number_enc` (no blind index) and `foreign_account_enc`. Align the spec.
+  - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
+  - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
+  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
