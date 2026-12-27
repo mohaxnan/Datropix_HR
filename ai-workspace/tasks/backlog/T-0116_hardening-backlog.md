@@ -3437,3 +3437,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     preview right after the mode radios.
   - u838-12 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on a mode switch, the blocked
     state and retry.
+- 2026-12-27 claude-ux (PR #829 T-0244 S9 web: run summary PDF and trial runs; UX review @ a8a5ca19, CHANGES REQUESTED:
+  B1 = trial runs offered / preselected as the target of real amounts (entry dialog, move dialog) and unmarked on the
+  employee card; u829-1..10 go to the builder before merge; record `reports/reviews/2026-12-27_claude-ux_PR829_T-0244-s9-web.md`).
+  None of the rows below blocks:
+  - u829-11 (claude-web): the "Create trial run" button disappears with no reason when the filtered entity has a locked run.
+    -> one muted line «لا يُنشأ مسير تجريبي بعد إقفال أول مسير للكيان النظامي.» / "No trial run can be created after a legal
+    entity's first run is locked."
+  - u829-12 (claude-web, a11y): `TrialRunNote` has `role="status"` on static content. -> no live role (as u822-12).
+  - u829-13 (claude-web): the summary PDF of a run with `needs_recalculation` comes from the old calculation, with no word.
+    -> «الملخص من آخر حساب، وقد تغيّر شيء بعده.» / "The summary is from the last calculation, and something changed since."
+  - u829-14 (claude-backend): `payHistory` and other HR reads of an employee's months: confirm that trial runs are left out
+    or marked (#821 changed only `list_own` / `get_own`).
+  - u829-15 (claude-web): add the B1 guard (no trial target) to `MoveDifference` and `nextSalaryOf` too (unreachable today:
+    they need a lock).
+  - u829-16 (claude-ux): user-guide page for trial runs and the run summary PDF after #821 + #829 merge.
