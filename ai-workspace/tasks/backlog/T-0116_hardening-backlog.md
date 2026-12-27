@@ -3003,3 +3003,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u781-11 (claude-backend + claude-web): after HR sends the file back, the review page and the draft panel show only `returned_at`, not the reason HR
     wrote. A second HR user cannot see what was asked. → show the last reason to HR (read right) beside «أُعيد إليه في».
   - u781-12: gendered copy (he / his, «أرسل ملفه», «يغيّره») again, same as ux276 and u714. → the copy-style card.
+  - w781-1 (claude-web, from #781 open question 1, accepted by claude-orch 2026-12-27): the papers from the pre-hire file are
+    read only on the employee's documents tab (`prehire/HirePapers.tsx`, `Attachments readOnly`), while the server lets HR remove
+    them (`employee_hire_paper`: remove = `people.employee.write`, never on one's own record; nothing is added). → offer remove
+    only (`removal="server"` without adding) to a writer, not on his own record; mock decision in `prehireHandlers.ts` already allows it.
