@@ -155,7 +155,9 @@ function OpenMonths({
 }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  const label = (item: PayrollRun) => `${monthLabel(item.month)} · ${t(`status.${item.status}`)}`;
+  const label = (item: PayrollRun) => `${monthLabel(item.month)} · ${t(`status.${item.status}`)}${item.is_trial ? ` · ${t('trial.badge')}` : ''}`;
+  // A trial run is never paid and its entries go with it (T-0244 S9): said under the month when it is the chosen one.
+  const trialWarning = run?.is_trial ? <InlineMessage tone="warning">{t('trial.target')}</InlineMessage> : null;
   const enters = run ? t(run.status === 'DRAFT' ? 'add.entersDraft' : 'add.entersCalculated') : undefined;
   if (!ask && run) {
     return (
@@ -168,22 +170,26 @@ function OpenMonths({
             {error}
           </p>
         ) : null}
+        {trialWarning}
       </div>
     );
   }
   return (
-    <Field label={t('add.month')} required hint={enters} error={error}>
-      {(control) => (
-        <Select {...control} value={run?.month ?? ''} onChange={(event) => onChoose(event.target.value || null)}>
-          {run ? null : <option value="">{t('add.pickMonth')}</option>}
-          {plan.runs.map((item) => (
-            <option key={item.id} value={item.month}>
-              {label(item)}
-            </option>
-          ))}
-        </Select>
-      )}
-    </Field>
+    <>
+      <Field label={t('add.month')} required hint={enters} error={error}>
+        {(control) => (
+          <Select {...control} value={run?.month ?? ''} onChange={(event) => onChoose(event.target.value || null)}>
+            {run ? null : <option value="">{t('add.pickMonth')}</option>}
+            {plan.runs.map((item) => (
+              <option key={item.id} value={item.month}>
+                {label(item)}
+              </option>
+            ))}
+          </Select>
+        )}
+      </Field>
+      {trialWarning}
+    </>
   );
 }
 

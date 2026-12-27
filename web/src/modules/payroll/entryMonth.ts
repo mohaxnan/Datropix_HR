@@ -9,12 +9,13 @@ export function isOpenRun(run: { status: RunStatus }): boolean {
 
 /**
  * Which month an entry from the employee's file enters (spec 14 §2.2, cases M1–M6):
- * - `open`: one open run (M1, nothing to ask) or several (M2, `preselected` is only a proposal).
+ * - `open`: one open run (M1, nothing to ask) or several (M2, `preselected` is only a proposal). A trial run (T-0244 S9)
+ *   is offered but never proposed: what enters it is never paid and is deleted with it; only trial runs = no proposal.
  * - `create`: no open run. `month` is the only run that can be created; `newest` is the run that
  *   explains why (null when this month simply has no run yet, M3).
  */
 export type EntryMonthPlan =
-  | { kind: 'open'; runs: PayrollRun[]; preselected: PayrollRun }
+  | { kind: 'open'; runs: PayrollRun[]; preselected: PayrollRun | null }
   | { kind: 'create'; month: string; newest: PayrollRun | null };
 
 /** `runs` = the runs of ONE legal entity (one per month), in any order; `thisMonth` = `YYYY-MM`. */
@@ -23,7 +24,8 @@ export function planEntryMonth(runs: readonly PayrollRun[], thisMonth: string): 
   const open = byMonth.filter(isOpenRun);
   const oldestOpen = open[0];
   if (oldestOpen) {
-    return { kind: 'open', runs: open, preselected: open.find((run) => run.month === thisMonth) ?? oldestOpen };
+    const live = open.filter((run) => run.is_trial !== true);
+    return { kind: 'open', runs: open, preselected: live.find((run) => run.month === thisMonth) ?? live[0] ?? null };
   }
   const newest = byMonth.at(-1);
   if (!newest || !byMonth.some((run) => run.month === thisMonth)) return { kind: 'create', month: thisMonth, newest: null };

@@ -21,6 +21,14 @@ describe('which month an entry enters (spec 14 §2.2)', () => {
     expect(planEntryMonth([run('2026-12', 'LOCKED'), nov, oct], NOW)).toMatchObject({ preselected: oct });
   });
 
+  it('a trial run (T-0244 S9) is offered but never proposed, also when it is this month', () => {
+    const nov = run('2026-11', 'CALCULATED');
+    const trial = { ...run('2026-12', 'CALCULATED'), is_trial: true } as PayrollRun;
+    expect(planEntryMonth([trial, nov], NOW)).toEqual({ kind: 'open', runs: [nov, trial], preselected: nov });
+    // Only a trial run open: nothing proposed, the user chooses.
+    expect(planEntryMonth([trial, run('2026-11', 'LOCKED')], NOW)).toEqual({ kind: 'open', runs: [trial], preselected: null });
+  });
+
   it('M3: nothing open and no run this month (or no run at all): create THIS month', () => {
     expect(planEntryMonth([], NOW)).toEqual({ kind: 'create', month: NOW, newest: null });
     expect(planEntryMonth([run('2026-11', 'REVIEWED')], NOW)).toEqual({ kind: 'create', month: NOW, newest: null });

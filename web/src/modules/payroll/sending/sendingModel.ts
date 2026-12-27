@@ -161,6 +161,11 @@ export function laterMonths(run: Pick<PayrollRun, 'legal_entity_id' | 'month'>, 
   return { open: later.filter(isOpenRun), next };
 }
 
+/** The later run proposed for a moved amount: the nearest open run that is not a trial run (T-0244 S9); none → the user chooses. */
+export function defaultLaterRun(open: readonly PayrollRun[]): PayrollRun | null {
+  return open.find((one) => one.is_trial !== true) ?? null;
+}
+
 // --- a court decision -------------------------------------------------------------------------------
 
 export interface CourtValues {

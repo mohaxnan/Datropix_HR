@@ -218,7 +218,7 @@ export function CalculateFailure({ failure }: { failure: ApiFailure | null }) {
   const trial = trialRefusalOf(failure);
   return entryRefusalOf(failure.details) === 'closed' || trial ? (
     <InlineMessage tone="danger" role="alert">
-      {trial ? t(`trial.err.${trial}`) : t('err.recalcClosed')}
+      {trial === 'LIVE_RUN_LOCKED' ? t('trial.err.calcLocked') : trial ? t(`trial.err.${trial}`) : t('err.recalcClosed')}
     </InlineMessage>
   ) : (
     <SaveFailureMessage failure={failure} />

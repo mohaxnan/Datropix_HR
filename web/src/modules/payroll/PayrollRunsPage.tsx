@@ -197,6 +197,7 @@ export function PayrollRunsPage() {
           defaultEntity={creating === 'trial' ? (trialChoice.length === 1 ? trialChoice[0]! : '') : (entity ?? (entities.list.length === 1 ? entities.list[0]!.id : ''))}
           defaultMonth={newMonth}
           onTrialRefused={(id) => setRefusedTrial((before) => [...before, id])}
+          heldByTrial={(entityId, wanted) => list.items.some((run) => run.is_trial === true && run.legal_entity_id === entityId && run.month === wanted)}
           onClose={() => {
             setCreating(null);
             // The link asked for it once; a reload must not open it again.
@@ -227,6 +228,7 @@ function NewRunDialog({
   defaultEntity,
   defaultMonth,
   onTrialRefused,
+  heldByTrial,
   onClose,
   onCreated,
 }: {
@@ -234,6 +236,8 @@ function NewRunDialog({
   trial: boolean;
   /** The server says this entity locked a run already: no trial run for it. */
   onTrialRefused: (entityId: string) => void;
+  /** A trial run of the list holds this entity's month: it must be deleted before the real run (T-0244 S9). */
+  heldByTrial: (entityId: string, month: string) => boolean;
   entities: ReadonlyArray<{ id: string; name: string }>;
   defaultEntity: string;
   /** Null: this month. */
@@ -272,7 +276,7 @@ function NewRunDialog({
       return true;
     }
     if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
-      setErrors({ month: trial ? 'trial.err.monthTaken' : 'runs.error.exists' });
+      setErrors({ month: trial ? 'trial.err.monthTaken' : heldByTrial(entityId, month) ? 'trial.err.monthHeld' : 'runs.error.exists' });
       return true;
     }
     setFailure(outcome.failure);

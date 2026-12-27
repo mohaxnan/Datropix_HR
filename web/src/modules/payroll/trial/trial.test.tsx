@@ -13,6 +13,7 @@ import { renderScreen } from '@/test/fakeApi';
 import { payrollApi } from '../payrollApi';
 import { PayrollRunPage } from '../PayrollRunPage';
 import { PayrollRunsPage } from '../PayrollRunsPage';
+import { PayTab } from '../PayTab';
 import type { PayrollRun } from '../payrollTypes';
 import { summaryFileName } from './SummaryPdfButton';
 import { lockedEntities, trialMonthOf, trialRefusalOf } from './trialModel';
@@ -177,7 +178,9 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(screen.getByText('تجريبي')).toBeInTheDocument();
     expect(screen.getByText('هذا مسير تجريبي')).toBeInTheDocument();
     expect(screen.getByText(/يأخذ مكان مسير .*: احذفه قبل أن تنشئ المسير الحقيقي لهذا الشهر/)).toBeInTheDocument();
-    expect(screen.getByText(/لأن المسير التجريبي لا يُرسل ولا يُتخطى ولا يُقفل\.$/)).toBeInTheDocument();
+    expect(screen.getByText('لا يُرسل المسير التجريبي للاعتماد ولا يُقفل، لذلك لا يظهر زر الإرسال للاعتماد ولا زر الإقفال.')).toBeInTheDocument();
+    // Only the steps a trial run can reach.
+    expect(within(screen.getByRole('list', { name: 'مراحل المسير' })).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('button', { name: 'تمت المراجعة، أرسل للاعتماد' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'أقفل المسير' })).toBeNull();
 
@@ -205,7 +208,7 @@ describe('a trial run on its page (T-0244 S9)', () => {
     await user.click(screen.getByRole('button', { name: 'أقفل المسير' }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'نعم، أقفل المسير' }));
-    expect(await dialog.findByText('احذف المسير التجريبي لهذا الكيان النظامي قبل إقفال هذا المسير.')).toBeInTheDocument();
+    expect(await dialog.findByText('احذف المسير التجريبي لهذا الكيان النظامي أولًا، ثم أعد محاولة الإقفال.')).toBeInTheDocument();
     expect(dialog.getByText(/^المسير التجريبي هو مسير /)).toBeInTheDocument();
     expect(dialog.getByRole('link', { name: 'افتح مسيرات هذا الكيان النظامي' })).toHaveAttribute('href', `/payroll/runs?entity=${FRESH}`);
     expect(dialog.queryByRole('button', { name: 'نعم، أقفل المسير' })).toBeNull();
@@ -213,14 +216,14 @@ describe('a trial run on its page (T-0244 S9)', () => {
     expect(trial.is_trial).toBe(true);
   });
 
-  it('calculating a trial run after the entity locked a run says trial runs are only before the first lock', async () => {
+  it('calculating a trial run after the entity locked a run says why and what to do', async () => {
     const api = setup();
     const draft = api.payroll.runs.find(({ status }) => status === 'DRAFT')!;
     const run = { ...draft, id: '90000000-0000-4000-8000-0000000ddddd', legal_entity_id: LIVE, month: '2020-02', is_trial: true };
     api.payroll.runs.push(run);
     const { user } = await openRun(api, run);
     await user.click(screen.getByRole('button', { name: 'احسب المسير' }));
-    expect(await screen.findByText('المسير التجريبي متاح فقط قبل إقفال أول مسير لهذا الكيان النظامي، وقد أُقفل له مسير من قبل.')).toBeInTheDocument();
+    expect(await screen.findByText(/^لم يعد هذا المسير التجريبي يُحسب، لأن مسيرًا لهذا الكيان النظامي أُقفل\. احذفه/)).toBeInTheDocument();
     expect(run.status).toBe('DRAFT');
   });
 
@@ -304,7 +307,7 @@ describe('the run summary PDF (T-0244 S9)', () => {
     const { user } = await openRun(api, run, EXPORT);
     await user.click(await screen.findByRole('button', { name: PDF_BUTTON }));
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
-    expect(await screen.findByText('تنزيل ملخص المسير يحتاج صلاحية تصدير ملفات الرواتب.')).toBeInTheDocument();
+    expect(await screen.findByText('لم يُنزَّل الملخص: لا تملك صلاحية «تصدير ملف التحويل البنكي». اطلبها من مالك الحساب.')).toBeInTheDocument();
     expect(files).toEqual([]);
 
     trialOf(api.payroll).exportAllowed = true;
@@ -312,5 +315,48 @@ describe('the run summary PDF (T-0244 S9)', () => {
     await user.click(screen.getByRole('button', { name: PDF_BUTTON }));
     await user.click(await screen.findByRole('menuitem', { name: 'بالعربية' }));
     expect(await screen.findByText('احسب المسير أولًا: الملخص يُبنى من آخر حساب.')).toBeInTheDocument();
+  });
+});
+
+describe('older screens do not take a trial run for a real one (T-0244 S9, ux B1)', () => {
+  const en = (month: string) =>
+    new Intl.DateTimeFormat('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${month}-01T00:00:00Z`));
+
+  it('the employee pay tab marks the trial month, and the add dialog proposes the real run and warns on the trial one', async () => {
+    const api = setup();
+    const previous = api.payroll.runs.find(({ status }) => status === 'LOCKED')!;
+    const current = api.payroll.runs.find(({ status }) => status === 'DRAFT')!;
+    // A live open run last month, and this month's run is a trial run.
+    Object.assign(previous, { status: 'CALCULATED', locked_at: null, approved_at: null, reviewed_at: null, approval_request_id: null });
+    Object.assign(current, { is_trial: true });
+    const person = api.payroll.people.employees[0]!;
+    const employee = { id: person.id, legal_entity_id: person.legal_entity_id, name: person.full_name_en, code: person.employee_code };
+    const { user } = renderScreen(<PayTab employee={employee} />, { client: api.client, permissions: HR, locale: 'en' });
+
+    const card = await screen.findByRole('article', { name: new RegExp(en(current.month)) });
+    expect(within(card).getByText('Trial')).toBeInTheDocument();
+    expect(within(card).getByText('Trial run: this pay is only a trial and is never paid.')).toBeInTheDocument();
+
+    await user.click(await screen.findByRole('button', { name: 'Add deduction' }));
+    const dialog = await screen.findByRole('dialog', { name: `Add deduction · ${employee.name} ${employee.code}` });
+    const month = await within(dialog).findByLabelText(/Salary month/, { selector: 'select' });
+    expect(month).toHaveValue(previous.month);
+    expect(within(month).getByRole('option', { name: `${en(current.month)} · Draft · Trial` })).toBeInTheDocument();
+    expect(within(dialog).queryByText(/This is a trial run/)).toBeNull();
+    await user.selectOptions(month, current.month);
+    expect(within(dialog).getByText('This is a trial run: what you add to it is never paid, and it is deleted with the run.')).toBeInTheDocument();
+  });
+
+  it('a live run refused because a trial run holds its month says to delete the trial run first', async () => {
+    const api = setup();
+    await trialRun(api, { calculated: false });
+    const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR });
+    await screen.findByRole('table');
+    await screen.findByRole('option', { name: MOCK_LEGAL_ENTITIES[1]!.name_ar });
+    await user.click(screen.getByRole('button', { name: 'مسير جديد' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.selectOptions(dialog.getByRole('combobox', { name: /الكيان النظامي/ }), FRESH);
+    await user.click(dialog.getByRole('button', { name: 'إنشاء المسير' }));
+    expect(await dialog.findByText('يأخذ مسير تجريبي مكان هذا الشهر. احذفه أولًا، ثم أنشئ المسير الحقيقي.')).toBeInTheDocument();
   });
 });

@@ -4,6 +4,7 @@ import {
   NOTE_MAX,
   cameFrom,
   couldStay,
+  defaultLaterRun,
   courtServerErrors,
   finishPlan,
   fromMark,
@@ -54,6 +55,13 @@ describe('a part now, the rest later', () => {
     const now = run('2026-11', 'CALCULATED');
     expect(laterMonths(now, [now, run('2027-01'), run('2026-12', 'LOCKED'), run('2027-02', 'DRAFT', 'b'), run('2026-10')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
     expect(laterMonths(now, [now]).next).toBe('2026-12');
+  });
+
+  it('a moved amount never goes to a trial run by default (T-0244 S9)', () => {
+    const run = (month: string, is_trial = false) => ({ id: month, month, status: 'DRAFT', legal_entity_id: 'a', is_trial }) as PayrollRun;
+    expect(defaultLaterRun([run('2026-12', true), run('2027-01')])).toEqual(run('2027-01'));
+    expect(defaultLaterRun([run('2026-12', true)])).toBeNull();
+    expect(defaultLaterRun([])).toBeNull();
   });
 });
 

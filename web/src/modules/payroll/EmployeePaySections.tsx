@@ -21,6 +21,7 @@ import { PAYROLL_MAX_PAGE, payrollApi } from './payrollApi';
 import type { EntryKind, PayHistory, PayHistoryMonth, PayrollRun, RunEntry } from './payrollTypes';
 import { EntryValue, RecalculateNotice, RunStatusBadge, Sar, moneyClasses, tdClasses, thClasses, useLegalEntities, useLineLabel } from './payrollUi';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { TrialBadge } from './trial/TrialUi';
 
 const linkClasses = 'text-primary underline-offset-4 hover:underline';
 
@@ -232,7 +233,9 @@ function CurrentMonthCard({
       <div className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-semibold">{t('open.title', { month: label })}</h3>
         <RunStatusBadge status={run.status} />
+        <TrialBadge run={run} />
       </div>
+      {run.is_trial ? <p className="text-sm text-muted-foreground">{t('trial.employeeCard')}</p> : null}
       {payslip ? (
         <>
           <p className="text-sm">

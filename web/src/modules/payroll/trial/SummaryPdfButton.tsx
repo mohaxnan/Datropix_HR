@@ -34,6 +34,7 @@ export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; d
   const languages: Language[] = first === 'EN' ? ['EN', 'AR'] : ['AR', 'EN'];
 
   async function download(language: Language) {
+    if (busy) return;
     setBusy(true);
     setFailure(null);
     const outcome = await callApi(() => payrollApi.summaryPdf(client, run.id, language));
@@ -48,7 +49,8 @@ export function SummaryPdfButton({ run, disabled = false }: { run: PayrollRun; d
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Button type="button" variant="outline" disabled={disabled || busy} aria-busy={busy || undefined}>
+          {/* Not disabled while busy: the menu gives focus back to this button as it closes (WCAG 2.4.3). */}
+          <Button type="button" variant="outline" disabled={disabled} aria-disabled={busy || undefined} aria-busy={busy || undefined}>
             <FileDownIcon aria-hidden="true" />
             {busy ? t('summaryPdf.busy') : t('summaryPdf.button')}
             <ChevronDownIcon aria-hidden="true" />
