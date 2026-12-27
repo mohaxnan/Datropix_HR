@@ -1661,3 +1661,8 @@
   cap) @ b6533f75 **APPROVE**. PR #785 draft, diagnostics only -> not approved yet (baseline start-up 544.1/545 kB). Records branch
   records/qa-pr788-789-785. Lesson: when a field is named "registered wage", check which wage the rule it feeds compares with (basic vs
   contributory). And when the spec says "store each issued reference", a deterministic hash is a different design: list what changes.
+- 2026-12-27 PR #785 re-review (q785-1 only) @ 904cab00: **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
+  (`layout/deferredControls`). Sizes checked in the CI node logs: start-up 544.1 -> 447.9 kB, entry 166.9 -> 91.6 kB. Budgets re-set to
+  495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
+  branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
+  the real control, and what a failed chunk does (before, the control could not fail on its own).
