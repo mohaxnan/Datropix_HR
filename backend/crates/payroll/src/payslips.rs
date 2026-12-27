@@ -174,6 +174,8 @@ pub struct Payslip {
     /// run cannot be sent, T-0229),
     /// ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
     /// is not recorded, T-0229),
+    /// SALARY_HOLD_LIMITED (a court hold orders more than the half of the wage due leaves this month; only what fits
+    /// is kept back, T-0244),
     /// ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
     /// pay; which ones is in `facts.attendance.not_priced`, T-0169),
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -1172,6 +1174,9 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            reopen_count: 0,
+            reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

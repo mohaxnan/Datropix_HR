@@ -24,9 +24,10 @@ use payroll::history::PayHistory;
 use payroll::mudad::MudadCheck;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
+use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslipPage};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
-    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
+    EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::summary::RunSummary;
@@ -448,15 +449,33 @@ pub async fn list_payroll_entries(
     ))
 }
 
+/// Where on the screen a single entry is added, changed or deleted (T-0244 S3).
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EntrySourceQuery {
+    /// TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries.
+    /// Written as `source` into the entry's audit row; informational only, never used to decide who may
+    /// do it.
+    #[param(inline)]
+    pub source: Option<EntryScreen>,
+}
+
+impl EntrySourceQuery {
+    fn source(&self) -> payroll::runs::EntrySource {
+        self.source.unwrap_or_default().into()
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/v1/payroll/runs/{run_id}/entries",
     tag = "payroll",
     operation_id = "createPayrollEntry",
-    params(PayrollRunPath),
+    params(PayrollRunPath, EntrySourceQuery),
     request_body = RunEntryInput,
     responses(
-        (status = 201, description = "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new.", body = RunEntry),
+        (status = 201, description = "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source`.", body = RunEntry),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -465,11 +484,19 @@ pub async fn create_payroll_entry(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<EntrySourceQuery>,
     ApiJson(input): ApiJson<RunEntryInput>,
 ) -> Result<(StatusCode, ApiJson<RunEntry>), ApiError> {
     let caller = caller(&state, principal);
-    let created =
-        payroll::runs::add_entry(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    let created = payroll::runs::add_entry_from(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        &input,
+        query.source(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
@@ -481,7 +508,7 @@ pub async fn create_payroll_entry(
     params(PayrollRunPath),
     request_body = RunEntriesInput,
     responses(
-        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new.", body = RunEntryList),
+        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source` BULK.", body = RunEntryList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -504,6 +531,9 @@ pub async fn create_payroll_entries(
 pub struct DeleteEntryQuery {
     /// The `version` of the entry that the person saw.
     pub expected_version: i32,
+    /// As for createPayrollEntry.
+    #[param(inline)]
+    pub source: Option<EntryScreen>,
 }
 
 #[utoipa::path(
@@ -513,7 +543,7 @@ pub struct DeleteEntryQuery {
     operation_id = "deletePayrollEntry",
     params(PayrollEntryPath, DeleteEntryQuery),
     responses(
-        (status = 204, description = "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."),
+        (status = 204, description = "Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -525,13 +555,14 @@ pub async fn delete_payroll_entry(
     ApiQuery(query): ApiQuery<DeleteEntryQuery>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
-    payroll::runs::delete_entry(
+    payroll::runs::delete_entry_from(
         &module(&state),
         &caller,
         &meta,
         path.run_id,
         path.entry_id,
         query.expected_version,
+        query.source.unwrap_or_default().into(),
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -542,10 +573,10 @@ pub async fn delete_payroll_entry(
     path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
     tag = "payroll",
     operation_id = "updatePayrollEntry",
-    params(PayrollEntryPath),
+    params(PayrollEntryPath, EntrySourceQuery),
     request_body = RunEntryUpdate,
     responses(
-        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited.", body = RunEntry),
+        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Needs payroll.run.edit_amounts. Audited with `source`.", body = RunEntry),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -554,16 +585,18 @@ pub async fn update_payroll_entry(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollEntryPath>,
+    ApiQuery(query): ApiQuery<EntrySourceQuery>,
     ApiJson(input): ApiJson<RunEntryUpdate>,
 ) -> Result<ApiJson<RunEntry>, ApiError> {
     let caller = caller(&state, principal);
-    let entry = payroll::runs::update_entry(
+    let entry = payroll::runs::update_entry_from(
         &module(&state),
         &caller,
         &meta,
         path.run_id,
         path.entry_id,
         &input,
+        query.source(),
     )
     .await?;
     Ok(ApiJson(entry))
@@ -638,6 +671,76 @@ pub async fn lock_payroll_run(
     let caller = caller(&state, principal);
     Ok(ApiJson(
         payroll::runs::lock(&module(&state), &caller, &meta, path.run_id).await?,
+    ))
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/runs/{run_id}/reopen",
+    tag = "payroll",
+    operation_id = "reopenPayrollRun",
+    params(PayrollRunPath),
+    request_body = PayrollRunReopenInput,
+    responses(
+        (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn reopen_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiJson(input): ApiJson<PayrollRunReopenInput>,
+) -> Result<ApiJson<PayrollRun>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::reopen::reopen(&module(&state), &caller, &meta, path.run_id, &input).await?,
+    ))
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct ReopenedPayslipQuery {
+    /// Which reopening: the run's `reopen_count` after it, 1–1000 (1 = the version locked first).
+    #[param(minimum = 1, maximum = 1000)]
+    pub reopen_count: i32,
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/reopened-payslips",
+    tag = "payroll",
+    operation_id = "listReopenedPayslips",
+    params(PayrollRunPath, ReopenedPayslipQuery),
+    responses(
+        (status = 200, description = "A page of the payslips of a locked version of the run as they were when it was reopened (T-0244 S2), by employee code; empty when that reopening did not happen. Needs `payroll.run.read`. 404 unknown run; 400 `reopen_count` OUT_OF_RANGE.", body = ReopenedPayslipPage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_reopened_payslips(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<ReopenedPayslipQuery>,
+) -> Result<ApiJson<ReopenedPayslipPage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        payroll::reopen::reopened_payslips(
+            &module(&state),
+            &caller,
+            path.run_id,
+            query.reopen_count,
+            &page,
+        )
+        .await?,
     ))
 }
 
@@ -767,7 +870,7 @@ pub async fn download_refused_payroll_entries(
     operation_id = "suggestPayrollEntryNames",
     params(EntryNameQuery),
     responses(
-        (status = 200, description = "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage.", body = EntryNameList),
+        (status = 200, description = "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts.", body = EntryNameList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

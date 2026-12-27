@@ -318,9 +318,7 @@ async fn salary_reasons(
                 reasons.push(reason);
             }
         } else {
-            let last = ended
-                .iter()
-                .rfind(|c| c.employee_id == payslip.employee_id && c.end_date < from);
+            let last = ended_before(&ended, payslip.employee_id, from);
             let code = last.map_or("NO_CONTRACT", |_| CONTRACT_ENDED);
             let mut reason = stops(code, PayrollCheckPlace::Contract);
             let person = people.get(&payslip.employee_id);
@@ -352,11 +350,8 @@ async fn salary_reasons(
                 | SkipReason::WithLaterSalary
                 | SkipReason::SplitMismatch => None,
                 // Without a contract there is nothing to pay anyway.
-                SkipReason::NetNotPositive => has_contract.then(|| {
-                    let negative = payslip.net_amount.halalas() < 0;
-                    let code = if negative { NET_NEGATIVE } else { "NET_ZERO" };
-                    stops(code, PayrollCheckPlace::Run)
-                }),
+                SkipReason::NetNotPositive => has_contract
+                    .then(|| stops(net_code(payslip.net_amount), PayrollCheckPlace::Run)),
             });
         }
         reasons.extend(payslip.warnings.iter().filter_map(|w| of_warning(w)));
@@ -365,6 +360,27 @@ async fn salary_reasons(
         }
     }
     Ok(found)
+}
+
+/// The contract that ended last before the month `from` starts, of someone whom no contract covers in it: then the
+/// reason is CONTRACT_ENDED, else NO_CONTRACT. Also what a calculated run stores ([`crate::exclusions`]).
+pub(crate) fn ended_before(
+    ended: &[people::payroll::ContractEnd],
+    employee: Uuid,
+    from: NaiveDate,
+) -> Option<&people::payroll::ContractEnd> {
+    ended
+        .iter()
+        .rfind(|c| c.employee_id == employee && c.end_date < from)
+}
+
+/// NET_NEGATIVE or NET_ZERO for a net pay that is not above zero ([`SkipReason::NetNotPositive`]).
+pub(crate) fn net_code(net: kernel::Money) -> &'static str {
+    if net.halalas() < 0 {
+        NET_NEGATIVE
+    } else {
+        "NET_ZERO"
+    }
 }
 
 /// Marks the reason that stops the run, or adds it (T-0229).
@@ -774,6 +790,9 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: at,
+            reopen_count: 0,
+            reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

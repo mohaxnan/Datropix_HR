@@ -62,7 +62,7 @@ pub async fn list_payroll_sending_stops(
     params(PayrollRunPath),
     request_body = PayrollDifferenceConsentInput,
     responses(
-        (status = 200, description = "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited.", body = PayrollRun),
+        (status = 200, description = "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -110,7 +110,7 @@ pub async fn list_court_decisions(
     params(PayrollEmployeePath),
     request_body = CourtDecisionInput,
     responses(
-        (status = 201, description = "The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference.", body = CourtDecision),
+        (status = 201, description = "The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference.", body = CourtDecision),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -136,7 +136,7 @@ pub async fn create_court_decision(
     operation_id = "endCourtDecision",
     params(CourtDecisionPath),
     responses(
-        (status = 200, description = "The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited.", body = CourtDecision),
+        (status = 200, description = "The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited.", body = CourtDecision),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

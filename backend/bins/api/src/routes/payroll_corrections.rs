@@ -87,7 +87,7 @@ pub async fn preview_payslip_correction(
     params(PayslipPath),
     request_body = PayslipCorrectionInput,
     responses(
-        (status = 201, description = "The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited.", body = PayslipCorrection),
+        (status = 201, description = "The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage and payroll.run.edit_amounts. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited.", body = PayslipCorrection),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -149,7 +149,7 @@ pub async fn list_underpaid_sick_leave(
     params(PayslipCorrectionPath),
     request_body = PayslipCorrectionCancelInput,
     responses(
-        (status = 200, description = "The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited.", body = PayslipCorrection),
+        (status = 200, description = "The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited.", body = PayslipCorrection),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

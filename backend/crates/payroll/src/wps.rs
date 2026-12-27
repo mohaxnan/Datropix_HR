@@ -51,7 +51,7 @@ use uuid::Uuid;
 use crate::calc::LineKind;
 use crate::payments::not_to_send;
 use crate::payslips::{Payslip, payslips_of};
-use crate::runs::{PayrollRun, RunStatus, load};
+use crate::runs::{PayrollRun, RunStatus, lock_status};
 use crate::{Payroll, RUN_EXPORT, conflict, field_error, invalid, query_failed};
 
 pub const WPS_EXPORTED: Action = Action::new("payroll.run.export_wps");
@@ -469,9 +469,8 @@ pub async fn export(
     }
     let wage_type = input.wage_type.unwrap_or_default();
     let language = input.language.unwrap_or_default();
-    let run = load(&mut tx, run_id)
-        .await?
-        .ok_or_else(AppError::not_found)?;
+    // Row-locked: a reopening (T-0244 S2) waits for the export, or the export finds the run open.
+    let run = lock_status(&mut tx, run_id).await?;
     if run.status != RunStatus::Locked {
         return Err(conflict(
             "The bank file is made after the payroll run is locked.",
@@ -533,6 +532,13 @@ pub async fn export(
         },
     )
     .await?;
+    // A reopening after this export must say so (T-0244 S2, d776-5).
+    sqlx::query("UPDATE payroll_runs SET wps_exported_at = now() WHERE tenant_id = $1 AND id = $2")
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(run_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("record the bank file export"))?;
     tx.commit().await?;
     let establishment = header
         .mhrsd_establishment_no

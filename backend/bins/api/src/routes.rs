@@ -26,6 +26,7 @@ pub mod me_punch;
 pub mod memberships;
 pub mod payroll;
 pub mod payroll_corrections;
+pub mod payroll_holds;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_open;
@@ -631,6 +632,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))
+        .routes(routes!(payroll::reopen_payroll_run))
+        .routes(routes!(payroll::list_reopened_payslips))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(
@@ -663,6 +666,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::get_payslip_payment_history))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
+        .routes(routes!(payroll_holds::list_payroll_run_exclusions))
+        .routes(routes!(
+            payroll_holds::list_salary_holds,
+            payroll_holds::create_salary_hold
+        ))
+        .routes(routes!(payroll_holds::release_salary_hold))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

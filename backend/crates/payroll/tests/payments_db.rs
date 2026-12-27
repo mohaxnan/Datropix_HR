@@ -564,8 +564,12 @@ async fn a_month_is_paid_in_two_parts_and_a_wrong_record_is_undone() {
         .await
         .unwrap();
     assert_eq!(run_after.payment, Some(done.summary));
+    // The bank files above are recorded on the run (T-0244 S2, d776-5); nothing else moved.
+    assert!(run_before.wps_exported_at.is_none());
+    assert!(run_after.wps_exported_at.is_some());
     let without = |mut run: payroll::runs::PayrollRun| {
         run.payment = None;
+        run.wps_exported_at = None;
         run
     };
     assert_eq!(without(run_after), without(run_before));
