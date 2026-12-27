@@ -128,6 +128,14 @@ function SummaryBody({ summary, outdated }: { summary: RunSummaryData; outdated:
           <>
             <SummaryItems items={summary.by_item} totals={summary.totals} />
             <SummaryMethods methods={summary.by_payment_method} />
+            <SummaryShares
+              name="destinations"
+              rows={(summary.by_salary_destination ?? []).map((row) => ({ key: row.destination, label: t(`runSummary.destination.${row.destination}`, { defaultValue: row.destination }), people: row.people, net: row.net }))}
+            />
+            <SummaryShares
+              name="kinds"
+              rows={(summary.by_employment_kind ?? []).map((row) => ({ key: row.kind, label: t(`runSummary.kind.${row.kind}`, { defaultValue: row.kind }), people: row.people, net: row.net }))}
+            />
             <SummaryComparison summary={summary} />
           </>
         )}
@@ -276,6 +284,51 @@ function SummaryMethods({ methods }: { methods: RunSummaryData['by_payment_metho
               <tr key={row.method} data-summary-method={row.method} className="border-t border-border">
                 <th scope="row" className={cn(tdClasses, 'font-normal')}>
                   {t(`facts.method.${row.method}`, { defaultValue: row.method })}
+                </th>
+                <td className={moneyClasses}>{row.people}</td>
+                <td className={moneyClasses}>
+                  <Sar halalas={row.net} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/**
+ * The people and their net by one fact of theirs (T-0244 S8): where the salary goes, or the kind of employment. Every
+ * row the server sent, in its order (also with 0 people); nothing when an older server sends none.
+ */
+function SummaryShares({ name, rows }: { name: 'destinations' | 'kinds'; rows: Array<{ key: string; label: string; people: number; net: number }> }) {
+  const { t } = usePayrollTranslation();
+  if (rows.length === 0) return null;
+  return (
+    <section aria-label={t(`runSummary.${name}`)}>
+      <SubHeading>{t(`runSummary.${name}`)}</SubHeading>
+      <div className="overflow-x-auto">
+        <table className="w-full text-sm">
+          <caption className="sr-only">{t(`runSummary.${name}Caption`)}</caption>
+          <thead className="bg-muted/50 text-muted-foreground">
+            <tr>
+              <th scope="col" className={thClasses}>
+                {t(`runSummary.${name}Column`)}
+              </th>
+              <th scope="col" className={cn(thClasses, 'text-end')}>
+                {t('runSummary.people')}
+              </th>
+              <th scope="col" className={cn(thClasses, 'text-end')}>
+                {t('runSummary.net')}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={row.key} data-summary-share={row.key} className="border-t border-border">
+                <th scope="row" className={cn(tdClasses, 'font-normal')}>
+                  {row.label}
                 </th>
                 <td className={moneyClasses}>{row.people}</td>
                 <td className={moneyClasses}>

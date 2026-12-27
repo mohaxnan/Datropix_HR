@@ -2,8 +2,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S3 server)
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -34,6 +33,18 @@
   PowerShell `node` resolves to a stray `C:\Windows\system32\node` file: call `/c/Program Files/nodejs/node.exe` from bash,
   junction via `cmd //c mklink //J`, remove with `cmd //c rmdir`. `tests/isolation` registry is table / FK only: an endpoint
   without a new table needs no entry there.
+- 2026-12-27 IN REVIEW T-0244 S4 server PR #801 (branch task/T-0244-s4-operations, agent worktree, migration 0102 given by orch;
+  0097-0101 open PRs, gapless red until they merge; claude-db sign-off + claude-qa asked). `async_operations` + `jobs::operations`
+  (start under an advisory lock keyed tenant/kind/key, read folds the job state in: an ended job with an open operation =
+  FAILED JOB_FAILED), `payroll::run_operations` (start / read / `RunActionHandler` for payroll.run.calculate|review|lock, run as
+  the requester through `access::RoleAccess`, PAYROLL_BUSY + 5xx = job retry, attempt > 1 checks "move already made after the
+  operation was asked" by calculated_at / reviewed_at / locked_at >= created_at), api `routes/operations.rs` (`queued_key`,
+  `accepted` = 202 + Retry-After / Location / Preference-Applied, 422 by overriding the status of the standard error),
+  `GET /v1/operations/{operation_id}`. Open: reopen after #776; payslips/pdf (where the bytes live); web polling.
+  LESSONS: the worker runs as app_worker — any API function moved into a job needs app_worker grants on every column it
+  writes (script: GRANT statements to app_user without app_worker); a second 2xx response in the contract turns the typed
+  client's `data` into a union, so web calls on that path break unless typed (draft client); `cargo` cannot run here, but
+  `rustfmt --edition 2024 <file>` and the node contract tools can.
 - 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
   0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
   Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional

@@ -316,29 +316,14 @@ export interface EmployeePay {
 
 export type PayComponentInput = Schemas['PayComponentInput'];
 
-/** Contract `SkipReason`; WITH_LATER_SALARY: it goes with a later salary that is not locked yet (T-0150 slice 3). */
-export type WpsSkipReason = 'NET_NOT_POSITIVE' | 'NO_IBAN' | 'NO_ID_NUMBER' | 'ALREADY_PAID' | 'WITH_LATER_SALARY';
+/** Why someone is left out of the bank file (contract `SkipReason`, T-0150, T-0244 S8). */
+export type WpsSkipReason = Schemas['SkipReason'];
+export type WpsSkipped = Schemas['WpsSkipped'];
 
-export interface WpsSkipped {
-  employee_id: string;
-  employee_code: string;
-  reason: WpsSkipReason;
-}
-
-/** The WPS (SIF) bank file: returned to the caller, never sent anywhere by the server (personal data). */
-export interface WpsFile {
-  /** e.g. `WPS_<establishment>_2026-11.csv`. */
-  file_name: string;
-  /** `text/csv`. */
-  content_type: string;
-  /** The file text (CRLF line ends). */
-  content: string;
-  record_count: number;
-  /** Halalas. */
-  total_amount: number;
-  /** Employees left out of the file. */
-  skipped: WpsSkipped[];
-}
+/** The bank file (WPS) of a locked run: returned to the caller, never sent anywhere by the server (personal data). */
+export type WpsFile = Schemas['WpsFile'];
+export type WpsFileInput = Schemas['WpsFileInput'];
+export type WpsHeaderGap = Schemas['WpsHeaderGap'];
 
 /** Who stops a calculated run from being sent, and why (T-0229). */
 export type SendingStop = Schemas['PayrollSendingStop'];

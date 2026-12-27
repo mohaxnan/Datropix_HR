@@ -3326,6 +3326,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAsyncOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -8752,6 +8768,39 @@ export interface components {
         };
         /** @enum {string} */
         AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED" | "SETTLED";
+        /**
+         * @description A long action queued with an `Idempotency-Key` (T-0244 S4). Read it again with
+         *     getAsyncOperation until `status` is SUCCEEDED or FAILED.
+         */
+        AsyncOperation: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * @description FAILED: the `code` the synchronous call would have answered in the standard error format (e.g. CONFLICT,
+             *     FORBIDDEN, NOT_FOUND), or JOB_FAILED when the worker could not finish it (try again with a new key).
+             */
+            error_code: string | null;
+            /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
+            error_details: components["schemas"]["FieldError"][];
+            finished_at: null | components["schemas"]["Timestamp"];
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            kind: string;
+            /** Format: uuid */
+            operation_id: string;
+            /** @description SUCCEEDED: what the record became (a payroll run: its status, e.g. CALCULATED); read the record again. */
+            outcome: string | null;
+            started_at: null | components["schemas"]["Timestamp"];
+            status: components["schemas"]["AsyncOperationStatus"];
+            /**
+             * Format: uuid
+             * @description The record acted on (the payroll run).
+             */
+            subject_id: string;
+        };
+        /**
+         * @description Where an operation stands.
+         * @enum {string}
+         */
+        AsyncOperationStatus: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -30958,6 +31007,37 @@ export interface operations {
             };
         };
     };
+    getAsyncOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The operation. While it is QUEUED or RUNNING the answer carries `Retry-After` (seconds): read it again then. SUCCEEDED: `outcome` says what the record became; FAILED: `error_code` + `error_details` are what the synchronous call would have answered, and the record is as that refusal left it. The member who asked reads his own; anyone else needs the read right of the action's module (payroll: payroll.run.read). 404 otherwise, also for an unknown id or another company's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -32032,7 +32112,12 @@ export interface operations {
     calculatePayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -32047,6 +32132,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -32535,7 +32638,12 @@ export interface operations {
     lockPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -32550,6 +32658,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33162,7 +33288,12 @@ export interface operations {
                  */
                 accept_repeats?: string;
             };
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33177,6 +33308,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -286,3 +286,16 @@ describe('Legal entities tab', () => {
     expect(screen.queryByRole('button', { name: /^Edit / })).not.toBeInTheDocument();
   });
 });
+
+describe('links into the legal entities (T-0244 S9a: the bank file header)', () => {
+  it('opens the legal entities tab with ?tab=entities, with the bank and working day fields', async () => {
+    window.history.replaceState(null, '', '/admin/company?tab=entities');
+    const { client } = api();
+    const { user } = renderScreen(<CompanyPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Edit Demo Trading Co.' }));
+    const drawer = within(await screen.findByRole('dialog', { name: 'Edit legal entity' }));
+    expect(drawer.getByLabelText(/Usual working hours a day/)).toHaveValue('8');
+    expect(drawer.getByLabelText(/Establishment ID at the payroll bank/)).toHaveAccessibleDescription(/up to 24/);
+    window.history.replaceState(null, '', '/');
+  });
+});
