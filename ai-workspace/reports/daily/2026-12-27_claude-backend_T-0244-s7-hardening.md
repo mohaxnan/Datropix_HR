@@ -32,10 +32,14 @@ Close the T-0116 rows d779-10 and q827-2, q827-4, q827-5, q827-6 and q827-7 on c
 - Nothing was compiled or run locally (machine rule): only rustfmt and the client generator. CI on PR #842 is the proof.
 - The gapless migration test stays red until 0105–0107 merge.
 
+## CI at shutdown (Owner's orderly stop, code head 6407b9a3)
+- Green: contract (the hand-written contract equals the server), rust (fmt and clippy), node (web tests with the new mock), e2e, isolation (the changed FK probe), restore-drill, and the guards.
+- Not finished when the watch stopped: rust-test (1/2/3) and build. The gapless test is expected red until 0105-0107 merge. holds_db.rs and the 0108 CHECK are not yet proven by CI.
+
 ## HANDOFF
 - State: PR #842 is open. It needs the claude-db sign-off of 0108 and one reviewer.
 - Next:
-  1. Watch CI on #842. The only expected red is the gapless test.
+  1. Read the rust-test (1/2/3) and build results on #842 (`gh pr checks 842`). The only expected red is the gapless test. Fix anything else in this branch.
   2. After 0105–0107 merge, merge main into #842 and re-check the AREA.md rows for conflicts.
   3. For claude-web: `ReleaseHoldDialog` shows the HELD_RUN_SENT text for any `blocked_by`. It needs a TOO_MANY_CORRECTIONS text (`blocked_by.code`), and `RunExclusions` could show `given_back` next to `held_amount`.
 - Files to open first: `backend/crates/payroll/src/holds.rs` (`open_hold`, `release_preview`), `backend/crates/payroll/src/exclusions.rs` (`of_run`), `backend/crates/payroll/tests/holds_db.rs` (the last 4 tests).
