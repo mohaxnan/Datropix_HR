@@ -33,6 +33,7 @@ import {
   ENTRY_KINDS,
   type EntryKind,
   type EntryName,
+  type EntrySource,
   type PayrollRun,
   type RunEntry,
   type RunEntryInput,
@@ -120,6 +121,7 @@ export function EntryDialog({
   editing,
   onEdited,
   onStale,
+  source,
 }: {
   /** The month the entry goes to; null while none is chosen (employee's file only). */
   run: PayrollRun | null;
@@ -150,6 +152,8 @@ export function EntryDialog({
   onEdited?: (before: RunEntry, after: RunEntry) => void;
   /** Somebody else changed or deleted it: read the entries again and pass the new `editing`. */
   onStale?: () => void;
+  /** Where it is typed, for the audit row (T-0244 S3); left out = the list of entries. */
+  source?: EntrySource;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -243,7 +247,7 @@ export function EntryDialog({
     setMeanwhile(null);
     // The same change sent again after a lost answer changes nothing more.
     const body: RunEntryUpdate = { ...change, expected_version: before.version ?? 0 };
-    const outcome = await callApi(() => payrollApi.updateEntry(client, target.id, before.id, body));
+    const outcome = await callApi(() => payrollApi.updateEntry(client, target.id, before.id, body, source));
     if (outcome.ok) {
       onEdited?.(before, { ...outcome.data, file_count: outcome.data.file_count ?? before.file_count, unusable_file_count: outcome.data.unusable_file_count ?? before.unusable_file_count });
       return false;
@@ -377,7 +381,7 @@ export function EntryDialog({
     const key = found ? newEntryKey() : entryKey;
     setEntryKey(key);
     const body: RunEntryInput = { ...checked.body, idempotency_key: key };
-    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, body));
+    const outcome = await callApi(() => payrollApi.addEntry(client, run.id, body, source));
     if (outcome.ok) {
       await finish(outcome.data, run);
       return false;
@@ -450,6 +454,7 @@ export function EntryDialog({
       saving={saving || uploading}
       savingLabel={uploading ? t('files.uploading') : undefined}
       failure={failure}
+      denied={t('amountsRight.denied')}
       hasErrors={Object.values(errors).some(Boolean)}
       // The entry is stored: closing is not a cancel any more.
       onClose={() => (saved ? void leave(saved.entry, saved.run) : onClose(lost !== null || unsure))}
@@ -751,6 +756,7 @@ export function DeleteEntryDialog({
   onClose,
   onDeleted,
   onRefused,
+  source,
 }: {
   entry: RunEntry;
   /** `YYYY-MM` of the run. */
@@ -759,6 +765,8 @@ export function DeleteEntryDialog({
   onDeleted: () => void;
   /** The run closed meanwhile: the screen behind reads it again. */
   onRefused?: () => void;
+  /** As {@link EntryDialog}. */
+  source?: EntrySource;
 }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
@@ -773,7 +781,7 @@ export function DeleteEntryDialog({
   async function submit() {
     setSaving(true);
     setFailure(null);
-    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0));
+    const outcome = await callDelete(() => payrollApi.deleteEntry(client, entry.run_id, entry.id, entry.version ?? 0, source));
     setSaving(false);
     // Already gone (another tab) = the wanted result.
     if (outcome.ok || outcome.failure.code === 'NOT_FOUND') {
@@ -792,6 +800,7 @@ export function DeleteEntryDialog({
       description={hasFiles(entry) ? `${t('del.text')} ${t('del.files')}` : t('del.text')}
       saving={saving}
       failure={closed || changed ? null : failure}
+      denied={t('amountsRight.denied')}
       hasErrors={false}
       onClose={onClose}
       onSubmit={submit}

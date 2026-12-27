@@ -33,7 +33,7 @@ vi.mock('@/modules/auth/session', async (original) => ({
   useOptionalSession: () => ({ state: { status: 'signed-in', session: { membership_id: 'member-1' } } }),
 }));
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const READER = grantedPermissions([PERMISSION.payrollRunRead]);
 const TABLE = { name: 'رواتب الموظفين في هذا المسير (ر.س)' };
 

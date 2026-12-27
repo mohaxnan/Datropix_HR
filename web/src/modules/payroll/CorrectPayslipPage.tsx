@@ -8,6 +8,7 @@ import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
+import { usePermissions } from '@/lib/permissions';
 import { useIsWide } from '@/lib/useIsWide';
 import { cn } from '@/lib/utils';
 import { FormDialog, TableRegion, usePick } from '@/modules/approvals/approvalsUi';
@@ -25,6 +26,7 @@ import {
   inputOf,
   isChangedLine,
   isUnsure,
+  mayCorrect,
   parseValue,
   refusalOf,
   standing,
@@ -66,6 +68,8 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
   const monthLabel = useMonthLabel();
   const directory = useEmployeeDirectory();
   const today = useTodayCivilDate();
+  // The preview needs the managing right only; storing needs the amounts right too (T-0244 S3).
+  const mayStore = mayCorrect(usePermissions());
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const preview = useApiLoad(() => payrollApi.previewCorrection(client, run.id, employeeId, toBody(draft)), [client, run.id, employeeId, draft]);
   /** The last answer stays on screen while the next one is calculated. */
@@ -305,10 +309,11 @@ function CorrectionForm({ run, employeeId, before }: { run: PayrollRun; employee
                 )}
               </Field>
             ) : null}
-            {failure && !refused ? <SaveFailureMessage failure={failure} /> : null}
+            {failure && !refused ? <SaveFailureMessage failure={failure} denied={t('amountsRight.deniedBoth')} /> : null}
             {failure && isUnsure(failure) ? <p className="text-sm">{t('fix.unsure')}</p> : null}
+            {mayStore ? null : <p className="text-sm text-muted-foreground">{t('amountsRight.noRightBoth')}</p>}
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" disabled={saving || loading}>
+              <Button type="submit" disabled={saving || loading || !mayStore}>
                 {saving ? t('fix.saving') : t('fix.save')}
               </Button>
               <Button asChild variant="outline">

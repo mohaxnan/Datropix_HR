@@ -84,7 +84,10 @@ async function loadCurrentMonths(client: ApiClient, employee: PayEmployee): Prom
 export function EmployeePaySections({ employee, noContract }: { employee: PayEmployee; noContract: boolean }) {
   const { t } = usePayrollTranslation();
   const client = useApiClient();
-  const mayManage = usePermissions().can(PERMISSION.payrollRunManage);
+  const permissions = usePermissions();
+  const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  // Adding, deleting and the files of an entry: the amounts right (T-0244 S3); recalculating stays with mayManage.
+  const mayEdit = permissions.can(PERMISSION.payrollRunEditAmounts);
   const thisYear = Number(useTodayCivilDate().slice(0, 4));
   const [version, setVersion] = useState(0);
   /** null = the server's choice: the newest year with data. */
@@ -142,7 +145,7 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
               />
             ))
           : null}
-        {mayManage ? (
+        {mayEdit ? (
           <div className="flex flex-wrap gap-2">
             <Button type="button" className="max-sm:h-11 max-sm:w-full" onClick={() => setAdding('DEDUCTION')}>
               <PlusIcon aria-hidden="true" />
@@ -153,6 +156,8 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
               {t('add.addition')}
             </Button>
           </div>
+        ) : current.state.status === 'ready' && current.state.data.some(({ run }) => isOpenRun(run)) ? (
+          <p className="text-sm text-muted-foreground">{t('amountsRight.noRight')}</p>
         ) : null}
       </section>
 
@@ -177,7 +182,7 @@ export function EmployeePaySections({ employee, noContract }: { employee: PayEmp
         <>
           <EnteredItems
             history={data}
-            mayManage={mayManage}
+            mayEdit={mayEdit}
             onDeleted={() => {
               setNotice(t('saved.deleted'));
               refresh();
@@ -277,12 +282,12 @@ function useEntityOfMonth(history: PayHistory) {
 
 function EnteredItems({
   history,
-  mayManage,
+  mayEdit,
   onDeleted,
   onStale,
 }: {
   history: PayHistory;
-  mayManage: boolean;
+  mayEdit: boolean;
   onDeleted: () => void;
   onStale: () => void;
 }) {
@@ -324,11 +329,11 @@ function EnteredItems({
                   </span>
                   <EntryFilesButton
                     entry={entry}
-                    editable={mayManage && isOpenRun(month)}
+                    editable={mayEdit && isOpenRun(month)}
                     of={lineLabel(entry)}
-                    onOpen={() => setFilesOf({ entry, readOnly: !(mayManage && isOpenRun(month)) })}
+                    onOpen={() => setFilesOf({ entry, readOnly: !(mayEdit && isOpenRun(month)) })}
                   />
-                  {mayManage && isOpenRun(month) ? (
+                  {mayEdit && isOpenRun(month) ? (
                     <Button type="button" variant="ghost" size="sm" className="max-sm:h-11" onClick={() => setRemoving({ entry, month: month.month })}>
                       <Trash2Icon aria-hidden="true" />
                       {t('entries.remove')} <span className="sr-only">{lineLabel(entry)}</span>

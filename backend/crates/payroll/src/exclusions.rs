@@ -78,6 +78,10 @@ pub struct PayrollExcludedPerson {
     /// SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub hold_id: Option<Uuid>,
+    /// Halalas a court hold kept back of his payslip in this run (its SALARY_HELD lines); null when it kept nothing.
+    /// Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub held_amount: Option<Money>,
 }
 
 /// The people left out for one reason.
@@ -251,13 +255,17 @@ pub async fn of_run(
             "NOT_CALCULATED",
         ));
     }
-    let rows: Vec<(Uuid, String, Option<Uuid>, i64)> = sqlx::query_as(
-        "SELECT x.employee_id, x.reason_code, x.hold_id, p.net_amount FROM payroll_run_exclusions x \
+    let rows: Vec<(Uuid, String, Option<Uuid>, i64, i64)> = sqlx::query_as(
+        "SELECT x.employee_id, x.reason_code, x.hold_id, p.net_amount, \
+                (SELECT coalesce(sum((l.line->>'amount')::bigint), 0)::bigint FROM jsonb_array_elements(p.lines) AS l(line) \
+                  WHERE l.line->>'code' = $3 AND l.line->>'kind' = 'DEDUCTION') \
+         FROM payroll_run_exclusions x \
          JOIN payroll_payslips p ON p.tenant_id = x.tenant_id AND p.run_id = x.run_id AND p.employee_id = x.employee_id \
          WHERE x.tenant_id = $1 AND x.run_id = $2 ORDER BY p.employee_code, x.employee_id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run_id)
+    .bind(crate::holds::LINE_CODE)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read the people left out of a run"))?;
@@ -270,7 +278,7 @@ pub async fn of_run(
     tx.commit().await?;
     let total = i64::try_from(rows.len()).unwrap_or(i64::MAX);
     let mut groups: BTreeMap<PayrollExclusionReason, Vec<PayrollExcludedPerson>> = BTreeMap::new();
-    for (employee, code, hold_id, net) in rows {
+    for (employee, code, hold_id, net, held) in rows {
         let reason = PayrollExclusionReason::from_db(&code).ok_or_else(AppError::internal)?;
         let employee = facts
             .get(&employee)
@@ -283,6 +291,7 @@ pub async fn of_run(
                 employee,
                 net_amount: Money::from_halalas(net),
                 hold_id,
+                held_amount: (held > 0).then(|| Money::from_halalas(held)),
             });
     }
     Ok(PayrollRunExclusions {

@@ -14,7 +14,7 @@ import { RunSummary, itemsByGroup, summaryGroupOf, summaryProblemOf } from './Ru
 
 vi.setConfig({ testTimeout: 20_000 });
 
-const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const SUMMARY = '/v1/payroll/runs/:runId/summary';
 const TITLE = 'ملخص المسير';
 

@@ -1,7 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0264 S3 web: new-hire stepper, PR #800)
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S2 web: reopen a locked run, PR #810)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 web: court-order holds + left-out people, PR #811)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1741,3 +1740,49 @@
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
 
+
+## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
+- Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
+  (lazy) instead of downloading at once; the payments page still downloads with the server defaults.
+- `WpsSkipReason` = `Schemas['SkipReason']`; an unknown reason (SALARY_HELD from S7) falls back to `wps.reasonUnknown`.
+- Header gap ESTABLISHMENT_ACCOUNT has no fix link: the entity IBAN is not writable yet (server reports it always).
+- Payroll details: shown as returned, never logged / cached / stored; the mock answers `Cache-Control: no-store`. PUT sends only the
+  chosen destination's fields (server says NOT_FOR_DESTINATION otherwise). Card + foreign numbers unmasked until the server masks them.
+- Contract kind fields live outside CONTRACT_FIELDS (drafts reuse that list). `eos_applies` follows the kind until the user ticks it.
+- Mock has two cash-exemption flags (payroll db and payrollDetailsMock) — join them if a test needs both.
+## 2026-12-27 — T-0244 S3 web: the amounts right in the run table (IN REVIEW, branch `task/T-0244-s3-web` from 7155b39f)
+- Server (#775, 0099): `payroll.run.edit_amounts` for entry POST / PATCH / DELETE, bulk, Excel, entry files, `GET entry-names`;
+  `payroll.run.manage` keeps create / calculate / send / delete run / company names / payments. Both rights: payslip
+  correction store + close, difference consent, court decision record + end (preview stays manage).
+- `PERMISSION.payrollRunEditAmounts`. Run page: `mayEditAmounts` drives `month.editable`, half-moves, sending stops, Excel
+  section; `RunAttendanceBlock editable` = manage AND amounts (it only gates the consent date). `ClosedNote` takes `mayEdit`:
+  open + manage without amounts → one line `amountsRight.noRight` (no "nothing can be changed" title).
+- `?source=`: `payrollApi.addEntry / updateEntry / deleteEntry(…, source = 'ENTRY_LIST')` always send it; `EntryDialog`,
+  `DeleteEntryDialog`, `EditEntryDialog`, `EntryList` take `source`; `CellEntriesDialog` passes TABLE_CELL, the row "+"
+  (`adding` EntryDialog in EmployeesSection, also used by the employee side panel's add) passes TABLE_CELL.
+- 403 sentence: `SaveFailureMessage` + approvals `FormDialog` got an optional `denied` text, used only for a 403 without
+  details (OWN_PAYSLIP etc. keep theirs). Keys `payroll:amountsRight.{noRight,noRightBoth,denied,deniedBoth}` (placed before
+  top-level `fix`, away from the S2 / S7 hunks). `stops.who` now names the amounts right.
+- `correctionModel.mayCorrect(permissions)` = both; used by PayslipCorrections (link + close), UnderpaidSickLeave link,
+  CorrectPayslipPage (store disabled + `noRightBoth`). CourtDecisionsSection: both; either alone → `noRightBoth` line.
+- Roles: added to `REACH_NOT_YET_CODES` (server checks it company-wide, like manage). Mock role payroll_maker has it.
+- Tests: every payroll test permission set with manage got edit_amounts too (as 0099 does); new `editAmounts.test.tsx`.
+  Recording source in a test: an MSW resolver that returns `undefined` passes the request on to the mock server.
+- Not done: entry FILES (shared `Attachments` component) keep their own 403 text; the readOnly gate hides the change.
+- #816 ux round (u816-1..5): copy from the review record; `UncalculatedBar` says who calculates when `!mayManage`
+  (`bar.staleOther` / `bar.draftOther`). `closed.noRight` now edited too (one-line clash with #810's `closed.LOCKED` likely).
+## 2026-12-27 — T-0244 S7 web: court-order salary holds and left-out employees (IN REVIEW, PR #811, branch `task/T-0244-s7-web` from 6e576c7c)
+- Folder `modules/payroll/holds/`: `holdsModel.ts` (types from Schemas, `validateHold` / `validateRelease`, `holdServerErrors` /
+  `releaseServerErrors` = a key for every server code, `previewRelease`, `heldIn`, `exclusionFixOf`, `exclusionsProblemOf`),
+  `holdsApi.ts` (typed generated client; `loadHeldMonths` = pay history per year from `from_month` + each payslip's SALARY_HELD
+  lines, null above 36 months), `SalaryHolds.tsx` (Pay tab section + form), `ReleaseHoldDialog.tsx` (STOP / GIVE_BACK, preview,
+  result; exports `textareaClasses`), `RunExclusions.tsx` (run page, keyed on `calculated_at`).
+- Shared edits kept to one line each: `PayrollRunPage.tsx` (after RunSummary), `PayTab.tsx` (after court decisions); i18n blocks
+  `holds` / `exclusions` inserted after `court` in payroll.json (S2 web works in the same files).
+- Server rules to remember: hold needs payroll.run.manage, nobody holds his own (OWN_PAYSLIP); one open hold; MONTH_SENT when the
+  month's or a later run of his legal entity was sent. Plain release: `to_month` = last sent month (else month before `from_month`),
+  sent months keep what they held. give_back only with `cancel_reference`; LOCKED months → corrections; REVIEWED / APPROVED held
+  month → 409 HELD_RUN_SENT. Exclusion SALARY_HELD only when the hold kept the whole net.
+- Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
+  totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
+- Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).

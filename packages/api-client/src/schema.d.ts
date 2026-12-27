@@ -3326,6 +3326,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getAsyncOperation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -3495,6 +3511,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["releaseSalaryHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewSalaryHoldRelease"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5252,6 +5284,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/people/employees/{employee_id}/payroll-details/reveal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["revealEmployeePayrollNumber"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/people/employees/{employee_id}/qualifications": {
         parameters: {
             query?: never;
@@ -6777,6 +6825,31 @@ export interface paths {
          *     (`tenancy.legal_entity.update`, changed fields only) when something changes.
          */
         put: operations["updateLegalEntity"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Record or clear the payroll IBAN of a legal entity (T-0116 q788-2).
+         * @description Permission: `platform.company.update`. The account the Saudi WPS bank file debits (header `[BANK-ACC]`).
+         *     A Saudi IBAN: `SA` then 22 digits, spaces allowed on input, with valid check digits (400 `payroll_iban`
+         *     INVALID_FORMAT); null clears it. Sealed with the tenant keyring (ADR-0013): every read shows only
+         *     `payroll_iban_last4`, and the number is opened on the server side only, for the bank file. A replace of the
+         *     legal entity (PUT) keeps it. 404 when it is not one of the company's entities. Audited
+         *     (`tenancy.legal_entity.payroll_iban.update`: recorded before / after, never the number).
+         */
+        put: operations["setLegalEntityPayrollIban"];
         post?: never;
         delete?: never;
         options?: never;
@@ -8768,6 +8841,39 @@ export interface components {
         };
         /** @enum {string} */
         AssignmentStatus: "OPEN" | "RETURNED" | "CANCELLED" | "SETTLED";
+        /**
+         * @description A long action queued with an `Idempotency-Key` (T-0244 S4). Read it again with
+         *     getAsyncOperation until `status` is SUCCEEDED or FAILED.
+         */
+        AsyncOperation: {
+            created_at: components["schemas"]["Timestamp"];
+            /**
+             * @description FAILED: the `code` the synchronous call would have answered in the standard error format (e.g. CONFLICT,
+             *     FORBIDDEN, NOT_FOUND), or JOB_FAILED when the worker could not finish it (try again with a new key).
+             */
+            error_code: string | null;
+            /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
+            error_details: components["schemas"]["FieldError"][];
+            finished_at: null | components["schemas"]["Timestamp"];
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            kind: string;
+            /** Format: uuid */
+            operation_id: string;
+            /** @description SUCCEEDED: what the record became (a payroll run: its status, e.g. CALCULATED); read the record again. */
+            outcome: string | null;
+            started_at: null | components["schemas"]["Timestamp"];
+            status: components["schemas"]["AsyncOperationStatus"];
+            /**
+             * Format: uuid
+             * @description The record acted on (the payroll run).
+             */
+            subject_id: string;
+        };
+        /**
+         * @description Where an operation stands.
+         * @enum {string}
+         */
+        AsyncOperationStatus: "QUEUED" | "RUNNING" | "SUCCEEDED" | "FAILED";
         AttendanceCorrection: {
             /**
              * Format: uuid
@@ -16481,30 +16587,47 @@ export interface components {
              */
             org_unit_id: string | null;
         };
-        /** @description Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader). */
+        /** @description Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters). */
         PayrollDetails: {
             account_complete: boolean;
             /** Format: uuid */
             employee_id: string;
-            foreign_account: string | null;
+            /** @description The foreign account (only with FOREIGN_BANK_ACCOUNT), masked. */
+            foreign_account_masked: string | null;
             foreign_bank_bic: string | null;
             foreign_bank_name: string | null;
             gosi_prior_periods: boolean | null;
+            /** @description The basic wage registered at GOSI (null on a row from before the split: only the total is known). */
+            gosi_registered_basic: null | components["schemas"]["Money"];
+            gosi_registered_commission: null | components["schemas"]["Money"];
+            gosi_registered_housing: null | components["schemas"]["Money"];
+            /** @description The whole wage registered at GOSI: basic + housing + commission when the parts are known. */
             gosi_registered_wage: null | components["schemas"]["Money"];
             gosi_registered_wage_on: null | components["schemas"]["CivilDate"];
             has_iban: boolean;
-            payroll_card_number: string | null;
+            /** @description The IBAN of the employee record, masked: `*` for every character but the last 4. */
+            iban_masked: string | null;
+            /** @description The payroll card number (only with PAYROLL_CARD), masked. */
+            payroll_card_number_masked: string | null;
             salary_destination: components["schemas"]["SalaryDestination"];
         };
-        /** @description The new payroll details of an employee (full replace). Optional fields may be omitted or null. */
+        /** @description The new payroll details of an employee (full replace). Optional fields may be omitted or null; the two sealed numbers are kept when omitted (the read shows them masked only). */
         PayrollDetailsInput: {
+            /** @description FOREIGN_BANK_ACCOUNT only. Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it. */
             foreign_account?: string | null;
             foreign_bank_bic?: string | null;
             /** @description FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed). */
             foreign_bank_name?: string | null;
             gosi_prior_periods?: boolean | null;
+            /** @description Halalas >= 0, with `gosi_registered_housing`. */
+            gosi_registered_basic?: null | components["schemas"]["Money"];
+            /** @description Halalas >= 0; only with the basic and housing (WITHOUT_BASIC). */
+            gosi_registered_commission?: null | components["schemas"]["Money"];
+            gosi_registered_housing?: null | components["schemas"]["Money"];
+            /** @description With the parts it is their sum: omit it or send the same sum (TOTAL_MISMATCH). Without the parts: a total alone, as kept from before the split (the +20 % band of the Mudad pre-check stays unchecked). */
             gosi_registered_wage?: null | components["schemas"]["Money"];
             gosi_registered_wage_on?: null | components["schemas"]["CivilDate"];
+            /** @description PAYROLL_CARD only: 20 digits. Omitted: kept while the destination is PAYROLL_CARD; null clears it. */
             payroll_card_number?: string | null;
             salary_destination: components["schemas"]["SalaryDestination"];
         };
@@ -16521,6 +16644,7 @@ export interface components {
         /** @description One person a run does not pay. */
         PayrollExcludedPerson: {
             employee: components["schemas"]["PayslipEmployee"];
+            held_amount?: null | components["schemas"]["Money"];
             /**
              * Format: uuid
              * @description SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
@@ -16545,6 +16669,11 @@ export interface components {
          * @enum {string}
          */
         PayrollExclusionReason: "SALARY_HELD" | "NO_CONTRACT" | "CONTRACT_ENDED" | "NET_ZERO" | "NET_NEGATIVE";
+        /** @description The payroll IBAN of a legal entity (the WPS `[BANK-ACC]`). */
+        PayrollIbanInput: {
+            /** @description A Saudi IBAN (SA + 22 digits, valid check digits); spaces allowed on input. null clears it. */
+            payroll_iban: string | null;
+        };
         /** @description What stops or spoils a salary of one legal entity and month, as of now. */
         PayrollMonthCheck: {
             /**
@@ -16628,6 +16757,23 @@ export interface components {
          * @enum {string}
          */
         PayrollMonthStepState: "DONE" | "NOW" | "LATER" | "PASSED";
+        /**
+         * @description An account number that the reveal shows whole.
+         * @enum {string}
+         */
+        PayrollNumberField: "IBAN" | "PAYROLL_CARD_NUMBER" | "FOREIGN_ACCOUNT";
+        /** @description One whole account number of an employee (personal data: never cached, never logged). */
+        PayrollNumberRevealed: {
+            /** Format: uuid */
+            employee_id: string;
+            field: components["schemas"]["PayrollNumberField"];
+            /** @description The whole number; null when none is recorded. */
+            value: string | null;
+        };
+        /** @description Which number to show. */
+        PayrollNumberRevealInput: {
+            field: components["schemas"]["PayrollNumberField"];
+        };
         PayrollReport: {
             /** @description Largest amount first. */
             by_component: components["schemas"]["ComponentTotal"][];
@@ -16901,6 +17047,8 @@ export interface components {
             facts: components["schemas"]["PayslipFacts"];
             gosi_regime: components["schemas"]["GosiRegime"] | null;
             gross_amount: components["schemas"]["Money"];
+            /** @description Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything. */
+            held_amount?: null | components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
             lines: components["schemas"]["PayLine"][];
@@ -19716,6 +19864,13 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
+        /** @description The run that pays what is given back. */
+        SalaryHoldNextRun: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /**
          * @description The lawful ground of a hold. There is one: a wage is never held by the company's own choice. COURT_ORDER: A court ordered it; `document_reference` names the court document.
          * @enum {string}
@@ -19745,6 +19900,31 @@ export interface components {
             give_back?: boolean;
             /** @description 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back. */
             reason: string;
+        };
+        /**
+         * @description How a hold would be ended: as `give_back` false (STOP) or true (GIVE_BACK) of `SalaryHoldReleaseInput`. STOP: The hold only stops; what sent or locked months kept stays kept. GIVE_BACK: The court order was cancelled or annulled: what the locked months kept is given back.
+         * @enum {string}
+         */
+        SalaryHoldReleaseMode: "STOP" | "GIVE_BACK";
+        /** @description What ending the hold now would do, by the same rule as the release; nothing is changed. */
+        SalaryHoldReleasePreview: {
+            blocked_by: null | components["schemas"]["SalaryHoldMonth"];
+            /** @description GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP. */
+            given_back: components["schemas"]["SalaryHoldMonth"][];
+            /** @description The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month). */
+            given_back_total: components["schemas"]["Money"];
+            /** Format: uuid */
+            hold_id: string;
+            /** @description STOP: the months up to `to_month` the hold kept something back of; that stays for the court or the creditor. Empty for GIVE_BACK. */
+            kept: components["schemas"]["SalaryHoldMonth"][];
+            mode: components["schemas"]["SalaryHoldReleaseMode"];
+            paid_in: null | components["schemas"]["SalaryHoldNextRun"];
+            /** @description Open runs of held months that would be marked for a new calculation; then they keep nothing back. */
+            recalculate: components["schemas"]["SalaryHoldMonth"][];
+            /** @description `YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK: `from_month`). */
+            stops_from: string;
+            /** @description STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK. */
+            to_month: string | null;
         };
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
         SalaryPayment: {
@@ -30944,6 +31124,37 @@ export interface operations {
             };
         };
     };
+    getAsyncOperation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The operation. While it is QUEUED or RUNNING the answer carries `Retry-After` (seconds): read it again then. SUCCEEDED: `outcome` says what the record became; FAILED: `error_code` + `error_details` are what the synchronous call would have answered, and the record is as that refusal left it. The member who asked reads his own; anyone else needs the read right of the action's module (payroll: payroll.run.read). 404 otherwise, also for an unknown id or another company's. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -31366,6 +31577,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SalaryHoldRelease"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewSalaryHoldRelease: {
+        parameters: {
+            query: {
+                /** @description STOP (the hold only stops) or GIVE_BACK (the court order was cancelled: what locked months kept comes back). */
+                mode: "STOP" | "GIVE_BACK";
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryHoldReleasePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -31983,7 +32229,12 @@ export interface operations {
     calculatePayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -31998,6 +32249,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -32486,7 +32755,12 @@ export interface operations {
     lockPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -32501,6 +32775,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -33113,7 +33405,12 @@ export interface operations {
                  */
                 accept_repeats?: string;
             };
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never runs the action twice; with another run, other parameters or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4). */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33128,6 +33425,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -35935,7 +36250,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee. */
+            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number and foreign account are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -35970,13 +36285,48 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT. */
+            /** @description The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. Cache-Control: no-store. */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollDetails"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    revealEmployeePayrollNumber: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollNumberRevealInput"];
+            };
+        };
+        responses: {
+            /** @description One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number or the foreign account; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollNumberRevealed"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -39952,6 +40302,41 @@ export interface operations {
         };
         responses: {
             /** @description The updated legal entity. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LegalEntity"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setLegalEntityPayrollIban: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                legal_entity_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollIbanInput"];
+            };
+        };
+        responses: {
+            /** @description The legal entity with its payroll IBAN recorded or cleared. */
             200: {
                 headers: {
                     [name: string]: unknown;

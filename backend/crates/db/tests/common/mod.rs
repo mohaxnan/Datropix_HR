@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 142] = [
+pub const TENANT_TABLES: [TenantTable; 143] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -99,6 +99,13 @@ pub const TENANT_TABLES: [TenantTable; 142] = [
     TenantTable {
         name: "areas",
         insert: "INSERT INTO areas (tenant_id, name_ar, name_en, country) VALUES ($1, 'منطقة', 'fixture', 'SAU')",
+    },
+    // T-0244 S4: a queued operation with its job, created in the same statement; the key is new per run.
+    TenantTable {
+        name: "async_operations",
+        insert: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'fixture.operation') RETURNING tenant_id, id) \
+                 INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, requested_by_membership_id, job_id) \
+                 SELECT tenant_id, 'fixture.operation', gen_random_uuid(), gen_random_uuid(), $3, id FROM j",
     },
     TenantTable {
         name: "audit_events",
@@ -1264,6 +1271,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // exactly one seeded row.
         "INSERT INTO job_external_actions (tenant_id, action_request_id, attempt, job_id) \
          SELECT tenant_id, gen_random_uuid(), 1, id FROM jobs WHERE tenant_id = $1",
+        // T-0244 S4: a queued operation on that job.
+        "INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, requested_by_membership_id, job_id) \
+         SELECT tenant_id, kind, gen_random_uuid(), id, $3, id FROM jobs WHERE tenant_id = $1",
         // T-0113 approvals: one type, and one chain / request / history row / delegation on it.
         "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) VALUES ($1, 'seed.leave', 'إجازة', 'Leave')",
         "INSERT INTO approval_chains (tenant_id, request_type_id, name, priority, steps) \

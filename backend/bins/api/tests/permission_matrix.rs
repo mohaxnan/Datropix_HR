@@ -581,6 +581,11 @@ const EMAIL_NEEDS_ROW: [(&str, &str); 3] = [
 /// `crates/alerts/tests/notifications_db.rs`.
 const SELF_OWNED: [(&str, &str); 1] = [("POST", "/v1/me/notifications/{notification_id}/read")];
 
+/// T-0244 S4: a queued operation is read by the member who asked or with the module's read right; an unknown id is a
+/// 404 for everyone. The own / read-right rule, the 404 for anyone else and for another company are tested in
+/// crates/payroll tests/run_operations_db.rs.
+const OPERATION_OWNED: [(&str, &str); 1] = [("GET", "/v1/operations/{operation_id}")];
+
 /// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
 /// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
 /// `discipline.violation.read`, which the manager holds); payroll, EOS liability and loans: HR only
@@ -929,6 +934,14 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/tenancy/legal-entities/{legal_entity_id}",
             format!("/v1/tenancy/legal-entities/{entity}"),
             Some(legal_entity),
+            ADMINS,
+        ),
+        // T-0116 q788-2: the payroll IBAN of the WPS header (null keeps the fixture without one).
+        case(
+            "PUT",
+            "/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban",
+            format!("/v1/tenancy/legal-entities/{entity}/payroll-iban"),
+            Some(json!({"payroll_iban": null})),
             ADMINS,
         ),
         case(
@@ -2010,6 +2023,16 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
                 "from_month": "2030-01", "reason_code": "COURT_ORDER",
                 "document_reference": "SYN-COURT-2", "debt_kind": "OTHER", "share_bp": 2500, "reason": "Synthetic hold reason"
             })),
+            ADMINS,
+        ),
+        // Before the release below: an ended hold answers 409.
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview",
+            format!(
+                "/v1/payroll/employees/{salary_holder}/salary-holds/{salary_hold}/release-preview?mode=GIVE_BACK"
+            ),
+            None,
             ADMINS,
         ),
         case(
@@ -4203,6 +4226,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/payroll-details"),
             Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
+        // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/payroll-details/reveal",
+                format!("/v1/people/employees/{employee}/payroll-details/reveal"),
+                Some(json!({"field": "IBAN"})),
+            )
+        },
     ];
     cases.extend(employee_file_cases(fixture));
     cases.extend([
@@ -6076,6 +6109,7 @@ fn the_matrix_lists_every_documented_operation() {
         .iter()
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
+        .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())

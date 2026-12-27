@@ -209,6 +209,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     jsonb_build_object('marker', p.marker) FROM t, p"
         ),
     },
+    // T-0244 S4 (0102): a queued operation needs a job of the same tenant (composite FK): the fixture creates it first.
+    TenantTable {
+        name: "public.async_operations",
+        insert: with_params!(
+            ", j AS (INSERT INTO jobs (tenant_id, kind, payload) \
+                    SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, request, \
+                    requested_by_membership_id, job_id) \
+             SELECT j.tenant_id, 'demo.echo', gen_random_uuid(), gen_random_uuid(), jsonb_build_object('marker', p.marker), \
+                    p.membership_id, j.id FROM j, p"
+        ),
+    },
     TenantTable {
         name: "public.audit_events",
         insert: with_params!(
@@ -2957,6 +2970,21 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.demo_notes.demo_notes_tenant_id_author_membership_id_fkey",
         target: FkTarget::Membership,
         statement: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($2, $1::uuid, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.async_operations.async_operations_job_fk",
+        target: FkTarget::Job,
+        statement: "INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    VALUES ($2, 'demo.echo', gen_random_uuid(), gen_random_uuid(), $3, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.async_operations.async_operations_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($2, 'demo.echo') RETURNING id) \
+                    INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    SELECT $2, 'demo.echo', gen_random_uuid(), gen_random_uuid(), $1::uuid, j.id FROM j",
     },
     FkProbe {
         constraint: "public.job_external_actions.job_external_actions_tenant_id_job_id_fkey",

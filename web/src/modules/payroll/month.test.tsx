@@ -24,7 +24,7 @@ const HR = grantedPermissions([
   PERMISSION.employeeRead,
   PERMISSION.employeeWrite,
   PERMISSION.payrollRunRead,
-  PERMISSION.payrollRunManage,
+  PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts,
   PERMISSION.timeAttendanceRead,
   PERMISSION.loansRead,
   PERMISSION.approvalsRead,

@@ -19,12 +19,13 @@
 //!   does what every LOCKED month kept come back as a payslip correction of that month
 //!   ([`crate::corrections::give_back_held`]) that the next run pays (CORRECTION_ADDED naming the month), once. Then a
 //!   held month whose run was sent and is not locked yet stops the release (409 HELD_RUN_SENT): lock it first.
+//! - [`release_preview`] answers what a release would do now (u811-16), read only, by the same rule (`fate`).
 //! - Rights: `payroll.run.manage` (as for every payment step), and nobody holds or releases his own salary. Every hold
 //!   and release is audited with ids, months and amounts of the order only: no reason text, no document reference.
 
 use access::{Caller, Permission};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
-use chrono::{DateTime, Days, NaiveDate, Utc};
+use chrono::{DateTime, Days, Months, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::{AppError, EmployeeRef, Money, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -32,10 +33,10 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::calc::{Calculated, LineKind, line};
-use crate::corrections::{covers, give_back_held, refuse_own};
+use crate::corrections::{covers, give_back_held, held_to_give_back, refuse_own};
 use crate::deduction_limit::{Allowance, PayslipDeductionLimit};
 use crate::payments::month_of;
-use crate::runs::{RunStatus, lock_later_open, lock_status, mark_stale};
+use crate::runs::{RunStatus, load, lock_later_open, lock_status, mark_stale};
 use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, invalid, query_failed};
 
 /// Holding and releasing a salary is a payment step: the same right.
@@ -231,6 +232,58 @@ pub struct SalaryHoldRelease {
     pub given_back: Vec<SalaryHoldMonth>,
     /// Open runs that must be calculated again; then they keep nothing back.
     pub recalculate: Vec<SalaryHoldMonth>,
+}
+
+/// How a hold would be ended: as `give_back` false (STOP) or true (GIVE_BACK) of `SalaryHoldReleaseInput`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SalaryHoldReleaseMode {
+    /// The hold only stops; what sent or locked months kept stays kept.
+    Stop,
+    /// The court order was cancelled or annulled: what the locked months kept is given back.
+    GiveBack,
+}
+
+/// The run that pays what is given back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SalaryHoldNextRun {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+}
+
+/// What ending the hold now would do, by the same rule as the release; nothing is changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SalaryHoldReleasePreview {
+    pub hold_id: Uuid,
+    pub mode: SalaryHoldReleaseMode,
+    /// STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent,
+    /// approved or locked (the month before `from_month` when none was). Null for GIVE_BACK.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to_month: Option<String>,
+    /// `YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK:
+    /// `from_month`).
+    pub stops_from: String,
+    /// STOP: the months up to `to_month` the hold kept something back of; that stays for the court or the creditor.
+    /// Empty for GIVE_BACK.
+    pub kept: Vec<SalaryHoldMonth>,
+    /// GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP.
+    pub given_back: Vec<SalaryHoldMonth>,
+    /// The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month).
+    pub given_back_total: Money,
+    /// GIVE_BACK with something given back: the first open run of his legal entity after those months (it pays them
+    /// when calculated again); null when there is none yet (then the next run made for him pays them).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub paid_in: Option<SalaryHoldNextRun>,
+    /// Open runs of held months that would be marked for a new calculation; then they keep nothing back.
+    pub recalculate: Vec<SalaryHoldMonth>,
+    /// GIVE_BACK: the first held month whose run was sent for approval and is not locked yet. While it is set the
+    /// release is refused (409 HELD_RUN_SENT): lock that run first. Always null for STOP.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub blocked_by: Option<SalaryHoldMonth>,
 }
 
 /// Characters of a court document reference.
@@ -570,6 +623,15 @@ async fn last_sent_month(
         .checked_sub_days(Days::new(1))
         .ok_or_else(AppError::internal)?;
     lock_later_open(tx, before).await?;
+    last_sent(tx, legal_entity, from).await
+}
+
+/// [`last_sent_month`] without the locks.
+async fn last_sent(
+    tx: &mut TenantTx,
+    legal_entity: Uuid,
+    from: NaiveDate,
+) -> Result<NaiveDate, AppError> {
     let last: Option<NaiveDate> = sqlx::query_scalar(
         "SELECT max(period_start) FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
          AND period_start >= $3 AND status NOT IN ('DRAFT', 'CALCULATED')",
@@ -583,8 +645,67 @@ async fn last_sent_month(
     match last {
         Some(last) => Ok(last),
         None => from
-            .checked_sub_months(chrono::Months::new(1))
+            .checked_sub_months(Months::new(1))
             .ok_or_else(AppError::internal),
+    }
+}
+
+/// The runs of the months a hold from `from` kept something back of, with that amount (the SALARY_HELD lines of the
+/// payslip), the oldest first.
+async fn held_months(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    from: NaiveDate,
+) -> Result<Vec<(Uuid, i64)>, AppError> {
+    sqlx::query_as(
+        "SELECT p.run_id, held.amount FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL (SELECT coalesce(sum((l.line->>'amount')::bigint), 0)::bigint AS amount \
+                             FROM jsonb_array_elements(p.lines) AS l(line) \
+                             WHERE l.line->>'code' = $4 AND l.line->>'kind' = 'DEDUCTION') AS held \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start >= $3 AND held.amount > 0 \
+         ORDER BY r.period_start, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(from)
+    .bind(LINE_CODE)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the months of a salary hold"))
+}
+
+/// What ending a hold does with one month it kept something back of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MonthFate {
+    /// An open run after the months that keep the hold: calculated again, it keeps nothing back.
+    Recalculate,
+    /// Sent or locked (or open and up to `to_month`): what it kept stays for the court or the creditor.
+    Kept,
+    /// LOCKED, and the order was cancelled: what it kept comes back as a correction of that month.
+    GiveBack,
+    /// The order was cancelled, and the run was sent and is not locked yet: the release is refused (HELD_RUN_SENT).
+    Blocked,
+}
+
+/// The one rule of [`release`] and [`release_preview`]. `to_month`: the last month that keeps the hold (a plain release);
+/// None when the order was cancelled (`give_back`).
+fn fate(
+    status: RunStatus,
+    month_start: NaiveDate,
+    to_month: Option<NaiveDate>,
+    give_back: bool,
+) -> MonthFate {
+    if give_back && matches!(status, RunStatus::Reviewed | RunStatus::Approved) {
+        return MonthFate::Blocked;
+    }
+    let still_held = to_month.is_some_and(|last| month_start <= last);
+    if status.is_open() && !still_held {
+        MonthFate::Recalculate
+    } else if give_back && status == RunStatus::Locked {
+        MonthFate::GiveBack
+    } else {
+        MonthFate::Kept
     }
 }
 
@@ -631,31 +752,16 @@ pub async fn release(
     let before = one_hold(module, &mut tx, employee_id, hold_id).await?;
 
     // The months it kept something back of, oldest first.
-    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT p.run_id, held.amount FROM payroll_payslips p \
-         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         CROSS JOIN LATERAL (SELECT coalesce(sum((l.line->>'amount')::bigint), 0)::bigint AS amount \
-                             FROM jsonb_array_elements(p.lines) AS l(line) \
-                             WHERE l.line->>'code' = $4 AND l.line->>'kind' = 'DEDUCTION') AS held \
-         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start >= $3 AND held.amount > 0 \
-         ORDER BY r.period_start, r.id",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(employee_id)
-    .bind(from)
-    .bind(LINE_CODE)
-    .fetch_all(&mut *tx)
-    .await
-    .map_err(query_failed("read the months of a salary hold"))?;
+    let rows = held_months(&mut tx, employee_id, from).await?;
     let mut runs = Vec::with_capacity(rows.len());
     for (run_id, amount) in &rows {
         runs.push((lock_status(&mut tx, *run_id).await?, *amount));
     }
     // Only a give-back corrects a month: a sent month that is not locked yet cannot be corrected.
-    let sent = runs
-        .iter()
-        .find(|(run, _)| matches!(run.status, RunStatus::Reviewed | RunStatus::Approved));
-    if let Some((sent, _)) = sent.filter(|_| give_back) {
+    let sent = runs.iter().find(|(run, _)| {
+        fate(run.status, run.period_start.as_naive(), None, give_back) == MonthFate::Blocked
+    });
+    if let Some((sent, _)) = sent {
         return Err(conflict(
             &format!(
                 "The payroll run of {} was sent for approval and is not locked yet. Lock it first.",
@@ -685,19 +791,19 @@ pub async fn release(
     let by = caller.principal.membership_id;
     let (mut given_back, mut recalculate) = (Vec::new(), Vec::new());
     for (run, amount) in &runs {
-        let still_held = to_month.is_some_and(|last| run.period_start.as_naive() <= last);
-        if run.status.is_open() && !still_held {
-            mark_stale(&mut tx, run).await?;
-            recalculate.push(SalaryHoldMonth {
-                run_id: run.id,
-                month: run.month.clone(),
-                amount: Money::from_halalas(*amount),
-            });
-            continue;
-        }
-        // Sent or locked, and the order was not cancelled: what it kept stays for the court or the creditor.
-        if !give_back || run.status != RunStatus::Locked {
-            continue;
+        match fate(run.status, run.period_start.as_naive(), to_month, give_back) {
+            MonthFate::Recalculate => {
+                mark_stale(&mut tx, run).await?;
+                recalculate.push(SalaryHoldMonth {
+                    run_id: run.id,
+                    month: run.month.clone(),
+                    amount: Money::from_halalas(*amount),
+                });
+                continue;
+            }
+            // What it kept stays for the court or the creditor (a blocked month refused the release above).
+            MonthFate::Kept | MonthFate::Blocked => continue,
+            MonthFate::GiveBack => {}
         }
         let back = give_back_held(&mut tx, run, employee_id, &reason, by).await?;
         if back > 0 {
@@ -755,6 +861,125 @@ pub async fn release(
         given_back,
         recalculate,
     })
+}
+
+/// Needs `payroll.run.manage` (the right to end a hold). What [`release`] would do now with `mode`, read only: no row
+/// is locked, marked or written, nothing is audited. 404 unknown hold of this employee (another company's too); 403
+/// `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. A month sent meanwhile can change the answer: the release
+/// itself decides under its locks.
+pub async fn release_preview(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+    hold_id: Uuid,
+    mode: SalaryHoldReleaseMode,
+) -> Result<SalaryHoldReleasePreview, AppError> {
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SALARY_HOLD).await?;
+    let found: Option<(Option<DateTime<Utc>>, NaiveDate)> = sqlx::query_as(
+        "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
+         AND employee_id = $3",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(hold_id)
+    .bind(employee_id)
+    .fetch_optional(&mut *tx)
+    .await
+    .map_err(query_failed("find a salary hold"))?;
+    let (released, from) = found.ok_or_else(AppError::not_found)?;
+    refuse_own(&mut tx, caller, employee_id).await?;
+    if released.is_some() {
+        return Err(conflict(
+            "This hold was released already.",
+            "status",
+            "ALREADY_RELEASED",
+        ));
+    }
+    let give_back = mode == SalaryHoldReleaseMode::GiveBack;
+    let legal_entity = legal_entity_of(&mut tx, employee_id).await?;
+    let to_month = if give_back {
+        None
+    } else {
+        Some(last_sent(&mut tx, legal_entity, from).await?)
+    };
+    let (mut kept, mut given_back, mut recalculate) = (Vec::new(), Vec::new(), Vec::new());
+    let mut blocked_by = None;
+    let mut last_given_back = None;
+    for (run_id, amount) in held_months(&mut tx, employee_id, from).await? {
+        let run = load(&mut tx, run_id)
+            .await?
+            .ok_or_else(AppError::internal)?;
+        let start = run.period_start.as_naive();
+        let mut month = SalaryHoldMonth {
+            run_id,
+            month: run.month.clone(),
+            amount: Money::from_halalas(amount),
+        };
+        match fate(run.status, start, to_month, give_back) {
+            MonthFate::Blocked => {
+                blocked_by.get_or_insert(month);
+            }
+            MonthFate::Recalculate => recalculate.push(month),
+            MonthFate::Kept => kept.push(month),
+            MonthFate::GiveBack => {
+                let back = held_to_give_back(&mut tx, run_id, employee_id).await?;
+                if back > 0 {
+                    month.amount = Money::from_halalas(back);
+                    given_back.push(month);
+                    last_given_back = Some(start);
+                }
+            }
+        }
+    }
+    let given_back_total = given_back.iter().map(|m| m.amount.halalas()).sum::<i64>();
+    let paid_in = match last_given_back {
+        Some(after) => next_open_run(&mut tx, legal_entity, after).await?,
+        None => None,
+    };
+    let stops_from = match to_month {
+        Some(last) => last
+            .checked_add_months(Months::new(1))
+            .ok_or_else(AppError::internal)?,
+        None => from,
+    };
+    tx.commit().await?;
+    Ok(SalaryHoldReleasePreview {
+        hold_id,
+        mode,
+        to_month: to_month.map(month_of),
+        stops_from: month_of(stops_from),
+        kept,
+        given_back,
+        given_back_total: Money::from_halalas(given_back_total),
+        paid_in,
+        recalculate,
+        blocked_by,
+    })
+}
+
+/// The first open run of `legal_entity` after the month that starts on `after`.
+async fn next_open_run(
+    tx: &mut TenantTx,
+    legal_entity: Uuid,
+    after: NaiveDate,
+) -> Result<Option<SalaryHoldNextRun>, AppError> {
+    let found: Option<(Uuid, NaiveDate)> = sqlx::query_as(
+        "SELECT id, period_start FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+         AND period_start > $3 AND status IN ('DRAFT', 'CALCULATED') ORDER BY period_start, id LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity)
+    .bind(after)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the next open run"))?;
+    Ok(found.map(|(run_id, start)| SalaryHoldNextRun {
+        run_id,
+        month: month_of(start),
+    }))
 }
 
 #[cfg(test)]
@@ -896,6 +1121,25 @@ mod tests {
             Some(&decision),
         );
         assert_eq!(small.net, 0);
+    }
+
+    #[test]
+    fn ending_a_hold_keeps_sent_months_recalculates_open_ones_and_gives_back_only_locked_ones() {
+        use MonthFate::*;
+        use RunStatus::*;
+        let day = |m| NaiveDate::from_ymd_opt(2026, m, 1).unwrap();
+        let october = Some(day(10));
+        // STOP up to October: October keeps the hold whatever its state; November is open and calculated again.
+        for status in [Calculated, Reviewed, Approved, Locked] {
+            assert_eq!(fate(status, day(10), october, false), Kept);
+        }
+        assert_eq!(fate(Calculated, day(11), october, false), Recalculate);
+        assert_eq!(fate(Draft, day(11), october, false), Recalculate);
+        // GIVE_BACK: locked months come back, a sent month that is not locked blocks, open ones are calculated again.
+        assert_eq!(fate(Locked, day(10), None, true), GiveBack);
+        assert_eq!(fate(Reviewed, day(10), None, true), Blocked);
+        assert_eq!(fate(Approved, day(10), None, true), Blocked);
+        assert_eq!(fate(Calculated, day(10), None, true), Recalculate);
     }
 
     #[test]

@@ -22,7 +22,7 @@ vi.setConfig({ testTimeout: 30_000 });
 const HR = grantedPermissions([
   PERMISSION.employeeRead,
   PERMISSION.payrollRunRead,
-  PERMISSION.payrollRunManage,
+  PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts,
   PERMISSION.payrollRunExport,
   PERMISSION.payrollReportRead,
 ]);
@@ -289,9 +289,12 @@ describe('the bank file and the sheet', () => {
     open(api, PAYROLL_PATHS.run(api.run.id));
     expect(await screen.findByRole('link', { name: 'صرف الرواتب' })).toHaveAttribute('href', PAYROLL_PATHS.payments(api.run.id));
     expect(screen.getByText(/الصرف: صُرف لبعضهم/)).toHaveAttribute('aria-current', 'step');
-    await user.click(screen.getByRole('button', { name: 'تحميل ملف حماية الأجور' }));
-    expect(await screen.findByText(/سُجّل صرف راتبه \(1\)/)).toBeInTheDocument();
-    expect(bodies[1]).toBe('');
+    // From the run page: the bank file dialog, for everybody, with its choices (T-0244 S9a).
+    await user.click(screen.getByRole('button', { name: 'ملف البنك (حماية الأجور)' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('button', { name: 'جهّز ملف البنك' }));
+    expect(await dialog.findByText(/سُجّل صرف راتبه \(1\)/)).toBeInTheDocument();
+    expect(JSON.parse(bodies[1]!)).toEqual({ value_date: expect.any(String), wage_type: 'WAGES', language: 'AR' });
   });
 
   it('the sheet opens with the chosen people', async () => {
@@ -309,7 +312,7 @@ describe('the bank file and the sheet', () => {
     Object.assign(run, { status: 'APPROVED' });
     open(api, PAYROLL_PATHS.run(run.id));
     expect(await screen.findByRole('link', { name: 'كشف تسليم الرواتب' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'تحميل ملف حماية الأجور' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ملف البنك (حماية الأجور)' })).toBeNull();
     expect(screen.queryByRole('link', { name: 'صرف الرواتب' })).toBeNull();
   });
 });

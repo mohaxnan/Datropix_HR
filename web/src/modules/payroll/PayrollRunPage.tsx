@@ -17,7 +17,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -41,7 +41,6 @@ import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
-import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunRequest, type RunReturn, runReturnOf, useRunRequest } from './ReturnedRun';
 import { ApprovalProgress } from './ApprovalProgress';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -95,6 +94,7 @@ import {
 import { reopenedSinceSent } from './reopen/reopenModel';
 import { useReturnToRow } from './returnToRow';
 import { RunSummary } from './RunSummary';
+import { RunExclusions } from './holds/RunExclusions';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -135,6 +135,9 @@ import { usePayrollTranslation } from './usePayrollTranslation';
 /** Only for a locked or a reopened run, and only with their rights (T-0244 S2): their own chunks. */
 const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** The bank file (WPS) and the Mudad pre-check (T-0244 S9a): their own chunk, loaded when somebody asks. */
+const BankFileDialog = lazy(() => import('./bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
+const MudadCheckSection = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckSection })));
 
 type Tab = 'employees' | 'entries';
 
@@ -171,9 +174,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const sectionsRef = useRef<HTMLDivElement>(null);
 
   const mayManage = permissions.can(PERMISSION.payrollRunManage);
+  // The entries are money: their own right (T-0244 S3); calculating and sending stay with mayManage.
+  const mayEditAmounts = permissions.can(PERMISSION.payrollRunEditAmounts);
   const open = isOpenRun(run);
   const items = entries.state.status === 'ready' ? entries.state.data.items : [];
-  const halves = useHalfMoves(run, items, open && mayManage && entries.state.status === 'ready');
+  const halves = useHalfMoves(run, items, open && mayEditAmounts && entries.state.status === 'ready');
   const changes = uncalculatedChanges(items, changedEntries, run.calculated_at);
   const changed = run.needs_recalculation || changes.added + changes.edited + changes.removed > 0;
   // A run that was never calculated has its own button above until something is entered.
@@ -264,7 +269,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
     run,
     entries,
     items,
-    editable: open && mayManage,
+    editable: open && mayEditAmounts,
     changed,
     onSaved: saved,
     onSavedMany: savedMany,
@@ -303,7 +308,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       </p>
       <RunSteps run={run} />
       <Notice text={notice} />
-      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage} onRun={onRun} />
+      <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
       <HalfMoves
         halves={halves}
         run={run}
@@ -319,7 +324,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
         stops={stops}
         run={run}
         entries={items}
-        editable={open && mayManage}
+        editable={open && mayEditAmounts}
         onEdited={edited}
         onDeleted={removed}
         onStale={() => {
@@ -363,14 +368,20 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
       <RunTotals run={run} outdated={open && changed} />
       {/* What an approver reads (T-0244 S1): read again with every calculation; hidden from a reader without the right. */}
       {run.calculated_at ? <RunSummary key={run.calculated_at} run={run} outdated={open && changed} /> : null}
+      {run.calculated_at ? <RunExclusions key={`exclusions-${run.calculated_at}`} run={run} outdated={open && changed} /> : null}
       {run.warning_count > 0 ? (
         <InlineMessage tone="warning" role="status" className="mb-4">
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
         </InlineMessage>
       ) : null}
+      {run.calculated_at && permissions.can(PERMISSION.payrollRunRead) ? (
+        <Suspense fallback={null}>
+          <MudadCheckSection key={`mudad-${run.calculated_at}`} run={run} outdated={open && changed} />
+        </Suspense>
+      ) : null}
       <EntryFileSection
         run={run}
-        editable={open && mayManage}
+        editable={open && mayEditAmounts}
         onClosed={fileClosed}
         onCalculate={() => {
           // If calculating fails, the bar still says which items are not in the numbers.
@@ -390,7 +401,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           ]}
         />
       </div>
-      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} />}
+      {returned.kind === 'loading' ? null : <ClosedNote run={run} returned={returned} mayManage={mayManage} mayEdit={mayEditAmounts} />}
       {tab === 'employees' ? <EmployeesSection month={month} changedEntries={changedEntries} chosen={chosen} onChosen={setChosen} /> : (
         <>
           {attendance.state.status === 'ready' && attendance.state.data.overtime.length > 0 ? (
@@ -488,7 +499,7 @@ function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const bank = useBankFile(run);
+  const [makingBankFile, setMakingBankFile] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -662,9 +673,9 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
-      <Button key="wps" type="button" variant="outline" disabled={!!busy || bank.busy} onClick={() => void bank.download()}>
+      <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => setMakingBankFile(true)}>
         <DownloadIcon aria-hidden="true" />
-        {bank.busy ? t('run.preparing') : t('run.wps')}
+        {t('run.wps')}
       </Button>
     ) : null,
     run.status === 'LOCKED' && permissions.can(PERMISSION.payrollRunReopen) ? (
@@ -721,8 +732,11 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
-      {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {makingBankFile ? (
+        <Suspense fallback={null}>
+          <BankFileDialog run={run} onClose={() => setMakingBankFile(false)} />
+        </Suspense>
+      ) : null}
       {reopening ? (
         <Suspense fallback={null}>
           <ReopenRunDialog
@@ -1087,6 +1101,7 @@ function EmployeesSection({
           existing={items}
           initialKind={adding.kind}
           fixedKind
+          source="TABLE_CELL"
           title={(kind) => t(`row.title.${kind}`, { name: adding.name })}
           description={t(run.status === 'DRAFT' ? 'row.entersDraft' : 'row.entersCalculated', { month: monthLabel(run.month) })}
           submitLabel={(kind) => t(`add.save.${kind}`)}

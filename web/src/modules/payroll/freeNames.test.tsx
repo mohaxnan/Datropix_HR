@@ -19,7 +19,7 @@ import type { RunEntryInput } from './payrollTypes';
 vi.setConfig({ testTimeout: 30_000 });
 
 const THIS = monthOf(todayCivilDate());
-const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const ALL = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 /** Reads only: no add buttons between the numbers. */
 const READER = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead]);
 const TILL = 'عجز الصندوق';

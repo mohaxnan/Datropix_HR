@@ -1,5 +1,6 @@
 import { Tabs } from 'radix-ui';
 import { useState } from 'react';
+import { useLocationSearch } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { focusRingClasses } from '@/components/ui/field';
 import { cn } from '@/lib/utils';
@@ -12,11 +13,12 @@ const tabTriggerClasses =
 
 /**
  * `/admin/company` — company details + legal entities (ux/02-company-admin.md §1). Each tab loads on
- * its own, so one failing tab never blanks the other.
+ * its own, so one failing tab never blanks the other. `?tab=entities` opens the legal entities (links from the bank file).
  */
 export function CompanyPage() {
   const { t } = useAdminTranslation();
-  const [tab, setTab] = useState('profile');
+  const search = useLocationSearch();
+  const [tab, setTab] = useState(() => (new URLSearchParams(search).get('tab') === 'entities' ? 'entities' : 'profile'));
   return (
     <>
       <PageHeader title={t('company.title')} />

@@ -19,7 +19,7 @@ import { DEFAULT_VIEW, saveView } from './tableView';
 // What an amount of the run's table is made of, and the table as a file (T-0201 slice 2).
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 
 async function setup(entries: Array<Partial<RunEntryInput> & { who: number }> = [], locale: 'ar' | 'en' = 'ar') {
   const people = createPeopleDb({ count: 8 });

@@ -18,7 +18,7 @@ import { BankFileResult, EarlierSalaries } from './paymentsUi';
 // An unpaid salary goes with the next one, beside its net (T-0150 slice 3, spec 16 §6 and §9.6).
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollReportRead]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.payrollReportRead]);
 const REASON = 'الحساب البنكي غير صالح هذا الشهر';
 
 /** Last month is locked and followed; this month's run is open (DRAFT): the next salary. */
@@ -180,13 +180,13 @@ describe('the paper and the bank file', () => {
       skipped: Array.from({ length: skipped }, (_, n) => left(n)),
     });
     const first = renderScreen(<BankFileResult file={file(9, 2)} names={new Map([['e0', 'سالم']])} />, { client: api.client });
-    expect(await screen.findByText(/^حُمّل ملف حماية الأجور: 9 موظفين، بإجمالي/)).toBeInTheDocument();
+    expect(await screen.findByText(/^نُزِّل ملف البنك \(حماية الأجور\): 9 موظفين، بإجمالي/)).toBeInTheDocument();
     expect(screen.getByText('لم يدخل الملف موظفان:')).toBeInTheDocument();
     expect(screen.getByText(/^سالم/)).toBeInTheDocument();
     expect(screen.getByText('E001')).toBeInTheDocument();
     first.unmount();
     renderScreen(<BankFileResult file={file(11, 1)} />, { client: api.client });
-    expect(await screen.findByText(/^حُمّل ملف حماية الأجور: 11 موظفًا، بإجمالي/)).toBeInTheDocument();
+    expect(await screen.findByText(/^نُزِّل ملف البنك \(حماية الأجور\): 11 موظفًا، بإجمالي/)).toBeInTheDocument();
     expect(screen.getByText('لم يدخل الملف موظف واحد:')).toBeInTheDocument();
   });
 
