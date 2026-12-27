@@ -148,6 +148,28 @@ pub(crate) async fn refuse_calculation(tx: &mut TenantTx, run_id: Uuid) -> Resul
     Ok(())
 }
 
+/// A trial run takes no entries (#829 B1, decided by claude-orch): its entries are stored on the run and go with it
+/// when it is deleted, so an addition or deduction typed into it would never be paid. 409 `status` [`TRIAL_RUN`].
+/// Called by [`crate::runs::insert_entry`], the one door of every entry write (one entry, bulk, Excel file).
+pub(crate) async fn refuse_entries(tx: &mut TenantTx, run_id: Uuid) -> Result<(), AppError> {
+    let trial: Option<bool> =
+        sqlx::query_scalar("SELECT is_trial FROM payroll_runs WHERE tenant_id = $1 AND id = $2")
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(run_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .map_err(query_failed("check a trial run"))?;
+    if trial == Some(true) {
+        return Err(conflict(
+            "A trial payroll run takes no additions, deductions or overtime: they would be lost when it is deleted. \
+             Enter them in the live run of the month.",
+            "status",
+            TRIAL_RUN,
+        ));
+    }
+    Ok(())
+}
+
 /// A trial run is never sent for approval: 409 `status` [`TRIAL_RUN`].
 pub(crate) fn refuse_sending(run: &PayrollRun) -> Result<(), AppError> {
     if run.is_trial {

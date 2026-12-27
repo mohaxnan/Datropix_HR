@@ -394,3 +394,7 @@ numbers and is never logged (the audit row holds counts only).
 - No run is locked while a trial run of its legal entity exists (409 `run` TRIAL_RUN_EXISTS, detail `trial_month:<YYYY-MM>`;
   trigger too, q821-2). The S5 month order (`month_order::refuse_unclosed`) never counts a trial run; a trial run is never
   skipped (409 `status` TRIAL_RUN). Its payslip PDFs and the Excel table say TRIAL, not DRAFT.
+- A trial run takes no entries (#829 B1): entries are stored on the run and are deleted with it, so an addition, deduction,
+  overtime or day entry typed into it would never be paid. `runs::insert_entry` (one entry, bulk, Excel import) refuses it
+  with 409 `status` TRIAL_RUN (`trial::refuse_entries`). No move can target a trial run: carries and corrections come from
+  LOCKED runs only, and no run is locked while a trial run exists.

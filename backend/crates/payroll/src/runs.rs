@@ -1017,6 +1017,7 @@ pub(crate) async fn insert_entry(
     (code, name_ar, name_en): &StoredItem,
     source: EntrySource,
 ) -> Result<RunEntry, AppError> {
+    crate::trial::refuse_entries(tx, run_id).await?;
     let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \

@@ -12,10 +12,12 @@ use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, FakeClock, PageRequest, TenantContext};
+use kernel::{AppError, ErrorCode, FakeClock, Money, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::payslip_pdf::PayslipLanguage;
-use payroll::runs::{PayrollRun, PayrollRunInput, RunStatus};
+use payroll::runs::{
+    EntryKind, PayrollRun, PayrollRunInput, RunEntriesInput, RunEntryInput, RunStatus,
+};
 use serde_json::Value;
 use uuid::Uuid;
 
@@ -202,6 +204,17 @@ async fn refused_by_sql(w: &World, statement: &'static str, run: Uuid) -> Option
     }
 }
 
+async fn employee_id(w: &World, code: &str) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = $1")
+        .bind(code)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    id
+}
+
 async fn audit_after(w: &World, run: Uuid, action: &str) -> Vec<Value> {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let rows: Vec<Value> = sqlx::query_scalar(
@@ -233,6 +246,41 @@ async fn a_trial_run_is_calculated_and_exported_never_sent_and_deleted() {
         .await
         .unwrap_err();
     refused(&error, ErrorCode::Conflict, "month", "DUPLICATE");
+    // It takes no entries (#829 B1): they would go with it when it is deleted and never be paid.
+    let e1 = employee_id(&w, "E1").await;
+    let entry = RunEntryInput {
+        employee_id: e1,
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: Some(Money::from_halalas(10_000)),
+        overtime_minutes: None,
+        days: None,
+        note: Some("synthetic".into()),
+        idempotency_key: None,
+        consent_on: None,
+    };
+    let error = payroll::runs::add_entry(&w.module, &caller(&w.hr), &meta(), run.id, &entry)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "status", "TRIAL_RUN");
+    let bulk = RunEntriesInput {
+        employee_ids: vec![e1],
+        kind: EntryKind::Deduction,
+        code: None,
+        name_ar: None,
+        name_en: None,
+        amount: Some(Money::from_halalas(10_000)),
+        overtime_minutes: None,
+        days: None,
+        note: Some("synthetic".into()),
+        idempotency_key: None,
+    };
+    let error = payroll::runs::add_entries(&w.module, &caller(&w.hr), &meta(), run.id, &bulk)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "status", "TRIAL_RUN");
 
     let calculated = calculate(&w, run.id).await.unwrap();
     assert_eq!(calculated.status, RunStatus::Calculated);
