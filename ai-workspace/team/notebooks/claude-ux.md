@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #769 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #781 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -49,6 +49,11 @@
   Lesson: check every narrowing of the read (here the search `q`) against the server scope, not only the ones the PR names;
   and walk the "add + publish now" path, it reuses the view scope.
 
+- 2026-12-27: UX review PR #781 (T-0264 S2 web, HR review / send back / publish of a new hire's own file) @ fe755116 → APPROVE.
+  Copy fixes u781-1..4 to the builder (LINK / DROP texts say what the person lives through; «قيمة المسودة الآن:»; whom to ask
+  for the personal right). u781-5..12 → T-0116. Record `reports/reviews/2026-12-27_claude-ux_PR781_T-0264-s2-web.md` on
+  `records/ux-pr781`. Lesson: a choice that changes someone's access must say what the person can still do (sign in? see?),
+  not only what the record becomes; read the access-side function (`prehire_to_member` / `end_prehire_access`) to know.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
