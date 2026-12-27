@@ -6,6 +6,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #816 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #829 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -99,6 +100,15 @@
   Lesson: read the CI log (`gh run view <id> --log-failed`) before writing the review: it confirmed the interpolation bug.
   And check every open server PR that changes the same endpoint (#818 keep/clear), because the web's "send null" was safe
   only before it.
+- 2026-12-27: UX review PR #829 (T-0244 S9 web: run summary PDF, trial runs) @ a8a5ca19 → CHANGES REQUESTED, 1 small blocker.
+  B1: existing pickers treat a trial run as an open run: `planEntryMonth` preselects it (employee "add addition / deduction"),
+  `laterMonths` makes it the default move target, and `CurrentMonthCard` shows its net unmarked, so a real amount lands in it
+  and is deleted with it. Fix = never preselect / default to a trial run, mark it, warn when chosen. u829-1..10 to the builder
+  (newHint said "before the first real run", the limit is the first lock; print.draft said «مسودة» where the server prints
+  «مسير تجريبي»; RunSteps on a trial run; 403 pattern; focus loss on the PDF trigger). u829-11..16 → T-0116.
+  Record `reports/reviews/2026-12-27_claude-ux_PR829_T-0244-s9-web.md` on `records/ux-pr829`.
+  Lesson: when a new kind of record keeps the old status values (a trial run is DRAFT / CALCULATED), grep every helper that
+  filters on those statuses (`isOpenRun`) — the new screens may be right while old pickers silently take the new kind.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
