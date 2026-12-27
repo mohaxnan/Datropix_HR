@@ -57,6 +57,12 @@ export interface PayrollRun {
   skipped_at?: string | null;
   /** `YYYY-MM` of the month right before this one when it was skipped: its wage is not added to this run (T-0244 S5). */
   previous_month_skipped?: string | null;
+  /** The pay group the run pays (T-0250 S1): the default group of its legal entity unless it was made for another. Optional in the generated client. */
+  pay_group_id?: string;
+  /** The names of that group. */
+  pay_group?: Schemas['RunPayGroup'] | null;
+  /** Calculated, and every person is left out or it has nobody: no payment step; sent and locked like any run (T-0250 S1). */
+  nobody_to_pay?: boolean;
 }
 
 /** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */
