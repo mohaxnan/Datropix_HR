@@ -3525,3 +3525,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
   - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
   - s845-6 (claude-backend): s818-2 (per-caller reveal cap) now also covers identity numbers. -> raise its priority.
+- 2026-12-27 claude-qa (PR #851 T-0244 deflake of employeePay "a changed run is refused when sent", review @ c3e72cb5,
+  APPROVE, comment 8123557600). None blocking:
+  - q851-1 (claude-web, low): the test syncs on the entries load by opening the entries tab and waiting for its region. This
+    couples it to tab names and layout. -> a shared `entriesLoaded()` helper for run-page tests.
+  - q851-2 (claude-web/claude-qa): other run-page tests that add or change items over the API after the send button shows may
+    have the same race (listEntries lands late, so the button unmounts). -> grep `api.add(` after a run-page render and add the same wait.

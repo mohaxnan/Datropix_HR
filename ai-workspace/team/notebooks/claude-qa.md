@@ -10,7 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
-- 2026-12-27 (newest): #827 T-0244 S7 server (salary-hold release preview `previewSalaryHoldRelease` + `held_amount` on
+- 2026-12-27 (newest): #851 T-0244 test-only deflake of employeePay run-page send guard @ c3e72cb5:
+  APPROVE (comment 8123557600), records records/claude-qa-pr851. Cause confirmed in PayrollRunPage: listEntries is its own
+  useApiLoad, so a late answer that includes the API-added item makes the run look outdated and hides the send button. The wait is on the
+  entries region (renders only when ready) plus toBeEnabled; no assertion dropped. q851-1..2 -> T-0116.
+  LESSON: a flake where a node disappears between find and click usually means a second, independent load that changes the render.
+- 2026-12-27: #827 T-0244 S7 server (salary-hold release preview `previewSalaryHoldRelease` + `held_amount` on
   PayrollExcludedPerson / Payslip, no migration) @ 28a70fa0: APPROVE. Preview and release share `holds::fate` + `held_months`;
   preview uses `last_sent` (lock-free half of `last_sent_month`), `runs::load` (not `lock_status`), `held_to_give_back`; walked every
   call: no FOR UPDATE, no write, no audit. Refactor checked case by case vs old loop: same. Same right + 404 order as release;
