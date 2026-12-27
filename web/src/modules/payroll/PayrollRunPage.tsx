@@ -1,6 +1,7 @@
 import {
   BanknoteIcon,
   CalculatorIcon,
+  CalendarOffIcon,
   ChevronDownIcon,
   ClipboardListIcon,
   DownloadIcon,
@@ -131,11 +132,15 @@ import {
   validFilters,
 } from './tableView';
 import { type ChangedEntry, uncalculatedChanges, withDeleted, withEdited } from './runEntries';
+import { maySkip } from './skip/skipModel';
 import { usePayrollTranslation } from './usePayrollTranslation';
 
 /** Only for a locked or a reopened run, and only with their rights (T-0244 S2): their own chunks. */
 const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((module) => ({ default: module.ReopenRunDialog })));
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
+/** Only for an open run never sent, or a skipped one (T-0244 S5): their own chunks. */
+const SkipRunDialog = lazy(() => import('./skip/SkipRunDialog').then((module) => ({ default: module.SkipRunDialog })));
+const SkippedRun = lazy(() => import('./skip/SkippedRun').then((module) => ({ default: module.SkippedRun })));
 
 type Tab = 'employees' | 'entries';
 
@@ -304,7 +309,20 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           </Link>
         ) : null}
       </p>
-      <RunSteps run={run} />
+      {run.status === 'SKIPPED' ? (
+        <Suspense fallback={null}>
+          <SkippedRun
+            run={run}
+            onUnskipped={(next) => {
+              onRun(next);
+              setNotice(t('skip.undo.done'));
+            }}
+            onStale={() => void reread(null)}
+          />
+        </Suspense>
+      ) : (
+        <RunSteps run={run} />
+      )}
       <Notice text={notice} />
       <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && mayEditAmounts} onRun={onRun} />
       <HalfMoves
@@ -499,6 +517,7 @@ function RunActions({
   const [sendFailure, setSendFailure] = useState<ApiFailure | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [reopening, setReopening] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   /** Counts "send for approval" refused because entries changed (T-0168): each refusal takes the focus (T-0184). */
   const [sendRefused, setSendRefused] = useState(0);
   const refusedRef = useRef<HTMLDivElement>(null);
@@ -677,6 +696,12 @@ function RunActions({
         {t('reopen.button')}
       </Button>
     ) : null,
+    mayManage && maySkip(run) ? (
+      <Button key="skip" type="button" variant="outline" disabled={!!busy} onClick={() => setSkipping(true)}>
+        <CalendarOffIcon aria-hidden="true" />
+        {t('skip.button')}
+      </Button>
+    ) : null,
     mayManage && isDeletable(run) ? (
       <Button key="delete" type="button" variant="outline" disabled={!!busy} onClick={() => setDeleting(true)}>
         <Trash2Icon aria-hidden="true" />
@@ -738,6 +763,22 @@ function RunActions({
             }}
             onRefused={() => {
               setReopening(false);
+              void rereadRun();
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {skipping ? (
+        <Suspense fallback={null}>
+          <SkipRunDialog
+            run={run}
+            onClose={() => setSkipping(false)}
+            onSkipped={(next) => {
+              setSkipping(false);
+              onChanged(next, t('skip.done'));
+            }}
+            onRefused={() => {
+              setSkipping(false);
               void rereadRun();
             }}
           />

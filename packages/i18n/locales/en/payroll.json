@@ -32,7 +32,11 @@
     "emptyManage": "Create the first run for a legal entity and month, then calculate it.",
     "error": {
       "future": "You can't create a run for a month that hasn't started.",
-      "exists": "This legal entity already has a run for this month. Open it from the list."
+      "exists": "This legal entity already has a run for this month. Open it from the list.",
+      "earlier": "This legal entity already has a run of {{month}}. A new run must be for a later month.",
+      "previous": "The {{month}} run of this legal entity is not closed yet (status: {{status}}). Lock it, or skip its month, before creating a later run.",
+      "anotherMonth": "another month",
+      "notClosed": "not locked"
     }
   },
   "col": {
@@ -2557,6 +2561,68 @@
       "caption": "Payslips of locked version {{n}} (SAR)",
       "employee": "Employee",
       "close": "Close"
+    }
+  },
+  "skip": {
+    "button": "Skip this month",
+    "title": "Skip the {{month}} run",
+    "about": "This month gets no salary run. This needs a written reason, which is shown on the run and recorded in the audit log.",
+    "effects": "What skipping does",
+    "whatHappens": "What happens",
+    "noRun": "The run becomes Skipped: no payslips, no approval and no bank file for this month. The next month's run can then be created.",
+    "payslipsGone": "The payslips of its calculation, if any, are removed.",
+    "loansMove": "Loan installments due this month, and every later one, move one month on. Each employee concerned is told.",
+    "heldWait": "Penalties, custody charges and attendance differences this calculation had taken are free again and wait for the next run.",
+    "whenTitle": "When to skip a month",
+    "whenText": "Only for a month in which no wage is due (nobody employed, or everybody on unpaid leave the whole month), or whose wages were paid outside this system, for example before go-live or by the HR system still used beside this one. Leaving a wage that is due unpaid is a late wage.",
+    "undoTitle": "Taking it back",
+    "undoText": "The skip can be taken back while this legal entity has no run of a later month. Loan installments it moved stay where they are.",
+    "notAdded": "The skipped month's wage is not added to the next run.",
+    "reason": "Reason for skipping",
+    "reasonHint": "Say why this month has no salary run. The reason is shown on the run.",
+    "reasonCount": "({{n}} of {{max}} characters)",
+    "reasonError": {
+      "required": "Write the reason for skipping.",
+      "short": "The reason is too short: write at least {{min}} characters.",
+      "long": "The reason is too long: {{max}} characters at most."
+    },
+    "confirm": "Skip the month",
+    "saving": "Skipping…",
+    "keep": "No, keep the run",
+    "close": "Close",
+    "done": "The month was skipped. Its wage is not added to the next run.",
+    "refusedTitle": "The month was not skipped",
+    "refused": {
+      "hasEntries": "This run has entries (additions, deductions or overtime). Delete them first, then skip the month.",
+      "wasSent": "This run was sent for approval before, so its month cannot be skipped.",
+      "notOpen": "The run is no longer open: someone else may have just sent, locked or skipped it. The page shows the run as it is now.",
+      "laterRun": "This legal entity already has a run of a later month, so this month cannot be skipped.",
+      "gone": "This run was not found. Go back to the list of runs.",
+      "denied": "You do not have the right to manage payroll runs."
+    },
+    "page": {
+      "title": "This month was skipped: it has no salary run",
+      "reason": "Reason for skipping",
+      "at": "Skipped on",
+      "noReason": "No reason was kept.",
+      "next": "Loan installments due this month moved one month on. Penalties, custody charges and attendance differences wait for the next run."
+    },
+    "undo": {
+      "button": "Take the skip back",
+      "title": "Take back the skip of {{month}}",
+      "about": "The run goes back to Draft, to be calculated, sent for approval and locked like any other month.",
+      "loansStay": "Loan installments moved by the skip stay where they are. Reschedule a loan by hand if wanted.",
+      "confirm": "Take it back",
+      "saving": "Taking it back…",
+      "keep": "No, keep it skipped",
+      "done": "The skip was taken back. The run is a draft again: calculate it.",
+      "refusedTitle": "The month stays skipped",
+      "refused": {
+        "notSkipped": "The run is no longer skipped: someone else may have just taken the skip back. The page shows the run as it is now.",
+        "laterRun": "This legal entity already has a run of a later month, so the skip of this month cannot be taken back.",
+        "gone": "This run was not found. Go back to the list of runs.",
+        "denied": "You do not have the right to manage payroll runs."
+      }
     }
   }
 }
