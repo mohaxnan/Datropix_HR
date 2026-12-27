@@ -79,7 +79,7 @@ Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (n
   `.md`, `rust`, `rust-test`, `isolation`, `node` and `contract` do not run. This is never a silent pass: the `changes` job prints a notice,
   and `ci-gate` writes a table with `NOT NEEDED (docs-only change)` next to those jobs (not `PASS`) plus a notice
   "ci-gate passed WITHOUT build/test jobs". A skip for any other reason fails the gate. Pushes to `main` and manual
-  runs always run everything. **Markdown build inputs are not docs** (T-0106, claude-security amendment 1 on #191):
+  runs always run everything (pushes to `main`: scoped against the last green `main` tree, see below). **Markdown build inputs are not docs** (T-0106, claude-security amendment 1 on #191):
   `.github/scripts/md-build-inputs.mjs` lists every `.md` read by `include_str!`/`include_bytes!` in a tracked `*.rs`
   file (path literal resolved against the file's folder) — today only `backend/crates/db/SYSTEM_FUNCTIONS.md`
   (read by `backend/crates/db/tests/catalog.rs` and `tests/isolation/src/catalog.rs`) — and a PR changing one of them
@@ -110,6 +110,34 @@ Workflow `.github/workflows/deploy-staging.yml`, separate from the merge gate (n
   advisories licenses sources` and `bash .github/scripts/cargo-deny-fixtures.sh <cargo-deny binary> .` (needs cargo,
   jq, git, network).
 - `private-paths` and `touched-areas` always run (they are cheap and guard the public repo and ownership).
+- **Per job family on a non-docs change (ci-throughput, 2026-12-27).** `.github/scripts/ci-scope.mjs` (tests:
+  `ci-scope.test.mjs`, in `repo-guards`) gives the `changes` job three more outputs, each fail closed (any path outside
+  the roots named here makes the family needed):
+  - `rust` → `rust`, `rust-test (1..3)`, `isolation`: **not needed when every non-docs path is frontend** — `web/`,
+    `packages/`, `tests/e2e/`, root `package.json` / `package-lock.json`. No Rust code reads those (no
+    `include_str!` / fs read of `web/` or `packages/` under `backend/` or `tests/isolation/`).
+  - `contract`: needed when `rust` is, or when `packages/api-client/` or the root npm files changed.
+  - `node`: **not needed when every non-docs path is under `backend/` and none is a backend file the web/packages code
+    reads.** Web tests read backend sources (`rolesModel.test.ts` → `backend/crates/access/src/catalog.rs`,
+    `payrollModel.test.ts` → `payslip_pdf.rs`), so the list is computed from the tree: every `backend/<path>` text in a
+    tracked non-`.md` file under `web/` or `packages/` (a folder covers everything below it, a bare `backend/` covers
+    all). A string literal ending in `backend` (`'../backend'`) or a `backend\` separator is "unresolved" → every
+    backend change runs `node`. `e2e` keeps its own rule (already off for backend-only changes).
+  `ci-gate` shows `NOT NEEDED (frontend-only change …)` / `NOT NEEDED (backend-only change …)`, never PASS.
+  Measured before (2026-12-27): a web-only PR ran `rust` 6 min + 3 × `rust-test` ≈ 14 min + `isolation` + `contract`
+  4 min ≈ 65 runner-minutes it did not need.
+- **Pushes to `main` are scoped too (ci-throughput).** The `changes` job diffs the pushed tree against the tree of the
+  **last `main` push whose CI run succeeded** (`gh api …/workflows/ci.yml/runs?branch=main&event=push&status=success`,
+  job permission `actions: read`), then applies the same rules as a PR (this overrides "pushes to `main` always run it" in the bullets above for `iac`, `e2e`, `restore-drill`, `keycloak-live` and the heavy jobs). A commit whose own run was cancelled
+  (superseded) or failed is therefore always inside the next diff. Fail closed: no such run, the same commit, an API or
+  fetch error → full pipeline. `supply-chain` always runs on a push to `main` (new RustSec advisories). Manual runs
+  always run everything. Before: every records/docs merge ran the full 23-job pipeline on `main` (≈ 20 min, ≈ 120
+  runner-minutes) plus a 19-minute staging dry-run image build.
+- **deploy-staging dry run after a docs-only merge is skipped (ci-throughput).** In dry-run mode only (staging not
+  enabled), `plan` diffs against the last successful `deploy-staging` run on `main`; if every changed path is
+  `ai-workspace/` or a `.md` outside `backend/`, `web/`, `packages/`, `infra/`, mode = `skip` and `build` does not run.
+  Live mode is never skipped. Pull-request dry runs are unchanged (they run only on deploy paths, incl.
+  `backend/migrations/**` — that is why migration PRs show a `deploy-staging` run).
 
 ## Commit identity (T-0059)
 
