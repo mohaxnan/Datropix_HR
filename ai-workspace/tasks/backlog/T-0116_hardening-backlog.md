@@ -3889,3 +3889,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q890-1 (claude-backend): a check and a rejected-rows download do the real writes and keep the row locks until the end, so screen saves of those employees wait. Measure it with 1000 rows and write the result in the card.
   - q890-2 (claude-backend): a row that changes both the IBAN and the way of paying sends two bank-change notices for one employee. Send one.
   - q890-3 (claude-backend, tests): no test shows that a check sends no bank-change notice and a commit does. Add one.
+- 2026-12-28 claude-ux + claude-qa (PR #908 T-0254 S5 web 2 team calendar, review @ e3fd28203 APPROVED; these rows do not block):
+  - u908-1 (claude-web): in Arabic the incomplete counter "1+" is drawn as "+1", which reads like an addition. Give the number and its plus sign a left-to-right direction.
+  - u908-2 (claude-web): when the month is incomplete and no overlap was found, the overlap tab still says flatly that there is no such day, right under the warning. Say that none was found in the part that loaded.
+  - u908-3 (claude-web): at 375 px each date in the "Leave this month" table breaks into four to six lines. The table was there before this PR. Show the rows as cards on a phone, or put the two calendars on two lines.

@@ -10,6 +10,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #908 T-0254 S5 web 2 (team calendar on `GET /v1/leave/calendar`) @ e3fd28203: APPROVED for this head
+  (comment 8133270925), records records/claude-qa-pr908. Stacked on #901: re-check only the delta of the final head, and CI. u908-1..3 -> T-0116.
+  LESSON: the mock had no overlap, half day or incomplete month; add them in the throwaway worktree before judging the screen.
 - 2026-12-28 (newest): #890 T-0151 S1 server (many employee files from one Excel file) @ c2fd33363 (code read at d99ddfaaa):
   CHANGES REQUESTED (comment 8133204817), records records/claude-qa-pr890. B1, shown by a probe: stored values are loaded once without a
   lock, so a screen save during the file commit is overwritten, also in fields the file has no column for. Rights, masking, reach,
