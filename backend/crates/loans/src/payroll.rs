@@ -235,6 +235,50 @@ pub async fn waiting_changes(
         .collect())
 }
 
+/// An installment of a skipped month: [`postpone_month`] moves it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DueInstallment {
+    pub id: Uuid,
+    pub employee: Uuid,
+    /// Halalas.
+    pub amount: i64,
+}
+
+/// The SCHEDULED installments of PENDING or ACTIVE loans of `employees` due in the month starting `month_start`
+/// that no run holds, or that `run_id` holds: what [`postpone_month`] moves once that run gave them back (T-0244 S5).
+pub async fn due_in_month(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+    run_id: Uuid,
+) -> Result<Vec<DueInstallment>, AppError> {
+    if employees.is_empty() {
+        return Ok(Vec::new());
+    }
+    let rows: Vec<(Uuid, Uuid, i64)> = sqlx::query_as(
+        "SELECT i.id, l.employee_id, i.amount FROM loan_installments i \
+         JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
+         WHERE i.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
+           AND i.status = 'SCHEDULED' AND i.due_month = $3 AND (i.payroll_run_id IS NULL OR i.payroll_run_id = $4) \
+         ORDER BY l.employee_id, i.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(month_start)
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read installments of a skipped month"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, employee, amount)| DueInstallment {
+            id,
+            employee,
+            amount,
+        })
+        .collect())
+}
+
 /// What [`postpone_month`] moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MonthPostponed {

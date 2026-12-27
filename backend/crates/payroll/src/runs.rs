@@ -214,6 +214,10 @@ pub struct PayrollRun {
     /// Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<crate::payments::RunPaymentSummary>,
+    /// `YYYY-MM` of the month right before this one when its legal entity skipped it (T-0244 S5): that month's wage
+    /// is not added to this run. Sent only then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_month_skipped: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -517,6 +521,7 @@ pub async fn list(
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(&mut tx, &mut items).await?;
     crate::payments::fill_summaries(&mut tx, &mut items).await?;
+    crate::skip_items::fill_previous_skipped(&mut tx, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
@@ -575,6 +580,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(tx, run.as_mut_slice()).await?;
     crate::payments::fill_summaries(tx, run.as_mut_slice()).await?;
+    crate::skip_items::fill_previous_skipped(tx, run.as_mut_slice()).await?;
     Ok(run)
 }
 
@@ -712,6 +718,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         wps_exported_at: at("wps_exported_at")?,
         is_trial: row.try_get("is_trial")?,
         payment: None,
+        previous_month_skipped: None,
     })
 }
 

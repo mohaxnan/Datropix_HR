@@ -478,6 +478,29 @@ pub(crate) async fn holders(
     Ok(held.into_iter().collect())
 }
 
+/// What the payslips of `run` settle, by employee (T-0244 S5: the list of a skipped month).
+pub(crate) async fn paid_by_run(
+    tx: &mut TenantTx,
+    run: Uuid,
+) -> Result<Vec<(Uuid, PaidDifference)>, AppError> {
+    let rows: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
+        "SELECT p.employee_id, kept.settled FROM payroll_payslips p \
+         CROSS JOIN LATERAL jsonb_array_elements(p.facts->'attendance'->'differences') AS kept(settled) \
+         WHERE p.tenant_id = $1 AND p.run_id = $2 ORDER BY p.employee_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the differences a run settles"))?;
+    rows.into_iter()
+        .map(|(employee, settled)| {
+            let difference = serde_json::from_value(settled).map_err(|_| AppError::internal())?;
+            Ok((employee, difference))
+        })
+        .collect()
+}
+
 /// How many differences the payslips of `run` settle (T-0231).
 pub(crate) async fn held_by_run(tx: &mut TenantTx, run: Uuid) -> Result<i64, AppError> {
     sqlx::query_scalar(
@@ -493,7 +516,8 @@ pub(crate) async fn held_by_run(tx: &mut TenantTx, run: Uuid) -> Result<i64, App
     .map_err(query_failed("count the differences of a run"))
 }
 
-/// The months before `month` whose run is locked.
+/// The months before `month` whose run is locked, or skipped (T-0244 S5): a skipped month pays nothing, so what HR
+/// added to it waits for the next run like a month that was locked without it.
 async fn locked_months(
     tx: &mut TenantTx,
     entity: Uuid,
@@ -501,7 +525,7 @@ async fn locked_months(
 ) -> Result<HashSet<NaiveDate>, AppError> {
     let months: Vec<NaiveDate> = sqlx::query_scalar(
         "SELECT period_start FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
-         AND status = 'LOCKED' AND period_start < $3",
+         AND status IN ('LOCKED', 'SKIPPED') AND period_start < $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)

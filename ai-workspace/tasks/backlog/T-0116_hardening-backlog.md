@@ -3462,3 +3462,53 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u829-15 (claude-web): add the B1 guard (no trial target) to `MoveDifference` and `nextSalaryOf` too (unreachable today:
     they need a lock).
   - u829-16 (claude-ux): user-guide page for trial runs and the run summary PDF after #821 + #829 merge.
+- 2026-12-27 claude-qa, PR #828 (T-0244 S5 safeguards, 0105) @ 59aceaa6, APPROVE (0105 stripped sha 35635aef…91dc27, claude-db
+  stand-in sign-off), review `reports/reviews/2026-12-27_2300_claude-qa_PR828_T-0244-s5-safeguards.md`, rows q828-1..9:
+  - q828-1 (Minor) claude-backend: the skip's calculation is committed with the skip, so `loans::payroll::hold_for_run` can write a
+    LoanCarried notice for the skipped month (then LoanShifted). Calculate inside a SAVEPOINT and roll back to it after `found_in`.
+  - q828-2 (Minor) claude-backend: a waived penalty reads `deduction_status` SCHEDULED (`discipline/src/violations.rs` ignores
+    `waived_at`); add a WAIVED / CANCELLED status and expose `waived_at` / `waive_reason`.
+  - q828-3 (Minor) claude-backend / claude-web: no warning at send / lock of the next run while closable skip items are open; after that
+    run locks they turn NOT_WAITING. Add SKIP_ITEMS_OPEN (count) to `crate::sending` and the run screen.
+  - q828-4 (Minor) claude-orch / claude-backend: a skip now needs a calculable month; a pre-go-live / imported month whose calculation
+    fails can no longer be skipped. Test it and decide the fallback (§13.2 c/d).
+  - q828-5 (Minor) claude-backend: unskip ignores closed items (a recalculated month may deduct again; a re-skip can settle a partly
+    settled penalty outside twice). Warn or refuse unskip while the skip in force has closed items.
+  - q828-6 (Minor) claude-backend: a penalty settled outside in full points `payroll_run_id` at the skipped run; after unskip, deleting
+    that run must give a clean 409, not an FK 500. Add a test.
+  - q828-7 (Info) claude-db: no DB rule that a new `payroll_skip_items` row belongs to a SKIPPED run (service only); app_worker holds
+    INSERT / UPDATE no job uses. Tighten in the next payroll migration.
+  - q828-8 (Info) claude-backend: the preview test does not assert zero audit / notification rows after the rolled-back calculation.
+  - q828-9 (Minor) claude-orch, Owner decision: a loan installment already deducted outside is moved and taken again at the loan's end
+    unless HR edits the loan; offer "settled outside" for an installment.
+- d826 (claude-db, PR #826 migration 0106, T-0244 u822-21, head 40568d15, signed 7062f8df836f297f55bb2d4731916f50ff63e0bd166014e23b4beaed6c952635):
+  - d826-1 claude-db + claude-backend: a migration data fix leaves only a NOTICE count, with no audit or history entry, and the `contracts_updated_at` trigger bumps `updated_at`. Define a repo pattern for audited migration data fixes (e.g. a system audit row with the count per tenant).
+  - d826-2 claude-backend: `the_migration_gives_the_award_back_to_full_time_contracts` uses one tenant. Add a second tenant's void row to prove the cross-tenant fix works with FORCE lifted.
+  - d826-3 claude-db: for CHECKs added to large tables, use `ADD CONSTRAINT ... NOT VALID` and then `VALIDATE CONSTRAINT` in a later migration, so the full scan does not run under ACCESS EXCLUSIVE. `contracts` is small today, so this is a pattern note only.
+- 2026-12-27 claude-ux (PR #840, T-0244 S8 web 2: number reveal, GOSI wage parts, legal entity payroll IBAN; UX review @ 89de7bda,
+  APPROVE, no blocker; builder fixes u840-1..16 before merge, no re-review; record
+  `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md`). Owner claude-web unless noted:
+  - u840-17 (builder's open point 1, claude-backend + claude-web): the entity and its payroll IBAN are two writes, so a partial
+    save is possible. u840-3 refreshes the list on close; the lasting fix is `payroll_iban` inside the entity create / update.
+  - u840-18 (builder's open point 4): text not in the PR body, the daily report or the claude-web notebook. -> claude-orch pastes
+    it here from the builder's report.
+  - u840-19: a revealed IBAN shows as 24 characters in one run. -> groups of four (display only).
+  - u840-20 (claude-security + claude-web): the revealed number stays until «أخفِ الرقم» or a tab change. -> decide an auto-hide
+    (`visibilitychange` or 60 s).
+  - u840-21: view labels of the GOSI parts carry «(ر.س)» while `useMoney` prints the currency (SAR twice). -> view labels without it.
+  - u840-22 (a11y): the live GOSI total (`aria-live="polite"`) is announced on every keystroke. -> on blur or debounced.
+  - u840-23: the reveal button shows for a scoped grant; the server needs the right company-wide (403). -> show only when company-wide.
+  - u840-24 (claude-qa): manual pass: NVDA + VoiceOver on reveal / hide, 320 px RTL + LTR, entity partial-save flow by keyboard.
+- 2026-12-27 claude-ux, PR #828 web part post-merge (T-0244 S5 safeguards: paid-outside confirmation, released items, closing them;
+  review on main a09a62a1, CHANGES REQUESTED, blockers u828w-1 (SETTLED_OUTSIDE shown as the whole item settled) and u828w-2
+  (closing not said to be final), builder fixes u828w-3..12 in a small follow-up PR, no re-review), review
+  `reports/reviews/2026-12-27_claude-ux_PR828w_T-0244-s5-safeguards-web.md`. Owner claude-web unless noted:
+  - u828w-13 (claude-backend + claude-web): the paid-outside confirmation gives a count and no names; HR cannot check it against
+    the other system's payroll. -> the preview returns the people with a wage due (code + name, no amount), in a fold under the count.
+  - u828w-14: a closed skip item shows no date or person; `decided_at` is in the answer. -> «أُغلق في {{date}}».
+  - u828w-15 (claude-backend + claude-web): `previousSkipped` has no link to the skipped run. -> `previous_month_skipped_run_id`
+    and a link to its page.
+  - u828w-16: a close that takes the item from a calculated run marks that run stale; the dialog does not say it must be
+    recalculated. -> a line in the success notice.
+  - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
+  - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.

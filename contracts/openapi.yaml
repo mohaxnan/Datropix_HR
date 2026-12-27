@@ -12102,6 +12102,12 @@ paths:
         version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
         again never moves a schedule twice.
         The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+        T-0244 S5 safeguards (0105): the month is calculated first. When people have a wage due, the skip needs
+        `wages_paid_outside: true`: this system never pays a skipped month later. `released` lists what the
+        calculation held (penalties, unpaid suspension days, custody charges, attendance differences, the loan
+        installments that moved), which HR may close with `closePayrollSkipItem` before the next run, and says that
+        the skipped month's wage is not added to the next run. The audit row keeps the confirmation and the counts,
+        no amount.
       parameters:
         - name: run_id
           in: path
@@ -12121,11 +12127,90 @@ paths:
             The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404
             unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was
             sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month`
-            LATER_RUN_EXISTS (the legal entity has a run of a later month).
+            LATER_RUN_EXISTS (the legal entity has a run of a later month); 409 `wages_paid_outside`
+            WAGES_DUE_CONFIRM (detail `wages_due_count:<n>`: confirm that the wages were paid outside this system).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PayrollRun"
+                $ref: "#/components/schemas/PayrollRunSkipResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip-items:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunSkipItems
+      description: |-
+        T-0244 S5 safeguards: what skipping this month gives back to waiting. An open run is calculated and rolled
+        back, so nothing changes: `wages_due_count` says how many people have a wage due, and the items have no `id`
+        yet. A SKIPPED run lists what its skip stored, with how HR closed each. Needs payroll.run.manage.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: >-
+            What the month gives back. 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved or locked).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollSkipItems"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip-items/{item_id}/close:
+    post:
+      tags:
+        - payroll
+      operationId: closePayrollSkipItem
+      description: |-
+        T-0244 S5 safeguards: HR closes a PENALTY, SUSPENSION or CUSTODY_CHARGE that the skip in force gave back,
+        once: SETTLED_OUTSIDE (the skipped month's share was taken outside this system; it counts as deducted and
+        is never taken again) or CANCELLED (the company gives up what is left: a penalty is waived, a custody
+        charge WAIVED and the employee told). A calculated run that held it gives it up and asks for a new
+        calculation. Needs payroll.run.manage. Audited, no amount.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: item_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollSkipItemCloseInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status`
+            NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an
+            attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it
+            since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`),
+            OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollSkipItem"
         default:
           description: Any error, in the standard error format.
           content:
@@ -23694,6 +23779,11 @@ components:
           type:
             - boolean
             - "null"
+          description: >-
+            The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create
+            and whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8):
+            false is 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME
+            kind).
         work_days_per_week:
           type:
             - integer
@@ -36307,6 +36397,13 @@ components:
           $ref: "#/components/schemas/CivilDate"
         period_start:
           $ref: "#/components/schemas/CivilDate"
+        previous_month_skipped:
+          type:
+            - string
+            - "null"
+          description: |-
+            `YYYY-MM` of the month right before this one when its legal entity skipped it (T-0244 S5): that month's wage
+            is not added to this run. Sent only then.
         reopen_count:
           type: integer
           format: int32
@@ -36470,7 +36567,169 @@ components:
         reason:
           type: string
           description: 10-300 characters; shown on the run, stays under RLS, never logged.
+        wages_paid_outside:
+          type: boolean
+          description: |-
+            The wages of this month were paid outside this system (before go-live, by the HR system run beside it, or
+            history entered as records). Needed when the month's calculation has people with a wage due: this system never
+            pays a skipped month later. Kept in the audit row.
       additionalProperties: false
+    PayrollRunSkipResult:
+      type: object
+      description: The skipped run and what it gave back.
+      required:
+        - run
+        - released
+      properties:
+        released:
+          $ref: "#/components/schemas/PayrollSkipItems"
+        run:
+          $ref: "#/components/schemas/PayrollRun"
+    PayrollSkipItem:
+      type: object
+      description: One item a skipped month gave back.
+      required:
+        - id
+        - kind
+        - item_id
+        - employee
+        - amount
+        - difference_ids
+        - outcome
+        - outcome_reason
+        - decided_at
+        - closable
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: What the month's calculation held. An attendance difference below zero is taken from the employee.
+        closable:
+          type: boolean
+          description: |-
+            HR may close it with `.../close` now: a stored PENALTY, SUSPENSION or CUSTODY_CHARGE of the skip in force,
+            not closed yet. Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        difference_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            ATTENDANCE_DIFFERENCE: the differences (`/v1/time/sheet-differences/{id}`), each settled outside with `.../move`.
+            Empty for the other kinds.
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The stored row (`/v1/payroll/runs/{run_id}/skip-items/{item_id}/close`); null in the list before a skip.
+        item_id:
+          type: string
+          format: uuid
+          description: |-
+            The row in its own module: the violation, the damage case or the installment; for an attendance difference the
+            first of `difference_ids`.
+        kind:
+          $ref: "#/components/schemas/PayrollSkipItemKind"
+        outcome:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayrollSkipItemOutcome"
+          description: Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on).
+        outcome_reason:
+          type:
+            - string
+            - "null"
+          description: Why HR closed it; stays under RLS, never logged.
+    PayrollSkipItemCloseInput:
+      type: object
+      description: How HR closes an item.
+      required:
+        - outcome
+        - reason
+      properties:
+        outcome:
+          $ref: "#/components/schemas/PayrollSkipItemOutcome"
+        reason:
+          type: string
+          description: 10-300 characters; stays under RLS, never logged.
+      additionalProperties: false
+    PayrollSkipItemKind:
+      type: string
+      description: What kind of item a skipped month gave back.
+      enum:
+        - PENALTY
+        - SUSPENSION
+        - CUSTODY_CHARGE
+        - ATTENDANCE_DIFFERENCE
+        - LOAN_INSTALLMENT
+    PayrollSkipItemOutcome:
+      type: string
+      description: How HR closed an item.
+      enum:
+        - SETTLED_OUTSIDE
+        - CANCELLED
+    PayrollSkipItems:
+      type: object
+      description: What skipping a month gives back to waiting.
+      required:
+        - run_id
+        - month
+        - status
+        - wages_due_count
+        - items
+        - totals
+        - next_run_note
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollSkipItem"
+          description: By kind, employee code and item.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        next_run_note:
+          type: string
+          description: "Always SKIPPED_WAGE_NOT_ADDED: the skipped month's wage is not added to the next run."
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        totals:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollSkipTotal"
+          description: One per kind that has items, in the order of `PayrollSkipItemKind`.
+        wages_due_count:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            People whose month has a wage due (gross above zero) in the calculation. Above zero, the skip needs
+            `wages_paid_outside: true`. Null for a SKIPPED run (its payslips are gone; the audit row of the skip keeps it).
+    PayrollSkipTotal:
+      type: object
+      description: Count and sum of one kind.
+      required:
+        - kind
+        - count
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        count:
+          type: integer
+          format: int64
+        kind:
+          $ref: "#/components/schemas/PayrollSkipItemKind"
     PayrollRunPage:
       type: object
       required:
@@ -39535,7 +39794,7 @@ components:
     OpenDifferenceState:
       type: string
       description: >-
-        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
       enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
     OpenAttendanceDifference:
       type: object

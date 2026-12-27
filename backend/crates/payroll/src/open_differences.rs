@@ -37,8 +37,8 @@ pub enum OpenDifferenceState {
     NoRun,
     /// The run of the salary month is open and does not have it yet: calculate it again.
     NotInRun,
-    /// The run of the salary month was sent or locked without it. Once that run is locked, the next run that
-    /// is calculated takes it.
+    /// The run of the salary month was sent, locked or skipped without it. Once that run is locked (or skipped,
+    /// T-0244 S5), the next run that is calculated takes it.
     Passed,
     /// It is against the employee and the run of `run_month` did not take it, because the date of his written
     /// consent is not recorded. Record it in that run; when that run is closed, in the next one.
