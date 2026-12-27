@@ -922,7 +922,7 @@ pub async fn set_status(
     .bind(input.version)
     .execute(&mut *tx)
     .await
-    .map_err(query_failed("set exit plan status"))?
+    .map_err(query_failed("move exit plan status"))?
     .rows_affected();
     if moved == 0 {
         return Err(changed());
@@ -1005,7 +1005,7 @@ pub async fn set_default(
     .bind(input.version)
     .execute(&mut *tx)
     .await
-    .map_err(query_failed("set default exit plan"))?
+    .map_err(query_failed("mark default exit plan"))?
     .rows_affected();
     if moved == 0 {
         return Err(changed());
