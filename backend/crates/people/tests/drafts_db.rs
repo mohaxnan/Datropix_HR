@@ -81,6 +81,14 @@ fn first_step() -> EmployeeDraftData {
     }
 }
 
+/// `data` as a read shows it: the national ID masked to its last 4 (T-0116 q818-1).
+fn as_read(data: EmployeeDraftData) -> EmployeeDraftData {
+    EmployeeDraftData {
+        national_id: Some("******0001".into()),
+        ..data
+    }
+}
+
 fn complete(company: &Company) -> EmployeeDraftData {
     EmployeeDraftData {
         employee_code: Some("NEW-1".into()),
@@ -129,7 +137,7 @@ async fn a_half_entered_person_counts_nowhere_until_he_is_finished() {
     let page = PageRequest::new(None, None).unwrap();
 
     let draft = drafts::create(&ctx, &meta(), &first_step()).await.unwrap();
-    assert_eq!((draft.version, &draft.data), (1, &first_step()));
+    assert_eq!((draft.version, &draft.data), (1, &as_read(first_step())));
     let listed = drafts::list(&ctx).await.unwrap().items;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name_en.as_deref(), Some("Halfway"));
@@ -259,7 +267,7 @@ async fn a_refused_employee_leaves_no_half_made_person() {
     assert_eq!(error.code, ErrorCode::Conflict);
     assert_eq!(error.details[0].code, "DUPLICATE");
     let kept = drafts::get(&ctx, second.id).await.unwrap();
-    assert_eq!(kept.data, complete(&company));
+    assert_eq!(kept.data, as_read(complete(&company)));
     let page = PageRequest::new(None, None).unwrap();
     let everybody = employees::list(&ctx, &EmployeeFilter::default(), &page)
         .await
