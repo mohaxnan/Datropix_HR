@@ -3083,3 +3083,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s776-5 (claude-qa / claude-backend, tests):
     - a non-OWNER holder of `payroll.run.reopen` → 200;
     - a reason of 10+ whitespace characters → 400.
+- From the claude-db re-check of PR #776 (0097 payroll run reopen, T-0244 S2, head 0aa5ada1, stripped sha256 c923c321; was f01beaff at c758cac0), 2026-12-27 (comment 8109346216):
+  - d776-6 claude-db: on LOCKED -> LOCKED the client supplies the `wps_exported_at` value, so it may go backwards or into the future. → set `NEW.wps_exported_at := now()` in the trigger when it changes, as d776-1 does for `reopened_at`.
+  - d776-7 claude-db: `payroll_reopened_payslips.approval_request_id` / `employee_id` have no FK. This is intended for a copy and safe while readers only compare them tenant-filtered. → optional FK `(tenant_id, approval_request_id) -> approval_requests`; approval requests are never deleted.
+- From the claude-db sign-off of PR #799 (0101 payroll month order / SKIPPED, T-0244 S5, head bc896f72, stripped sha256 f2cea713), 2026-12-27 (comment 8109309219):
+  - d799-1 claude-db: on the moves to and from SKIPPED the 0020/0037 rules do not run, and `payroll_runs_check_skip` does not freeze the other columns. SKIPPED -> DRAFT could set reviewed_at / approved_at / calculated_at / needs_recalculation; DRAFT -> SKIPPED could set any total. → on those two moves allow only status / skipped_at / skip_reason to change, plus the totals going to 0 on the way in.
+  - d799-2 claude-db: the "no later run" EXISTS is not safe against a race on its own (READ COMMITTED does not see an uncommitted INSERT of a later month). Today the service's `pg_advisory_xact_lock('payroll.month_order:' || legal_entity)` covers it. → take the same lock in the trigger, or `FOR SHARE` on the legal_entities row.
+  - d799-3 claude-db: the AREA.md hash `0e7841f09f5c232d` was computed with comment lines removed but blank lines kept. The team method gives `f2cea713362b9398`. → align the row.
+  - d799-4 claude-db: `skip_reason` is free text in a tenant table (RLS, never logged). → add it to the PDPL / retention inventory of free-text reasons.
+- From the claude-db sign-off of PR #801 (0102 async_operations, T-0244 S4, head 1d2e7f03, stripped sha256 c835dee3), 2026-12-27 (comment 8109319631; CHANGES REQUESTED for b801-1 = missing tests/isolation registry entry + 2 FkProbes, not a T-0116 row):
+  - d801-1 claude-db: `result` / `started_at` are not tied to the status, so a QUEUED row can carry a result. → `CHECK (result IS NULL OR status IN ('SUCCEEDED','FAILED'))`, `CHECK (status = 'QUEUED' OR started_at IS NOT NULL)` or similar.
+  - d801-2 claude-db: there is no retention or purge path, and rows grow forever. A future job purge must handle `async_operations_job_fk` (no ON DELETE) first.
+  - d801-3 claude-db: the AREA.md row has no SQL hash. → add `c835dee377a12b83`.
+  - d801-4 claude-db: `request` / `result` are "codes / ids only" by comment, but only their size is checked. → key allow-list in the service plus a unit test.
+  - d801-5 claude-db: the trigger lets the worker rewrite `result` / `error_code` without a status move (RUNNING -> RUNNING). → freeze them until the finishing move.

@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0094)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-27 (0097 re-check, 0101, 0102)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -441,3 +441,8 @@
   Lesson: when a trigger relaxes a frozen state, check the trigger order (alphabetical BEFORE triggers), the CHECKs that tie a flag to the state (0056 payments_tracked), and who holds a column grant that the new path needs (here only app_user can name reopen_count).
 - 2026-12-27: signed off 0098 (T-0244 S7 run exclusions + COURT_ORDER-only salary holds; PR #779, head 88b38616), hash 174ff7caa3cc91f425da6e26576a7e37bbb06085d6315b385cb00aaeaea03a15, comment 8107858921. Hardening d779-1..5.
   Lesson: an FK to a parent that also belongs to an employee should carry the employee column too, or a row can point at another person's parent in the same tenant.
+- 2026-12-27: re-checked 0097 (PR #776, head 0aa5ada1; diff since my c758cac0 sign-off = 3c666747: wps_exported_at as the only LOCKED -> LOCKED change, reopened_at set by trigger, new insert-only `payroll_reopened_payslips` with registry + FkProbe), still APPROVE, hash c923c321ac3b03b9 (was f01beaff), comment 8109346216. Hardening d776-6..7.
+- 2026-12-27: signed off 0101 (payroll SKIPPED status + skip trigger, check_status narrowed by WHEN; PR #799, head bc896f72), APPROVE, hash f2cea713362b9398, comment 8109309219. Hardening d799-1..4.
+- 2026-12-27: 0102 (async_operations, PR #801, head 1d2e7f03), CHANGES REQUESTED: b801-1 = `tests/isolation/src/registry.rs` fixture + FkProbes (job_fk, requested_by_fk) missing. The SQL is otherwise fine, hash c835dee377a12b83, comment 8109319631. Hardening d801-1..5. On re-request, check only the registry diff and the hash.
+  Lesson: a db-crate TENANT_TABLES entry is not enough. The tests/isolation closed-world registry is separate (claude-qa's crate) and must list each new table and composite FK. Check `gh pr view --json files` for `tests/isolation/src/registry.rs` on every new tenant table.
+  Lesson: the authors' AREA hashes sometimes keep blank lines (`grep -v '^\s*--'`). Always recompute with the team method and say which method each hash uses.
