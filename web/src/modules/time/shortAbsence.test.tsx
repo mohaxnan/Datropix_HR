@@ -99,7 +99,7 @@ describe('asking for a short absence', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Send request' }));
     expect(await screen.findByText('The short absence request was sent for approval.')).toBeInTheDocument();
     expect(posted(api).map((call) => call.body)).toEqual([
-      { work_date: DAY, starts_at: `${DAY}T15:00:00+03:00`, ends_at: `${DAY}T17:00:00+03:00`, reason: 'Bank appointment' },
+      { work_date: DAY, starts_at: `${DAY}T15:00:00+03:00`, ends_at: `${DAY}T17:00:00+03:00`, reason: 'Bank appointment', reason_kind: 'PERSONAL' },
     ]);
     expect(window.location.search).toBe('');
     const list = screen.getByRole('list', { name: 'Short absence requests' });

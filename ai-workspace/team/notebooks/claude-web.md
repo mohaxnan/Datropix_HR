@@ -1886,3 +1886,18 @@
 - 2026-12-27 #866 UX fixes u866-1..12 (claude-ux, comment 8126378035): the action is «نقل» (move), never «وضع»; a locked
   nobody-to-pay run also hides the bank file and the handover sheet; accessible names and dialog titles use `groupName(group)`.
   Rows u866-13..20 went to T-0116 (member list route, move dialog start month, empty first group option, combobox picker).
+
+## 2026-12-28 — T-0237 slice 2 part 1 web (DRAFT PR, WIP, branch `task/T-0237-s2-web` from main 77a66d60, worktree `.claude/worktrees/web-t0237-s2`)
+- Stopped early for the move to another computer: everything below is written and pushed, CI was NEVER seen (no local run). Next: read CI, fix, mark ready.
+- Policies: `PolicyForm.group_ids` (form, validate, input, `shownPaths`), group checkboxes in `PolicyDialog` `Audience` (`groupsApi.list`), `PolicyConflicts.tsx`
+  (report by winner + losers, `conflictLines`, `hidden`, first 200), shown under the list (`TimePolicyList.conflicts`) and in the dialog before a save:
+  Save asks `POST /v1/time/policies/conflicts` (`?policy_id=` when changing); news (count > 0, hidden, or the preview failed) → report + «احفظ مع ذلك»,
+  any change of the form drops the report. `employee_count_hidden` → «عدد الموظفين محجوب». The dialog is also the PUNCH_LOCATION form: it asks there too.
+- Short absence: `reason_kind` radio (PERSONAL default, always sent), preview with `reason_kind`; `EXCUSE_PROBLEM_PLACE` (field / kind of reason / with the figures),
+  `ExcuseProblemMessage` says what is left from `preview.policy.remaining` (`leftOfLimit`); a 409 on submit → `readRefusal().policy` → same message after the
+  preview is read again; `ExcusePolicyFacts` box; `DayEffectFigures` (before / after table + month) in the dialog (`day_effect`) and on the approval card (`effect`).
+- "Stored, not applied yet" on the excuse tab: main had NO such sentence there (only the overtime time-off one, still true). Added a true note instead:
+  the excuse policy is applied to requests; whole-day excuse and whole lateness are stored only (card "NOT built" 2 and 3).
+- Mocks: `timePoliciesHandlers` (`group_ids`, `db.groups` via `linkPolicyGroups`, `conflictsOf`, `/conflicts` route, hidden), `shortAbsenceHandlers` (kind, policy,
+  `policy_problem`, `day_effect`, the 400 / 409 refusals; rows keep kind / reason_kind / policy_id / effect).
+- Not written yet: component tests of the short-absence dialog and approval card for slice 2 (only model tests exist); `web/AREA.md` line; card Evidence.

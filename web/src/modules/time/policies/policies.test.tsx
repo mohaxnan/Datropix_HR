@@ -2,12 +2,13 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
+import { membersOf } from '@/mocks/groupsHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
-import { addPolicy } from '@/mocks/timePoliciesHandlers';
+import { addPolicy, linkPolicyGroups } from '@/mocks/timePoliciesHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PoliciesPage } from './PoliciesPage';
 
@@ -19,12 +20,21 @@ const MANAGE = [...READ, PERMISSION.timeShiftManage];
 function setup(extra: RequestHandler[] = []) {
   const people = createPeopleDb({ count: 6 });
   const time = createTimeDb({ employees: people.employees, withPunches: false });
-  const sent: Array<{ method: string; path: string; body: unknown }> = [];
+  type Call = { method: string; path: string; body: unknown };
+  /** What was sent to be stored, and apart from it the conflict previews (they store nothing). */
+  const sent: Call[] = [];
+  const asked: Call[] = [];
+  linkPolicyGroups(time.policies, (id) => {
+    const group = people.groups.groups.find((candidate) => candidate.id === id);
+    return group ? membersOf(people, group).map((member) => member.employee.id) : undefined;
+  });
   const client = createMockApiClient([
     http.all('*/v1/time/policies*', async ({ request }) => {
       if (request.method !== 'GET') {
         const text = await request.clone().text();
-        sent.push({ method: request.method, path: new URL(request.url).pathname, body: text ? JSON.parse(text) : null });
+        const url = new URL(request.url);
+        const call = { method: request.method, path: url.pathname + url.search, body: text ? JSON.parse(text) : null };
+        (url.pathname.endsWith('/conflicts') ? asked : sent).push(call);
       }
       return undefined;
     }),
@@ -33,7 +43,7 @@ function setup(extra: RequestHandler[] = []) {
     ...createSettingsHandlers(),
     ...createTimeHandlers(time),
   ]);
-  return { client, time, people, sent };
+  return { client, time, people, sent, asked };
 }
 
 function open(api: ReturnType<typeof setup>, permissions: readonly string[] = MANAGE, path = '/admin/time/policies', locale: 'en' | 'ar' = 'en') {
@@ -68,7 +78,7 @@ describe('attendance policies page (T-0237)', () => {
     await user.click(screen.getByRole('button', { name: 'New overtime policy' }));
     const dialog = await screen.findByRole('dialog', { name: 'New overtime policy' });
     await user.type(within(dialog).getByLabelText(/^Policy name/), 'Warehouse');
-    await user.click(within(dialog).getByRole('radio', { name: 'Departments or employees I choose' }));
+    await user.click(within(dialog).getByRole('radio', { name: 'Departments, groups or employees I choose' }));
     await user.click(await within(dialog).findByRole('checkbox', { name: 'Riyadh Branch' }));
     await user.click(within(dialog).getByRole('radio', { name: 'Another rate you set' }));
     await user.type(within(dialog).getByLabelText(/^Rate/), '1.25');
@@ -228,6 +238,139 @@ describe('attendance policies page (T-0237)', () => {
     const denied = () => HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }, { status: 403 });
     open(setup([http.get('*/v1/time/policies', denied)]), []);
     expect(await screen.findByText("You don't have access to this page")).toBeInTheDocument();
+  });
+
+  it('an employee group is a target: chosen in the form, sent as group_ids, counted on the list', async () => {
+    const api = setup();
+    const committee = api.people.groups.groups.find((group) => group.name_en === 'Safety committee')!;
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await list('Excuse policies in order');
+    await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New excuse policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Committee');
+    await user.click(within(dialog).getByRole('radio', { name: 'Departments, groups or employees I choose' }));
+    const groups = within(dialog).getByRole('group', { name: 'Employee groups' });
+    await user.click(await within(groups).findByRole('checkbox', { name: 'Safety committee' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('Policy “Committee” saved.')).toBeInTheDocument();
+    // Asked first whom it would name twice (nobody), then saved in the same press.
+    expect(api.asked).toHaveLength(1);
+    expect(api.asked[0]).toMatchObject({ path: '/v1/time/policies/conflicts', body: { group_ids: [committee.id] } });
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0]!.body).toMatchObject({ kind: 'EXCUSE', applies_to_all: false, group_ids: [committee.id], org_unit_ids: [], employee_ids: [] });
+    const members = membersOf(api.people, committee).length;
+    const policies = await list('Excuse policies in order');
+    expect(await within(policies).findByText(`Chosen groups: 1 · Employees it applies to today: ${members}`)).toBeInTheDocument();
+  });
+
+  it('the list reports who two policies both name and which one applies', async () => {
+    const api = setup();
+    const person = api.people.employees[2]!;
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Sales', applies_to_all: false, employee_ids: [person.id] });
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Night', applies_to_all: false, employee_ids: [person.id] });
+    addPolicy(api.time.policies, 'EXCUSE');
+    open(api, READ, '/admin/time/policies?kind=EXCUSE');
+    const report = await screen.findByRole('region', { name: 'Employees named by more than one policy: 1' });
+    expect(within(report).getByText(/Only the policy higher in the list applies to each of them\. Nothing is refused/)).toBeInTheDocument();
+    const lines = within(report).getByRole('list', { name: 'Who is named more than once and which policy applies' });
+    expect(within(lines).getByText('Employees: 1. Applies: “Sales”. Also names them and does not apply: “Night”.')).toBeInTheDocument();
+    expect(await within(lines).findByText(new RegExp(person.full_name_en))).toBeInTheDocument();
+    // It also says that the excuse policy is applied to requests now, and what is still only stored.
+    expect(screen.getByText(/A short-absence request is checked against the employee's excuse policy/)).toBeInTheDocument();
+    expect(screen.getByText(/Two choices are saved but not applied yet: a whole-day excuse/)).toBeInTheDocument();
+  });
+
+  it('a group whose personal data the reader may not see hides the count and the report, and says so', async () => {
+    const api = setup();
+    const committee = api.people.groups.groups.find((group) => group.name_en === 'Safety committee')!;
+    api.time.policies.groups = { ...api.time.policies.groups!, hidden: new Set([committee.id]) };
+    addPolicy(api.time.policies, 'EXCUSE');
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Committee', applies_to_all: false, group_ids: [committee.id] });
+    open(api, READ, '/admin/time/policies?kind=EXCUSE');
+    expect(await screen.findByText('Who is named more than once cannot be shown')).toBeInTheDocument();
+    expect(screen.getByText(/names a group that reads personal data you may not see, so nobody is counted or listed/)).toBeInTheDocument();
+    const policies = await list('Excuse policies in order');
+    expect(within(policies).getAllByText(/Number of employees hidden/)).toHaveLength(2);
+    expect(within(policies).queryByText(/Employees it applies to today/)).toBeNull();
+    expect(screen.queryByRole('region', { name: /^Employees named by more than one policy/ })).toBeNull();
+  });
+
+  it('before saving: a draft that names somebody another policy names shows the report first, and saves on the second press', async () => {
+    const api = setup();
+    const person = api.people.employees[2]!;
+    addPolicy(api.time.policies, 'EXCUSE');
+    addPolicy(api.time.policies, 'EXCUSE', { name: 'Sales', applies_to_all: false, employee_ids: [person.id] });
+    api.time.policies.items[0]!.position = 2;
+    api.time.policies.items[1]!.position = 1;
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await list('Excuse policies in order');
+    await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New excuse policy' });
+    await user.type(within(dialog).getByLabelText(/^Policy name/), 'Night');
+    await user.click(within(dialog).getByRole('radio', { name: 'Departments, groups or employees I choose' }));
+    const picker = within(dialog).getByRole('combobox', { name: /^Employee/ });
+    await waitFor(() => expect(within(picker).getAllByRole('option').length).toBeGreaterThan(1));
+    await user.selectOptions(picker, person.id);
+    await user.click(within(dialog).getByRole('button', { name: 'Add the employee' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    const report = await within(dialog).findByRole('region', { name: 'If you save, employees named by more than one policy: 1' });
+    expect(
+      within(report).getByText('Employees: 1. Applies: “Sales”. Also names them and does not apply: “Night” (this policy, not saved yet).'),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(/^Nothing is saved yet\. Press “Save anyway”/)).toBeInTheDocument();
+    expect(api.sent).toEqual([]);
+    expect(api.asked).toHaveLength(1);
+    // A change of the form takes the report away: what was asked about is no longer what would be saved.
+    await user.type(within(dialog).getByLabelText(/^Policy name/), ' shift');
+    expect(within(dialog).queryByRole('region', { name: /^If you save/ })).toBeNull();
+    expect(within(dialog).queryByRole('button', { name: 'Save anyway' })).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await within(dialog).findByRole('region', { name: 'If you save, employees named by more than one policy: 1' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save anyway' }));
+    expect(await screen.findByText('Policy “Night shift” saved.')).toBeInTheDocument();
+    expect(api.asked).toHaveLength(2);
+    expect(api.sent).toHaveLength(1);
+    expect(api.sent[0]).toMatchObject({ method: 'POST', path: '/v1/time/policies', body: { name: 'Night shift', employee_ids: [person.id] } });
+    expect(await screen.findByRole('region', { name: 'Employees named by more than one policy: 1' })).toBeInTheDocument();
+  });
+
+  it('changing a policy asks about it in its own place (policy_id), and a preview that fails does not block the save', async () => {
+    const down = () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 });
+    const api = setup([http.post('*/v1/time/policies/conflicts', down)]);
+    addPolicy(api.time.policies, 'EXCUSE');
+    const sales = addPolicy(api.time.policies, 'EXCUSE', { name: 'Sales', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await user.click(within(await list('Excuse policies in order')).getByRole('button', { name: 'Edit Sales' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Edit policy “Sales”' });
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    expect(await within(dialog).findByText(/^We could not check whether this policy names employees another policy names too/)).toBeInTheDocument();
+    expect(api.asked[0]!.path).toBe(`/v1/time/policies/conflicts?policy_id=${sales.id}`);
+    expect(api.sent).toEqual([]);
+    await user.click(within(dialog).getByRole('button', { name: 'Save anyway' }));
+    expect(await screen.findByText('Policy “Sales” saved.')).toBeInTheDocument();
+    expect(api.sent).toHaveLength(1);
+  });
+
+  it('the excuse form says which choices are stored and not applied yet', async () => {
+    const api = setup();
+    const { user } = open(api, MANAGE, '/admin/time/policies?kind=EXCUSE');
+    await list('Excuse policies in order');
+    await user.click(screen.getByRole('button', { name: 'New excuse policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New excuse policy' });
+    expect(within(dialog).getByText(/^A whole-day excuse is saved here but not accepted yet/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(/^This choice is saved but not applied yet/)).toBeNull();
+    await user.click(within(dialog).getByRole('checkbox', { name: /^Lateness beyond the grace counts in full/ }));
+    expect(within(dialog).getByText(/^This choice is saved but not applied yet/)).toBeInTheDocument();
+  });
+
+  it('Arabic: the conflict report names the winner and the one that does not apply', async () => {
+    const api = setup();
+    const person = api.people.employees[2]!;
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'مبيعات', applies_to_all: false, employee_ids: [person.id] });
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'ليل', applies_to_all: false, employee_ids: [person.id] });
+    open(api, MANAGE, '/admin/time/policies', 'ar');
+    const report = await screen.findByRole('region', { name: 'موظفون تسمّيهم أكثر من سياسة: 1' });
+    expect(within(report).getByText('الموظفون: 1. تُطبَّق: «مبيعات». تسمّيهم أيضًا ولا تُطبَّق: «ليل».')).toBeInTheDocument();
   });
 
   it('Arabic first: the tabs and the rule of order', async () => {
