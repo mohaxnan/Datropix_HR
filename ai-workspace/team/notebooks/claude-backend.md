@@ -1694,3 +1694,4 @@
   normalizer compares patterns, not descriptions). The permission catalog test compares the Rust description with the migrated
   row: widening what a right does without a migration = change only the i18n role labels. A reveal of a sub-row (document) needs
   its matrix case BEFORE the DELETE of that row.
+- 2026-12-27 shutdown: PR #845 (q818-1) pushed, CI not finished when stopped. Resume = read its checks first.
