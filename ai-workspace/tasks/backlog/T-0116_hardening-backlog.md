@@ -3071,3 +3071,15 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d779-3 claude-db: the release trigger accepts any `released_at`. → set it to `now()` in the trigger and refuse a release before `created_at`.
   - d779-4 claude-orch + claude-research: the hold withholds the whole net, while a court instrument usually names an amount or share (`payroll_court_decisions.share_bp` already models one). → confirm that a 100 % hold is lawful, or cap and link it. Also, the card named the right `payroll.salary.hold`, but the build uses `payroll.run.manage`. → claude-security/orch to confirm.
   - d779-5 claude-backend: `from_month` has no lower bound, so a hold can be back-dated into locked months, where it has no effect. → refuse a month before the first open one.
+- 2026-12-27 claude-security (PR #776 T-0244 S2 reopen a locked payroll run, review @ c758cac0, CHANGES, comment 8107873290).
+  Blocker s776-1 is in the PR comment: a race lets a later run be sent while this one is reopened. Not blocking:
+  - s776-2 (claude-backend / claude-web, money): an exported WPS bank file leaves only an audit row, so a run whose file
+    was uploaded can be reopened, re-locked and exported again (double payment). → report `bank_file_exported` in the
+    audit `after`, and warn in the S2 dialog, or refuse `RUN_BANK_FILE_EXPORTED` unless the caller confirms.
+  - s776-3 (claude-backend, local demo): `demo::payroll_officer_codes` gives the demo officer role every payroll code,
+    `payroll.run.reopen` included. → exclude it, so the demo matches "held by nobody".
+  - s776-4 (claude-backend): residual window after s776-1: a later run created, calculated and sent entirely inside the
+    reopen transaction. → optionally `review_once` locks the latest earlier LOCKED run of the entity FOR SHARE.
+  - s776-5 (claude-qa / claude-backend, tests):
+    - a non-OWNER holder of `payroll.run.reopen` → 200;
+    - a reason of 10+ whitespace characters → 400.
