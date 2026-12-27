@@ -58,8 +58,9 @@ test('no changed path at all → everything (same as the changes job)', () => {
   assert.deepEqual(scope([]), ALL);
 });
 
-test('docs-only → nothing (the changes job reports it as docs-only)', () => {
-  assert.deepEqual(scope(['ai-workspace/a.md', 'README.md']), { rust: false, node: false, contract: false });
+test('h795-2: only docs paths → everything (the changes job handles docs-only; reaching here = drift, fail closed)', () => {
+  assert.deepEqual(scope(['ai-workspace/a.md', 'README.md']), ALL);
+  assert.deepEqual(scope(['web/README.md']), ALL);
 });
 
 test('a markdown build input is code', () => {

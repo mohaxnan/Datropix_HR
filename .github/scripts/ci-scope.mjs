@@ -21,7 +21,8 @@
 //            make more PRs run node.
 //
 // Any path outside the known roots (root files, .github/, infra/, scripts/, mobile/, browser-runner/, ...) needs
-// every job family. No changed path at all also needs everything (same as the changes job).
+// every job family. No changed path at all, or only docs paths, also needs everything (fail closed: the changes job
+// handles docs-only itself and calls this script only for a non-docs change).
 //
 // Usage: node .github/scripts/ci-scope.mjs --repo <dir> --changed <NUL-separated path list> --md-inputs <json>
 //   --md-inputs: the output of md-build-inputs.mjs ({ inputs: [...], unresolved: [...] }).
@@ -67,7 +68,9 @@ function referenced(path, refs) {
 /** paths: changed paths; md: md-build-inputs result; web: scanBackendRefs result. */
 export function classify(paths, md, web) {
   const nonDocs = paths.filter((p) => !isDocs(p, md));
-  if (paths.length === 0) return { rust: true, node: true, contract: true, nonDocs };
+  // Fail closed (h795-2): no changed path, or only docs paths. The changes job calls this script only when its own
+  // docs rule said "not docs-only", so an all-docs list here means the two docs rules drifted apart: run everything.
+  if (nonDocs.length === 0) return { rust: true, node: true, contract: true, nonDocs };
   const rust = nonDocs.some((p) => !FRONTEND.some((re) => re.test(p)));
   const contract = rust || nonDocs.some((p) => CONTRACT_INPUTS.some((re) => re.test(p)));
   const node = nonDocs.some(
