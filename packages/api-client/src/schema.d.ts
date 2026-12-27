@@ -2298,6 +2298,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+         *     that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+         *     `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+         *     assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+         *     read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+         *     "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+         *     event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+         *     `to` RANGE_TOO_LONG for more than 62 days.
+         */
+        get: operations["listLeaveCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -14300,6 +14326,38 @@ export interface components {
              * @description Hundredths of a day.
              */
             available_before_x100: number;
+        };
+        /** @description One leave on the team calendar (T-0254 S5). */
+        LeaveCalendarEntry: {
+            /** @description The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept. */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes: 50 for a half day.
+             */
+            days_x100: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Inclusive; may lie after `to`. */
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The half of the day and its clock times. Left out for a request of whole days. */
+            half_day?: null | components["schemas"]["HalfDay"];
+            /** @description `private` for a private type the reader may not see (then the names are "إجازة" / "Leave"). */
+            leave_type_code: string;
+            leave_type_name_ar: string;
+            leave_type_name_en: string;
+            /**
+             * Format: uuid
+             * @description The leave request.
+             */
+            request_id: string;
+            /** @description May lie before `from`. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description PENDING or APPROVED; refused and cancelled requests are never listed. */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveCalendarPage: {
+            items: components["schemas"]["LeaveCalendarEntry"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description How an approved leave was taken back. */
         LeaveCancellation: {
@@ -29780,6 +29838,44 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": components["schemas"]["FileContent"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveCalendar: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description First day of the range. */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Last day of the range, inclusive; at most 62 days from `from` to `to`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the pending and approved leave that touches the range, earliest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveCalendarPage"];
                 };
             };
             /** @description Any error, in the standard error format. */

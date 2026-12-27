@@ -317,6 +317,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::recalculate_leave_entitlements))
         .routes(routes!(leave::get_my_leave))
         .routes(routes!(leave::count_leave_days))
+        .routes(routes!(leave::list_leave_calendar))
         .routes(routes!(
             leave::list_leave_requests,
             leave::submit_leave_request
