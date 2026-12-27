@@ -17,7 +17,11 @@
 //! the approver approved and the employees saw stays readable by payroll readers after the run is calculated again.
 //!
 //! The reason is free text by HR: it is kept in the audit entry of the reopening only, never on the run, in a notice
-//! or a log. Every later open run asks for a new calculation: what this run paid of a correction, or of an attendance
+//! or a log. A reopening queued with an `Idempotency-Key` ([`crate::run_operations::start_reopen`]) keeps it in the
+//! audit entry of the request instead ([`REOPEN_REQUESTED`], written once when the operation is created), and the
+//! entry of the reopening the worker makes names that operation: the queue stores ids and codes only.
+//!
+//! Every later open run asks for a new calculation: what this run paid of a correction, or of an attendance
 //! difference, is owed again while it is open.
 
 use std::ops::RangeInclusive;
@@ -54,6 +58,42 @@ pub const SETTLED_DEDUCTIONS: &str = "RUN_SETTLED_DEDUCTIONS";
 pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 /// The `reason` code of the audit entry (the other reopenings are refused locks and returned approvals).
 const BY_HAND: &str = "REOPENED_BY_HAND";
+/// A reopening was asked for with `Prefer: respond-async`: who, which operation and the written reason.
+pub const REOPEN_REQUESTED: audit::Action = audit::Action::new("payroll.run.reopen_requested");
+
+/// The terms of a reopening besides its reason (what a queued reopening keeps with its operation).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReopenTerms {
+    pub expected_reopen_count: i32,
+    pub acknowledge_bank_file: bool,
+}
+
+impl PayrollRunReopenInput {
+    pub fn terms(&self) -> ReopenTerms {
+        ReopenTerms {
+            expected_reopen_count: self.expected_reopen_count,
+            acknowledge_bank_file: self.acknowledge_bank_file,
+        }
+    }
+}
+
+/// Where the reason of a reopening is.
+#[derive(Debug, Clone, Copy)]
+enum Why<'a> {
+    /// Written in the request (checked and trimmed).
+    Written(&'a str),
+    /// In the audit entry [`REOPEN_REQUESTED`] of this queued operation.
+    Queued(Uuid),
+}
+
+/// The reason after trimming, else 400 `reason` LENGTH.
+pub fn checked_reason(reason: &str) -> Result<&str, AppError> {
+    let reason = reason.trim();
+    if !REASON.contains(&reason.chars().count()) {
+        return Err(invalid("reason", "LENGTH"));
+    }
+    Ok(reason)
+}
 
 /// Reopening a locked run.
 #[derive(Debug, Clone, Deserialize)]
@@ -128,15 +168,55 @@ pub async fn reopen(
     run_id: Uuid,
     input: &PayrollRunReopenInput,
 ) -> Result<PayrollRun, AppError> {
+    reopen_with(
+        module,
+        caller,
+        meta,
+        run_id,
+        input.terms(),
+        Why::Written(&input.reason),
+    )
+    .await
+}
+
+/// [`reopen`] for the job of a queued reopening: the same rights, checks and audit, the reason being in the audit
+/// entry [`REOPEN_REQUESTED`] of `operation_id` (checked when it was queued).
+pub(crate) async fn reopen_queued(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    terms: ReopenTerms,
+    operation_id: Uuid,
+) -> Result<PayrollRun, AppError> {
+    reopen_with(
+        module,
+        caller,
+        meta,
+        run_id,
+        terms,
+        Why::Queued(operation_id),
+    )
+    .await
+}
+
+async fn reopen_with(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: ReopenTerms,
+    why: Why<'_>,
+) -> Result<PayrollRun, AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_REOPEN).await?;
-    let reason = input.reason.trim();
-    if !REASON.contains(&reason.chars().count()) {
-        return Err(invalid("reason", "LENGTH"));
-    }
+    let why = match why {
+        Why::Written(reason) => Why::Written(checked_reason(reason)?),
+        queued => queued,
+    };
     let run = lock_status(&mut tx, run_id).await?;
     if run.reopen_count != input.expected_reopen_count {
         return Err(conflict(
@@ -183,7 +263,7 @@ pub async fn reopen(
         .await?
         .ok_or_else(AppError::internal)?;
     let done = Done {
-        reason,
+        why,
         later_runs: later.len(),
         copied,
         bank_file_acknowledged: found.bank_file_exported,
@@ -237,13 +317,23 @@ async fn copy_payslips(tx: &mut db::TenantTx, run_id: Uuid) -> Result<u64, AppEr
 
 /// What a reopening did, for its audit entry.
 struct Done<'a> {
-    reason: &'a str,
+    why: Why<'a>,
     later_runs: usize,
     copied: u64,
     bank_file_acknowledged: bool,
 }
 
 fn audit_event(before: &PayrollRun, after: &PayrollRun, done: &Done<'_>) -> AuditEvent {
+    let mut written = json!({
+        "status": after.status, "reason": BY_HAND,
+        "needs_recalculation": after.needs_recalculation, "reopen_count": after.reopen_count,
+        "later_runs_to_calculate": done.later_runs, "payslips_copied": done.copied,
+        "bank_file_acknowledged": done.bank_file_acknowledged,
+    });
+    match done.why {
+        Why::Written(reason) => written["written_reason"] = json!(reason),
+        Why::Queued(operation_id) => written["reason_asked_with_operation"] = json!(operation_id),
+    }
     AuditEvent {
         action: RUN_REOPENED,
         entity_type: "payroll_run",
@@ -253,12 +343,7 @@ fn audit_event(before: &PayrollRun, after: &PayrollRun, done: &Done<'_>) -> Audi
             "approval_request_id": before.approval_request_id, "net_total": before.net_total,
             "reopen_count": before.reopen_count, "wps_exported_at": before.wps_exported_at,
         })),
-        after: Some(json!({
-            "status": after.status, "reason": BY_HAND, "written_reason": done.reason,
-            "needs_recalculation": after.needs_recalculation, "reopen_count": after.reopen_count,
-            "later_runs_to_calculate": done.later_runs, "payslips_copied": done.copied,
-            "bank_file_acknowledged": done.bank_file_acknowledged,
-        })),
+        after: Some(written),
     }
 }
 

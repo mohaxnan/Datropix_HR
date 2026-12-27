@@ -11243,6 +11243,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/operations/{operation_id}/files:
+    get:
+      tags:
+        - operations
+      operationId: listAsyncOperationFiles
+      parameters:
+        - name: operation_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "The files an operation made, by employee code (T-0244 S4: the payslip PDFs of a run, `payroll.run.payslip_files`), also while it is still RUNNING (the files made so far). Open one with createFileLink: a link for the caller only, valid a few minutes, checked again when it is opened. A file whose run was calculated again since (`current` false) no longer opens (409 `status` RECALCULATED); every file is removed at `expires_at` (7 days after the operation was asked for). Needs `payroll.run.read` company-wide, as one payslip's PDF; 404 otherwise, also for an unknown id, another kind of operation or another company's. 400 `cursor` INVALID_VALUE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayslipFilePage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/company-entry-names:
     get:
       tags:
@@ -13316,6 +13356,19 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: Idempotency-Key
+          in: header
+          description: "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never makes the files twice; with another run, another language or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED."
+          required: false
+          schema:
+            type: [string, "null"]
+            format: uuid
+        - name: Prefer
+          in: header
+          description: "`respond-async` (with an `Idempotency-Key`): one PDF per payslip of the whole run is made in the background as the caller (`employee_ids` must be omitted: 400 `employee_ids` NOT_ALLOWED), whose right is checked again when it runs; the answer is 202 at once. Without it one PDF of at most 200 payslips is made inside the request."
+          required: false
+          schema:
+            type: [string, "null"]
       requestBody:
         content:
           application/json:
@@ -13329,6 +13382,18 @@ paths:
             application/pdf:
               schema:
                 $ref: "#/components/schemas/PdfDocument"
+        "202":
+          description: "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. SUCCEEDED (`outcome` FILES_READY): one PDF per employee, listed by listAsyncOperationFiles and opened with createFileLink, kept 7 days; FAILED: the same error code and details as here, or `run` RECALCULATED when the run was calculated again meanwhile. Needs payroll.run.read (403 before it is queued, checked again when it runs); 409 `status` NOT_CALCULATED at once."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncOperation"
+        "422":
+          description: "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, another language or another person). Nothing was queued."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         default:
           description: Any error, in the standard error format.
           content:
@@ -13523,6 +13588,19 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: Idempotency-Key
+          in: header
+          description: "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never reopens twice; with another run, another `expected_reopen_count` / `acknowledge_bank_file` or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. The reason is not compared: the same key with another reason answers the first operation, whose reason is the one audited. Without `Prefer`: 400 `prefer` REQUIRED."
+          required: false
+          schema:
+            type: [string, "null"]
+            format: uuid
+        - name: Prefer
+          in: header
+          description: "`respond-async` (with an `Idempotency-Key`): the reopening is queued and runs in the background as the caller, whose right is checked again when it runs; the answer is 202 at once. `payroll.run.reopen` (403) and the reason (400 `reason` LENGTH) are checked before it is queued; the reason is kept in the audit entry of the request, never in the operation. Without it the reopening runs inside the request."
+          required: false
+          schema:
+            type: [string, "null"]
       requestBody:
         content:
           application/json:
@@ -13536,6 +13614,18 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRun"
+        "202":
+          description: "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AsyncOperation"
+        "422":
+          description: "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         default:
           description: Any error, in the standard error format.
           content:
@@ -19894,7 +19984,7 @@ components:
             - $ref: "#/components/schemas/Timestamp"
         kind:
           type: string
-          description: "The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`."
+          description: "The action: `payroll.run.calculate`, `payroll.run.review`, `payroll.run.lock`, `payroll.run.reopen` or `payroll.run.payslip_files` (its files: listAsyncOperationFiles)."
         operation_id:
           type: string
           format: uuid
@@ -20696,6 +20786,51 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ReopenedPayslip"
+          description: By employee code.
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    PayslipFile:
+      type: object
+      description: One file of an operation that made the payslip PDFs of a run (T-0244 S4).
+      required:
+        - employee_id
+        - employee_code
+        - file_id
+        - current
+        - made_while_locked
+        - created_at
+      properties:
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+        current:
+          type: boolean
+          description: "True while the run is as it was calculated when the file was made; false = calculated again (or deleted) since: the file no longer opens, ask for new files."
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        file_id:
+          type: string
+          format: uuid
+          description: Open it with createFileLink (a link for the caller only, for a few minutes).
+        made_while_locked:
+          type: boolean
+          description: The run was locked when the file was made (else every page says DRAFT).
+    PayslipFilePage:
+      type: object
+      required:
+        - items
+        - expires_at
+        - page
+      properties:
+        expires_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: When the files of this operation are removed.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayslipFile"
           description: By employee code.
         page:
           $ref: "#/components/schemas/PageInfo"

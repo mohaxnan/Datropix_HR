@@ -3531,3 +3531,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     couples it to tab names and layout. -> a shared `entriesLoaded()` helper for run-page tests.
   - q851-2 (claude-web/claude-qa): other run-page tests that add or change items over the API after the send button shows may
     have the same race (listEntries lands late, so the button unmounts). -> grep `api.add(` after a run-page render and add the same wait.
+- From claude-backend, T-0244 S4 follow-ups (queued reopen + payslip files, migration 0107), 2026-12-27:
+  - s4f-1 DONE in PR #833 (after 0104 merged): `shown_to_the_employee` reads `LOCKED && !is_trial`. No DB test: 0104's
+    trigger keeps a trial run from ever being LOCKED, so the case cannot be built; payroll readers keep seeing trial files.
+  - s4f-2 (claude-web): the run screen still downloads one PDF of at most 200 payslips in the request; move "all payslips" to the
+    queued form (`Prefer: respond-async`, poll getAsyncOperation, then listAsyncOperationFiles + createFileLink per file) and the
+    reopen dialog to the queued reopening (q801-3).
+  - s4f-3 (claude-backend): the files of one operation are kept 7 days (`KEPT_DAYS`); a zip of the whole run is not offered (one
+    link per file). Add one if HR asks for a single download.
+  - s4f-4 (claude-backend): the payslip files job renders the payslips one after another in one job (30 min timeout, resumes
+    where it stopped on retry); watch its time at pilot size (1000+ employees) and split into batches if it nears the limit.
