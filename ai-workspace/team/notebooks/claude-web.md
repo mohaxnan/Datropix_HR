@@ -1786,6 +1786,21 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+
+## 2026-12-27 T-0244 S8 web round 2 (#822 UX round, #818 adaptation, branch task/T-0244-s8-web-2)
+- #822 UX (comment 8111940371): «حسب العقد» EOS copy + `eosNotUsed`; FULL_TIME = EOS box ticked + disabled with the
+  Arts. 84 / 8 line (orch decision on u822-21), server code EOS_REQUIRED_FULL_TIME → same sentence.
+- #818 read shape: `*_masked` numbers (`*` + last 4), `iban_masked`, GOSI parts. A missing sealed key keeps the number on its
+  own destination; a masked echo = missing; null clears; another destination drops it. Never send a number as null unless
+  HR ticked "remove".
+- GOSI wage: parts (basic + housing, commission only with both) are the input; the server sums them, the total is never sent
+  with parts. A pre-split row (total only) is kept as `legacy_total` while no part is typed and its date stays.
+- Reveal: `RevealNumber` asks `POST …/payroll-details/reveal` only with `people.payroll_details.reveal`, shows the value in
+  place, «أخفِ الرقم» drops it; the view remounts (key) after a save so nothing whole survives a new read.
+- Legal entity payroll IBAN: own write `PUT …/payroll-iban` after the entity save; `saved` keeps an entity whose IBAN
+  failed so the retry edits instead of adding twice. Local mod-97 check in `legalEntityForm.payrollIbanError`.
+- Generator without npm install: junction `contracts/tools/node_modules` → another worktree's install with the pinned
+  versions, run `npm --prefix contracts/tools run generate`, remove the junction with `[IO.Directory]::Delete` (never rm -rf).
 ## 2026-12-27 — T-0244 S7 web-2: release preview from the server + held_amount (IN REVIEW, PR #838, branch `task/T-0244-s7-web-2` from ca27fdee)
 - `holdsApi.releasePreview(client, employeeId, holdId, mode)` = `previewSalaryHoldRelease`; the dialog loads it with `useApiLoad`
   keyed on the mode and ignores an answer whose `mode` is not the chosen one (`previewOf`). The client-side preview is gone
@@ -1837,3 +1852,9 @@
 - #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
   a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
   `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
+
+## 2026-12-27 shutdown state
+- #840 (task/T-0244-s8-web-2): u840-1..16 pushed; CI on the review commit not yet confirmed. Resume: `gh pr checks 840`.
+- Lessons from #840 review: never `disabled` on a focused button while busy (use aria-disabled); after a partial save the
+  alert must say what WAS saved (not the general "nothing saved"); masked numbers need an sr-only name, bullets aria-hidden;
+  a live total must be empty while any part is unreadable.

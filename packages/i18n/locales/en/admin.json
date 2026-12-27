@@ -84,7 +84,6 @@
       "gosi_registration_no": "GOSI establishment number",
       "muqeem_establishment_no": "Muqeem establishment number",
       "payroll_bank_sarie_id": "Payroll bank (SARIE code)",
-      "payroll_iban_last4": "Payroll IBAN",
       "address_building_no": "Building number",
       "address_street": "Street",
       "address_district": "District",
@@ -93,7 +92,9 @@
       "address_additional_no": "Additional number",
       "address_short": "Short address",
       "bank_establishment_id": "Establishment ID at the payroll bank",
-      "usual_daily_hours": "Usual working hours a day"
+      "usual_daily_hours": "Usual working hours a day",
+      "payroll_iban": "Payroll account IBAN",
+      "payroll_iban_remove": "Remove the IBAN on file (ends in {{last4}}) when saving"
     },
     "hint": {
       "unified_number": "10 digits starting with 7.",
@@ -104,9 +105,11 @@
       "address_postal_code": "5 digits.",
       "address_additional_no": "4 digits.",
       "address_short": "4 capital letters then 4 digits, e.g. ABCD1234.",
-      "iban_readonly": "Ends in {{last4}}. The full IBAN is never shown and can't be changed here yet.",
       "bank_establishment_id": "The ID the bank gave the company for its payroll file. Letters and digits, up to 24.",
-      "usual_daily_hours": "1 to 8 (Art. 98). Part-time contracts are checked against half of it."
+      "usual_daily_hours": "1 to 8 (Art. 98). Part-time contracts are checked against half of it.",
+      "payroll_iban": "The account the bank debits for the salaries in the bank file (WPS). SA then 22 digits; spaces are fine. Never shown in full after saving.",
+      "payroll_iban_kept": "Leave empty to keep the one on file (ends in {{last4}}).",
+      "payroll_iban_removed": "With no IBAN, this entity's bank file has no account to debit, and the bank may refuse it."
     },
     "error": {
       "unified_number": "The unified number has 10 digits and starts with 7.",
@@ -119,11 +122,15 @@
       "both_or_none": "Enter both the office code and the sequence, or neither.",
       "duplicate": "Another legal entity of the company already has this unified number.",
       "bank_establishment_id": "Letters and digits only (up to 24).",
-      "daily_hours": "Enter a number from 1 to 8."
+      "daily_hours": "Enter a number from 1 to 8.",
+      "payroll_iban": "A Saudi IBAN is SA then 22 digits.",
+      "payroll_iban_check": "This IBAN fails its check: look at the digits again, one is probably mistyped."
     },
     "created": "Legal entity added.",
     "updated": "Legal entity saved.",
-    "empty_title": "No legal entities yet"
+    "empty_title": "No legal entities yet",
+    "ibanNotSaved": "The legal entity's details were saved, but the IBAN was not: the number isn't valid. Correct it and save again.",
+    "ibanNotSavedRetry": "The legal entity's details were saved, but the IBAN was not. Save again, or close and enter it later."
   },
   "settings": {
     "title": "Settings",
