@@ -25,6 +25,8 @@ async fn numbers_are_masked_revealed_with_the_right_and_never_cached() {
     .await;
     let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
     let admin = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let officer =
+        member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrOfficer).await;
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
     let entity: Uuid = sqlx::query_scalar(
         "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة', 'Synthetic') RETURNING id",
@@ -79,19 +81,19 @@ async fn numbers_are_masked_revealed_with_the_right_and_never_cached() {
     assert_eq!(details["iban_masked"], json!("********************7519"));
     assert!(!details.to_string().contains("SA038"));
 
-    // HR admin has no reveal right by default: 403, and nothing in the answer.
+    // HR officer has no reveal right by default: 403, and nothing in the answer.
     let reveal = format!("{uri}/reveal");
     let response = send(
-        app_as(db.app_user().clone(), admin),
+        app_as(db.app_user().clone(), officer),
         request("POST", &reveal, Some(&json!({"field": "IBAN"}))),
     )
     .await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert!(!json_body(response).await.to_string().contains("SA038"));
 
-    // The owner holds every right: the whole number, never cached.
+    // HR admin holds the reveal right by default: the whole number, never cached.
     let response = send(
-        app_as(db.app_user().clone(), owner),
+        app_as(db.app_user().clone(), admin),
         request("POST", &reveal, Some(&json!({"field": "IBAN"}))),
     )
     .await;

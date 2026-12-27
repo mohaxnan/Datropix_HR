@@ -98,11 +98,12 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         description: "Change home address, personal e-mail, emergency contacts and dependants of employees",
         roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
-    // No default role (the owner holds every right): given by hand, as the whole numbers are rarely needed.
+    // HR admin by default (orch decision on #818); every reveal is audited. A company can take it away in the roles
+    // editor. Existing companies get it when the default roles are next aligned (`sync_system_roles`).
     PermissionDef {
         permission: PAYROLL_DETAILS_REVEAL,
         description: "Show the whole bank account, payroll card or foreign account number of an employee",
-        roles: &[],
+        roles: &[DefaultRole::HrAdmin],
     },
 ];
 

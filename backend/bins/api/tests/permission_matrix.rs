@@ -4122,9 +4122,9 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/payroll-details"),
             Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
-        // T-0116 s788-1: a whole account number has its own right, held by no default role.
+        // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
         Case {
-            allowed: OWNER,
+            allowed: ADMINS,
             ..case(
                 "POST",
                 "/v1/people/employees/{employee_id}/payroll-details/reveal",

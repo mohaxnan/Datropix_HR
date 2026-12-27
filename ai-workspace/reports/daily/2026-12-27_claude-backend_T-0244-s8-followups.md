@@ -5,7 +5,7 @@ Goal: close T-0116 s788-1 (masked payroll numbers + audited reveal), q788-1 (GOS
 
 ## Done
 - s788-1: payroll-details GET/PUT return masked numbers (`iban_masked`, `payroll_card_number_masked`, `foreign_account_masked`, last 4).
-  `POST /v1/people/employees/{id}/payroll-details/reveal` needs the new right `people.payroll_details.reveal` (no default role) and
+  `POST /v1/people/employees/{id}/payroll-details/reveal` needs the new right `people.payroll_details.reveal` (HR admin by default, orch decision) and
   `people.employee.read`. It is audited (`people.employee.payroll_details.reveal`: field and recorded, never the value) and sent with
   `Cache-Control: no-store`. A PUT keeps an omitted sealed number while the destination stays its own.
 - q788-1: `gosi_registered_basic/_housing/_commission` (0103, CHECKs: the parts go together, total = their sum). Mudad compares the

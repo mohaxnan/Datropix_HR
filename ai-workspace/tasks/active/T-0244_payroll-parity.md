@@ -304,5 +304,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   the GOSI basic, 50 % band on the total, old total-only rows → GOSI_WAGE_UNKNOWN for the +20 % band; the four §11.3 tests. q788-2:
   `PUT /v1/tenancy/legal-entities/{id}/payroll-iban` seals the 0008 columns (tenancy → secrets dependency), WPS `[BANK-ACC]` filled.
   s818-1 (security on #818): the employee record, drafts and pre-hire review show the IBAN masked; echoing the mask keeps it.
-  s818-3: shared `kernel::iban` mod-97 helper. Still whole: identity numbers on the employee GET (open question).
+  s818-3: shared `kernel::iban` mod-97 helper. Orch decisions: reveal goes to HR admin by default (registry only, no migration;
+  existing companies get it at the next `sync_system_roles`); identity numbers masking -> T-0116 q818-1.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.

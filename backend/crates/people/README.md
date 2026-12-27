@@ -46,8 +46,8 @@ contract block in `contracts/openapi.yaml`).
   the employee with the part and the field names, never a value (`personal.rs`). Values are sealed per row
   (`crypto::SealedText`, no blind index: nobody searches by them).
 - `payroll_details` (T-0244 S8, T-0116 s788-1 / q788-1): where the salary goes and the GOSI facts. Every read shows the IBAN,
-  payroll card and foreign account MASKED (last 4); `reveal` shows one whole with `people.payroll_details.reveal` (no default
-  role) + `people.employee.read`, audited as `people.employee.payroll_details.reveal` (field, never the value). An omitted
+  payroll card and foreign account MASKED (last 4); `reveal` shows one whole with `people.payroll_details.reveal` (HR admin
+  by default) + `people.employee.read`, audited as `people.employee.payroll_details.reveal` (field, never the value). An omitted
   sealed number on PUT is kept while the destination stays its own. The GOSI wage is stored per part (basic, housing,
   commission) with their total; a row with only the total leaves the Mudad +20 % band unchecked. The bank file reads the
   whole numbers server side (`payroll::bank_details`). The employee record, its drafts and the pre-hire review show the IBAN
