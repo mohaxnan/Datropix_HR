@@ -59,6 +59,7 @@
 pub mod attendance_difference;
 pub mod attendance_month;
 pub mod calc;
+pub mod calculation_settings;
 pub mod carry;
 pub mod columns;
 pub mod company_names;
