@@ -22,7 +22,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
-  reopen in parallel, gapless red until it merges; stripped hash now `3ef30fd9ef703a8f...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind); claude-db re-sign of the diff + claude-qa asked).
+  reopen in parallel, gapless red until it merges; stripped hash now `e72d51d6a6215939...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind → e72d51d6 to_month, q779-B1); main merged (0097), head 11c65a7a all green; claude-db re-sign of the diff + claude-qa asked).
   d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
   release gives locked months back as payslip corrections (`corrections::give_back_held`); carry/payments/wps back to main.
   Orch legal: plain release keeps what was held (court/creditor money); `give_back` + `cancel_reference` only on a
