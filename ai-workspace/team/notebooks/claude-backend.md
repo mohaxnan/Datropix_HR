@@ -27,6 +27,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0237 slice 2 part 1 (branch task/T-0237-s2-server, worktree be-t0237-s2, migration 0111 given by orch).
+  `attendance::policies`: group targets (`PolicyRow.group_ids` + `group_members` filled by `load_kind_for(tx, kind, only)` from
+  `people::groups::resolve`, today = wall clock), `conflicts()` + `TimePolicyList.conflicts` + `manage::conflicts_preview`
+  (`POST /v1/time/policies/conflicts`), `TimePolicyGroupUses` in the group-use registry (both binaries). Short absences read the
+  EXCUSE policy (`excuse_for`, `excuse_verdict`, `usage` per reason kind) and keep `kind`, `reason_kind`, `policy_id`, `effect`
+  (`effect_of` = `report::compute_days_as_if` twice; the decision job writes it again at `approvals::requests::decided_at`).
+  NOT built: time off in lieu balance (T-0252 S6 waits), whole-day excuse, `whole_lateness_over_grace` in the day computation,
+  facts for workflows, web. LESSONS: the decision job has no module clock, so "when" comes from the engine's row; an audit JSON
+  key is matched by old tests' regexes (grep the tests for the words of a new key); a card of four items fits one PR only when
+  no new table is needed, so say early what is left out instead of half-building the balance.
 - 2026-12-27 IN REVIEW (draft) T-0250 S1 pay groups PR #852 (branch task/T-0250-s1-pay-groups from main dab32391, agent worktree,
   migration 0110 given by orch incl. the claude-db part; 0107-0109 open, gapless red until they merge). `payroll::pay_groups`
   (default group per legal entity made on first use, dated membership, `crew()` = who a run pays, `RunTarget` Entity|Group,

@@ -7462,6 +7462,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/time/policies/conflicts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Who would be named by more than one policy of the kind if this policy were saved. Nothing is stored.
+         * @description Needs `time.shift.manage` (company-wide). The body is the policy as it would be saved: a new one (it takes the
+         *     place a new policy gets), or with `policy_id` the changed one (its position stays). Nothing is refused for a
+         *     conflict: the policy higher in the list applies, and the answer says for whom. In the answer a policy that is not
+         *     saved yet has the nil id `00000000-0000-0000-0000-000000000000`.
+         *     The 400 refusals of `createTimePolicy`; 400 `group_ids` UNKNOWN_ID; 400 `kind` KIND_FIXED; 403 for a group that
+         *     reads personal data you may not see; 404 for an unknown `policy_id`.
+         */
+        post: operations["previewTimePolicyConflicts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/time/policies/effective": {
         parameters: {
             query?: never;
@@ -8421,6 +8446,8 @@ export interface paths {
         /**
          * What a short absence would do, before it is sent. Nothing is stored.
          * @description The rights of `submitShortAbsence`. Without the two times only the day and the limit are answered.
+         *     With them (T-0237): `kind`, the employee's excuse `policy` with what is left of the reason kind, `policy_problem`,
+         *     and `day_effect` (the minutes of the day before and after an approval, and the month so far).
          *     400 `starts_at` / `ends_at` REQUIRED when only one of them is given; the format errors of `submitShortAbsence`.
          */
         get: operations["previewShortAbsence"];
@@ -12473,6 +12500,16 @@ export interface components {
          * @enum {string}
          */
         ExcuseKind: "FULL_DAY" | "LATE_ARRIVAL" | "EARLY_LEAVE" | "MID_DAY";
+        /**
+         * @description Why the employee's excuse policy refuses a request. NO_POLICY = the company has excuse policies and none covers him; KIND_NOT_ALLOWED / REASON_NOT_ALLOWED = his policy does not allow this kind (late arrival, early leave, middle of the day) or this reason kind; TOO_FAR_BACK = the work day is further back than the policy lets a request of this reason kind reach; OVER_DAILY_MINUTES / OVER_MONTHLY_REQUESTS / OVER_MONTHLY_MINUTES = above a limit of this reason kind (waiting and approved requests count; personal and work requests are counted apart).
+         * @enum {string}
+         */
+        ExcusePolicyProblem: "NO_POLICY" | "KIND_NOT_ALLOWED" | "REASON_NOT_ALLOWED" | "TOO_FAR_BACK" | "OVER_DAILY_MINUTES" | "OVER_MONTHLY_REQUESTS" | "OVER_MONTHLY_MINUTES";
+        /**
+         * @description Why he asks to be away: the excuse policy limits each separately.
+         * @enum {string}
+         */
+        ExcuseReasonKind: "PERSONAL" | "WORK";
         /** @description Limits for one reason; null = no limit. */
         ExcuseReasonLimits: {
             /**
@@ -12498,6 +12535,18 @@ export interface components {
         };
         /** @enum {string} */
         ExcuseReasons: "PERSONAL_AND_WORK" | "PERSONAL_ONLY" | "WORK_ONLY";
+        /** @description What is left of each limit of the reason kind before this request; null = that limit is not set. */
+        ExcuseRemaining: {
+            /**
+             * Format: int64
+             * @description Of the work day.
+             */
+            daily_minutes: number | null;
+            /** Format: int64 */
+            monthly_minutes: number | null;
+            /** Format: int64 */
+            monthly_requests: number | null;
+        };
         ExcuseRules: {
             /** @description At least one, each once. */
             kinds: components["schemas"]["ExcuseKind"][];
@@ -13218,7 +13267,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -21742,11 +21791,15 @@ export interface components {
             approval_request_id: string | null;
             created_at: components["schemas"]["Timestamp"];
             decided_at: components["schemas"]["Timestamp"] | null;
+            /** @description What an approval changes. PENDING read alone (`getShortAbsence`): counted now. Otherwise as kept: when it was asked for, and for an approved one when the approval was applied. */
+            effect?: components["schemas"]["ShortAbsenceDayEffect"] | null;
             /** Format: uuid */
             employee_id: string;
             ends_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             id: string;
+            /** @description What the hours are on the schedule of the day (never FULL_DAY: a whole day is a leave). Null on a request from before policies were read. `kind`, `reason_kind`, `policy_id` and `effect` are always sent. */
+            kind?: components["schemas"]["ExcuseKind"] | null;
             /**
              * Format: int64
              * @description The company's monthly limit at that time; null = no limit.
@@ -21764,7 +21817,13 @@ export interface components {
             month_minutes: number;
             /** @description `month_minutes` is above the limit. */
             over_limit: boolean;
+            /**
+             * Format: uuid
+             * @description The excuse policy that was read when it was asked for; null when the company had none.
+             */
+            policy_id?: string | null;
             reason: string;
+            reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
             /** Format: uuid */
             requested_by_membership_id: string | null;
             starts_at: components["schemas"]["Timestamp"];
@@ -21773,11 +21832,65 @@ export interface components {
             withdrawal: components["schemas"]["ShortAbsenceWithdrawal"] | null;
             work_date: components["schemas"]["CivilDate"];
         };
+        /** @description What approving a short absence changes, in minutes. */
+        ShortAbsenceDayEffect: {
+            /** @description The day with this request approved; null while the day is not over. */
+            after: components["schemas"]["ShortAbsenceDayFigures"] | null;
+            /** @description When these figures were counted: when it was asked for, and again when the approval was applied. */
+            as_of: components["schemas"]["Timestamp"];
+            /** @description The day as it is counted without this request; null while the day is not over (nothing is counted yet). */
+            before: components["schemas"]["ShortAbsenceDayFigures"] | null;
+            /**
+             * Format: int64
+             * @description Minutes of his other short absences in the month of the day, waiting or approved.
+             */
+            month_excuse_minutes: number;
+            /**
+             * Format: int64
+             * @description His late minutes in the month of the day so far (days that are over), without this request.
+             */
+            month_late_minutes: number;
+        };
+        /** @description The minutes of one day that count against him. */
+        ShortAbsenceDayFigures: {
+            /** @description No punch at all on a work day: the day is an absence, whatever is approved inside it. */
+            absent: boolean;
+            /**
+             * Format: int64
+             * @description Minutes that approved short absences cover: allowed, and not in the three numbers above.
+             */
+            allowed_minutes: number;
+            /**
+             * Format: int64
+             * @description Of the late, early-leave and short minutes, those the company's attendance rules take from pay (each only when its rule deducts; before the month's late allowance). Minutes, not money: payroll prices them.
+             */
+            deducted_minutes: number;
+            /** Format: int64 */
+            early_leave_minutes: number;
+            /** Format: int64 */
+            late_minutes: number;
+            /**
+             * Format: int64
+             * @description Scheduled minutes not worked.
+             */
+            short_minutes: number;
+        };
         /**
          * @description What an approval does on that day. SHEET = the month is open, its sheet does not count the hours; LATER_DIFFERENCE = the sheet is confirmed, HR decides the difference in a later month; PAY_RUN_CLOSED = the pay run was sent and the month was never confirmed, nothing changes by itself.
          * @enum {string}
          */
         ShortAbsenceEffect: "SHEET" | "LATER_DIFFERENCE" | "PAY_RUN_CLOSED";
+        /** @description The excuse policy that applies to the employee and what it leaves of the reason kind asked for. */
+        ShortAbsenceExcusePolicy: {
+            name: string | null;
+            /**
+             * Format: uuid
+             * @description Null: the company has no excuse policy yet (nothing is limited).
+             */
+            policy_id: string | null;
+            /** @description What is left for this reason kind before this request. */
+            remaining: components["schemas"]["ExcuseRemaining"];
+        };
         /** @description A new short absence. */
         ShortAbsenceInput: {
             /**
@@ -21788,6 +21901,8 @@ export interface components {
             ends_at: components["schemas"]["Timestamp"];
             /** @description 1–500 characters. */
             reason: string;
+            /** @description PERSONAL when left out. The employee's excuse policy limits each reason kind separately. */
+            reason_kind?: components["schemas"]["ExcuseReasonKind"] | null;
             /** @description Its Saudi date is the work date or the next day (night shift); the same for `ends_at`. */
             starts_at: components["schemas"]["Timestamp"];
             /** @description The work day: past, or at most 62 days ahead. */
@@ -21805,9 +21920,13 @@ export interface components {
         };
         /** @description The day, the company's limit, and whether the request would be accepted. */
         ShortAbsencePreview: {
+            /** @description What an approval would change; null without hours that cover scheduled time. */
+            day_effect?: components["schemas"]["ShortAbsenceDayEffect"] | null;
             effect: components["schemas"]["ShortAbsenceEffect"];
             /** Format: uuid */
             employee_id: string;
+            /** @description What the hours are on the schedule of the day: from its start = LATE_ARRIVAL, to its end = EARLY_LEAVE, otherwise MID_DAY; null without hours. The fields from here are always sent. */
+            kind?: components["schemas"]["ExcuseKind"] | null;
             /**
              * Format: int64
              * @description Null = no limit.
@@ -21829,8 +21948,13 @@ export interface components {
             over_limit: boolean;
             /** @description The work periods of the day; one wide window when the pattern has no fixed times. Empty when it is no work day for him. */
             periods: components["schemas"]["ShortAbsencePeriod"][];
+            /** @description His excuse policy and what is left of this reason kind; null when it is no work day for him, or when the company has excuse policies and none covers him. */
+            policy?: components["schemas"]["ShortAbsenceExcusePolicy"] | null;
+            /** @description Why his excuse policy would refuse it; null = it allows it. Beside `problem`: either one refuses. */
+            policy_problem?: components["schemas"]["ExcusePolicyProblem"] | null;
             /** @description Why sending it would be refused; null = it would be accepted. */
             problem: components["schemas"]["ShortAbsenceProblem"] | null;
+            reason_kind?: components["schemas"]["ExcuseReasonKind"];
             work_date: components["schemas"]["CivilDate"];
         };
         /**
@@ -22810,7 +22934,7 @@ export interface components {
         TerminationType: "CONTRACT_END" | "EMPLOYER_TERMINATION" | "ART_80_DISMISSAL" | "ART_81_EMPLOYEE_EXIT" | "RESIGNATION" | "RETIREMENT" | "DEATH" | "FORCE_MAJEURE" | "RESIGNATION_ART_87" | "ART_77_UNLAWFUL" | "PROBATION" | "MUTUAL_AGREEMENT" | "CLOSURE";
         /** @description A named attendance policy (T-0237). Exactly the rules of its kind are set. */
         TimePolicy: {
-            /** @description Covers every employee; then `org_unit_ids` and `employee_ids` are empty. */
+            /** @description Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty. */
             applies_to_all: boolean;
             created_at: components["schemas"]["Timestamp"];
             /**
@@ -22820,6 +22944,8 @@ export interface components {
             employee_count: number;
             employee_ids: string[];
             excuse: components["schemas"]["ExcuseRules"] | null;
+            /** @description Employee groups it covers: whoever is a member on the day. Always sent. */
+            group_ids?: string[];
             /** Format: uuid */
             id: string;
             /** @description PUNCH_LOCATION only: the policy of every employee no policy covers (new hires included); exactly one per company. Always sent. */
@@ -22844,6 +22970,30 @@ export interface components {
              */
             version: number;
         };
+        /** @description An employee more than one policy of a kind names: only the highest one applies to him. */
+        TimePolicyConflict: {
+            /** Format: uuid */
+            employee_id: string;
+            /** @description The other policies that name him (by org unit, group or as an employee), in position order. They do not apply to him. A policy for everybody below the winner is not listed: it is the rule for everybody else. */
+            other_policy_ids: string[];
+            /**
+             * Format: uuid
+             * @description The policy that applies to him: the highest in the list that covers him.
+             */
+            winner_policy_id: string;
+        };
+        /** @description The active employees more than one policy of a kind names. Nothing is refused for it: the policy higher in the list applies, and this says for whom. */
+        TimePolicyConflicts: {
+            /**
+             * Format: int64
+             * @description How many employees.
+             */
+            count: number;
+            /** @description True: a policy names a group that reads personal data you may not see, so nobody is counted or listed. */
+            hidden: boolean;
+            /** @description The first 200 of them, by employee id. */
+            items: components["schemas"]["TimePolicyConflict"][];
+        };
         /** @description A new policy, or the whole of a changed one. */
         TimePolicyInput: {
             applies_to_all: boolean;
@@ -22855,13 +23005,15 @@ export interface components {
              * @description Required to change: the `version` you read. Ignored on create.
              */
             expected_version?: number | null;
+            /** @description Employee groups (`/v1/people/groups`): the policy covers whoever is a member on the day (up to 500). A group that reads personal data needs your right to read personal data (403). 400 `group_ids` UNKNOWN_ID / TOO_MANY. */
+            group_ids?: string[];
             /** @description PUNCH_LOCATION only. True makes it the default location policy and clears the mark on the one before; false on the default is refused (mark another one instead); absent = unchanged (create: not the default). */
             is_default?: boolean | null;
             /** @description Cannot change once created. */
             kind: components["schemas"]["TimePolicyKind"];
             /** @description 1–100 characters, unique among the policies of the kind. */
             name: string;
-            /** @description Without `applies_to_all`: at least one org unit or employee (up to 500 each). */
+            /** @description Without `applies_to_all`: at least one org unit, employee or group (up to 500 each). */
             org_unit_ids?: string[];
             /** @description Required for OVERTIME, otherwise absent. */
             overtime?: components["schemas"]["OvertimeRules"] | null;
@@ -22876,6 +23028,8 @@ export interface components {
          */
         TimePolicyKind: "OVERTIME" | "EXCUSE" | "PUNCH_CORRECTION" | "PUNCH_LOCATION";
         TimePolicyList: {
+            /** @description The employees more than one policy of the kind names. Always sent. */
+            conflicts?: components["schemas"]["TimePolicyConflicts"];
             /** @description In position order: the first one that covers an employee wins. */
             items: components["schemas"]["TimePolicy"][];
         };
@@ -42215,6 +42369,42 @@ export interface operations {
             };
         };
     };
+    previewTimePolicyConflicts: {
+        parameters: {
+            query?: {
+                /** @description The policy being changed; omit for a new one. */
+                policy_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TimePolicyInput"];
+            };
+        };
+        responses: {
+            /** @description The employees more than one policy of the kind would name, each with the policy that wins. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TimePolicyConflicts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getEffectiveTimePolicies: {
         parameters: {
             query: {
@@ -44186,6 +44376,8 @@ export interface operations {
                 /** @description Omit for yourself. */
                 employee_id?: string;
                 ends_at?: components["schemas"]["Timestamp"];
+                /** @description PERSONAL when left out: the excuse policy limits each reason kind separately. */
+                reason_kind?: "PERSONAL" | "WORK";
                 /** @description Together with `ends_at`. */
                 starts_at?: components["schemas"]["Timestamp"];
                 work_date: string;

@@ -106,6 +106,7 @@ async fn policy(
             applies_to_all: employees.is_empty(),
             org_unit_ids: Vec::new(),
             employee_ids: employees.to_vec(),
+            group_ids: Vec::new(),
             overtime: None,
             excuse: None,
             punch_correction: None,

@@ -543,6 +543,7 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             time_policies::create_time_policy
         ))
         .routes(routes!(time_policies::order_time_policies))
+        .routes(routes!(time_policies::preview_time_policy_conflicts))
         .routes(routes!(time_policies::get_effective_time_policies))
         .routes(routes!(
             time_policies::get_time_policy,

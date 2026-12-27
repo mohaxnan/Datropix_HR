@@ -1,6 +1,10 @@
 //! Managing the attendance policies (T-0237): list, create, change, delete, order, and the policies of one
 //! employee. Changes need `time.shift.manage` (company-wide) and are audited; reading the lists needs a
 //! company-wide `time.attendance.read`. Every change of a kind takes one lock, so positions never collide.
+//!
+//! Slice 2: a policy also names employee groups ([`TimePolicyGroupUses`] keeps a named group from being deleted),
+//! and the list and [`conflicts_preview`] report the employees more than one policy names, with the one that
+//! wins. Nothing is refused for a conflict: the order decides.
 
 use std::collections::{HashMap, HashSet};
 
@@ -8,14 +12,16 @@ use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
 use kernel::{AppError, ErrorCode, FieldError, Timestamp};
+use people::groups::uses::{GroupUse, GroupUseFuture, GroupUseKind, GroupUseSource};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
-    ExcuseRules, MAX_POLICIES, MAX_TARGETS, OvertimeRules, PolicyRow, PunchCorrectionRules,
-    Resolved, TimePolicyKind, check_excuse, check_punch_correction, checked_overtime, load_kind,
-    resolve, winner,
+    ExcuseRules, MAX_CONFLICTS_LISTED, MAX_POLICIES, MAX_TARGETS, OvertimeRules, PolicyRow,
+    PunchCorrectionRules, Resolved, TimePolicyConflict, TimePolicyKind, check_excuse,
+    check_punch_correction, checked_overtime, conflicts, fill_group_members, load_kind,
+    load_kind_for, resolve, winner,
 };
 use crate::punch_location::{PunchLocationRules, check_punch_location, groups, overrides};
 use crate::{
@@ -39,11 +45,15 @@ pub struct TimePolicy {
     pub name: String,
     /// 1 = the top of the list: it wins over every policy below it.
     pub position: i32,
-    /// Covers every employee; then `org_unit_ids` and `employee_ids` are empty.
+    /// Covers every employee; then `org_unit_ids`, `group_ids` and `employee_ids` are empty.
     pub applies_to_all: bool,
     /// Org units it covers, with their sub-units.
     pub org_unit_ids: Vec<Uuid>,
     pub employee_ids: Vec<Uuid>,
+    /// Employee groups it covers: whoever is a member on the day. Always sent (not required in the contract so
+    /// that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub group_ids: Vec<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub overtime: Option<OvertimeRules>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -71,6 +81,33 @@ pub struct TimePolicy {
 pub struct TimePolicyList {
     /// In position order: the first one that covers an employee wins.
     pub items: Vec<TimePolicy>,
+    /// The employees more than one policy of the kind names. Always sent (not required in the contract so that
+    /// older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub conflicts: TimePolicyConflicts,
+}
+
+/// The active employees more than one policy of a kind names. Nothing is refused for it: the policy higher in the
+/// list applies, and this says for whom.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct TimePolicyConflicts {
+    /// How many employees.
+    pub count: i64,
+    /// The first 200 of them, by employee id.
+    pub items: Vec<TimePolicyConflict>,
+    /// True: a policy names a group that reads personal data you may not see, so nobody is counted or listed.
+    pub hidden: bool,
+}
+
+fn reported(mut found: Vec<TimePolicyConflict>) -> TimePolicyConflicts {
+    let count = i64::try_from(found.len()).unwrap_or(i64::MAX);
+    found.truncate(MAX_CONFLICTS_LISTED);
+    TimePolicyConflicts {
+        count,
+        items: found,
+        hidden: false,
+    }
 }
 
 /// A new policy, or the whole of a changed one.
@@ -83,11 +120,15 @@ pub struct TimePolicyInput {
     /// 1–100 characters, unique among the policies of the kind.
     pub name: String,
     pub applies_to_all: bool,
-    /// Without `applies_to_all`: at least one org unit or employee (up to 500 each).
+    /// Without `applies_to_all`: at least one org unit, employee or group (up to 500 each).
     #[serde(default)]
     pub org_unit_ids: Vec<Uuid>,
     #[serde(default)]
     pub employee_ids: Vec<Uuid>,
+    /// Employee groups (`/v1/people/groups`): the policy covers whoever is a member on the day. A group that reads
+    /// personal data needs your right to read personal data (403).
+    #[serde(default)]
+    pub group_ids: Vec<Uuid>,
     /// Required for OVERTIME, otherwise absent.
     pub overtime: Option<OvertimeRules>,
     /// Required for EXCUSE, otherwise absent.
@@ -169,6 +210,7 @@ struct Normalized {
     applies_to_all: bool,
     org_unit_ids: Vec<Uuid>,
     employee_ids: Vec<Uuid>,
+    group_ids: Vec<Uuid>,
     rules: Value,
     is_default: Option<bool>,
 }
@@ -185,13 +227,19 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
         problems.push(field_error("name", "INVALID_LENGTH"));
     }
     let (units, employees) = (distinct(&input.org_unit_ids), distinct(&input.employee_ids));
-    if input.applies_to_all && !(units.is_empty() && employees.is_empty()) {
+    let groups = distinct(&input.group_ids);
+    let no_targets = units.is_empty() && employees.is_empty() && groups.is_empty();
+    if input.applies_to_all && !no_targets {
         problems.push(field_error("applies_to_all", "TARGETS_WITH_ALL"));
     }
-    if !input.applies_to_all && units.is_empty() && employees.is_empty() {
+    if !input.applies_to_all && no_targets {
         problems.push(field_error("applies_to_all", "NO_TARGETS"));
     }
-    for (field, list) in [("org_unit_ids", &units), ("employee_ids", &employees)] {
+    for (field, list) in [
+        ("org_unit_ids", &units),
+        ("employee_ids", &employees),
+        ("group_ids", &groups),
+    ] {
         if list.len() > MAX_TARGETS {
             problems.push(field_error(field, "TOO_MANY"));
         }
@@ -249,6 +297,7 @@ fn normalize(input: &TimePolicyInput) -> Result<Normalized, AppError> {
             applies_to_all: input.applies_to_all,
             org_unit_ids: units,
             employee_ids: employees,
+            group_ids: groups,
             rules,
             is_default: input.is_default,
         }),
@@ -282,6 +331,7 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
         applies_to_all: policy.applies_to_all,
         org_unit_ids: policy.org_unit_ids.clone(),
         employee_ids: policy.employee_ids.clone(),
+        group_ids: policy.group_ids.clone(),
         overtime: None,
         excuse: None,
         punch_correction: None,
@@ -301,8 +351,12 @@ fn view(policy: &PolicyRow, employee_count: i64) -> Result<TimePolicy, AppError>
     Ok(shown)
 }
 
-/// How many active employees each policy wins for.
-async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uuid, i64>, AppError> {
+/// How many active employees each policy wins for, and the employees more than one policy names. An employee
+/// with his own location policy (T-0242) is no conflict: that was chosen for him.
+async fn standing(
+    tx: &mut TenantTx,
+    policies: &[PolicyRow],
+) -> Result<(HashMap<Uuid, i64>, Vec<TimePolicyConflict>), AppError> {
     let employees = people::directory::active_employees(tx).await?;
     let chains = crate::book::unit_chains(tx, &employees).await?;
     // An employee's own location policy wins over the order (T-0242).
@@ -311,12 +365,16 @@ async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uui
         _ => HashMap::new(),
     };
     let mut counts: HashMap<Uuid, i64> = HashMap::new();
+    let mut by_order: Vec<(Uuid, &[Uuid])> = Vec::new();
     for employee in &employees {
         let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let named = own
             .get(&employee.id)
             .filter(|id| policies.iter().any(|policy| policy.id == **id))
             .copied();
+        if named.is_none() {
+            by_order.push((employee.id, chain));
+        }
         let found = named
             .or_else(|| winner(policies, employee.id, chain).map(|p| p.id))
             .or_else(|| policies.iter().find(|p| p.is_default).map(|p| p.id));
@@ -324,17 +382,36 @@ async fn counts(tx: &mut TenantTx, policies: &[PolicyRow]) -> Result<HashMap<Uui
             *counts.entry(id).or_default() += 1;
         }
     }
-    Ok(counts)
+    let found = conflicts(policies, &by_order);
+    Ok((counts, found))
 }
 
+/// The list as the company's rules give it; [`list`] hides what its reader may not see.
 async fn list_in(tx: &mut TenantTx, kind: TimePolicyKind) -> Result<TimePolicyList, AppError> {
     let policies = load_kind(tx, kind).await?;
-    let counts = counts(tx, &policies).await?;
+    let (counts, found) = standing(tx, &policies).await?;
     let items = policies
         .iter()
         .map(|policy| view(policy, counts.get(&policy.id).copied().unwrap_or(0)))
         .collect::<Result<_, _>>()?;
-    Ok(TimePolicyList { items })
+    Ok(TimePolicyList {
+        items,
+        conflicts: reported(found),
+    })
+}
+
+/// 403 when one of `groups` reads personal data and the caller may not read it (the rule of every reader of a
+/// group's members, `people::groups::require_personal_right`).
+async fn require_group_reader(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    groups: &[Uuid],
+) -> Result<(), AppError> {
+    if groups.is_empty() {
+        return Ok(());
+    }
+    let rights = people::custom_fields::Rights::of(caller, tx).await?;
+    people::groups::require_personal_right(tx, rights, groups).await
 }
 
 async fn shown(tx: &mut TenantTx, kind: TimePolicyKind, id: Uuid) -> Result<TimePolicy, AppError> {
@@ -448,6 +525,23 @@ async fn check_targets(tx: &mut TenantTx, n: &Normalized) -> Result<(), AppError
     }
 }
 
+/// The employee groups named are of this company (400 `group_ids` UNKNOWN_ID) and the caller may see who they
+/// admit (403). Each is locked until the commit, so it cannot be deleted while it is put to use.
+async fn check_employee_groups(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    n: &Normalized,
+) -> Result<(), AppError> {
+    if n.group_ids.is_empty() {
+        return Ok(());
+    }
+    let found = people::groups::lock_shared(tx, &n.group_ids).await?;
+    if n.group_ids.iter().any(|group| !found.contains(group)) {
+        return Err(crate::invalid("group_ids", "UNKNOWN_ID"));
+    }
+    require_group_reader(tx, caller, &n.group_ids).await
+}
+
 /// The location group a PUNCH_LOCATION policy names is one of this company's (400 UNKNOWN_ID). Called with the kind
 /// locked, so the group cannot be deleted meanwhile.
 async fn check_group(tx: &mut TenantTx, input: &TimePolicyInput) -> Result<(), AppError> {
@@ -550,14 +644,16 @@ async fn write_targets(tx: &mut TenantTx, id: Uuid, n: &Normalized) -> Result<()
         .await
         .map_err(query_failed("clear time policy targets"))?;
     sqlx::query(
-        "INSERT INTO time_policy_targets (tenant_id, policy_id, org_unit_id, employee_id) \
-         SELECT $1, $2, unit, NULL FROM unnest($3::uuid[]) AS unit \
-         UNION ALL SELECT $1, $2, NULL, person FROM unnest($4::uuid[]) AS person",
+        "INSERT INTO time_policy_targets (tenant_id, policy_id, org_unit_id, employee_id, group_id) \
+         SELECT $1, $2, unit, NULL::uuid, NULL::uuid FROM unnest($3::uuid[]) AS unit \
+         UNION ALL SELECT $1, $2, NULL, person, NULL FROM unnest($4::uuid[]) AS person \
+         UNION ALL SELECT $1, $2, NULL, NULL, named FROM unnest($5::uuid[]) AS named",
     )
     .bind(tenant)
     .bind(id)
     .bind(&n.org_unit_ids)
     .bind(&n.employee_ids)
+    .bind(&n.group_ids)
     .execute(&mut **tx)
     .await
     .map_err(query_failed("write time policy targets"))?;
@@ -568,7 +664,8 @@ fn audit_of(policy: &TimePolicy) -> Value {
     json!({
         "kind": policy.kind, "name": policy.name, "position": policy.position,
         "applies_to_all": policy.applies_to_all, "org_unit_ids": policy.org_unit_ids,
-        "employee_ids": policy.employee_ids, "overtime": policy.overtime, "excuse": policy.excuse,
+        "employee_ids": policy.employee_ids, "group_ids": policy.group_ids,
+        "overtime": policy.overtime, "excuse": policy.excuse,
         "punch_correction": policy.punch_correction, "punch_location": policy.punch_location,
         "is_default": policy.is_default,
     })
@@ -609,9 +706,128 @@ pub async fn list(
         lock_kind(&mut tx, kind).await?;
         ensure_default(&mut tx, kind).await?;
     }
-    let list = list_in(&mut tx, kind).await?;
+    let mut list = list_in(&mut tx, kind).await?;
+    // Who is in two policies tells who is in a group: not for a reader who may not see the group's members.
+    let groups: Vec<Uuid> = list
+        .items
+        .iter()
+        .flat_map(|policy| policy.group_ids.iter().copied())
+        .collect();
+    match require_group_reader(&mut tx, caller, &groups).await {
+        Ok(()) => {}
+        Err(error) if error.code == ErrorCode::Forbidden => {
+            list.conflicts = TimePolicyConflicts {
+                hidden: true,
+                ..TimePolicyConflicts::default()
+            };
+        }
+        Err(error) => return Err(error),
+    }
     tx.commit().await?;
     Ok(list)
+}
+
+/// What the conflict report of the kind would say if `input` were saved: as a new policy (at the place a new one
+/// gets), or in place of the policy `policy_id` (its position stays). Nothing is stored. Needs `time.shift.manage`
+/// and passes the checks of a save (400 as [`create`]; 403 for a group whose members the caller may not see; 404
+/// for an unknown `policy_id`). In the answer a policy that is not saved yet has the nil id.
+pub async fn conflicts_preview(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    policy_id: Option<Uuid>,
+    input: &TimePolicyInput,
+) -> Result<TimePolicyConflicts, AppError> {
+    let n = normalize(input)?;
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, SHIFT_MANAGE).await?;
+    if let Some(id) = policy_id
+        && kind_of(&mut tx, id).await? != input.kind
+    {
+        return Err(crate::invalid("kind", "KIND_FIXED"));
+    }
+    check_targets(&mut tx, &n).await?;
+    check_employee_groups(&mut tx, caller, &n).await?;
+    let mut policies = load_kind(&mut tx, input.kind).await?;
+    let now = chrono::Utc::now();
+    let mut draft = PolicyRow {
+        id: policy_id.unwrap_or_else(Uuid::nil),
+        kind: input.kind,
+        name: n.name,
+        position: 0,
+        applies_to_all: n.applies_to_all,
+        org_unit_ids: n.org_unit_ids,
+        employee_ids: n.employee_ids,
+        group_ids: n.group_ids,
+        group_members: HashSet::new(),
+        rules: n.rules,
+        is_default: false,
+        version: 0,
+        created_at: now,
+        updated_at: now,
+    };
+    fill_group_members(&mut tx, std::slice::from_mut(&mut draft), None).await?;
+    place(&mut policies, draft);
+    let (_, found) = standing(&mut tx, &policies).await?;
+    tx.commit().await?;
+    Ok(reported(found))
+}
+
+/// Puts `draft` where a save would: in place of the policy with its id, else at the bottom, and for a location
+/// policy above a last policy that covers everybody ([`new_position`]).
+fn place(policies: &mut Vec<PolicyRow>, draft: PolicyRow) {
+    if let Some(stored) = policies.iter_mut().find(|policy| policy.id == draft.id) {
+        let (position, is_default) = (stored.position, stored.is_default);
+        *stored = PolicyRow {
+            position,
+            is_default,
+            ..draft
+        };
+        return;
+    }
+    let above_last = draft.kind == TimePolicyKind::PunchLocation
+        && policies.last().is_some_and(|last| last.applies_to_all);
+    let at = policies.len() - usize::from(above_last);
+    policies.insert(at, draft);
+}
+
+/// The attendance policies that name a group: the port of `people::groups::uses` (registered by the composition
+/// root). A group a policy names is not deleted; `code` is the policy's kind.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TimePolicyGroupUses;
+
+impl GroupUseSource for TimePolicyGroupUses {
+    fn kind(&self) -> GroupUseKind {
+        GroupUseKind::TimePolicyTarget
+    }
+
+    fn uses_of<'a>(&'a self, tx: &'a mut TenantTx, group_id: Uuid) -> GroupUseFuture<'a> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, String, String)> = sqlx::query_as(
+                "SELECT p.id, p.kind, p.name FROM time_policies p \
+                 WHERE p.tenant_id = $1 AND EXISTS (SELECT 1 FROM time_policy_targets t \
+                     WHERE t.tenant_id = p.tenant_id AND t.policy_id = p.id AND t.group_id = $2) \
+                 ORDER BY p.kind, p.position",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(group_id)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query_failed("list time policies using a group"))?;
+            Ok(rows
+                .into_iter()
+                .map(|(id, kind, name)| GroupUse {
+                    kind: GroupUseKind::TimePolicyTarget,
+                    id,
+                    code: Some(kind),
+                    name_ar: name.clone(),
+                    name_en: name,
+                })
+                .collect())
+        })
+    }
 }
 
 /// Needs a company-wide `time.attendance.read`. 404 for an unknown id.
@@ -648,6 +864,7 @@ pub async fn create(
     lock_kind(&mut tx, input.kind).await?;
     ensure_default(&mut tx, input.kind).await?;
     check_targets(&mut tx, &n).await?;
+    check_employee_groups(&mut tx, caller, &n).await?;
     if name_taken(&mut tx, input.kind, &n.name, None).await? {
         return Err(conflict(
             "name",
@@ -729,6 +946,7 @@ pub async fn update(
         return Err(stale());
     }
     check_targets(&mut tx, &n).await?;
+    check_employee_groups(&mut tx, caller, &n).await?;
     check_group(&mut tx, input).await?;
     if name_taken(&mut tx, kind, &n.name, Some(id)).await? {
         return Err(conflict(
@@ -901,9 +1119,10 @@ pub async fn effective(
     let employee = require_on_employee(&mut tx, caller, ATTENDANCE_READ, employee_id).await?;
     let chains = crate::book::unit_chains(&mut tx, std::slice::from_ref(&employee)).await?;
     let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let overtime = load_kind(&mut tx, TimePolicyKind::Overtime).await?;
-    let excuse = load_kind(&mut tx, TimePolicyKind::Excuse).await?;
-    let correction = load_kind(&mut tx, TimePolicyKind::PunchCorrection).await?;
+    let only = Some(employee.id);
+    let overtime = load_kind_for(&mut tx, TimePolicyKind::Overtime, only).await?;
+    let excuse = load_kind_for(&mut tx, TimePolicyKind::Excuse, only).await?;
+    let correction = load_kind_for(&mut tx, TimePolicyKind::PunchCorrection, only).await?;
     tx.commit().await?;
     let overtime = resolve(&overtime, employee.id, chain, OvertimeRules::builtin())?;
     let excuse = resolve(&excuse, employee.id, chain, ExcuseRules::builtin())?;
@@ -955,6 +1174,7 @@ mod tests {
             applies_to_all: true,
             org_unit_ids: Vec::new(),
             employee_ids: Vec::new(),
+            group_ids: Vec::new(),
             overtime: None,
             excuse: None,
             punch_correction: None,
@@ -1028,6 +1248,69 @@ mod tests {
                 ("overtime.money.multiplier_bp", "BELOW_LEGAL_MINIMUM"),
                 ("overtime.limits", "AT_LEAST_ONE"),
             ]
+        );
+    }
+
+    #[test]
+    fn a_group_alone_is_a_target_and_a_draft_is_placed_where_a_save_puts_it() {
+        let group = Uuid::from_u128(9);
+        let mut policy = input(TimePolicyKind::PunchCorrection);
+        policy.punch_correction = Some(PunchCorrectionRules::default());
+        policy.applies_to_all = false;
+        policy.group_ids = vec![group, group];
+        assert_eq!(normalize(&policy).unwrap().group_ids, vec![group]);
+        policy.applies_to_all = true;
+        assert_eq!(
+            codes(&normalize(&policy).unwrap_err()),
+            [("applies_to_all", "TARGETS_WITH_ALL")]
+        );
+
+        let at = chrono::DateTime::from_timestamp(0, 0).unwrap();
+        let row = |id: u128, kind, all: bool| PolicyRow {
+            id: Uuid::from_u128(id),
+            kind,
+            name: format!("P{id}"),
+            position: i32::try_from(id).unwrap(),
+            applies_to_all: all,
+            org_unit_ids: Vec::new(),
+            employee_ids: Vec::new(),
+            group_ids: Vec::new(),
+            group_members: HashSet::new(),
+            rules: json!({}),
+            is_default: false,
+            version: 1,
+            created_at: at,
+            updated_at: at,
+        };
+        let ids = |list: &[PolicyRow]| list.iter().map(|p| p.id.as_u128()).collect::<Vec<_>>();
+        // A new policy goes to the bottom; a location policy above a last policy for everybody.
+        let correction = TimePolicyKind::PunchCorrection;
+        let mut list = vec![row(1, correction, false), row(2, correction, true)];
+        place(&mut list, row(0, correction, false));
+        assert_eq!(ids(&list), [1, 2, 0]);
+        let location = TimePolicyKind::PunchLocation;
+        let mut list = vec![row(1, location, false), row(2, location, true)];
+        place(&mut list, row(0, location, false));
+        assert_eq!(ids(&list), [1, 0, 2]);
+        // A changed policy keeps its place.
+        let mut changed = row(1, location, true);
+        changed.position = 0;
+        place(&mut list, changed);
+        assert_eq!(ids(&list), [1, 0, 2]);
+        assert!(list[0].applies_to_all);
+        assert_eq!(list[0].position, 1);
+        // More than the list shows: the count stays whole.
+        let many: Vec<TimePolicyConflict> = (0..250_u128)
+            .map(|n| TimePolicyConflict {
+                employee_id: Uuid::from_u128(n),
+                winner_policy_id: Uuid::from_u128(1),
+                other_policy_ids: vec![Uuid::from_u128(2)],
+            })
+            .collect();
+        let shown = reported(many);
+        assert_eq!(
+            (shown.count, shown.items.len(), shown.hidden),
+            (250, 200, false)
         );
     }
 }

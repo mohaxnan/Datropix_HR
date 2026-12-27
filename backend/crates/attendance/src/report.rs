@@ -391,6 +391,19 @@ pub(crate) async fn compute_days(
     (from, to): (NaiveDate, NaiveDate),
     now: Option<DateTime<Utc>>,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
+    compute_days_as_if(calendar, tx, employees, (from, to), now, None).await
+}
+
+/// [`compute_days`] as if one more short absence were approved: `also_away` = (employee, work day, hours). Nothing
+/// is stored; this is how a request shows what approving it changes (T-0237 slice 2).
+pub(crate) async fn compute_days_as_if(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    employees: &[EmployeeFacts],
+    (from, to): (NaiveDate, NaiveDate),
+    now: Option<DateTime<Utc>>,
+    also_away: Option<(Uuid, NaiveDate, Away)>,
+) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let mut out = HashMap::new();
     if to < from || employees.is_empty() {
         return Ok(out);
@@ -411,7 +424,12 @@ pub(crate) async fn compute_days(
     let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(3);
     let punches = punches_between(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
-    let absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
+    let mut absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
+    if let Some((employee, day, hours)) = also_away {
+        let of_day = absences.entry((employee, day)).or_default();
+        of_day.push(hours);
+        of_day.sort_by_key(|away| away.from);
+    }
     let overtime = crate::overtime_request::approved(tx, &ids, read_from, to).await?;
     let no_units = Vec::new();
     for employee in employees {

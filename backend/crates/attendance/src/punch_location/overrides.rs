@@ -434,6 +434,8 @@ mod tests {
             applies_to_all: all,
             org_unit_ids: Vec::new(),
             employee_ids: employees.to_vec(),
+            group_ids: Vec::new(),
+            group_members: std::collections::HashSet::new(),
             rules: serde_json::to_value(rules).unwrap(),
             is_default: false,
             version: 1,

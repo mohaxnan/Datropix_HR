@@ -31,6 +31,16 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   rest. `ComputedDay::result` stays WITHOUT them (the attendance pages read it); `ComputedDay::with_absence` has them: the sheet reads it, and
   payroll through `ComputedDay::settled`. Only the check of a pay run sent before T-0149 part 3 still reads `result`: do not move them into it.
 - A day without any punch stays an absence. A day settled this way keeps its POLICY row, with `excused_minutes` and `short_absences`.
+- Excuse policy (T-0237 slice 2, migration 0111): the request has a `kind` read from its hours and the schedule (`kind_of`: LATE_ARRIVAL /
+  EARLY_LEAVE / MID_DAY) and a `reason_kind` (PERSONAL / WORK, asked). `check` resolves the employee's EXCUSE policy
+  (`policies::excuse_for`) and `policies::excuse_verdict` judges: kind allowed, reason allowed, how far back, minutes a day, requests and
+  minutes a month, each reason kind counted alone over waiting + approved requests (`usage`; rows from before 0111 count as PERSONAL).
+  Refusals: 400 for what never fits (NO_POLICY, KIND_NOT_ALLOWED, REASON_NOT_ALLOWED, TOO_FAR_BACK), 409 with what is left for a limit.
+  A company with no excuse policy at all (`Resolved::Builtin`) keeps the behaviour before policies. A whole day is still refused.
+- Effect (`effect_of`): the day and the month computed twice, as they stand and as if approved (`report::compute_days_as_if`): absent,
+  late / early / short minutes, allowed and deducted minutes (`ShortAbsenceDayFigures`). Only a day that is over has figures. Shown by
+  the preview, stored in `time_short_absences.effect` at submit, live on a waiting request, and written again by the decision job at the
+  engine's decision time (`approvals::requests::decided_at`). Minutes only: the money of a deduction stays in payroll.
 - Limit: `time.short_absence_month_minutes` (0 = none) and `time.short_absence_over_limit` (WARN / STOP), counted over waiting and approved
   ones of the month under one advisory lock per employee.
 
@@ -62,18 +72,27 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 - Not here (slice 2+): the punch itself, `time.self_punch.*` settings, the kept position (`time_punch_positions` exists, nothing writes
   it yet), devices, retention.
 
-## Attendance policies (`policies`, T-0237, migration 0066)
+## Attendance policies (`policies`, T-0237, migrations 0066 + 0111)
 - Three kinds (OVERTIME, EXCUSE, PUNCH_CORRECTION), each an ordered list in `time_policies` (`rules` = the kind's JSON, checked by
   `policies::checked_overtime` / `check_excuse` / `check_punch_correction`), whom it covers in `time_policy_targets` (an org unit with
-  its sub-units, or an employee). The first policy by `position` that covers him wins (`policies::winner`).
+  its sub-units, an employee, or since 0111 an employee group). The first policy by `position` that covers him wins
+  (`policies::winner`).
+- Group targets: membership is never stored. `policies::load_kind_for` reads the members of the named groups on the day
+  (`people::groups::resolve`), for one employee on the hot paths. Naming a group needs what reading it needs
+  (`people::groups::require_personal_right`); a named group cannot be deleted (`manage::TimePolicyGroupUses` in the group-use registry,
+  registered in both binaries; the FK of 0111 has no delete action).
+- Conflicts: someone whom two policies of a kind NAME (not the one for everybody) is listed with the policy that wins
+  (`policies::conflicts`, at most `MAX_CONFLICTS_LISTED` rows + the full count; `TimePolicyList.conflicts`). Nothing is refused: the order
+  decides, the report only says so. `manage::conflicts_preview` (`POST /v1/time/policies/conflicts`) answers the same for a draft before
+  it is saved. A reader without the personal-data right of a named group gets `hidden = true` and no people.
 - A kind without any row = `Resolved::Builtin` = the behaviour before policies. `manage::list` / `create` / `order` write that default as
   a real row at position 1 (`ensure_default`); the migration writes no tenant row.
 - Overtime money: `hourly wage + (multiplier − 1) × hourly basic`; 1.5 is the legal minimum (Art. 107), refused below it by the service
   and by a CHECK of 0066. Payroll reads `policies::overtime_premiums` (premium = multiplier − 1) into `EmployeeMonth.overtime_premium_bp`
   and keeps it in `OvertimeBasis.premium_bp`; `payroll::overtime::outdated` compares it with the policy of today.
 - Readers: overtime requests (limits over waiting + approved minutes of the day / week / month; conditions = only after the day),
-  punch corrections (`corrections::check_policy`: window + monthly cap), payroll. Excuse policies are not read yet (slice 2: a short
-  absence needs a kind and a reason first). `time_off_enabled` is stored only (no balance yet); the validity is the company setting
+  punch corrections (`corrections::check_policy`: window + monthly cap), payroll, and since slice 2 short absences (below).
+  `time_off_enabled` is stored only (no balance yet); the validity is the company setting
   `time.overtime_time_off_valid_days`.
 - Every change locks the kind (advisory lock), is audited (`time.policy.*`) and needs `time.shift.manage`; reading needs a company-wide
   `time.attendance.read`; `manage::effective` = the three policies of one employee (his own included).

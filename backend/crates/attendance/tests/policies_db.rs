@@ -29,6 +29,7 @@ fn overtime(name: &str, rules: OvertimeRules) -> TimePolicyInput {
         applies_to_all: true,
         org_unit_ids: Vec::new(),
         employee_ids: Vec::new(),
+        group_ids: Vec::new(),
         overtime: Some(rules),
         excuse: None,
         punch_correction: None,
@@ -446,6 +447,7 @@ async fn a_punch_correction_follows_the_window_and_the_monthly_cap_of_his_policy
         applies_to_all: false,
         org_unit_ids: Vec::new(),
         employee_ids: vec![w.staff_employee],
+        group_ids: Vec::new(),
         overtime: None,
         excuse: None,
         punch_correction: Some(rules),
@@ -504,4 +506,161 @@ async fn send(
     input: CorrectionInput,
 ) -> Result<corrections::AttendanceCorrection, AppError> {
     corrections::submit(&w.module, &caller(&w.hr), &RequestMeta::default(), &input).await
+}
+
+// --- slice 2: employee groups as targets, and the conflict report -----------------------------------
+
+/// A STATIC employee group with these members.
+async fn group_of(w: &World, name: &str, members: &[Uuid]) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let tenant = *w.tenant.tenant_id.as_uuid();
+    let group: Uuid = sqlx::query_scalar(
+        "INSERT INTO employee_groups (tenant_id, name_ar, name_en, kind) VALUES ($1, $2, $2, 'STATIC') RETURNING id",
+    )
+    .bind(tenant)
+    .bind(name)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO employee_group_people (tenant_id, group_id, employee_id, mode) \
+         SELECT $1, $2, member, 'INCLUDE' FROM unnest($3::uuid[]) AS member",
+    )
+    .bind(tenant)
+    .bind(group)
+    .bind(members)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    group
+}
+
+async fn overtime_conflicts(w: &World) -> manage::TimePolicyConflicts {
+    manage::list(&w.module, &caller(&w.hr), TimePolicyKind::Overtime)
+        .await
+        .unwrap()
+        .conflicts
+}
+
+#[tokio::test]
+async fn a_group_is_a_target_and_whoever_two_policies_name_is_reported_with_the_winner() {
+    let w = world().await;
+    people::groups::uses::register(std::sync::Arc::new(manage::TimePolicyGroupUses));
+    let group = group_of(
+        &w,
+        "Synthetic night crew",
+        &[w.staff_employee, w.manager_employee],
+    )
+    .await;
+
+    let mut by_group = overtime("By group", rate(OvertimeRate::Double, None));
+    by_group.applies_to_all = false;
+    by_group.group_ids = vec![group];
+    let by_group = create(&w, &w.owner, &by_group).await.unwrap();
+    assert_eq!(by_group.group_ids, vec![group]);
+    let mut by_name = overtime("By name", rate(OvertimeRate::Custom, Some(17_500)));
+    by_name.applies_to_all = false;
+    by_name.employee_ids = vec![w.staff_employee];
+    let by_name = create(&w, &w.owner, &by_name).await.unwrap();
+    let default = list(&w, TimePolicyKind::Overtime).await[0].id;
+    order(
+        &w,
+        TimePolicyKind::Overtime,
+        &[by_group.id, by_name.id, default],
+    )
+    .await;
+
+    // A member of the group gets its policy; somebody outside it keeps the default one.
+    assert_eq!(
+        overtime_of(&w, w.manager_employee).await,
+        Some((Some(by_group.id), 20_000))
+    );
+    assert_eq!(
+        overtime_of(&w, w.unit_employee).await,
+        Some((Some(default), 15_000))
+    );
+    assert_eq!(
+        premiums(&w, &[w.staff_employee, w.unit_employee]).await,
+        [10_000, 5_000]
+    );
+
+    // In the group and named: the higher policy applies, and the list says so. Nothing was refused.
+    assert_eq!(
+        overtime_of(&w, w.staff_employee).await,
+        Some((Some(by_group.id), 20_000))
+    );
+    let found = overtime_conflicts(&w).await;
+    assert_eq!((found.count, found.hidden), (1, false));
+    assert_eq!(found.items[0].employee_id, w.staff_employee);
+    assert_eq!(found.items[0].winner_policy_id, by_group.id);
+    assert_eq!(found.items[0].other_policy_ids, vec![by_name.id]);
+
+    // The other order: his own policy wins, and the report follows.
+    order(
+        &w,
+        TimePolicyKind::Overtime,
+        &[by_name.id, by_group.id, default],
+    )
+    .await;
+    assert_eq!(
+        overtime_of(&w, w.staff_employee).await,
+        Some((Some(by_name.id), 17_500))
+    );
+    let found = overtime_conflicts(&w).await;
+    assert_eq!(found.items[0].winner_policy_id, by_name.id);
+    assert_eq!(found.items[0].other_policy_ids, vec![by_group.id]);
+
+    // Before saving a third policy that names the manager: he would be in two, the group's policy would win.
+    let mut draft = overtime("Draft", rate(OvertimeRate::Normal, None));
+    draft.applies_to_all = false;
+    draft.employee_ids = vec![w.manager_employee];
+    let would = manage::conflicts_preview(&w.module, &caller(&w.owner), None, &draft)
+        .await
+        .unwrap();
+    assert_eq!(would.count, 2);
+    let manager = would
+        .items
+        .iter()
+        .find(|conflict| conflict.employee_id == w.manager_employee)
+        .unwrap();
+    assert_eq!(manager.winner_policy_id, by_group.id);
+    assert_eq!(manager.other_policy_ids, vec![Uuid::nil()]);
+    assert_eq!(
+        list(&w, TimePolicyKind::Overtime).await.len(),
+        3,
+        "nothing was stored"
+    );
+    let error = manage::conflicts_preview(&w.module, &caller(&w.hr), None, &draft)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden, "the right of a save");
+
+    // A group that is not the company's is refused; a group a policy names is in use.
+    let mut unknown = overtime("Unknown group", rate(OvertimeRate::Normal, None));
+    unknown.applies_to_all = false;
+    unknown.group_ids = vec![Uuid::now_v7()];
+    let error = create(&w, &w.owner, &unknown).await.unwrap_err();
+    assert_eq!(
+        codes(&error),
+        (
+            ErrorCode::ValidationFailed,
+            vec![("group_ids", "UNKNOWN_ID")]
+        )
+    );
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let uses = people::groups::uses::uses_of(&mut tx, group).await.unwrap();
+    assert!(
+        uses.iter().any(|one| one.id == by_group.id
+            && one.kind == people::groups::uses::GroupUseKind::TimePolicyTarget
+            && one.code.as_deref() == Some("OVERTIME")),
+        "{uses:?}"
+    );
+    // The database refuses too, whatever the caller asked first.
+    let deleted = sqlx::query("DELETE FROM employee_groups WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(group)
+        .execute(&mut *tx)
+        .await;
+    assert!(deleted.is_err(), "a group a policy names is not deleted");
 }
