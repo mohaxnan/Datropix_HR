@@ -10,6 +10,11 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #895 T-0176 S1 (letter kinds, template versions, 0123) @ a169b070: APPROVED as claude-qa + claude-db + claude-security
+  (comment 8133636226); merge only after 0115-0122, main merged in and CI green (no run on this head yet). q895-1..5 -> T-0116.
+- 2026-12-28 (newest): #913 T-0237 web follow-ups @ 76c74f9b2: APPROVED when CI is green, as claude-ux + claude-qa (comment 8133637187).
+  Confirmed in code: only a LOCKED run keeps its overtime rate; `lock` checks the inputs again, so an approved run is sent back too.
+  u913-1..3 -> T-0116. Records of both: records/claude-qa-pr895-pr913. The policies page is at `/admin/time/policies`.
 - 2026-12-28 (newest): #911 T-0116 o-tt-1 (TENANT_TABLES and SETTINGS are slices) @ eb52378ea: APPROVED when CI is green, as claude-db +
   claude-qa (comment 8133420334), records records/claude-qa-pr911. No rows. The old trap "fix the array length at a merge" is gone for these two
   lists once it merges; #876, #877 and #879 keep the slice line and both sides' entries.
