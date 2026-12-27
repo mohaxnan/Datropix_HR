@@ -1614,3 +1614,23 @@
 - Approvals `standIn.refusalOf`: 409 `request_id` INSUFFICIENT_BALANCE → `approvals:decide.insufficientBalance`.
 - Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
   employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.
+
+## 2026-12-27 — T-0264 S2 screens: HR review and publish of a pre-hire file (IN REVIEW, branch `task/T-0264-s2-web` from 8070a335)
+- Route `/people/employee-drafts/<id>/review` (`PREHIRE_PATHS.review`, `parseReviewRoute`) served by `DraftRoutePage` (no App.tsx change:
+  the drafts prefix route). Page `prehire/PrehireReviewPage.tsx`; parts `ReviewParts.tsx` (`FieldValue`, `SectionValues`,
+  `SectionEditor` = the S1 `SpaceParts` controls on `reviewed`), dialogs `ReviewDialogs.tsx` (`SendBackDialog`, `PublishDialog`),
+  rules `reviewModel.ts` (PRIVATE_CODES / DRAFT_CODES = backend lists, `publishNeedsPersonalWrite`, `compareWithDraft`
+  NONE/SAME/DIFFERENT/KEPT, `readProblem`, `reviewRefusal`, `needsReload`, `publishDraftProblems` = `draftServerErrors`).
+- Server 403 has no reason: the review page reads `getPrehireStatus` after a 403; a form with a private field → «needs personal read».
+- Accept / take back on an EDITED section sends HR's values again (`onlyCodes(reviewed, codes)`): `data: null` would drop them.
+- Stale refusals (CHANGED, DRAFT_CHANGED, NOT_SUBMITTED) close the dialog; the page says it and disables actions until «تحميل من جديد».
+- Publish: sign-in LINK / DROP with nothing preselected; success → employee page; 400/409 like finish → draft fields listed + link.
+  Without `people.personal.write` and an accepted private part → publish disabled with the sentence (server would 403).
+- Draft page: `PrehirePanel onProgress`; FILLING / SUBMITTED (joined) → finish button becomes the review link + note; plain finish
+  409 `space` JOINED (`isJoined`) → same. Panel SUBMITTED → «مراجعة ملفه ونشره»; `returned_at` line while FILLING.
+- New hire page: `own.returned` (only while OPEN) shown as a warning box with HR's reason as written.
+- Employee documents tab: `HirePapers` (`listEmployeeHirePapers`, owner `employee_hire_paper`, read only; nothing when none / 403 / 404).
+- Mock: `prehireHandlers` review / section / return / publish / hire-papers + finish 409 JOINED (falls through otherwise);
+  `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
+  accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
+  `db.published` for tests. Demo: the second draft has a joined + sent file.

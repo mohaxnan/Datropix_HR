@@ -1350,7 +1350,10 @@
       "withContract": "Their first contract is added with them.",
       "withoutContract": "They are added without a contract. Without one they are not in a payroll run.",
       "finish": "Add as employee",
-      "finishing": "Adding…"
+      "finishing": "Adding…",
+      "review": "Review and publish his file",
+      "joined": "He sent his own file: review it and publish it to make him an employee.",
+      "joinedFilling": "He is filling in his own file. When he sends it, review and publish it; or cancel his invitation to finish the draft here."
     },
     "changed": {
       "title": "Somebody saved this person after you opened it (or you did, in another page), so your latest entries were not saved.",
@@ -1953,7 +1956,9 @@
       "retry": "Try again",
       "sent": "Invitation sent to {{email}}.",
       "resent": "A new link was sent; the earlier one no longer works.",
-      "cancelled": "The invitation was cancelled and his access ended."
+      "cancelled": "The invitation was cancelled and his access ended.",
+      "review": "Review and publish his file",
+      "returnedAt": "Sent back to him on"
     },
     "invite": {
       "title": "Send to the new hire",
@@ -2136,6 +2141,11 @@
       "gone": {
         "title": "Nothing to fill here",
         "text": "The invitation may have been cancelled or ended. Contact the company's HR."
+      },
+      "returned": {
+        "title": "HR sent your file back",
+        "when": "Sent back on {{date}}. Their note:",
+        "next": "Change what they asked for, save, then send your file again."
       }
     },
     "field": {
@@ -2161,6 +2171,120 @@
       "emergency_contacts": "Emergency contacts",
       "dependants": "Family members",
       "qualifications": "Qualifications"
+    },
+    "review": {
+      "back": "Back to the draft",
+      "title": "Review of the new hire's file",
+      "subtitle": "What he sent, part by part, beside the draft. Nothing reaches his file until you publish it.",
+      "summary": "Where the review stands",
+      "returnedAt": "Last sent back to him on",
+      "acceptedCount": "Parts accepted",
+      "acceptedOf": "{{n}} of {{of}}",
+      "how": "Accept each part as he sent it, or correct it with your own values first. Publishing writes only the accepted parts. If something is wrong, send the whole file back to him with a reason.",
+      "reload": "Load again",
+      "look": {
+        "OPEN": "Not accepted yet",
+        "ACCEPTED": "Accepted",
+        "ACCEPTED_EDITED": "Accepted with HR's changes",
+        "EDITED": "Changed by HR, not accepted"
+      },
+      "changedByHr": "Changed by HR.",
+      "heSent": "He sent:",
+      "draftReplaced": "The draft's value now:",
+      "draftKept": "Not sent: the draft's value stays:",
+      "draftSame": "Same as the draft.",
+      "editTitle": "HR's values: {{section}}",
+      "editHint": "Your values replace his in this part when you publish. He does not see them.",
+      "saveEdit": "Save and accept",
+      "accept": "Accept",
+      "acceptEdited": "Accept with your changes",
+      "unaccept": "Take back the acceptance",
+      "edit": "Correct the values",
+      "useHis": "Go back to his values",
+      "editNeedsPersonal": "Correcting this part needs the right to change personal data.",
+      "finishTitle": "Finish the review",
+      "finishHint": "Publish when the accepted parts are right, or send the file back to him to change it.",
+      "publish": "Publish to the employee file",
+      "sendBack": "Send back to him",
+      "done": {
+        "accepted": "{{section}} accepted.",
+        "unaccepted": "The acceptance of {{section}} was taken back.",
+        "edited": "Your values of {{section}} were saved and accepted.",
+        "his": "{{section}} is back to his values."
+      },
+      "read": {
+        "NOT_SUBMITTED": {
+          "title": "He has not sent his file yet",
+          "text": "The file can be reviewed once he sends it. If it was sent back to him, he changes it and sends it again."
+        },
+        "GONE": {
+          "title": "No file to review",
+          "text": "This draft has no sent pre-hire file: it was published, the invitation was cancelled, or the draft is gone."
+        },
+        "PERSONAL_READ": {
+          "title": "This file holds personal data",
+          "text": "His form has personal data (personal e-mail, addresses, emergency contacts or family members). Reviewing it needs the right to read personal data. Ask whoever manages access rights in your company."
+        },
+        "EMPLOYEE_WRITE": {
+          "title": "You cannot review this file",
+          "text": "It is reviewed by an HR user who may edit employee data for the whole company."
+        }
+      }
+    },
+    "reviewRefusal": {
+      "CHANGED": "Somebody changed this review meanwhile. Load it again; nothing was saved.",
+      "DRAFT_CHANGED": "The draft was saved meanwhile. Load the review again to publish with the latest draft.",
+      "NOT_SUBMITTED": "The file is no longer waiting for review: it was sent back, cancelled or published meanwhile. Load it again.",
+      "NOT_ASKED": "This part was not asked of him.",
+      "NOT_EDITABLE": "The papers cannot be changed by HR: accept them or send the file back.",
+      "TOO_LONG": "Your values are too long to be kept. Shorten them and save again.",
+      "PERSONAL_WRITE": "Publishing or correcting personal data (addresses, personal e-mail, emergency contacts, family members) needs the right to change personal data. Ask whoever manages access rights in your company, or take back the acceptance of those parts.",
+      "EMPLOYEE_WRITE": "Only an HR user who may edit employee data for the whole company can do this.",
+      "GONE": "This draft or its file no longer exists. Open the draft again."
+    },
+    "sendBack": {
+      "title": "Send the file back to him",
+      "description": "His page opens again so he can change his file and send it again. He reads your reason as written.",
+      "dropped": "Your acceptances and corrected values are dropped; you review the file again when he sends it.",
+      "reason": "What he should change",
+      "hint": "{{used}} of {{max}} characters. He sees it only while the file is with him.",
+      "confirm": "Send back",
+      "error": {
+        "REQUIRED": "Write what he should change.",
+        "TOO_LONG": "Keep it to 1000 characters."
+      }
+    },
+    "publish": {
+      "title": "Publish to the employee file",
+      "description": "The draft becomes an employee with the accepted values, in one step.",
+      "confirm": "Publish",
+      "draftMissing": "The draft still lacks these before he can become an employee:",
+      "openDraft": "Open the draft to complete it",
+      "written": "Written to his file",
+      "writtenNone": "No part",
+      "leftOut": "Left out (not accepted)",
+      "noneAccepted": "No part is accepted: only what the draft holds is written, and nothing he sent.",
+      "emptyKeeps": "A field he left empty keeps the draft's value.",
+      "papersMove": "The accepted papers move to his employee file.",
+      "once": "This cannot be undone here; later changes are made on his file.",
+      "signIn": "His sign-in",
+      "signedInWith": "He signed in with",
+      "choice": {
+        "LINK": {
+          "title": "Keep his sign-in, linked to his file",
+          "text": "He keeps signing in with the same account, now linked to his employee file. He sees nothing in the system until someone gives him a role."
+        },
+        "DROP": {
+          "title": "End his sign-in",
+          "text": "His account is stopped now and he is signed out. If he needs to sign in later, send him an ordinary user invitation."
+        }
+      },
+      "chooseSignIn": "Choose what happens to his sign-in."
+    },
+    "hirePapers": {
+      "title": "Papers from his pre-hire file",
+      "text": "The papers he uploaded himself before he joined, moved here when his file was published.",
+      "failed": "Could not read the papers from his pre-hire file."
     }
   },
   "review": {
