@@ -2,6 +2,7 @@ import type { ApiClient } from '@datropix/api-client';
 import type {
   CorrectionInput,
   CorrectionStatus,
+  ExcuseReasonKind,
   OvertimeRequestInput,
   OvertimeRequestStatus,
   PunchInput,
@@ -51,7 +52,10 @@ export const timeApi = {
   getShortAbsence: (client: ApiClient, id: string) =>
     client.GET('/v1/time/short-absences/{short_absence_id}', { params: { path: { short_absence_id: id } } }),
   /** Nothing is stored. Both times or none. */
-  previewShortAbsence: (client: ApiClient, query: { work_date: string; starts_at?: string; ends_at?: string; employee_id?: string }) =>
+  previewShortAbsence: (
+    client: ApiClient,
+    query: { work_date: string; starts_at?: string; ends_at?: string; employee_id?: string; reason_kind?: ExcuseReasonKind },
+  ) =>
     client.GET('/v1/time/short-absences/preview', { params: { query: compact(query) } }),
   submitShortAbsence: (client: ApiClient, body: ShortAbsenceInput) => client.POST('/v1/time/short-absences', { body }),
   withdrawShortAbsence: (client: ApiClient, id: string, reason: string) =>

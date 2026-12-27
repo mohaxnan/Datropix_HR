@@ -22,6 +22,8 @@ export type OvertimeRequestPolicy = Schemas['OvertimeRequestPolicy'];
 export type PunchLocationRules = Schemas['PunchLocationRules'];
 export type PunchLocationMode = Schemas['PunchLocationMode'];
 export type PunchChannel = Schemas['PunchChannel'];
+export type TimePolicyConflicts = Schemas['TimePolicyConflicts'];
+export type TimePolicyConflict = Schemas['TimePolicyConflict'];
 
 /** The tabs of the policies page. PUNCH_LOCATION (T-0242) is listed on the punch places page instead. */
 export const POLICY_KINDS: readonly TimePolicyKind[] = ['OVERTIME', 'EXCUSE', 'PUNCH_CORRECTION'];
@@ -61,6 +63,8 @@ export interface PolicyForm {
   applies_to_all: boolean;
   org_unit_ids: string[];
   employee_ids: string[];
+  /** Employee groups (T-0237 slice 2): whoever the group's rules name on the date asked about. */
+  group_ids: string[];
   money: boolean;
   rate: OvertimeRate;
   /** The custom multiplier as typed, e.g. "1.75". */
@@ -146,6 +150,7 @@ export function formOf(policy: TimePolicy | null): PolicyForm {
     applies_to_all: policy?.applies_to_all ?? false,
     org_unit_ids: [...(policy?.org_unit_ids ?? [])],
     employee_ids: [...(policy?.employee_ids ?? [])],
+    group_ids: [...(policy?.group_ids ?? [])],
     money: overtime?.money.enabled ?? true,
     rate: overtime?.money.rate ?? 'NORMAL',
     custom: overtime?.money.rate === 'CUSTOM' && overtime.money.multiplier_bp !== null ? multiplierText(overtime.money.multiplier_bp) : '',
@@ -196,7 +201,7 @@ export function validatePolicy(kind: TimePolicyKind, form: PolicyForm): PolicyEr
   const name = form.name.trim();
   if (!name) errors.name = `${ERR}.required`;
   else if ([...name].length > NAME_MAX) errors.name = `${ERR}.nameLong`;
-  if (!form.applies_to_all && form.org_unit_ids.length === 0 && form.employee_ids.length === 0) errors.applies_to_all = 'policies.refused.NO_TARGETS';
+  if (!form.applies_to_all && form.org_unit_ids.length === 0 && form.employee_ids.length === 0 && form.group_ids.length === 0) errors.applies_to_all = 'policies.refused.NO_TARGETS';
   if (kind === 'OVERTIME') {
     if (!form.money && !form.time_off) errors.overtime = 'policies.refused.NO_COMPENSATION';
     if (form.money && form.rate === 'CUSTOM') {
@@ -256,6 +261,7 @@ export function toPolicyInput(kind: TimePolicyKind, form: PolicyForm, expectedVe
     applies_to_all: form.applies_to_all,
     org_unit_ids: form.applies_to_all ? [] : form.org_unit_ids,
     employee_ids: form.applies_to_all ? [] : form.employee_ids,
+    group_ids: form.applies_to_all ? [] : form.group_ids,
     ...(expectedVersion === undefined ? {} : { expected_version: expectedVersion }),
   };
   if (kind === 'OVERTIME') {
@@ -327,6 +333,7 @@ export const POLICY_REFUSALS: ReadonlySet<string> = new Set([
 
 /** A code whose sentence depends on the field (`<field>:<code>` → i18n key of the `schedule` namespace). */
 const FIELD_REFUSALS: Readonly<Record<string, string>> = {
+  'group_ids:UNKNOWN_ID': 'policies.refused.TARGET_GROUP_UNKNOWN',
   'punch_location.location_group_id:UNKNOWN_ID': 'policies.refused.GROUP_UNKNOWN',
   'punch_location.location_group_id:REQUIRED': `${ERR}.group`,
   'punch_location.channels:INVALID_VALUE': `${ERR}.channels`,
@@ -355,7 +362,7 @@ export function readPolicyRefusal(
 
 /** Every path the form of `kind` shows (a refusal on another path is said above the fields). */
 export function shownPaths(kind: TimePolicyKind, form: PolicyForm): ReadonlySet<string> {
-  const paths = ['name', 'applies_to_all', 'org_unit_ids', 'employee_ids'];
+  const paths = ['name', 'applies_to_all', 'org_unit_ids', 'employee_ids', 'group_ids'];
   if (kind === 'OVERTIME') {
     paths.push('overtime', 'overtime.money.multiplier_bp', 'overtime.limits', ...OVERTIME_LIMITS.map((limit) => `overtime.limits.${limit}`));
   }
@@ -393,6 +400,35 @@ export function limitsOf(rules: OvertimeRules | null | undefined): Array<{ perio
     return minutes === null || minutes === undefined ? [] : [{ period, minutes }];
   });
 }
+
+// --- who more than one policy names (slice 2) ------------------------------------------------------
+
+/** The id the server gives a policy that is not saved yet in a conflict preview. */
+export const UNSAVED_POLICY_ID = '00000000-0000-0000-0000-000000000000';
+
+/** Employees who share the same winner and the same policies that lose: one line of the report. */
+export interface ConflictLine {
+  winnerId: string;
+  /** The policies that name them and do not apply, in position order. */
+  otherIds: string[];
+  employeeIds: string[];
+}
+
+/** The report's lines: the listed employees by the pair (winner, the ones that lose), largest group first. */
+export function conflictLines(items: readonly TimePolicyConflict[]): ConflictLine[] {
+  const lines = new Map<string, ConflictLine>();
+  for (const { employee_id, winner_policy_id, other_policy_ids } of items) {
+    const key = [winner_policy_id, ...other_policy_ids].join('|');
+    const line = lines.get(key) ?? { winnerId: winner_policy_id, otherIds: [...other_policy_ids], employeeIds: [] };
+    line.employeeIds.push(employee_id);
+    lines.set(key, line);
+  }
+  return [...lines.values()].sort((a, b) => b.employeeIds.length - a.employeeIds.length);
+}
+
+/** True when the report has something to say before a save: somebody is named twice, or the server may not count. */
+export const hasConflictNews = (conflicts: TimePolicyConflicts | null | undefined): boolean =>
+  Boolean(conflicts && (conflicts.hidden || conflicts.count > 0));
 
 // --- overtime request (item 4) -------------------------------------------------------------------
 

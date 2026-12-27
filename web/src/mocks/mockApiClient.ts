@@ -19,7 +19,7 @@ import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandle
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
 import { createEosDb, createEosHandlers } from './eosHandlers';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
-import { linkGroupsToApprovals } from './groupsHandlers';
+import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
 import { createEntitlementDb, createEntitlementHandlers } from './leaveEntitlementHandlers';
 import { createLeaveDb, createLeaveHandlers } from './leaveHandlers';
@@ -48,6 +48,7 @@ import { createTasksDb, createTasksHandlers, seedAnswerTasks } from './tasksHand
 import { seedOvertimeRequests } from './overtimeRequestHandlers';
 import { seedShortAbsences } from './shortAbsenceHandlers';
 import { createTimeDb, createTimeHandlers } from './timeHandlers';
+import { linkPolicyGroups } from './timePoliciesHandlers';
 import { createTodayHandlers } from './todayHandlers';
 import { createUsersDb, createUsersHandlers } from './usersHandlers';
 
@@ -143,6 +144,10 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const letters = createLettersDb({ people });
   seedOnBehalf(approvals, { loan: loans.loans[0]!, letter: letters.letters[1]! });
   const time = createTimeDb({ employees: people.employees, approvals, days: 75 });
+  linkPolicyGroups(time.policies, (id) => {
+    const group = people.groups.groups.find((candidate) => candidate.id === id);
+    return group ? membersOf(people, group).map((member) => member.employee.id) : undefined;
+  });
   seedShortAbsences(time);
   seedOvertimeRequests(time);
   approvals.departmentHead = (subjectRef, requester) => departmentHeadFor(people, subjectRef, requester);
