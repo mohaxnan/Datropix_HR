@@ -40,7 +40,7 @@ struct World {
     db: TestDb,
     tenant: TenantContext,
     module: Payroll,
-    /// A company role with `payroll.run.read`, `payroll.run.manage` and the approvals submit right.
+    /// A company role with `payroll.run.read`, `payroll.run.manage` and the approvals rights to send a run.
     preparer: Principal,
     /// A company role with `payroll.run.read` and `payroll.run.edit_amounts`.
     editor: Principal,
@@ -100,6 +100,7 @@ async fn world() -> World {
             "payroll.run.read",
             "payroll.run.manage",
             "approvals.request.submit",
+            "approvals.type.read",
         ],
     )
     .await;
