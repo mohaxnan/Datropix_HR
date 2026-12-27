@@ -4174,6 +4174,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopenPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/reopened-payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listReopenedPayslips"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/review": {
         parameters: {
             query?: never;
@@ -16366,6 +16398,14 @@ export interface components {
             payment?: null | components["schemas"]["RunPaymentSummary"];
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
+             *     Always sent.
+             */
+            reopen_count?: number;
+            /** @description The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent. */
+            reopened_at?: components["schemas"]["Timestamp"] | null;
             reviewed_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["RunStatus"];
             /**
@@ -16373,6 +16413,11 @@ export interface components {
              * @description Payslips with at least one warning.
              */
             warning_count: number;
+            /**
+             * @description The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
+             *     `acknowledge_bank_file` (T-0244 S2). Always sent.
+             */
+            wps_exported_at?: components["schemas"]["Timestamp"] | null;
         };
         /** @description What deleting a run takes away and sets free. */
         PayrollRunDeletion: {
@@ -16446,6 +16491,24 @@ export interface components {
         PayrollRunPage: {
             items: components["schemas"]["PayrollRun"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Reopening a locked run. */
+        PayrollRunReopenInput: {
+            /**
+             * @description True = the person knows that the bank (WPS) file of this version was exported (`wps_exported_at`) and may have
+             *     reached the bank. Without it such a run is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false.
+             */
+            acknowledge_bank_file?: boolean;
+            /**
+             * Format: int32
+             * @description The `reopen_count` of the run as it was read: another one is 409 `expected_reopen_count` STALE_VERSION.
+             */
+            expected_reopen_count: number;
+            /**
+             * @description Why, 10–500 characters (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the reopening,
+             *     never on the run, in a notice or a log.
+             */
+            reason: string;
         };
         /** @description One reason why the run cannot be sent. */
         PayrollSendingStop: {
@@ -17729,6 +17792,38 @@ export interface components {
             other_allowances?: components["schemas"]["Money"] | null;
             /** Format: int32 */
             weekly_hours?: number | null;
+        };
+        /** @description One payslip of a locked version of a run, as it was when the run was reopened (d776-2). */
+        ReopenedPayslip: {
+            /**
+             * Format: uuid
+             * @description The approval request of that version.
+             */
+            approval_request_id: string | null;
+            /** @description When it was copied (the reopening). */
+            copied_at: components["schemas"]["Timestamp"];
+            deduction_amount: components["schemas"]["Money"];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            employer_contribution: components["schemas"]["Money"];
+            gross_amount: components["schemas"]["Money"];
+            lines: components["schemas"]["PayLine"][];
+            /** @description When that version was locked. */
+            locked_at: components["schemas"]["Timestamp"];
+            net_amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description The run's `reopen_count` after that reopening: 1 = the version locked first.
+             */
+            reopen_count: number;
+            /** Format: uuid */
+            run_id: string;
+        };
+        ReopenedPayslipPage: {
+            /** @description By employee code. */
+            items: components["schemas"]["ReopenedPayslip"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description The reports the caller may open (the report menu). */
         ReportCatalog: {
@@ -32281,6 +32376,79 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reopenPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunReopenInput"];
+            };
+        };
+        responses: {
+            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReopenedPayslips: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Which reopening: the run's `reopen_count` after it, 1–1000 (1 = the version locked first). */
+                reopen_count: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the payslips of a locked version of the run as they were when it was reopened (T-0244 S2), by employee code; empty when that reopening did not happen. Needs `payroll.run.read`. 404 unknown run; 400 `reopen_count` OUT_OF_RANGE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenedPayslipPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
