@@ -3347,3 +3347,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
+- From claude-backend, T-0244 S4 follow-ups (queued reopen + payslip files, migration 0107), 2026-12-27:
+  - s4f-1 (claude-backend, after #821 T-0244 S9 merges): an employee must never open a payslip file of a trial run. The owner
+    check `payroll::payslip_files::shown_to_the_employee` reads LOCKED only (TODO there); add `&& !run.is_trial` once the
+    `is_trial` column is on main, plus a DB test (trial run locked → his own file 404). Payroll readers keep seeing trial files.
+  - s4f-2 (claude-web): the run screen still downloads one PDF of at most 200 payslips in the request; move "all payslips" to the
+    queued form (`Prefer: respond-async`, poll getAsyncOperation, then listAsyncOperationFiles + createFileLink per file) and the
+    reopen dialog to the queued reopening (q801-3).
+  - s4f-3 (claude-backend): the files of one operation are kept 7 days (`KEPT_DAYS`); a zip of the whole run is not offered (one
+    link per file). Add one if HR asks for a single download.
+  - s4f-4 (claude-backend): the payslip files job renders the payslips one after another in one job (30 min timeout, resumes
+    where it stopped on retry); watch its time at pilot size (1000+ employees) and split into batches if it nears the limit.

@@ -745,10 +745,16 @@ pub async fn lock_payroll_run(
     path = "/v1/payroll/runs/{run_id}/reopen",
     tag = "payroll",
     operation_id = "reopenPayrollRun",
-    params(PayrollRunPath),
+    params(
+        PayrollRunPath,
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never reopens twice; with another run, another `expected_reopen_count` / `acknowledge_bank_file` or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. The reason is not compared: the same key with another reason answers the first operation, whose reason is the one audited. Without `Prefer`: 400 `prefer` REQUIRED."),
+        ("Prefer" = Option<String>, Header, description = "`respond-async` (with an `Idempotency-Key`): the reopening is queued and runs in the background as the caller, whose right is checked again when it runs; the answer is 202 at once. `payroll.run.reopen` (403) and the reason (400 `reason` LENGTH) are checked before it is queued; the reason is kept in the audit entry of the request, never in the operation. Without it the reopening runs inside the request.")
+    ),
     request_body = PayrollRunReopenInput,
     responses(
         (status = 200, description = "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason.", body = PayrollRun),
+        (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs.", body = crate::routes::operations::AsyncOperation),
+        (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -757,12 +763,18 @@ pub async fn reopen_payroll_run(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    headers: HeaderMap,
     ApiJson(input): ApiJson<PayrollRunReopenInput>,
-) -> Result<ApiJson<PayrollRun>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
-    Ok(ApiJson(
-        payroll::reopen::reopen(&module(&state), &caller, &meta, path.run_id, &input).await?,
-    ))
+    let module = module(&state);
+    if let Some(key) = queued_key(&headers)? {
+        return accepted(
+            run_operations::start_reopen(&module, &caller, &meta, path.run_id, key, &input).await,
+        );
+    }
+    let run = payroll::reopen::reopen(&module, &caller, &meta, path.run_id, &input).await?;
+    Ok(ApiJson(run).into_response())
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -1129,10 +1141,16 @@ pub async fn download_payslip_pdf(
     path = "/v1/payroll/runs/{run_id}/payslips/pdf",
     tag = "payroll",
     operation_id = "createPayslipsPdf",
-    params(PayrollRunPath),
+    params(
+        PayrollRunPath,
+        ("Idempotency-Key" = Option<Uuid>, Header, description = "With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never makes the files twice; with another run, another language or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED."),
+        ("Prefer" = Option<String>, Header, description = "`respond-async` (with an `Idempotency-Key`): one PDF per payslip of the whole run is made in the background as the caller (`employee_ids` must be omitted: 400 `employee_ids` NOT_ALLOWED), whose right is checked again when it runs; the answer is 202 at once. Without it one PDF of at most 200 payslips is made inside the request.")
+    ),
     request_body = PayslipsPdfInput,
     responses(
         (status = 200, description = "The payslips of chosen employees, or of everyone in the run, as one PDF by employee code (attachment, not cached); each payslip starts a new page. Any calculated run; every page of a run not locked yet says DRAFT. All or nothing. Needs payroll.run.read, like one payslip. 404 unknown run; 409 `status` NOT_CALCULATED (the run has no payslips yet); 400 see PayslipsPdfInput; 429 `employee_ids` BUSY (another file of the company, or too many on the server, is being made: try again in a moment). A file of more than 40 payslips has no accessibility tags. Audited.", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. SUCCEEDED (`outcome` FILES_READY): one PDF per employee, listed by listAsyncOperationFiles and opened with createFileLink, kept 7 days; FAILED: the same error code and details as here, or `run` RECALCULATED when the run was calculated again meanwhile. Needs payroll.run.read (403 before it is queued, checked again when it runs); 409 `status` NOT_CALCULATED at once.", body = crate::routes::operations::AsyncOperation),
+        (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, another language or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1141,11 +1159,17 @@ pub async fn create_payslips_pdf(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    headers: HeaderMap,
     ApiJson(input): ApiJson<PayslipsPdfInput>,
 ) -> Result<axum::response::Response, ApiError> {
     let caller = caller(&state, principal);
-    let pdf =
-        payroll::payslips::pdf_many(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    let module = module(&state);
+    if let Some(key) = queued_key(&headers)? {
+        return accepted(
+            payroll::payslip_files::start(&module, &caller, &meta, path.run_id, key, &input).await,
+        );
+    }
+    let pdf = payroll::payslips::pdf_many(&module, &caller, &meta, path.run_id, &input).await?;
     crate::routes::me::pdf_response(pdf)
 }
 

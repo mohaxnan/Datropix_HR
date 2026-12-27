@@ -777,3 +777,224 @@ async fn a_member_given_the_right_reopens_without_being_owner() {
     );
     w.db.drop_database().await;
 }
+
+// --- T-0244 S4 follow-ups: the reopening queued with an Idempotency-Key -----------------------------------------
+
+/// The worker of the queued run actions (app_worker, the real handler), retries without waiting.
+fn action_worker(w: &World) -> Worker {
+    let handler = payroll::run_operations::RunActionHandler {
+        module: Payroll::new(
+            w.db.app_worker().clone(),
+            Arc::new(FakeClock::new(
+                Utc.with_ymd_and_hms(2027, 3, 11, 9, 0, 0).unwrap(),
+            )),
+            Arc::new(leave::calendar::LeaveCalendar),
+            None,
+        ),
+        access: Arc::new(RoleAccess),
+    };
+    let options = jobs::JobOptions {
+        backoff: jobs::Backoff {
+            base: std::time::Duration::from_millis(1),
+            max: std::time::Duration::from_millis(1),
+        },
+        timeout: std::time::Duration::from_secs(120),
+    };
+    let mut registry = JobRegistry::new();
+    for action in payroll::run_operations::RunAction::ALL {
+        registry
+            .register_job(action.kind(), handler.clone(), options)
+            .unwrap();
+    }
+    Worker::new(
+        w.db.app_worker().clone(),
+        registry,
+        WorkerConfig::new("payroll-reopen-queued-test"),
+    )
+    .unwrap()
+}
+
+async fn queue_reopen(
+    w: &World,
+    who: &Principal,
+    run: Uuid,
+    key: Uuid,
+    reason: &str,
+    expected: i32,
+) -> Result<payroll::run_operations::Operation, AppError> {
+    let input = PayrollRunReopenInput {
+        reason: reason.to_owned(),
+        expected_reopen_count: expected,
+        acknowledge_bank_file: false,
+    };
+    payroll::run_operations::start_reopen(&w.module, &caller(who), &meta(), run, key, &input).await
+}
+
+async fn audit_rows(w: &World, run: Uuid, action: &str) -> Vec<(Uuid, Value)> {
+    let admin = w.db.admin_pool().await;
+    let rows = sqlx::query_as(
+        "SELECT actor_membership_id, after_data FROM audit_events WHERE entity_id = $1 AND action = $2 \
+         ORDER BY occurred_at",
+    )
+    .bind(run)
+    .bind(action)
+    .fetch_all(&admin)
+    .await
+    .unwrap();
+    admin.close().await;
+    rows
+}
+
+/// The right and the reason are checked before anything is queued; the written reason goes to the audit entry of the
+/// request (once, also when the key comes again with another reason), never to the operation; the worker reopens
+/// once, as the member who asked (it holds the column right of 0107), and its audit entry names the operation.
+#[tokio::test]
+async fn a_queued_reopening_runs_once_with_its_reason_in_the_audit_only() {
+    use payroll::run_operations::OperationStatus;
+    let w = world().await;
+    let run = calculated(&w, "2027-01").await;
+    lock(&w, run).await;
+    let key = Uuid::now_v7();
+
+    let error = queue_reopen(&w, &w.hr, run, key, REASON, 0)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = queue_reopen(&w, &w.owner, run, key, " too short ", 0)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        (error.code, error.details[0].field.as_str()),
+        (ErrorCode::ValidationFailed, "reason")
+    );
+    let error = queue_reopen(&w, &w.owner, Uuid::now_v7(), key, REASON, 0)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    let queued = queue_reopen(&w, &w.owner, run, key, REASON, 0)
+        .await
+        .unwrap();
+    assert_eq!(
+        (queued.kind.as_str(), queued.status),
+        ("payroll.run.reopen", OperationStatus::Queued)
+    );
+    assert!(
+        !queued.request.to_string().contains("housing"),
+        "no reason in the queue"
+    );
+    let again = queue_reopen(&w, &w.owner, run, key, "Another reason, written later.", 0)
+        .await
+        .unwrap();
+    assert_eq!(again.id, queued.id);
+    let other_terms = queue_reopen(&w, &w.owner, run, key, REASON, 1)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        other_terms.details[0].code,
+        payroll::run_operations::IDEMPOTENCY_KEY_REUSED
+    );
+    let requested = audit_rows(&w, run, "payroll.run.reopen_requested").await;
+    assert_eq!(requested.len(), 1, "one audit entry of the request");
+    assert_eq!(requested[0].0, w.owner.membership_id);
+    assert_eq!(requested[0].1["written_reason"], REASON);
+    assert_eq!(requested[0].1["operation_id"], queued.id.to_string());
+    assert_eq!(
+        run_of(&w, run).await.status,
+        RunStatus::Locked,
+        "nothing ran in the request"
+    );
+
+    let worker = action_worker(&w);
+    assert_eq!(worker.run_once().await.unwrap(), 1);
+    let done = payroll::run_operations::read(&w.module, &caller(&w.owner), queued.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        done.status,
+        OperationStatus::Succeeded,
+        "{:?}",
+        done.error_details
+    );
+    assert_eq!(done.outcome.as_deref(), Some("CALCULATED"));
+    let reopened = run_of(&w, run).await;
+    assert_eq!(
+        (reopened.status, reopened.reopen_count),
+        (RunStatus::Calculated, 1)
+    );
+    let reopenings = audit_rows(&w, run, "payroll.run.reopen").await;
+    assert_eq!(reopenings.len(), 1);
+    assert_eq!(
+        reopenings[0].0, w.owner.membership_id,
+        "as the member who asked"
+    );
+    assert_eq!(
+        reopenings[0].1["reason_asked_with_operation"],
+        queued.id.to_string()
+    );
+    assert!(reopenings[0].1.get("written_reason").is_none());
+    assert_eq!(
+        copies(&w, run, 1).await.len(),
+        2,
+        "the locked version is kept"
+    );
+
+    assert_eq!(worker.run_once().await.unwrap(), 0, "no second job");
+    let same = queue_reopen(&w, &w.owner, run, key, REASON, 0)
+        .await
+        .unwrap();
+    assert_eq!(same.status, OperationStatus::Succeeded);
+    assert_eq!(audit_rows(&w, run, "payroll.run.reopen").await.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// The guards are the reopening's own: a stale version and a run that is not locked are the operation's result, and
+/// the run stays as it was.
+#[tokio::test]
+async fn a_queued_reopening_keeps_every_guard_of_the_reopening() {
+    use payroll::run_operations::OperationStatus;
+    let w = world().await;
+    let run = calculated(&w, "2027-01").await;
+    let worker = action_worker(&w);
+
+    let open = queue_reopen(&w, &w.owner, run, Uuid::now_v7(), REASON, 0)
+        .await
+        .unwrap();
+    assert_eq!(worker.run_once().await.unwrap(), 1);
+    let failed = payroll::run_operations::read(&w.module, &caller(&w.owner), open.id)
+        .await
+        .unwrap();
+    assert_eq!(failed.status, OperationStatus::Failed);
+    assert_eq!(failed.error_code.as_deref(), Some("CONFLICT"));
+    assert_eq!(
+        (
+            failed.error_details[0].field.as_str(),
+            failed.error_details[0].code.as_str()
+        ),
+        ("status", "RUN_NOT_LOCKED")
+    );
+
+    lock(&w, run).await;
+    let stale = queue_reopen(&w, &w.owner, run, Uuid::now_v7(), REASON, 3)
+        .await
+        .unwrap();
+    assert_eq!(worker.run_once().await.unwrap(), 1);
+    let failed = payroll::run_operations::read(&w.module, &caller(&w.owner), stale.id)
+        .await
+        .unwrap();
+    assert_eq!(failed.status, OperationStatus::Failed);
+    assert_eq!(
+        (
+            failed.error_details[0].field.as_str(),
+            failed.error_details[0].code.as_str()
+        ),
+        ("expected_reopen_count", "STALE_VERSION")
+    );
+    let unchanged = run_of(&w, run).await;
+    assert_eq!(
+        (unchanged.status, unchanged.reopen_count),
+        (RunStatus::Locked, 0)
+    );
+    assert!(audit_rows(&w, run, "payroll.run.reopen").await.is_empty());
+    w.db.drop_database().await;
+}

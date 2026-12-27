@@ -108,10 +108,24 @@ pub struct Operation {
     pub finished_at: Option<DateTime<Utc>>,
 }
 
+/// What [`start_new`] did.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Started {
+    pub operation: Operation,
+    /// True = this call created the operation and its job; false = the key had started it before.
+    /// What belongs to the request itself (an audit entry of what was asked) is written only once.
+    pub created: bool,
+}
+
 /// Starts the operation in `tx` (its job commits with it), or returns the one this key already
 /// started. Concurrent starts with one key wait for each other (a transaction advisory lock), so
 /// only one of them creates the job.
 pub async fn start(tx: &mut TenantTx, new: &NewOperation) -> Result<Operation, JobsError> {
+    start_new(tx, new).await.map(|started| started.operation)
+}
+
+/// [`start`] that also says whether this call created the operation.
+pub async fn start_new(tx: &mut TenantTx, new: &NewOperation) -> Result<Started, JobsError> {
     check_request(&new.request)?;
     let max_attempts = new.retry.max_attempts()?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -139,7 +153,10 @@ pub async fn start(tx: &mut TenantTx, new: &NewOperation) -> Result<Operation, J
         {
             return Err(JobsError::IdempotencyKeyReused);
         }
-        return Ok(operation);
+        return Ok(Started {
+            operation,
+            created: false,
+        });
     }
     let job_id = insert_job(
         tx,
@@ -164,7 +181,11 @@ pub async fn start(tx: &mut TenantTx, new: &NewOperation) -> Result<Operation, J
     .bind(job_id)
     .fetch_one(&mut **tx)
     .await?;
-    read(tx, tenant, id).await?.ok_or(JobsError::NotFound)
+    let operation = read(tx, tenant, id).await?.ok_or(JobsError::NotFound)?;
+    Ok(Started {
+        operation,
+        created: true,
+    })
 }
 
 /// One operation of the transaction's tenant (RLS), or None.

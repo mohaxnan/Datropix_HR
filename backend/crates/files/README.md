@@ -27,6 +27,12 @@ The module that creates the record calls `lifecycle::set_of_record` in the same 
 once (the trigger of migration 0050 allows nothing else) and from then on the module decides. A file nobody took is
 removed, bytes and all, 24 hours after it was registered, by the sweep job queued at that moment.
 
+## A file the server made (T-0244 S4)
+`store_generated` keeps bytes the server rendered itself (payslip PDFs): same table, same encryption and storage, same owner check
+and short-lived links; checked against the accepted types like an upload, never scanned (they never came from outside): CLEAN at
+once with scanner `generated`. The owning module records the file in the transaction returned and removes it when its time is over
+(`lifecycle::remove_of_record`); a file no record took is closed by the sweep a day later, bytes included.
+
 ## Why the bytes pass through the API
 
 The storage library can make presigned addresses, so a browser could talk to storage directly. We do not use them:

@@ -12,6 +12,7 @@
 //!   before the record, remove the files of a deleted record, retention, legal hold;
 //! - [`scan`] — the scanner port and the test scanner of local work;
 //! - [`jobs`] — the worker jobs: check a quarantined file, delete bytes that may go;
+//! - [`generated`] — a file the server made itself (a rendered PDF): kept like an upload, never scanned;
 //! - [`workbook`] — the gate of an uploaded `.xlsx` that is read in memory and never stored: type, size,
 //!   unpacked size, no macros.
 //!
@@ -23,6 +24,7 @@
 
 pub mod config;
 pub mod content;
+pub mod generated;
 pub mod jobs;
 pub mod lifecycle;
 pub mod model;
@@ -35,6 +37,7 @@ mod store;
 pub mod workbook;
 
 pub use config::{FilesConfig, ReadyConfig, S3Settings, SettingError};
+pub use generated::{GENERATED_SCANNER, GeneratedFile, store_generated};
 pub use model::{
     FileLink, FileList, FileRecord, FileStatus, MAX_FILE_BYTES, MAX_FILES_PER_RECORD,
     MAX_UNSENT_PER_PERSON, NewFileInput,

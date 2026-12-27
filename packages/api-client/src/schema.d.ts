@@ -3342,6 +3342,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/operations/{operation_id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listAsyncOperationFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -8766,7 +8782,7 @@ export interface components {
             /** @description FAILED: the field details of that error (`field` + `code`, e.g. `status` NOT_CALCULATED), at most 50. */
             error_details: components["schemas"]["FieldError"][];
             finished_at: null | components["schemas"]["Timestamp"];
-            /** @description The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`. */
+            /** @description The action: `payroll.run.calculate`, `payroll.run.review`, `payroll.run.lock`, `payroll.run.reopen` or `payroll.run.payslip_files` (its files: listAsyncOperationFiles). */
             kind: string;
             /** Format: uuid */
             operation_id: string;
@@ -17286,6 +17302,29 @@ export interface components {
              * @description Approved unpaid leave days in the month (leave).
              */
             unpaid_leave_days: number;
+        };
+        /** @description One file of an operation that made the payslip PDFs of a run (T-0244 S4). */
+        PayslipFile: {
+            created_at: components["schemas"]["Timestamp"];
+            /** @description True while the run is as it was calculated when the file was made; false = calculated again (or deleted) since: the file no longer opens, ask for new files. */
+            current: boolean;
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description Open it with createFileLink (a link for the caller only, for a few minutes).
+             */
+            file_id: string;
+            /** @description The run was locked when the file was made (else every page says DRAFT). */
+            made_while_locked: boolean;
+        };
+        PayslipFilePage: {
+            /** @description When the files of this operation are removed. */
+            expires_at: components["schemas"]["Timestamp"];
+            /** @description By employee code. */
+            items: components["schemas"]["PayslipFile"][];
+            page: components["schemas"]["PageInfo"];
         };
         /**
          * @description The language of a payslip PDF (same codes as the letters).
@@ -30987,6 +31026,42 @@ export interface operations {
             };
         };
     };
+    listAsyncOperationFiles: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                operation_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The files an operation made, by employee code (T-0244 S4: the payslip PDFs of a run, `payroll.run.payslip_files`), also while it is still RUNNING (the files made so far). Open one with createFileLink: a link for the caller only, valid a few minutes, checked again when it is opened. A file whose run was calculated again since (`current` false) no longer opens (409 `status` RECALCULATED); every file is removed at `expires_at` (7 days after the operation was asked for). Needs `payroll.run.read` company-wide, as one payslip's PDF; 404 otherwise, also for an unknown id, another kind of operation or another company's. 400 `cursor` INVALID_VALUE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayslipFilePage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -33088,7 +33163,12 @@ export interface operations {
     createPayslipsPdf: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never makes the files twice; with another run, another language or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): one PDF per payslip of the whole run is made in the background as the caller (`employee_ids` must be omitted: 400 `employee_ids` NOT_ALLOWED), whose right is checked again when it runs; the answer is 202 at once. Without it one PDF of at most 200 payslips is made inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33109,6 +33189,24 @@ export interface operations {
                     "application/pdf": components["schemas"]["PdfDocument"];
                 };
             };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. SUCCEEDED (`outcome` FILES_READY): one PDF per employee, listed by listAsyncOperationFiles and opened with createFileLink, kept 7 days; FAILED: the same error code and details as here, or `run` RECALCULATED when the run was calculated again meanwhile. Needs payroll.run.read (403 before it is queued, checked again when it runs); 409 `status` NOT_CALCULATED at once. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, another language or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
             /** @description Any error, in the standard error format. */
             default: {
                 headers: {
@@ -33123,7 +33221,12 @@ export interface operations {
     reopenPayrollRun: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description With `Prefer: respond-async`: a new uuid per click, reused only to repeat that same click. The same key again answers the same operation and never reopens twice; with another run, another `expected_reopen_count` / `acknowledge_bank_file` or by another person: 422 `idempotency_key` IDEMPOTENCY_KEY_REUSED. The reason is not compared: the same key with another reason answers the first operation, whose reason is the one audited. Without `Prefer`: 400 `prefer` REQUIRED. */
+                "Idempotency-Key"?: string | null;
+                /** @description `respond-async` (with an `Idempotency-Key`): the reopening is queued and runs in the background as the caller, whose right is checked again when it runs; the answer is 202 at once. `payroll.run.reopen` (403) and the reason (400 `reason` LENGTH) are checked before it is queued; the reason is kept in the audit entry of the request, never in the operation. Without it the reopening runs inside the request. */
+                Prefer?: string | null;
+            };
             path: {
                 run_id: string;
             };
@@ -33142,6 +33245,24 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status (CALCULATED), or FAILED with the same error code and details (STALE_VERSION, RUN_NOT_LOCKED, RUN_HAS_PAYMENTS, ... ). The right and the reason are checked before it is queued and the right again when it runs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description `idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other terms or another person). Nothing was queued. */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
             /** @description Any error, in the standard error format. */

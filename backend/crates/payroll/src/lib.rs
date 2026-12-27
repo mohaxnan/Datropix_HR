@@ -45,6 +45,7 @@
 //! - [`exclusions`] — who a calculated run does not pay and why, stored by the calculation (T-0244);
 //! - [`holds`] — a part of a salary held on a court order, given back as a correction on release (T-0244);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
+//! - [`payslip_files`] — the payslip PDFs of a whole run as a queued operation, kept in `files` (T-0244 S4);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
 //! - [`demo`] — synthetic demo data (local demo only).
@@ -84,6 +85,7 @@ pub mod open_differences;
 pub mod open_payments;
 mod overtime;
 pub mod payments;
+pub mod payslip_files;
 pub mod payslip_pdf;
 pub mod payslips;
 pub mod receipts;

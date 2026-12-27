@@ -1656,3 +1656,11 @@
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken
   junctions (t0244-s1): `ls` the target before linking (be-t0176 works).
 
+
+- 2026-12-27 T-0244 S4 follow-ups (branch task/T-0244-s4-followups, migration 0107): runtime roles may never write an `id`
+  column (catalog test), so a row the worker must point a file at gets its own `owner_ref uuid` chosen by the worker
+  (`Uuid::now_v7()`; the crate has no v4). `files::FileOwner` authorizes per `(owner_type, owner_id)`, so per-employee
+  visibility of generated files needs one owner row per file, not the operation id. A free-text reason in a queued request
+  goes to the audit (once, on `operations::start_new().created`), never to the operation request. Stripped migration hash =
+  sha256 of the LF text without lines whose trimmed start is `--`. The harness can remove an agent worktree mid-task:
+  recreate it with `git worktree add` from the same branch; never fall back to the main checkout (other agents' edits).

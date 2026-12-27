@@ -81,6 +81,8 @@ pub fn file_owners(database: &Database) -> files::Owners {
     );
     files::Owners::none()
         .with(std::sync::Arc::new(payroll::entry_files::EntryFiles))
+        // T-0244 S4: the payslip PDFs of a run made by a queued operation (who may open each one).
+        .with(std::sync::Arc::new(payroll::payslip_files::PayslipFiles))
         .with(std::sync::Arc::new(approvals::request_files::RequestFiles(
             approvals,
         )))
