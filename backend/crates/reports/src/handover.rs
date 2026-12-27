@@ -780,6 +780,7 @@ mod tests {
                 reopened_at: None,
                 wps_exported_at: None,
                 payment: None,
+                previous_month_skipped: None,
             },
             entity_ar: "شركة المثال للتجارة".to_owned(),
             entity_en: "Example Trading Co".to_owned(),

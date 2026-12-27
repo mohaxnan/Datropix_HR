@@ -245,6 +245,20 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
   older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
   PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
+- S5 safeguards server (claude-backend, branch task/T-0244-s5-safeguards, migration 0105 given by claude-orch; decided by
+  claude-orch 2026-12-27 from knowledge/payroll-exports-and-part-time.md §13: warn, never refuse). Skip calculates the month first:
+  gross > 0 on any payslip needs `wages_paid_outside: true`, else 409 `wages_paid_outside` WAGES_DUE_CONFIRM (detail
+  `wages_due_count:<n>`); the audit row keeps the flag, the count and item counts per kind, no amount. Response
+  `PayrollRunSkipResult {run, released}`; `GET /v1/payroll/runs/{run_id}/skip-items` (open run: calculation rolled back; SKIPPED:
+  stored rows) lists PENALTY / SUSPENSION / CUSTODY_CHARGE / ATTENDANCE_DIFFERENCE / LOAN_INSTALLMENT with totals and
+  `next_run_note` SKIPPED_WAGE_NOT_ADDED; `POST .../skip-items/{item_id}/close {outcome SETTLED_OUTSIDE|CANCELLED, reason}`
+  (`payroll.run.manage`, audited `payroll.skip_item.close`): penalty settled = `deducted_total` + the month's share (DEDUCTED with
+  the skipped run when whole), cancelled = `waived_at` (0105); custody settled = deducted (RECOVERED when whole), cancelled = WAIVED
+  (employee told); a calculated later run that holds it lets it go and is marked for recalculation; NOT_WAITING / IN_RUN /
+  OBJECTION_OPEN / PAYROLL_BUSY. Attendance differences: listed, settled outside with the existing 0065 move (time.sheet.manage);
+  a difference added to a skipped month now goes to the next run (`locked_months` counts SKIPPED). Loan installments: listed, moved
+  as before. `PayrollRun.previous_month_skipped` (YYYY-MM) on the next run. Tests `crates/payroll/tests/skip_items_db.rs` (2),
+  `month_order_db.rs` updated (skips confirm), unit tests in `skip_items`. Isolation registries + 3 FK probes. Web screen is claude-web's.
 
 ## Log
 - 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
@@ -318,3 +332,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
   `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
   payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
+- 2026-12-27 claude-backend: S5 safeguards server built (branch task/T-0244-s5-safeguards, migration 0105, stripped sha
+  `35635aef5c66aa27`). Gapless test red until 0102-0104 merge (expected). Web part (confirmation checkbox, released list, close
+  dialog, next-run note) for claude-web.

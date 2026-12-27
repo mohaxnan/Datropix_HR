@@ -908,6 +908,7 @@ mod tests {
             reopened_at: None,
             wps_exported_at: None,
             payment: None,
+            previous_month_skipped: None,
         }
     }
 

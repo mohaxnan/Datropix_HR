@@ -248,6 +248,23 @@ take one advisory lock per legal entity. The trigger `payroll_runs_check_skip` (
 machine trigger fires only for rows that are not SKIPPED (WHEN clause), so a later body of `payroll_runs_check_status()`
 keeps this intact.
 
+### What a skip gives back (src/skip_items.rs, T-0244 S5 safeguards, migration 0105)
+Decided by claude-orch 2026-12-27 from knowledge/payroll-exports-and-part-time.md §13: warn, never refuse. The skip first
+calculates the month in its own transaction. When payslips have gross above zero it needs `wages_paid_outside: true`
+(409 `wages_paid_outside` WAGES_DUE_CONFIRM, detail `wages_due_count:<n>`); this system never pays a skipped month later.
+What the calculation held is stored in `payroll_skip_items` under the run's `skipped_at`: penalties, unpaid suspension days
+(`discipline::payroll::held_by_run`), custody charges (`custody::payroll::held_by_run`), attendance differences (the
+payslips' `facts.attendance.differences`) and the loan installments due that month (`loans::payroll::due_in_month`, they
+move as before). The response (`released`) and `GET …/runs/{id}/skip-items` list them with totals per kind and the note
+SKIPPED_WAGE_NOT_ADDED; on an open run the GET calculates and rolls back. `POST …/skip-items/{item_id}/close {outcome,
+reason}` closes a PENALTY, SUSPENSION or CUSTODY_CHARGE once: SETTLED_OUTSIDE adds the month's share to `deducted_total`
+as a lock does (whole = DEDUCTED with the skipped run, or RECOVERED), CANCELLED waives the rest (`discipline_violations.
+waived_at`, 0105, never held again; custody WAIVED, the employee told). Refused when a run deducted of it since
+(NOT_WAITING: `deducted_total` differs from `deducted_before`) or a sent run holds it (IN_RUN); a calculated run that holds
+it gives it up and is marked for recalculation. Attendance differences are settled outside on their sheet (0065 move),
+moved installments on their loan (409 `kind` NO_ACTION). A difference added to a skipped month's salary goes to the next
+run, as one of a locked month does (`attendance_difference::locked_months`). Each run shows `previous_month_skipped`.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.edit_amounts`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).

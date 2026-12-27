@@ -244,11 +244,16 @@ async fn calculated(w: &World, text: &str) -> Uuid {
     run
 }
 
+/// E1 has a wage in every month, so each skip here confirms that it was paid outside (T-0244 S5 safeguards; the
+/// refusal without it is in tests/skip_items_db.rs).
 async fn skip(w: &World, who: &Principal, run: Uuid, reason: &str) -> Result<PayrollRun, AppError> {
     let input = PayrollRunSkipInput {
         reason: reason.to_owned(),
+        wages_paid_outside: true,
     };
-    payroll::month_order::skip(&w.module, &caller(who), &meta(), run, &input).await
+    payroll::month_order::skip(&w.module, &caller(who), &meta(), run, &input)
+        .await
+        .map(|skipped| skipped.run)
 }
 
 async fn unskip(w: &World, who: &Principal, run: Uuid) -> Result<PayrollRun, AppError> {
