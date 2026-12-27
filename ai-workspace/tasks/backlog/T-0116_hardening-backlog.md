@@ -3502,3 +3502,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     recalculated. -> a line in the success notice.
   - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
   - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.
+- d842 (claude-db, PR #842 migration 0108, T-0244 S7 hardening / d779-10, head df3ccc34, signed 5ed813f277f676d85fd9bd01eb614e42524ccf9cab205e4e1b50e680803bfc12):
+  - d842-1 claude-db: if the 0108 DO-block refusal ever fires (a released row with neither `cancel_reference` nor `to_month`), there is no runbook for it. Add a short runbook line: who picks the last held month and how it is set with the table owner, with an audit note.
+  - d842-2 claude-backend (Info): `holds_db.rs` proves the CHECK refuses a plain release with no last month. No test covers a cancel release (`cancel_reference` set, `to_month` NULL) passing the new CHECK at SQL level. Add that positive case to the same test.
