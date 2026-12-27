@@ -40,6 +40,8 @@
 //! - [`open_payments`] — who is still due over all months, in one list (T-0231);
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`carry`] — an unpaid salary is paid together with the next one, beside its net pay (T-0150);
+//! - [`exclusions`] — who a calculated run does not pay and why, stored by the calculation (T-0244);
+//! - [`holds`] — a part of a salary held on a court order, given back as a correction on release (T-0244);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;
@@ -66,8 +68,10 @@ pub mod demo;
 pub mod entry_files;
 pub mod entry_import;
 pub mod entry_names;
+pub mod exclusions;
 pub mod gosi;
 pub mod history;
+pub mod holds;
 mod inputs;
 mod legal_limits;
 pub mod month;

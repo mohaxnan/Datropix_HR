@@ -389,6 +389,27 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
     three facts the me page cannot say yet → issue `reports/issues/2026-12-26_T-0173-s5_my-email-preferences-gaps.md`.
   - Lock extensions (card S5 lists the router file and one menu link): `web/src/app/App.tsx` (two routes),
     `web/src/app/layout/NavLinks.tsx` (one item), `packages/i18n/locales/*/{admin,common}.json` (link + menu words).
+- S4 web, the mail log (claude-web, 2026-12-26, branch `task/T-0173-s4-web` from main 09e54709, on the S2 contract of #752):
+  - Screen: `/admin/email/log` (`EmailLogPage`, `alerts.email.manage`; without it the denied state and no request). Reached
+    from the settings hub ALERTS link «سجل البريد والأشخاص الموقوف عنهم البريد» and the «سجل البريد» button on `/admin/email`.
+  - Shows: company state (paused after AUTH_FAILED with the link to `/admin/email`; off; no server; unreachable), the summary
+    (last 24 h sent / not sent / may have been sent, members, turned off, stopped: two separate facts, never summed), filters
+    status / type / from / to (Saudi days, `from` after `to` refused before asking and 400 AFTER_TO mapped), every mail with
+    its state in plain ar + en words (`emailLogModel.explainDelivery`: QUEUED + retry time, FAILED after the last temporary
+    refusal, OUTCOME_UNKNOWN "may have arrived, never resent by itself", SKIPPED / SUPPRESSED reasons, every `last_result`
+    code of the server + unknown), the SMTP reply CODE only (no reply text exists), attempts, "resend of an earlier message".
+  - "Send again" only when `resendable` and FAILED / OUTCOME_UNKNOWN and not TEST; OUTCOME_UNKNOWN dialog warns it may arrive
+    twice; 409 ALREADY_RESENT / NOT_RESENDABLE and 404 each say why and re-read the log on close.
+  - People who get no e-mail: one row per member with every reason (HR_MARKED = no mail whatever the address;
+    PERMANENT_REFUSAL = his current address only, a new login e-mail lifts it), "resume e-mail" (DELETE clears every
+    reason; a warning when the address was refused), "stop e-mail to this person" from a log row (HR_MARKED, not offered
+    when he is marked already). 404s said in words.
+  - Mock `web/src/mocks/emailHandlers.ts`: log / resend / summary / suppressions with the S2 rules; demo `demoEmailLog()`.
+  - Tests: `web/src/modules/notifications/emailLog.test.tsx` (model + page, ar and en). Run: CI only (no local npm).
+  - Not done: member filter (contract has none) -> issue `reports/issues/2026-12-26_1620_T-0173-s4_mail-log-member-filter.md`;
+    in-app `EMAIL_DELIVERY_FAILING` (needs a server notification kind; orch brief: out of scope) -> open question in the PR.
+  - Lock extensions: `web/src/app/App.tsx` (one route), `packages/i18n/locales/*/admin.json` (hub link + search words),
+    `packages/i18n/test/i18n.test.ts` (one allowed Latin template `notifications:email.log.content_item`).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -416,6 +437,8 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   5.2.1; 5.7.x relaying denied or no enhanced status fails the mail without suppressing; tests), s752-2 comment fixed
   (hash = pseudonymous personal data; HMAC on T-0116). Orch decisions: EMAIL_DELIVERY_FAILING -> S4; HR_MARKED / hash
   split confirmed; digest rows as notices until S3; s727-2 open; dropping `alerts.email.test` OK.
+- 2026-12-26 claude-web: S4 mail log built on the S2 contract (log, send again once, summary, stopped members, paused
+  state). Member filter not in the contract (issue); EMAIL_DELIVERY_FAILING left open per orch brief.
 - 2026-12-26 claude-backend: S3 built (orch brief: branch on S2, no migration). Digest per member and period in the
   company time zone, mandatory kinds instant for digest members, DIGEST rows rendered as digests. PR opened (see daily
   report); waits for #752.
@@ -425,3 +448,24 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   and muted notices are never selected. Test `skipped_notices_never_block_a_new_instant_one` (> limit skipped, a new
   INSTANT notice still goes). Orch decided the four S3 questions: no `digest_period` column now (T-0116), company hour,
   contract wording later, older notices after a mode change accepted.
+- 2026-12-27 claude-backend: E10 follow-up built (orch brief; branch `task/T-0173-e10-failing-notice` from main 634a53d9,
+  **no migration**: kind / entity type columns are pattern-checked, params is jsonb). New kind `EMAIL_DELIVERY_FAILING`
+  (entity type `EMAIL_SENDING`, `entity_id` = the company, param `state` = AUTH_FAILED / FAILING, nothing else) in
+  `alerts::email::failing`. Asked by the delivery job after a non-TEST mail ended FAILED, in its own transaction after
+  the result is committed (a notice error is logged, never undoes the result). AUTH_FAILED when the server is paused
+  (`transport_state`), else FAILING when >= 5 non-TEST mails created in the last 24 h are FAILED (window on
+  `created_at`: no "ended at" column; 24 h covers the ~8.6 h retry chain). Recipients: ACTIVE members holding
+  `alerts.email.manage` company-wide (`Holders::company_wide`, the grant the settings / log pages require), any role.
+  Once a Saudi day per company: dedupe key `EMAIL_DELIVERY_FAILING:<company>:<Asia/Riyadh date>` (first state of the
+  day wins). Never mailed: not in `EMAIL_KINDS` (collector + digest select only those). OpenAPI (kind, entity type,
+  `params.state`) + regenerated api-client. Web untouched (unknown kind -> generic sentence, no link) -> claude-web
+  adds the §5.7 lines and the link to the mail log of #772. Tests: unit (Saudi day boundary, state order, never an
+  e-mail kind, params closed) + DB `failing_mail_tells_the_managers_once_a_day_and_only_in_app`,
+  `a_paused_company_tells_auth_failed_once_per_saudi_day`.
+- 2026-12-27 claude-backend: #790 orch decisions applied (no migration): (1) one notice per state and Saudi day (dedupe
+  `<date>.<state>`, at most 2 a day; FAILING in the morning + AUTH_FAILED later both told); (2) 5 failed in 24 h on
+  `created_at` kept, the 24 h now an upper bound; q790-1: only failures created after the company's last SENT mail count
+  (one sent mail clears); q790-3: FAILING also on ONE failure at the server (`last_result` CONNECT_FAILED, TLS_FAILED,
+  PLAINTEXT_NOT_ALLOWED, UNRESOLVABLE, FORBIDDEN_ADDRESS, or a final TEMPORARY_REFUSAL = retries used up), recipient
+  refusals still need 5. Tests: per-state case, q790-3/q790-1, 24 h window (q790-7), A-fails / B-checks isolation (q790-8).
+  q790-5 / q790-6 stay on T-0116. Web lines + link: claude-web after #772.

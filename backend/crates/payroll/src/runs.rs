@@ -1882,6 +1882,8 @@ pub(crate) async fn calculate_up_to(
     let ids: Vec<Uuid> = prepared.iter().map(|p| p.employee.id).collect();
     let consents = Consents::read(tx, &ids).await?;
     let decisions = deduction_limit::allowances(tx, &ids).await?;
+    // T-0244: what a court hold orders to keep back this month.
+    let held = crate::holds::orders_of(tx, &ids, from).await?;
 
     // Pass 1 (T-0125): each employee's month with the run's own entries only, to find the wage
     // due and the legal room for loans and penalties — Labour Law Art. 93 (all deductions, the
@@ -2058,6 +2060,10 @@ pub(crate) async fn calculate_up_to(
                 for line in corrected.lines {
                     result.add(line);
                 }
+                if let (Some(order), Some(own)) = (held.get(&employee.id), own.get(&employee.id)) {
+                    let decision = decisions.get(&employee.id);
+                    warnings.extend(crate::holds::withhold(*order, own, &mut result, decision));
+                }
                 warnings.extend(result.warnings.iter().copied());
                 (result.lines.clone(), Some(result))
             }
@@ -2111,6 +2117,7 @@ pub(crate) async fn calculate_up_to(
         .await
         .map_err(query_failed("insert payslip"))?;
     }
+    crate::exclusions::store(tx, &run).await?;
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', employee_count = $3, gross_total = $4, \
          deduction_total = $5, net_total = $6, employer_contribution_total = $7, warning_count = $8, \

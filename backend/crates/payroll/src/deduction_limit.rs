@@ -95,7 +95,7 @@ pub(crate) enum Allowance {
 }
 
 impl Allowance {
-    fn new(month_amount: Option<i64>, share_bp: Option<i32>) -> Self {
+    pub(crate) fn new(month_amount: Option<i64>, share_bp: Option<i32>) -> Self {
         match share_bp {
             Some(share) => Allowance::Share(share),
             None => Allowance::Amount(month_amount.unwrap_or(0)),
@@ -103,7 +103,7 @@ impl Allowance {
     }
 
     /// In halalas, rounded down, never above the wage due.
-    fn of(self, wage_due: i64) -> i64 {
+    pub(crate) fn of(self, wage_due: i64) -> i64 {
         let wage_due = wage_due.max(0);
         match self {
             Allowance::Amount(amount) => amount.min(wage_due),

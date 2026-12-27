@@ -3,15 +3,16 @@
 //  2. the entry chunk (the app shell, `index-*.js`) exceeds ENTRY_BUDGET_BYTES;
 //  3. the start-up JS (entry + every chunk index.html modulepreloads) exceeds START_UP_BUDGET_BYTES;
 //  4. mock code (MSW) reached the production build.
-// Budgets 2 + 3 = measured size + ~10 % (T-0134, 2026-12-12: entry 161.0 kB, start-up 494.8 kB), so a gain stays.
+// Budgets 2 + 3 = measured size + ~10 %, so a gain stays (T-0134, 2026-12-12: entry 161.0 kB, start-up 494.8 kB;
+// re-set 2026-12-27, PR #785, after the top-bar menus left the start-up JS: entry 91.6 kB, start-up 447.9 kB).
 // Remedy when it fails: lazy-load the page or the heavy dependency (web/README.md "Bundle budget").
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const CHUNK_BUDGET_BYTES = 500 * 1000;
-export const ENTRY_BUDGET_BYTES = 180 * 1000;
-export const START_UP_BUDGET_BYTES = 545 * 1000;
+export const ENTRY_BUDGET_BYTES = 101 * 1000;
+export const START_UP_BUDGET_BYTES = 495 * 1000;
 
 /** Strings only MSW's browser runtime contains; the mock client is `vite --mode mock` only. */
 const MOCK_MARKERS = ['mockServiceWorker', '[MSW]'];
@@ -52,7 +53,12 @@ const startUpBytes = [entry.name, ...preloadNames]
   .reduce((sum, bytes) => sum + bytes, 0);
 if (entry.bytes > ENTRY_BUDGET_BYTES) failures.push(`entry ${entry.name} is ${kB(entry.bytes)} > ${kB(ENTRY_BUDGET_BYTES)} entry budget`);
 if (startUpBytes > START_UP_BUDGET_BYTES) {
-  failures.push(`start-up JS is ${kB(startUpBytes)} > ${kB(START_UP_BUDGET_BYTES)} (entry + ${preloadNames.join(', ')})`);
+  failures.push(`start-up JS is ${kB(startUpBytes)} > ${kB(START_UP_BUDGET_BYTES)} (files listed above)`);
+}
+
+// What the start-up JS is made of, also (above all) when it fails; the build log's `start-up report:` lines break it down.
+for (const name of [entry.name, ...preloadNames]) {
+  console.log(`check-bundle-budget: start-up ${name} ${kB(chunks.find((chunk) => chunk.name === name)?.bytes ?? 0)}`);
 }
 
 if (failures.length > 0) {

@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-ux
 
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (spec 19, T-0264 S3 new-hire steps)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #772 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -48,6 +49,11 @@
   «تعيين الوحدة» term); u769-4..10 → T-0116. T-0116 u737-9 / q756-4 marked WEB DONE (pending merge).
   Lesson: check every narrowing of the read (here the search `q`) against the server scope, not only the ones the PR names;
   and walk the "add + publish now" path, it reuses the view scope.
+- 2026-12-27: UX review PR #772 (T-0173 S4 web, mail log / send again once / people who get no e-mail) @ d1514345 →
+  APPROVE, comment 8107712664. Decided SKIPPED = «أُلغي إرسالها», list name stays «أشخاص لا يصلهم البريد». Copy fixes C1-C10
+  + W1 (no resend while off / no server / paused) to the builder; u772-1..10 → T-0116.
+  Lesson: for a "do it once" action, walk what the server does with the new row in every company state. Here a resend
+  while e-mail is off is SKIPPED (not resendable) and the once is spent.
 
 - 2026-12-27: UX review PR #781 (T-0264 S2 web, HR review / send back / publish of a new hire's own file) @ fe755116 → APPROVE.
   Copy fixes u781-1..4 to the builder (LINK / DROP texts say what the person lives through; «قيمة المسودة الآن:»; whom to ask

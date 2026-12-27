@@ -806,6 +806,9 @@ struct PayrollIds {
     paid_payslip: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
+    /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
+    salary_hold: Uuid,
+    salary_holder: Uuid,
     /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
     /// no later run of that entity, so it can be reopened.
     reopenable: Uuid,
@@ -1856,6 +1859,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         paid,
         paid_payslip,
         court_decision,
+        salary_hold,
+        salary_holder,
         reopenable,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
@@ -1965,6 +1970,39 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/court-decisions/{decision_id}/end",
             format!("/v1/payroll/court-decisions/{court_decision}/end"),
             None,
+            ADMINS,
+        ),
+        // T-0244 S7: who a calculated run leaves out; a salary hold from a month no run covers, and the
+        // fixture's hold of another employee released.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/exclusions",
+            format!("/v1/payroll/runs/{calculated}/exclusions"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary-holds",
+            format!("/v1/payroll/employees/{employee}/salary-holds"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/salary-holds",
+            format!("/v1/payroll/employees/{employee}/salary-holds"),
+            Some(json!({
+                "from_month": "2030-01", "reason_code": "COURT_ORDER",
+                "document_reference": "SYN-COURT-2", "debt_kind": "OTHER", "share_bp": 2500, "reason": "Synthetic hold reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release",
+            format!("/v1/payroll/employees/{salary_holder}/salary-holds/{salary_hold}/release"),
+            Some(json!({"reason": "Synthetic release reason"})),
             ADMINS,
         ),
         // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
@@ -2609,6 +2647,20 @@ async fn payroll_ids(
     .await
     .unwrap()
     .id;
+    // T-0244 S7: his salary held from a month no run covers.
+    let hold = payroll::holds::SalaryHoldInput {
+        from_month: "2030-01".into(),
+        reason_code: payroll::holds::SalaryHoldReasonCode::CourtOrder,
+        document_reference: "SYN-COURT-1".into(),
+        debt_kind: payroll::holds::SalaryHoldDebtKind::Other,
+        share_bp: Some(2_500),
+        month_amount: None,
+        reason: "Synthetic hold reason".into(),
+    };
+    let salary_hold = payroll::holds::hold(&module, &as_owner, &meta, other, &hold)
+        .await
+        .unwrap()
+        .id;
     let component = payroll::components::create(
         &module,
         &as_owner,
@@ -2656,6 +2708,8 @@ async fn payroll_ids(
         paid,
         paid_payslip,
         court_decision,
+        salary_hold,
+        salary_holder: other,
         reopenable,
     }
 }
@@ -5917,6 +5971,8 @@ fn the_matrix_lists_every_documented_operation() {
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
             court_decision: Uuid::nil(),
+            salary_hold: Uuid::nil(),
+            salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
         },
         eos: EosIds {

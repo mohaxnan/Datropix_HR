@@ -187,6 +187,8 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
         "استرداد فرق تصحيح قسيمة سابقة",
         "Taken back: correction of an earlier payslip",
     ),
+    // What a court hold keeps back of the month (T-0244).
+    ("SALARY_HELD", "حجز بأمر قضائي", "Held by court order"),
     ("ABSENCE", "حسم الغياب", "Absence"),
     ("UNPAID_LEAVE", "إجازة بدون راتب", "Unpaid leave"),
     (
