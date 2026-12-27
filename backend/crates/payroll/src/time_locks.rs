@@ -279,9 +279,10 @@ fn is_lock_not_available(error: &sqlx::Error) -> bool {
         .is_some_and(|code| code == "55P03")
 }
 
-/// An APPROVED run counts as closed for loan changes, like a LOCKED one (T-0164).
+/// An APPROVED run counts as closed for loan changes, like a LOCKED one (T-0164). A SKIPPED month takes no
+/// installment either: nobody deducts it (T-0244 S5).
 fn closed(status: &str) -> bool {
-    matches!(status, "APPROVED" | "LOCKED")
+    matches!(status, "APPROVED" | "LOCKED" | "SKIPPED")
 }
 
 /// 409 `PAYROLL_BUSY` (field `month`): a payroll run of that month is being processed right now.
@@ -335,6 +336,7 @@ mod tests {
     fn approved_and_locked_runs_close_the_month() {
         assert!(closed("APPROVED"));
         assert!(closed("LOCKED"));
+        assert!(closed("SKIPPED"));
         for open in ["DRAFT", "CALCULATED", "REVIEWED"] {
             assert!(!closed(open), "{open}");
         }

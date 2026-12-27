@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (hardening: start-up JS budget headroom, PR #785)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0264 S3 web: new-hire stepper, PR #800)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S2 web: reopen a locked run, PR #810)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1615,6 +1616,36 @@
 - Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
   employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.
 
+## 2026-12-26 — T-0173 S4 web: mail log (IN REVIEW, PR #772, branch `task/T-0173-s4-web` from main 09e54709, S2 contract #752)
+- `/admin/email/log` = `notifications/EmailLogPage.tsx` (+ `EmailLogParts.tsx`: `LogRow`, `EmailStatusBadge`, `SuppressedList`,
+  `ResendDialog`, `MarkDialog`, `ClearDialog`; dialogs reuse approvals `FormDialog`). Path `NOTIFICATIONS_PATHS.emailLog`;
+  hub ALERTS link `email_log` (`needs: alerts.email.manage`); «سجل البريد» button in the `/admin/email` header.
+- `emailLogModel.ts` (pure): `KNOWN_RESULTS` = every `last_result` code the server writes (deliver.rs / smtp.rs / address.rs /
+  collect.rs WORKER_STOPPED) → `email.reason.<CODE>`, else `reason.unknown`; `explainDelivery` (QUEUED + `next_attempt_at`,
+  FAILED+TEMPORARY_REFUSAL → `TEMPORARY_REFUSAL_LAST`, OUTCOME_UNKNOWN always + `unknown_help`); `mayResend` (server
+  `resendable` AND status AND not TEST); `resendRefusal` / `suppressionRefusal`; `suppressedMembers` (one row per member,
+  server lists one per reason; DELETE clears all reasons); `withMemberSuppressions` (POST answers his open rows only).
+- Server facts: HR_MARKED has no address hash (stops all mail); PERMANENT_REFUSAL only for RCPT 5.1.x / 5.2.1 and only while
+  the login address hashes the same; the log has NO member filter (issue 2026-12-26_1620_T-0173-s4_mail-log-member-filter).
+- Mock `emailHandlers.ts`: `EmailDb.log/suppressions/members/membersOff`, `mockMail`, `MOCK_MEMBER_IDS`, `demoEmailLog()`
+  (demo in mockApiClient). Cursor = offset string; day filter = Saudi day of `created_at`.
+- i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
+  `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
+- EMAIL_DELIVERY_FAILING in-app notice: built 2026-12-27 (E10 web, see the section at the end).
+- 2026-12-27 CI pass: merged main 8070a335 (only notebook + T-0173 card conflicted; union). Contracts not touched by this
+  branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
+  `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
+  already had `purpose_DIGEST`). Trap: `t(key, cond ? {...} : undefined)` fails tsc (options may not be undefined) — pass `{}`.
+  Second trap: a key ending `_other` (`email.log.kind_other`) is read as a plural form by the i18n test → renamed
+  `email.log.unknown_kind`. Never end a plain key in `_zero|_one|_two|_few|_many|_other`.
+- 2026-12-27 claude-ux APPROVE (#772 comment 8107712664): copy C1–C10 applied (SKIPPED «أُلغي إرسالها»/"Cancelled",
+  DIGEST/TEST purposes, SENT = accepted by the company server, unknown help, RECIPIENT_REFUSED = this address,
+  PERMANENT_REFUSAL help, summary_off «بالبريد», summary_suppressed «البريد موقوف عن …», admin `email_log` label). C5:
+  for OUTCOME_UNKNOWN the ResendDialog description = `resend_body` + `resend_body_unknown` (InlineMessage kept).
+  W1: `emailLogModel.sendingKeyOf(settings)` (paused / no_server / off / unreachable; SendingState uses it) and
+  `resendMustWait(key)`; LogRow gets `sendingKey` and shows `email.log.resend_wait` instead of "send again" while paused,
+  off or no server. Rest of the review → T-0116 u772-2..10 (orch).
+
 ## 2026-12-27 — hardening: start-up JS budget headroom (IN REVIEW, PR #785, branch `hardening/web-startup-budget` from 9fcc46f5)
 - Every page was already `lazy()` in App.tsx; the weight was the shell's own Radix overlays: LanguageSwitcher, AccountMenu,
   NotificationBell (DropdownMenu → react-menu, popper, floating-ui, collection, roving focus) and MobileNav / sign-out
@@ -1652,6 +1683,61 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+
+## 2026-12-27 — T-0264 S3 web: the new hire's file step by step (IN REVIEW, PR #800, branch `task/T-0264-s3-web` from 6afd7b49)
+- Spec ux/19 (PR #797). `prehire/stepsModel.ts` (pure): `stepsOf` (PERSONAL → `names` + `identity` when both groups asked,
+  else `personal`; a section without a field skipped; `papers` only with papers; `review` last), `stepState` (EMPTY, MISSING,
+  CHECKING, DONE, OPTIONAL in that order; a paper counts with `files.usable > 0`), `nothingSaved` (A2), `resumeStep` (D6),
+  `stepOfPath`, `orderedPaths`. `prehireModel` now exports `NAME_CODES` and `filled`.
+- `prehire/SpaceSteps.tsx`: `ProgressLine` (text + aria-hidden bar + `<details>` list, `aria-current="step"`), `StartScreen`,
+  `ReturnedNote` (moved here) / `FoldedReturnedNote`, `ReviewBlocks` (uses `ReviewParts.FieldValue` on `toPrehireData`),
+  `ProblemLinks`, `ProblemElsewhere`. Imported only by `PrehireSpacePage` (lazy).
+- `SpaceEditor`: one values set; `?step=` via `useLocationSearch` + `navigate` (push; redirects replace). Save = format check of
+  the whole form, PUT only when changed, then next / back to review (`returnTo`, D3) / stay (`savedLater`). Enter = the ghost
+  "save later" is the only submit button. `onSubmit` ignores bubbled submits from portal dialogs (`event.target !== currentTarget`).
+  Papers re-read (`GET /v1/prehire/me`, papers only) on leaving `papers` and on opening `review`; review send uses the real papers.
+- `ListPart` returns focus to the opener button after its dialog (u731 item).
+- Trap: the focus effect skips the very first screen when the browser already has focus (page load), else focuses the h2.
+- Removed keys `prehire.space.save`, `space.howSavedPapers` (u800-4 → `steps.papersSaved`); reworded `formSubtitle`, `howSaved`.
+- claude-ux u800-1..6 applied; u800-6 = `prehire/unsavedEntries.ts` flag (page sets, `PrehireShell` asks before sign-out).
+- 2026-12-27 head dfeb732e (main 6afd7b49 merged): all green except `node` Build `check-bundle-budget`: start-up JS
+  545.2 kB > 545.0 kB. The mail log page is already `lazy()`; the branch only adds a route entry, a path and a hub link to
+  start-up. Never raise the budget: wait for #785 (shell overlays lazy, −96 kB), then merge main → green.
+
 - 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
   there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
   (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
+
+## 2026-12-27 — T-0173 E10 web: EMAIL_DELIVERY_FAILING notice (IN REVIEW, branch `task/T-0173-e10-web` from 2bc100cd)
+- Server (#790): kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (`entity_id` = company), `params.state` AUTH_FAILED / FAILING,
+  to company-wide `alerts.email.manage` holders, in-app only. Copy = spec 17 §5.7 (`kind.EMAIL_DELIVERY_FAILING[_AUTH]`);
+  an unknown state reads the general line. Test pins "no now" (q790-4) in both languages.
+- Link rule: `notificationHref(n, { managesEmail })` → `/admin/email/log?status=FAILED` only with `alerts.email.manage`
+  (EMAIL_MANAGE from emailApi, a constants-only module, so the bell chunk stays small); else null (bell opens the list).
+- The mail log reads `?status=` now (`paths.ts` `EMAIL_LOG_STATUS_PARAM`, `emailLogModel.logFiltersFromSearch`, page keyed
+  by it). Any value not in EMAIL_STATUSES is dropped. Tests that set the URL in emailLog.test reset it in `finally`
+  (that file has no beforeEach URL reset).
+- Trap: on /notifications the page has a "/me/email" link, so "no e-mail link" must be checked by href, not by name.
+- Orch decision (#813): AUTH_FAILED → `NOTIFICATIONS_PATHS.email` (`/admin/email`), other states → log `?status=FAILED`.
+- Machine rule (orch reminder): NO local npm / tsc / vitest / build (7.8 GB RAM); prove with CI only. I broke it in the first
+  #813 push (npm ci + full suite in the worktree); do not repeat.
+## 2026-12-27 — T-0244 S2 screen: reopen a locked payroll run (IN REVIEW, PR #810, branch `task/T-0244-s2-web` from 1112848f)
+- Folder `payroll/reopen/`, both components lazy from `PayrollRunPage` (`lazy(() => import(...).then(...))` + own `Suspense`):
+  `ReopenRunDialog` (button only on LOCKED + `PERMISSION.payrollRunReopen`), `ReopenHistory` (shown when `reopen_count > 0`),
+  `LockedVersionDialog` (read only, reads every page of `reopened-payslips?reopen_count=n`), pure `reopenModel.ts`.
+- Server facts: the reason lives ONLY in the audit entry (`after.written_reason`, action `payroll.run.reopen` with
+  `after.reason === 'REOPENED_BY_HAND'`; the same action is used by refused locks / returned approvals). Who + why therefore
+  need `platform.audit.read`; `actor_employee` also needs `platform.role.read`, else «مستخدم لا يظهر اسمه لك».
+- Body = `{reason, expected_reopen_count: run.reopen_count, acknowledge_bank_file?}` (not `expected_version`, q776-5).
+  Bank file: `wps_exported_at` after `reopened_at` → checkbox shown at once; a 409 `acknowledge_bank_file` BANK_FILE_EXPORTED
+  (exported in another tab) shows it too and the same reason is sent again.
+- A reopened run keeps the OLD `approval_request_id` and `reviewed_at` until sent again → `reopenedSinceSent` hides
+  `ApprovalProgress` (it would show the old request fully approved).
+- `PayrollRun` type now REQUIRES `reopen_count`, `reopened_at`, `wps_exported_at` (contract: always sent); `newRun` in the mock sets them.
+- Mock `mocks/payrollReopenHandlers.ts` on `db.reopen` (`allowed`, `copies`, `audit`, `sent`); `keptLocked` mirrors `in_the_way`
+  (payments: place.open or a RECORDED event, or a carried salary paid with this run; corrections `db.fixes`; later run of the
+  entity with `reviewed_at`; settled line codes); `reopenRun(db, run, reason)` for seeds/tests; its `/v1/audit/events` answers
+  only `entity_type=payroll_run`, everything else falls through.
+- RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
+  #779 (q779-B1), not on main yet.
+

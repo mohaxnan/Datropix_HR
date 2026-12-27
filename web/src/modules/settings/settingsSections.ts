@@ -283,6 +283,8 @@ export const SECTIONS: readonly SectionDef[] = [
       { id: 'alert_schedule', href: '/admin/alerts' },
       // Notices by e-mail (T-0173 S4): the company's own mail server, the kinds, a test mail.
       { id: 'email', href: '/admin/email', needs: 'alerts.email.manage' },
+      // The mail log, "send again" and the people who get no e-mail (T-0173 S4 on the S2 log).
+      { id: 'email_log', href: '/admin/email/log', needs: 'alerts.email.manage' },
     ],
   },
   {

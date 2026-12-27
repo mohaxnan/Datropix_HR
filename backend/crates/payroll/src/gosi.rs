@@ -12,9 +12,13 @@
 //! - non-Saudis (`NON_SAUDI`): occupational hazards 2 % employer only;
 //! - contribution wage (basic + housing) between 1 500 SAR (400 SAR non-Saudi) and 45 000 SAR.
 //!
-//! The regime of an employee is DERIVED (D7): non-Saudi nationality → `NON_SAUDI`; Saudi hired on
-//! or after 2024-07-03 → `SAUDI_NEW`, before → `SAUDI_LEGACY` (an override per employee and GCC
-//! nationals → hardening backlog).
+//! The regime of an employee (T-0244 S8, knowledge/payroll-exports-and-part-time.md §2.1, D13): non-Saudi
+//! nationality → `NON_SAUDI`. A Saudi is on the old law when he had contribution periods before 2024-07-03
+//! ANYWHERE (Social Insurance Law decree M/273 clause Second (1)): that is the person's recorded fact
+//! `gosi_prior_periods` (true → `SAUDI_LEGACY`, false → `SAUDI_NEW`). Only when it is unknown is the regime derived
+//! from the hire date at this company as before (D7: on or after 2024-07-03 → `SAUDI_NEW`), which is wrong for a
+//! person who contributed elsewhere before: HR records the fact on the employee's payroll details. GCC nationals →
+//! hardening backlog.
 
 use access::Caller;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
@@ -63,16 +67,19 @@ impl GosiRegime {
         }
     }
 
-    /// The derived regime of an employee (module docs).
-    pub fn of(nationality: &str, hire_date: NaiveDate) -> Self {
+    /// The regime of an employee (module docs): `prior_periods` = his recorded GOSI history before the new law
+    /// (`None` = unknown, then the hire date decides).
+    pub fn of(nationality: &str, hire_date: NaiveDate, prior_periods: Option<bool>) -> Self {
         let (y, m, d) = NEW_LAW_FROM;
         let new_law = NaiveDate::from_ymd_opt(y, m, d).unwrap_or(NaiveDate::MIN);
         if nationality != "SAU" {
-            GosiRegime::NonSaudi
-        } else if hire_date >= new_law {
-            GosiRegime::SaudiNew
-        } else {
-            GosiRegime::SaudiLegacy
+            return GosiRegime::NonSaudi;
+        }
+        match prior_periods {
+            Some(true) => GosiRegime::SaudiLegacy,
+            Some(false) => GosiRegime::SaudiNew,
+            None if hire_date >= new_law => GosiRegime::SaudiNew,
+            None => GosiRegime::SaudiLegacy,
         }
     }
 }
@@ -404,18 +411,61 @@ mod tests {
     }
 
     #[test]
-    fn the_regime_is_derived_from_nationality_and_hire_date() {
+    fn without_a_recorded_history_the_regime_is_derived_from_nationality_and_hire_date() {
         assert_eq!(
-            GosiRegime::of("EGY", date(2020, 1, 1)),
+            GosiRegime::of("EGY", date(2020, 1, 1), None),
             GosiRegime::NonSaudi
         );
         assert_eq!(
-            GosiRegime::of("SAU", date(2024, 7, 2)),
+            GosiRegime::of("SAU", date(2024, 7, 2), None),
             GosiRegime::SaudiLegacy
         );
         assert_eq!(
-            GosiRegime::of("SAU", date(2024, 7, 3)),
+            GosiRegime::of("SAU", date(2024, 7, 3), None),
             GosiRegime::SaudiNew
+        );
+    }
+
+    #[test]
+    fn the_persons_history_anywhere_decides_not_the_hire_date_here() {
+        // Hired by this company in 2025 after contributing elsewhere before July 2024: old law (decree M/273
+        // clause Second (1)), whatever the hire date says.
+        assert_eq!(
+            GosiRegime::of("SAU", date(2025, 3, 1), Some(true)),
+            GosiRegime::SaudiLegacy
+        );
+        // A first job after the new law: new law.
+        assert_eq!(
+            GosiRegime::of("SAU", date(2025, 3, 1), Some(false)),
+            GosiRegime::SaudiNew
+        );
+        // Recorded as never contributed although hired before: the record wins.
+        assert_eq!(
+            GosiRegime::of("SAU", date(2023, 1, 1), Some(false)),
+            GosiRegime::SaudiNew
+        );
+        // A non-Saudi is never on either Saudi regime.
+        assert_eq!(
+            GosiRegime::of("EGY", date(2025, 3, 1), Some(true)),
+            GosiRegime::NonSaudi
+        );
+        // December 2026 rates of the 2025 hire with a prior history: 9.75 % / 11.75 %, not 10.75 % / 12.75 %.
+        let rates = defaults();
+        let regime = GosiRegime::of("SAU", date(2025, 3, 1), Some(true));
+        let terms = terms_on(&rates, regime, date(2026, 12, 31)).unwrap();
+        let derived = terms_on(
+            &rates,
+            GosiRegime::of("SAU", date(2025, 3, 1), None),
+            date(2026, 12, 31),
+        )
+        .unwrap();
+        assert_eq!(
+            (terms.employee_rate_bp, terms.employer_rate_bp),
+            (975, 1175)
+        );
+        assert_eq!(
+            (derived.employee_rate_bp, derived.employer_rate_bp),
+            (1075, 1275)
         );
     }
 

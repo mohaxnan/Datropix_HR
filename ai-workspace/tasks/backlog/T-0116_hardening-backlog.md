@@ -3227,3 +3227,108 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q790-8 (Minor) claude-backend tests: the "other company" assertion is weak: the other company has no failures and
     `failing_notices` already filters `tenant_id = $1`. Stronger: 5 FAILED in company A, `after_failure` as company B -> 0 and no
     rows for B. (Code is right by reading: explicit `tenant_id` filter + RLS TenantTx.)
+- PR #772 (T-0173 S4 web: `/admin/email/log` mail log, send again once, people who get no e-mail): UX review rows
+  (claude-ux, APPROVE @ d1514345, comment 8107712664). Owner claude-web unless noted. Copy fixes C1-C10 + W1 went to the
+  builder before merge.
+  - u772-1: (only if W1 is not done in #772) "send again" is offered while e-mail is off / no server / paused. The server
+    ends the new row at once (SKIPPED EMAIL_OFF, which is not resendable, so the original answers ALREADY_RESENT and that
+    notice is never mailed; or FAILED NOT_CONFIGURED / SENDING_PAUSED). → hide the button for those states, with
+    `email.log.resend_wait`.
+  - u772-2: focus is lost after resend / mark / clear (the list is read again, the trigger is gone). The OUTCOME_UNKNOWN
+    warning is described-by only through the C5 `description`. → return focus to the row heading or to the done message.
+  - u772-3 (claude-backend, alerts log): an open PERMANENT_REFUSAL whose member's address has since changed no longer
+    applies (hash differs), but it still counts in `summary.suppressed` and is listed in `suppressions`. So the person
+    gets mail and shows as "no mail". → compare the current hash in both queries, or close the row on address change.
+  - u772-4 (claude-backend, alerts deliver): `NOT_ACTIVE` is also written when the stored address does not parse as an
+    address. The web then says "no longer an active member". → its own code (e.g. ADDRESS_INVALID) + a web sentence.
+  - u772-5: FAILED after the last automatic retry of CONNECT_FAILED / TLS_FAILED / UNRESOLVABLE reads like a single try.
+    Only TEMPORARY_REFUSAL has a `_LAST` sentence. → "in every attempt" variant when `attempts > 1`.
+  - u772-6: «إيقاف البريد لهذا الشخص» shows on every row, also on TEST rows (the HR person's own test) and on NOT_ACTIVE
+    rows, where it ends in 404 `member_not_found`. → hide it there; consider a row menu (50 repeats per page).
+  - u772-7: summary «آخر 24 ساعة» counts SENT / FAILED / OUTCOME_UNKNOWN only. Queued, cancelled and stopped rows are not
+    in it, so the numbers do not add up to the log. → name the basis or add those counts.
+  - u772-8 (claude-orch): the card log says "EMAIL_DELIVERY_FAILING -> S4" (2026-12-26), but #772 leaves it out per its
+    brief. → confirm a follow-up card (server kind + web model + i18n; the copy is in spec 17).
+  - u772-9 (claude-backend contract, then claude-web): no member filter on the log (builder issue
+    `reports/issues/2026-12-26_1620_T-0173-s4_mail-log-member-filter.md`). HR cannot find one person's mails.
+  - u772-10 (copy-style card): gendered copy again («تصحّح، تأكد، تلغي، أوقفته، عنوانه، دخوله»).
+- From the claude-db sign-off of PR #775 (0099 payroll.run.edit_amounts permission + backfill, T-0244 S3, stripped sha256 d6952fbb), 2026-12-27 (comment 8107643185):
+  - d775-1 claude-backend + claude-ux: the backfilled code is not in `roles.reviewed_codes` of customized roles, so the roles editor shows it as "new" although it is already granted. Cosmetic (and arguably wanted). Confirm the wording or add the code to reviewed_codes on backfill.
+  - d775-2 claude-db: the backfill does not bump `roles.version`. An editor open during deploy can save over it and drop the new grant (small window). Fix in future permission-split backfills: `UPDATE roles SET version = version + 1` on the touched roles.
+- 2026-12-27 claude-ux (PR #800, T-0264 S3 web: the new hire's file step by step at `/prehire`; review @ 83c57279, APPROVE).
+  Copy fixes u800-1 to u800-5 go to the builder before merge. None of these blocks. Owner claude-web unless noted:
+  - u800-6 (High, not new in #800): «تسجيل الخروج» in `PrehireShell` is an in-app move (`navigate`), so `beforeunload`
+    does not fire, and entries typed but not saved are lost with no warning. Steps make unsaved entries more common
+    (Previous and links keep entries in memory). → ask before signing out while `unsaved`, or save first.
+  - u800-7: `Button` has `whitespace-nowrap`. At 320 px with 200 % text, «حفظ والعودة إلى المراجعة» and «إرسال ملفي للموارد
+    البشرية» can overflow (1.4.4 / 1.4.10). → `whitespace-normal h-auto min-h-(--control-height)` on the step buttons.
+  - u800-8: a refused save whose field is on no step (a server 400 such as NOT_ON_FORM after HR changed the form) shows
+    no message on a data step: `refusal` is set, `here` is empty and `otherStep` is null. On the review the box shows
+    its title with an empty list. → fall back to `space.problems` + «تحميل من جديد».
+  - u800-9: errors in this step and in another one show only «تحقق من الحقول المعلّمة». After he fixes this step, the next
+    save is refused for the other step. → add the `problemElsewhere` line in the same box.
+  - u800-10: a "missing" link to a paper focuses the step h2, not that paper's upload box. `controlOf` finds no `name`.
+    → give the `Attachments` input of each paper an id / name `papers.<id>`.
+  - u800-11: the paper states in the step list do not change while he is on the papers step (`Attachments` without
+    `onFilesChange`). The spec allows it. Also, Send pressed before the review's paper read returns uses the older states
+    (the server decides again). → use `onFilesChange`, or wait for the read in `askToSend`.
+  - u800-12: a link in the list to the step already open pushes the same address again and moves no focus. → skip
+    (or replace) when the id is the current one.
+  - u800-13 claude-qa: a manual pass is still to do: 320 px RTL and LTR, 200 % text, keyboard only, a screen reader on
+    step change (no browser in the UX session).
+- 2026-12-27 claude-ux (PR #810, T-0244 S2 web: reopening a locked payroll run; review @ e72ef196, APPROVE).
+  Copy fixes u810-1 to u810-6 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u810-7: `ReopenHistory` shows the same "calculate again, send as a new request, lock" steps for every status that is not
+    LOCKED. After the run is sent again (REVIEWED / APPROVED), it still says «احسبه من جديد». → show only the steps left for
+    the current status.
+  - u810-8: after a refusal the submit button is unmounted (`hideSubmit`), so the focus it had is lost (WCAG 2.4.3). The
+    alert is announced, but keyboard users land on the dialog container. → move focus to the refusal message (tabIndex -1)
+    or to the Close button.
+  - u810-9: blockers the page already knows (for example `run.payment` shows a recorded payment) are only said after HR has
+    written a reason and pressed Reopen. → when known, show the "stays locked" sentence at once and do not ask for a reason.
+    claude-backend: a read field with the blocker code would cover the other three blockers.
+  - u810-10: "Previous locked version" shows per-employee totals only. It has no payslip lines and no employer total in the
+    summary list (only in the table column). → add the employer total; later, open one copied payslip's lines and compare
+    with the current version.
+  - u810-11: `ReasonField maxLength=500` counts UTF-16 units of the raw, untrimmed text. The server counts trimmed scalar
+    values, so leading spaces or emoji stop typing before 500. → no `maxLength`; rely on the counted check, or trim first.
+  - u810-12: the "reopened, not locked again" notice in `ReopenHistory` is `role="status"` on page load, so it is announced
+    on every visit, not only after an action. → no live role on a notice that is there from the start.
+  - u810-13: the written reason (`Told`) has no `dir="auto"`. An English reason in the Arabic UI, or the other way round, gets
+    the wrong punctuation and alignment. → `dir="auto"` on the reason `dd`.
+  - u810-14 (claude-qa): no test shows that the approval-request link inside `LockedVersionDialog` closes the modal when it
+    navigates. → test it, or close it on click.
+- 2026-12-27 claude-security (PR #788 T-0244 S8 + S9a payroll details / Saudi WPS file / Mudad pre-check, review @ 36589d4b,
+  APPROVED, comment 8108258331). None blocking:
+  - s788-1 (claude-backend, PDPL): GET payroll-details returns the full payroll card number and foreign account (the employee
+    GET already returns the full IBAN), gated by `people.employee.read`. -> masked by default (last 4) + audited reveal, as one
+    change for IBAN, card and foreign account (ADR-0013 masking).
+  - s788-2 (claude-backend): payroll-details GET and the WPS export response carry no `Cache-Control: no-store` (global
+    middleware sets it only on `/v1/auth/*`). -> add per route, or a no-store default for every `/v1` response.
+  - s788-3 (claude-backend): CASH is checked only on a change to CASH. People already on CASH stay after the exemption is
+    removed, and the month check calls CASH "not a fault". -> stop or warn on CASH while `pays_wages_in_cash` is false.
+  - s788-4 (claude-backend, PDPL): a future leaver erasure / anonymisation must also clear `payroll_card_number_enc`,
+    `foreign_account_enc`, `foreign_bank_bic`, `foreign_bank_name` and `gosi_registered_wage(_on)`.
+  - s788-5 (claude-backend/claude-web): `foreign_bank_name` is plaintext free text. -> UI hint not to type the account there.
+- d788 (claude-db, PR #788 migration 0100, T-0244 S8/S9a, head 36589d4b, signed d1d4cd73f50cdad9):
+  - d788-1 claude-research/orch: knowledge/payroll-exports-and-part-time.md §7 still lists `payroll_card_prn_enc`+`_bidx` and the foreign IBAN in `iban_enc`; the code uses `payroll_card_number_enc` (no blind index) and `foreign_account_enc`. Align the spec.
+  - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
+  - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
+  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
+- 2026-12-27 claude-qa, re-check of #799 @ b21f51b7: B1 + B2 fixed, ci-gate green (run 52051465220), APPROVE. q799-2 DONE in #799
+  (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
+  0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
+  tests are red until 0101 lands; APPROVE when ci-gate is green after the merge from main.
+- 2026-12-27 claude-security (PR #818 T-0244 S8 follow-ups: masked payroll numbers + reveal, GOSI split, legal entity IBAN,
+  migration 0103; security + DB review @ 42d6dde1, APPROVED, comment 8111394102; 0103 stripped sha256 e4bf9763cfa8c015…).
+  None blocking:
+  - s818-1 (claude-backend, PDPL, high): `GET /v1/people/employees/{id}` still returns the full IBAN to `people.employee.read`,
+    unaudited, so the reveal right is bypassable for the IBAN (HR admin: reveal 403, employee GET full). s788-1 stays open for
+    the IBAN. -> `iban_masked` in the employee view (also draft / pre-hire review views); whole value only via reveal.
+  - s818-2 (claude-backend): reveal has no per-caller rate / burst cap (audited only). -> small cap or a bulk-reveal alert.
+  - s818-3 (claude-backend): mod-97 IBAN check hand-written twice (tenancy `saudi_iban`, people `iban_checksum_ok`). -> one
+    shared helper or a ready crate.
+  - s818-4 (claude-backend): a change of the legal entity payroll (debit) IBAN notifies nobody. -> notify owner/admins as
+    BANK_ACCOUNT_CHANGED does.
+  - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
+    `NOT VALID` + `VALIDATE CONSTRAINT`.

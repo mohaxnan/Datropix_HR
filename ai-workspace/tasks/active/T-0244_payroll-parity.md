@@ -149,6 +149,20 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `runSummary.*`. Locks used beyond the slice list (claude-web zone): `PayrollRunPage.tsx` (mount, 3 lines),
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
+- S8 + S9a server (claude-backend, branch task/T-0244-s8-wps, PR #788, migration 0100, SQL hash `d1d4cd73f50cdad9`
+  comments stripped): contracts `employment_kind` (PART_TIME only FIXED: CHECK + 400 PART_TIME_FIXED_ONLY, also when an
+  update keeps PART_TIME), `work_days_per_week`, `eos_applies` (default false for part time, follows a kind change),
+  `hours_warning` (warning only, from legal entity `usual_daily_hours`); legal entity `usual_daily_hours`,
+  `bank_establishment_id`; employee `salary_destination` + sealed card number / foreign account (no blind index),
+  BIC, bank name, `gosi_prior_periods`, registered GOSI wage, via `GET/PUT /v1/people/employees/{id}/payroll-details`
+  (employee read / write rights; CASH 409 CASH_NOT_EXEMPT without the recorded exemption; audit = changed field names;
+  bank-change notice). GOSI regime reads `gosi_prior_periods`. Summary `by_salary_destination` (4 + MISSING_ACCOUNT),
+  `by_employment_kind`; payslip employee `salary_destination`. `wps.rs`: Saudi WPS layout (§3.1) replaces the UAE SIF;
+  WAGES / SETTLEMENTS, AR / EN, value date (400 IN_THE_PAST), deterministic `file_reference`, `header_gaps`; skips CASH,
+  MISSING_ACCOUNT, SPLIT_MISMATCH. `GET /v1/payroll/runs/{id}/mudad-check` (payroll.run.read). Contract + client updated.
+- Tests (S8/S9a): unit tests in contracts, payroll_details, wps, mudad, gosi, summary, legal_entities;
+  `crates/people/tests/payroll_details_db.rs` (2 DB tests); `crates/payroll/tests/payroll_db.rs` (Saudi file, Mudad,
+  summary); permission matrix rows for the 3 routes. No local cargo (machine limit): CI on PR #788 is the build.
 
 - S2 server (claude-backend, branch task/T-0244-s2-reopen, PR #776, migration 0097): `POST /v1/payroll/runs/{run_id}/reopen`
   (`backend/crates/payroll/src/reopen.rs`), body `{reason (10-500, trimmed), expected_reopen_count}` (the run's new
@@ -184,6 +198,53 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/roles.json` (the web test needs a label for every catalog code).
 - Not done in S2 server: web `ReopenRun.tsx` (claude-web). Employees who got PAYSLIP_AVAILABLE keep that notice; opening it
   answers 404 while the run is open (no "withdrawn" notice).
+- S3 server (claude-backend, branch task/T-0244-s3-cell-right, migration 0099, SQL hash `d6952fbb09635d07`): right
+  `payroll.run.edit_amounts` (name of this card; requires `payroll.run.read`, not scoped, sensitive; default HR_ADMIN
+  (+ OWNER), as `payroll.run.manage`; template PayrollMaker includes it). Needs it: POST / PATCH / DELETE entries, `…/entries/bulk`,
+  the four Excel steps, the files of an entry (change; open stays `payroll.run.read`), `GET /v1/payroll/entry-names`.
+  `payroll.run.manage` keeps create / calculate / send / delete run / company names / corrections / payments. 0099: catalog
+  row, `payroll.run.manage` description narrowed, every `role_permissions` row of manage gets a sibling edit_amounts grant
+  with the same reach (all tenants, all roles; FORCE RLS lifted for the file's transaction only, 0033 pattern).
+  Audit `source` (in `after`; a delete has `after = {source}`): `TABLE_CELL` / `ENTRY_LIST` from the optional query
+  `?source=` of POST / PATCH / DELETE (left out = ENTRY_LIST), `BULK` for bulk, `EXCEL` for the file. Query, not a body
+  field: the delete has no body, and the input structs stay as they are (no test literal churn). Library: `add_entry_from`
+  / `update_entry_from` / `delete_entry_from` take the source; `add_entry` / `update_entry` / `delete_entry` = ENTRY_LIST.
+- S3 tests: `crates/payroll/tests/edit_amounts_db.rs` (manage without edit_amounts: 403 on single (both places), bulk,
+  change, delete, Excel begin, names, nothing written; still calculates and sends; edit_amounts without manage: writes,
+  403 on calculate; audit (action, source) rows exactly; other company 404 on every write; migration from 0098: manage
+  roles (default ASSIGNED, company role TEAM) get it with the same reach, a read-only role does not, FORCE back on);
+  `entry_import_db.rs` (3 rows `source` EXCEL); permission matrix POST / PATCH / DELETE with `?source=` (roles unchanged:
+  ADMINS); `catalog.rs` template test. Contract + client regenerated (node generator, junction, lint clean). Local
+  compile / test: not run (no local cargo); CI is the build.
+- S3 review adds (claude-orch on #775): s775-1 payslip correction store / cancel, difference consent, court decision
+  create / end need `payroll.run.manage` AND `payroll.run.edit_amounts` (preview stays manage only; test
+  `money_moving_payroll_writes_need_both_rights`); s775-3 `source` is documented as informational only, never used for
+  authorization; s775-2 company names / name join stay on manage.
+- S2 web (claude-web, branch task/T-0244-s2-web, PR #810): folder `web/src/modules/payroll/reopen/` instead of one
+  `ReopenRun.tsx` (lazy chunks from `PayrollRunPage`): `ReopenRunDialog` (only LOCKED + `payroll.run.reopen`; reason 10-500
+  trimmed code points; bank file: known from `wps_exported_at` after `reopened_at`, or 409 `acknowledge_bank_file`
+  BANK_FILE_EXPORTED -> explicit checkbox, same reason sent again with `acknowledge_bank_file: true`, hint names the bank
+  file), one ar + en sentence per refusal (`reopen.refused.*`, the four "stays locked" ones point to the payslip
+  correction; RUN_SETTLED_DEDUCTIONS explains loan / penalty / custody / court-hold months, q776-4), `ReopenHistory`
+  (count, last reopening, steps while open again, who / why from `GET /v1/audit/events` with `platform.audit.read`),
+  `LockedVersionDialog` (read only, `reopened-payslips?reopen_count=n`, all pages, totals). Old approval progress hidden
+  while reopened and not sent again (`reopenedSinceSent`). Body sends the run's `reopen_count` (q776-5).
+  Mock `web/src/mocks/payrollReopenHandlers.ts` (reopen.rs checks in order); WPS mock stamps `wps_exported_at`.
+  Tests `reopen/reopen.test.tsx` (12 incl. a 4-row refusal table), `reopen/reopenModel.test.ts` (6). No local npm; CI.
+  Locks used (claude-web zone): `PayrollRunPage.tsx`, `payrollApi.ts`, `payrollTypes.ts`, `lib/permissions.tsx`,
+  `mocks/payrollHandlers.ts`, `packages/i18n/locales/{ar,en}/payroll.json`, `web/AREA.md`.
+- S5 server (claude-backend, branch task/T-0244-s5-month-order, PR #799, migration 0101): status SKIPPED (+ `skipped_at`,
+  `skip_reason` 10-300); `POST /v1/payroll/runs/{run_id}/skip {reason}` / `.../unskip` (`payroll.run.manage`, audited
+  `payroll.run.skip` / `payroll.run.unskip`); `POST /v1/payroll/runs` 409 `month` PREVIOUS_UNCLOSED (detail
+  `previous_month:<YYYY-MM>` = its status), checked after the insert so a duplicate month still answers DUPLICATE; one advisory
+  lock per legal entity for create / skip / unskip. Skip frees what a calculation held, deletes its payslips and calls the new
+  public `loans::postpone_month` (after QA B1: each PENDING / ACTIVE loan of the month's people with a free installment due IN that
+  month moves it and every later one + 1 month, others untouched; SHIFTED event of one month, schedule version + 1, LOAN_SHIFTED notice; no postpone limit / consent check).
+  Unskip leaves installments moved (0036 forbids earlier moves). Trigger `payroll_runs_check_skip` (0101) + the 0020 trigger narrowed
+  by a WHEN clause (function body untouched, so #776's 0097 body survives either merge order). SKIPPED months take no loan change
+  (`time_locks::closed`). Tests: `crates/payroll/tests/month_order_db.rs` (3 DB tests), unit tests in `month_order` and `time_locks`;
+  older DB tests that open a later month while an earlier one is open use a local `create_run` helper (raw insert on
+  PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST only). Minimal web compile fix (RunStatus + SKIPPED, badge, actions, AR/EN label) - the skip screen is claude-web's.
 - S4 server (claude-backend, branch task/T-0244-s4-operations, migration 0102): table `async_operations` (jobs crate,
   `jobs::operations`: start / find / begin_attempt / succeed / fail / requeue), `payroll::run_operations` (start, read,
   `RunActionHandler` registered in `bins/worker` for `payroll.run.calculate|review|lock`, 5 attempts, backoff 10 s..2 min,
@@ -256,6 +317,22 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
 - 2026-12-27 claude-backend: S2 server built (PR #776, migration 0097); a run whose lock settled loans, penalties or custody charges stays locked too (RUN_SETTLED_DEDUCTIONS). Web part for claude-web.
 - 2026-12-27 claude-backend: S2 review round on #776 (d776-1/2/5, s776-1/2/3/5) in one push; 0097 edited in place (sha `c923c321ac3b03b9`); payslip copies table + bank file flag + later-run row locks.
+- 2026-12-27 claude-backend: built S3 server (branch task/T-0244-s3-cell-right, migration 0099 reserved by claude-orch).
+  Web part (send `?source=TABLE_CELL` from CellEntriesDialog, hide entry edits without `payroll.run.edit_amounts`) is for claude-web.
+- 2026-12-27 claude-backend: built S8 + S9a server side (PR #788, migration 0100). Decisions taken in the build: the foreign account has its own sealed column (the IBAN stays Saudi-only); the destination is edited through its own `payroll-details` sub-resource; `[FILE-REF]` is derived (no new table); `[57-BANK]` empty for Saudi IBANs and `[BANK-ACC]` reported as a header gap; `eos_applies` is stored but the EOS crate does not read it yet. Open questions with a recommendation in the PR report to claude-orch.
+- 2026-12-27 claude-backend: review adds on PR #788 (security #791, db #792 approved): s788-2 `Cache-Control: no-store` on payroll-details GET/PUT, WPS export and Mudad pre-check; s788-5 bank-name field documented as clear text (no numbers); d788-4 PART_TIME + INDEFINITE answers 400 `contract_type` PART_TIME_FIXED_ONLY on create, update and renewal (`renewal.contract_type`), with tests; d788-3 CASH without the recorded exemption = Mudad finding CASH_NOT_EXEMPT (ERROR) and month-check stop CASH_NOT_EXEMPT. 0100 SQL unchanged.
+- 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
+- 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
+  PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).
+- 2026-12-27 claude-backend: #799 QA round (comment 8109373033): B1 `postpone_month` moves only loans with a free installment due IN
+  the skipped month (that one and every later one), so a later loan is untouched and skip / undo / skip never moves twice (DB tests);
+  B2 reports `status_label` arm for SKIPPED; q799-2 409 `month` EARLIER_THAN_LATEST (detail `latest_month:<YYYY-MM>`) before the
+  latest run, first run any month (DB test); q799-1 unskip keeps installments moved, the screen must say so (web issue);
+  q799-3 not done: going through the service would need every older test to close its earlier months, which changes what they
+  test; the raw-insert fallback stays, only on the two order codes. 0101 unchanged (sha `0e7841f09f5c232d`).
+- 2026-12-27 claude-backend: #799 merged origin/main (0097, 0098 / #779); fixed E0063 (second `PayrollIds` literal from #776 missing
+  `fresh_entity`) and payroll_db (create audit checked on October, the run the service made). #779 exclusions cascade on
+  payslip delete, so skip clears them. 0101 unchanged (signed sha f2cea713...).
 - 2026-12-27 claude-backend: S4 server built (branch task/T-0244-s4-operations, migration 0102 given by claude-orch; 0097-0101
   open PRs, gapless check red until they merge). Reopen and payslips/pdf left for a follow-up (see Evidence). Touched outside
   the slice list, flagged: `web/src/modules/payroll/payrollApi.ts` (review typed as the 200 form so the web compiles with

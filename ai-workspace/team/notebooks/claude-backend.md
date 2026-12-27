@@ -34,6 +34,14 @@
   writes (script: GRANT statements to app_user without app_worker); a second 2xx response in the contract turns the typed
   client's `data` into a union, so web calls on that path break unless typed (draft client); `cargo` cannot run here, but
   `rustfmt --edition 2024 <file>` and the node contract tools can.
+- 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
+  0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
+  Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional
+  query `?source=` (TABLE_CELL / ENTRY_LIST) + BULK / EXCEL by the server. `*_from` variants carry the source; the old fns =
+  ENTRY_LIST so ~60 test call sites stay. 0099 backfills the grant to every role holding manage (same reach) under NO FORCE.
+  LESSONS: a new permission that splits an old one needs a data backfill, because `sync_system_roles` runs only on tenant
+  create / demo and skips tuned roles; test it with `MIGRATOR.run_to(N-1)` + seed + `MIGRATOR.run`. A per-request "where from"
+  flag fits a query param when the body structs have many test literals and one verb (DELETE) has no body.
 - 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
   reopen in parallel, gapless red until it merges; stripped hash now `e72d51d6a6215939...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind → e72d51d6 to_month, q779-B1); main merged (0097), head 11c65a7a all green; claude-db re-sign of the diff + claude-qa asked).
   d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
@@ -56,6 +64,15 @@
   company setting are `company_wide()`, not every grant; a side notice in a job goes in its own tx after the main
   commit so a notice error cannot roll back an external-write result; kind/entity columns are regex CHECKs (no
   migration for a new kind).
+- 2026-12-27 IN REVIEW T-0244 S5 server PR #799 (branch task/T-0244-s5-month-order, agent worktree, migration 0101 given by orch;
+  0097-0100 = open #776/#779/#775/#788, gapless red until they merge; stripped hash `0e7841f09f5c232d`). `payroll::month_order`
+  (skip / unskip / refuse_unclosed), `loans::postpone_month`, status SKIPPED. Trigger split: the 0020 status trigger gets a WHEN clause
+  and a second trigger judges SKIPPED moves, so no CREATE OR REPLACE of the shared function body (no clash with 0097).
+  LESSONS: a new "order" rule in a create service breaks every older DB test that opens months out of order (26 tests / 8 files
+  here): grep the callers BEFORE pushing (an Explore agent did it in minutes); a local `create_run` helper that falls back to a raw
+  insert only on the new code keeps those tests' meaning. A new enum value of a hand-mirrored web type breaks web tsc
+  (`payrollTypes.ts` RunStatus, Record / switch exhaustiveness): the minimal compile fix needs a claude-web note.
+  Put an order check AFTER the ON CONFLICT insert so DUPLICATE keeps priority.
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
@@ -1623,6 +1640,17 @@
   rows are locked FOR UPDATE first, in a fixed order; test it with a second connection holding the write and pg_stat_activity
   showing the wait. A copy-before-change table is the cheap answer to "reopen loses data". Node generator: some worktrees'
   contracts/tools/node_modules are broken links; check `ls` of the target before the junction.
+
+- 2026-12-27 T-0244 S8 + S9a (PR #788, migration 0100): a new sealed value of another kind (payroll card, foreign account)
+  gets its own `_enc` column and a `SealedText` (no blind index) instead of reusing `iban_enc`, so the old field's
+  validation stays exact. A field edited with its own rules goes to a sub-resource (`/payroll-details`) instead of
+  widening a `deny_unknown_fields` input that every test literal names. A CHECK that ties two columns (PART_TIME =>
+  FIXED) also needs the service check on UPDATE when the input omits one of them (kind kept from the row). New wire
+  enum value with a digit: `Over30Days...` serializes as `OVER30_...`; give it `#[serde(rename = "OVER_30_...")]`.
+  New output fields on a type a web mock builds (`WpsFile` in `payrollHandlers.ts`, `carry.test.tsx`) stay
+  `schema(required = false)`. `contracts/tools/node_modules` of a worktree may be an empty folder: link one that has
+  31 packages (t0241) before `node src/cli.mjs generate` (run from `contracts/tools`). Migration hash: compute on LF.
+
 - 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken

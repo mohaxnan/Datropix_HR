@@ -14,6 +14,42 @@ use kernel::TenantContext;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 const OWNER: &[&str] = &["owner"];
 const ADMINS: &[&str] = &["owner", "hr_admin"];
 const HR: &[&str] = &["owner", "hr_admin", "hr_officer"];
@@ -290,6 +326,15 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel"),
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/check"),
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
+];
+
+/// T-0244 S5: skipping a month and taking it back. A skip needs the latest month of the legal entity without entries,
+/// and once skipped every case after it would meet another month order, so the shared fixture has no such run. Every
+/// default role (owner, hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another
+/// company (404) are in crates/payroll tests/month_order_db.rs.
+const MONTH_ORDER_ELSEWHERE: [(&str, &str); 2] = [
+    ("POST", "/v1/payroll/runs/{run_id}/skip"),
+    ("POST", "/v1/payroll/runs/{run_id}/unskip"),
 ];
 
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
@@ -736,6 +781,8 @@ struct EosIds {
 
 #[derive(Clone, Copy)]
 struct PayrollIds {
+    /// T-0244 S5: a second legal entity without any run, so a new run of it is never refused for the month order.
+    fresh_entity: Uuid,
     /// DRAFT (2026-10) with one entry.
     draft: Uuid,
     entry: Uuid,
@@ -1794,11 +1841,15 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
 
 /// T-0121: `/v1/payroll/*`. Company-wide (scope ALL): reads `payroll.run.read` (owner, hr_admin,
 /// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
-/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated.
+/// (owner, hr_admin); the entries (single, bulk, change, delete, Excel, the names offered while typing)
+/// `payroll.run.edit_amounts` (owner, hr_admin; T-0244 S3, a role with only one of the two is tested in
+/// crates/payroll tests/edit_amounts_db.rs); payslip corrections (store, cancel), difference consents
+/// and court decisions need both (s775-1). Order matters: the entry is deleted before the draft is calculated.
 fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;
     let PayrollIds {
+        fresh_entity,
         draft,
         entry,
         calculated,
@@ -1888,7 +1939,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "POST",
             "/v1/payroll/runs",
             "/v1/payroll/runs".into(),
-            Some(json!({"legal_entity_id": entity, "month": "2026-07"})),
+            Some(json!({"legal_entity_id": fresh_entity, "month": "2026-07"})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -1994,7 +2045,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
-            format!("/v1/payroll/runs/{draft}/entries"),
+            // T-0244 S3: the place on the screen goes into the audit row.
+            format!("/v1/payroll/runs/{draft}/entries?source=TABLE_CELL"),
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
@@ -2016,7 +2068,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            format!("/v1/payroll/runs/{draft}/entries/{entry}?source=TABLE_CELL"),
             Some(json!({"expected_version": 1, "note": "Corrected"})),
             ADMINS,
         ),
@@ -2024,7 +2076,9 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2"),
+            format!(
+                "/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2&source=ENTRY_LIST"
+            ),
             None,
             ADMINS,
         ),
@@ -2145,6 +2199,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/runs/{run_id}/summary",
             format!("/v1/payroll/runs/{calculated}/summary"),
+            None,
+            HR,
+        ),
+        // T-0244 S9: the Mudad pre-check reads with the payroll right.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/mudad-check",
+            format!("/v1/payroll/runs/{calculated}/mudad-check"),
             None,
             HR,
         ),
@@ -2381,7 +2443,7 @@ async fn payroll_ids(
         legal_entity_id: entity,
         month: month.to_owned(),
     };
-    let draft = payroll::runs::create(&module, &as_owner, &meta, &run("2026-10"))
+    let draft = create_run(&module, &as_owner, &meta, &run("2026-10"))
         .await
         .unwrap();
     let mut added = Vec::new();
@@ -2418,7 +2480,7 @@ async fn payroll_ids(
     let digits = |code: &str| u64::from_str_radix(code.trim_start_matches("NAME_"), 16).unwrap();
     let mut runs = Vec::new();
     for month in ["2026-09", "2026-08"] {
-        let created = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let created = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap();
         let done = payroll::runs::calculate_run(&module, &as_owner, &meta, created.id)
@@ -2440,7 +2502,7 @@ async fn payroll_ids(
     // T-0203: two locked months; the first one has a correction that moves nothing between the totals.
     let mut closed = Vec::new();
     for month in ["2026-05", "2026-06"] {
-        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let id = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap()
             .id;
@@ -2506,7 +2568,7 @@ async fn payroll_ids(
     // T-0150: two locked months, the payment of the second one recorded.
     let mut locked = Vec::new();
     for month in ["2026-04", "2026-03"] {
-        let id = payroll::runs::create(&module, &as_owner, &meta, &run(month))
+        let id = create_run(&module, &as_owner, &meta, &run(month))
             .await
             .unwrap()
             .id;
@@ -2635,8 +2697,19 @@ async fn payroll_ids(
     )
     .await
     .unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let fresh_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en, status) \
+         VALUES ($1, 'منشأة ثانية', 'Synthetic second', 'active') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     let reopenable = locked_elsewhere(db, &module, &as_owner, tenant).await;
     PayrollIds {
+        fresh_entity,
         draft: draft.id,
         entry: added[0].id,
         calculated: runs[0].0,
@@ -4091,6 +4164,19 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/contracts/{contract_id}",
             format!("/v1/people/employees/{employee}/contracts/{contract}"),
             Some(contract_body),
+        ),
+        // T-0244 S8: where the salary goes, with the rights of the IBAN.
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
     ];
     cases.extend(employee_file_cases(fixture));
@@ -5910,6 +5996,7 @@ fn the_matrix_lists_every_documented_operation() {
             corrected: Uuid::nil(),
             correction: Uuid::nil(),
             locked: Uuid::nil(),
+            fresh_entity: Uuid::nil(),
             correction_check: "",
             unpaid: Uuid::nil(),
             unpaid_payslip: Uuid::nil(),
@@ -5972,6 +6059,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(EMAIL_NEEDS_ROW.iter())
         .chain(FILE_OWNED.iter())
         .chain(ENTRY_FILE_OWNED.iter())
+        .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())

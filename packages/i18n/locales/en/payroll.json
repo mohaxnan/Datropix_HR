@@ -10,7 +10,8 @@
     "CALCULATED": "Calculated",
     "REVIEWED": "Awaiting approval",
     "APPROVED": "Approved",
-    "LOCKED": "Locked"
+    "LOCKED": "Locked",
+    "SKIPPED": "Skipped"
   },
   "runs": {
     "title": "Payroll runs",
@@ -1523,7 +1524,7 @@
     "REVIEWED": "The run is with the approver. It opens again if the approver returns or rejects it, or if the person who sent it cancels the approval request.",
     "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
     "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
-    "LOCKED": "The run is locked: its figures and payslips never change and nobody can open it. If you find a mistake, open the employee's payslip and press “Correct this payslip”.",
+    "LOCKED": "The run is locked: its figures and payslips do not change. If you find a mistake, open the employee's payslip and press “Correct this payslip”. Only someone with the right to reopen runs can reopen it, with a written reason.",
     "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
   },
   "pick": {
@@ -2324,5 +2325,88 @@
     "peopleRemoved": "No longer in the run",
     "peopleChanged": "Pay changed",
     "withheld": "The details are shown only to readers with the payroll right."
+  },
+  "reopen": {
+    "button": "Reopen the run",
+    "title": "Reopen the {{month}} run",
+    "about": "The locked run goes back to Calculated so it can be corrected. This needs a written reason and is recorded in the audit log.",
+    "effects": "What reopening does",
+    "whatHappens": "What happens",
+    "backToCalculated": "The run goes back to Calculated. It must be calculated again, sent for approval as a new request and locked again. The earlier approval request stays as it was.",
+    "employeesHidden": "Employees do not see this month's payslip until the run is locked again. Anyone who got the payslip notice finds it unavailable until then.",
+    "laterRuns": "Open runs of later months need a new calculation.",
+    "versionKept": "The payslips of the locked version are kept as they were and can be read later from the run page.",
+    "whenNot": "When the run stays locked",
+    "whenNotText": "A run is not reopened when a salary payment from it was recorded, a payslip of it was corrected, a later month's run of the same legal entity was sent for approval, or its lock deducted loan installments, penalties, custody charges or a court-ordered salary hold. Then correct the wrong payslip instead.",
+    "reason": "Reason for reopening",
+    "reasonHint": "Say what is wrong and what will be corrected. The reason is shown in the audit log only.",
+    "reasonHintBank": "Say what is wrong and what will be corrected, and what happens to the bank file that was exported. The reason is shown in the audit log only.",
+    "reasonCount": "({{n}} of {{max}} characters)",
+    "reasonError": {
+      "required": "Write the reason for reopening.",
+      "short": "The reason is too short: write at least {{min}} characters.",
+      "long": "The reason is too long: {{max}} characters at most."
+    },
+    "bank": {
+      "title": "The bank (WPS) file of this run was exported",
+      "exportedAt": "The WPS file of this run was exported on {{at}} and may have reached the bank. Reopening does not take it back from the bank.",
+      "exported": "The WPS file of this run was exported after its lock and may have reached the bank. Reopening does not take it back from the bank.",
+      "acknowledge": "I know the bank file was already exported and may be at the bank",
+      "tick": "Tick this confirmation first."
+    },
+    "confirm": "Reopen the run",
+    "saving": "Reopening…",
+    "keep": "No, keep it locked",
+    "close": "Close",
+    "done": "The run was reopened. Calculate it again, then send it for approval.",
+    "refusedTitle": "The run stays locked",
+    "refused": {
+      "payments": "A salary payment from this run was recorded, or a held salary of an earlier month was paid with it. Reopening it would make what was paid differ from the payslips.",
+      "corrections": "A payslip of this run was already corrected. Reopening it would count the correction twice.",
+      "laterSent": "A later month's run of the same legal entity was sent for approval, and it was built on this month as it was locked.",
+      "settled": "When this run was locked, loan installments, penalties or penalty refunds, custody charges or a court-ordered salary hold were settled from it for good. A month with such lines cannot be reopened: those deductions cannot be given back exactly, and a new calculation could pay them to the employee again.",
+      "notLocked": "The run is no longer locked: someone else may have just reopened it. The page shows the run as it is now.",
+      "stale": "Someone else changed this run after the page was opened. The page shows the run as it is now; check it and try again.",
+      "gone": "This run was not found. Go back to the list of runs.",
+      "denied": "You do not have the right to reopen locked runs."
+    },
+    "correctInstead": "Correct the wrong payslip instead: open the employee's payslip from the run table and choose \"Correct this payslip\". The difference is paid in the next open run.",
+    "history": {
+      "title": "Times reopened after locking: {{count}}",
+      "last": "Last reopened: {{at}}",
+      "openTitle": "This run was reopened after its lock",
+      "openSteps": "Calculate it again, send it for approval as a new request, then lock it again.",
+      "openEmployees": "Employees do not see this month's payslip until the run is locked again. Anyone who got the payslip notice finds it unavailable until then.",
+      "noAudit": "Who reopened it and why are kept in the audit log, shown to readers of the audit log.",
+      "loading": "Loading who reopened it and why…",
+      "failed": "Who reopened it and why could not be loaded.",
+      "retry": "Try again",
+      "list": "Reopenings",
+      "nth": "Reopening {{n}}",
+      "showVersion": "Show locked version {{n}}",
+      "notInLog": "This reopening is not found in the audit log.",
+      "when": "When",
+      "who": "Who",
+      "why": "Reason",
+      "someone": "A user whose name you cannot see",
+      "system": "The system",
+      "noReason": "No reason was kept.",
+      "bank": "Bank file",
+      "bankAcknowledged": "Confirmed that the bank file had already been exported."
+    },
+    "version": {
+      "title": "Locked version {{n}} of the {{month}} run",
+      "about": "The payslips as they were when locked, before reopening {{n}}: what the approver approved and the employees saw. Read only.",
+      "loading": "Loading the locked version…",
+      "empty": "No payslips are kept for this version.",
+      "lockedAt": "Locked on",
+      "reopenedAt": "Reopened on",
+      "people": "Payslips",
+      "request": "Open the approval request that approved this version",
+      "table": "Payslips of the locked version",
+      "caption": "Payslips of locked version {{n}} (SAR)",
+      "employee": "Employee",
+      "close": "Close"
+    }
   }
 }

@@ -1,5 +1,5 @@
 import { PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import { type MouseEvent, type ReactNode, useRef, useState } from 'react';
 import { Attachments } from '@/components/attachments';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/field';
@@ -243,6 +243,16 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
   const { t } = usePeopleTranslation();
   const errorOf = useErrorOf(form);
   const [editing, setEditing] = useState<Editing>(null);
+  // The button that opened the dialog gets the focus back when it closes (u731 backlog; some browsers do not focus a clicked button).
+  const opener = useRef<HTMLButtonElement | null>(null);
+  const open = (next: NonNullable<Editing>) => (event: MouseEvent<HTMLButtonElement>) => {
+    opener.current = event.currentTarget;
+    setEditing(next);
+  };
+  const close = () => {
+    setEditing(null);
+    requestAnimationFrame(() => opener.current?.focus());
+  };
   const items: readonly ListItem[] = form.values[code];
   const max = LIST_MAX[code];
   const error = errorOf(code);
@@ -254,7 +264,7 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
       else list[index] = item;
       return { ...previous, [code]: list } as SpaceValues;
     }, [code]);
-    setEditing(null);
+    close();
   }
   const remove = (index: number) =>
     form.change((previous) => ({ ...previous, [code]: (previous[code] as readonly ListItem[]).filter((_, at) => at !== index) }) as SpaceValues, [code]);
@@ -276,7 +286,7 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
               <ItemLine code={code} item={item} />
               {form.disabled ? null : (
                 <span className="flex gap-1">
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setEditing({ index })}>
+                  <Button type="button" size="sm" variant="ghost" onClick={open({ index })}>
                     <PencilIcon aria-hidden="true" />
                     {t('common.edit')}
                     <span className="sr-only">: {itemName(item)}</span>
@@ -294,7 +304,7 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
       )}
       {form.disabled ? null : (
         <div>
-          <Button type="button" variant="outline" disabled={items.length >= max} onClick={() => setEditing({ index: null })}>
+          <Button type="button" variant="outline" disabled={items.length >= max} onClick={open({ index: null })}>
             <PlusIcon aria-hidden="true" />
             {t(`prehire.list.${code}.add`)}
           </Button>
@@ -306,21 +316,21 @@ export function ListPart({ form, code, required }: { form: SpaceForm; code: List
           record={current as EmergencyContactInput | null}
           others={items as readonly EmergencyContactInput[]}
           send={kept}
-          onClose={() => setEditing(null)}
+          onClose={close}
           onSaved={(saved: EmergencyContactInput) => put(saved, editing.index)}
         />
       ) : editing && code === 'dependants' ? (
         <DependantDialog
           record={current as DependantInput | null}
           send={kept}
-          onClose={() => setEditing(null)}
+          onClose={close}
           onSaved={(saved: DependantInput) => put(saved, editing.index)}
         />
       ) : editing ? (
         <QualificationDialog
           record={current as QualificationInput | null}
           send={kept}
-          onClose={() => setEditing(null)}
+          onClose={close}
           onSaved={(saved: QualificationInput) => put(saved, editing.index)}
         />
       ) : null}

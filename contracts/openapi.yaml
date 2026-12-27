@@ -3905,6 +3905,61 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/payroll-details:
+    get:
+      tags:
+        - people
+      operationId: getEmployeePayrollDetails
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - people
+      operationId: updateEmployeePayrollDetails
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollDetailsInput"
+        required: true
+      responses:
+        "200":
+          description: "The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/{employee_id}/contracts/{contract_id}:
     put:
       tags:
@@ -11307,7 +11362,7 @@ paths:
             type: string
       responses:
         "200":
-          description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage."
+          description: "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts."
           content:
             application/json:
               schema:
@@ -11644,7 +11699,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited."
+          description: "The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited."
           content:
             application/json:
               schema:
@@ -11738,6 +11793,7 @@ paths:
               - REVIEWED
               - APPROVED
               - LOCKED
+              - SKIPPED
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).
@@ -11778,7 +11834,12 @@ paths:
         required: true
       responses:
         "201":
-          description: The new DRAFT run.
+          description: >-
+            The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month`
+            EARLIER_THAN_LATEST when it has a run of a later month (detail `latest_month:<YYYY-MM>`, code = its
+            status); 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the
+            oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first
+            run may be any month (T-0244 S5).
           content:
             application/json:
               schema:
@@ -11866,6 +11927,81 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRunDeletion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip:
+    post:
+      tags:
+        - payroll
+      operationId: skipPayrollRun
+      description: |-
+        T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
+        has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
+        installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
+        loan of the legal entity's people with an installment due in this month moves that one and every later one
+        one month on, so the next month deducts only its own installment; each moved loan gets a new schedule
+        version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
+        again never moves a schedule twice.
+        The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunSkipInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404
+            unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was
+            sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month`
+            LATER_RUN_EXISTS (the legal entity has a run of a later month).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/unskip:
+    post:
+      tags:
+        - payroll
+      operationId: unskipPayrollRun
+      description: |-
+        T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
+        later month. Loan installments moved by the skip stay where they are (an installment never moves to an
+        earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: >-
+            The run, DRAFT again. 404 unknown run; 409 `status` NOT_SKIPPED; 409 `month` LATER_RUN_EXISTS (the
+            legal entity has a run of a later month).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
         default:
           description: Any error, in the standard error format.
           content:
@@ -11967,7 +12103,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited."
+          description: "The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited."
           content:
             application/json:
               schema:
@@ -12022,7 +12158,7 @@ paths:
         required: true
       responses:
         "201":
-          description: The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference.
+          description: The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference.
           content:
             application/json:
               schema:
@@ -12139,7 +12275,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited."
+          description: "The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited."
           content:
             application/json:
               schema:
@@ -12286,6 +12422,15 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: source
+          in: query
+          description: "TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it."
+          required: false
+          schema:
+            type: string
+            enum:
+              - TABLE_CELL
+              - ENTRY_LIST
       requestBody:
         content:
           application/json:
@@ -12294,7 +12439,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new."
+          description: "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source`."
           content:
             application/json:
               schema:
@@ -12313,7 +12458,7 @@ paths:
       description: |-
         Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
         rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
-        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
         409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
         them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
         answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
@@ -12362,7 +12507,7 @@ paths:
         Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
         refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
         BOTH_FILLED). Files with the minutes column only stay valid.
-        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
         The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
         or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
         REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
@@ -12401,7 +12546,7 @@ paths:
         The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
         the last column. Corrected, it is checked and saved like any other file. Send the file before or after
         saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
-        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
       parameters:
         - name: run_id
           in: path
@@ -12438,7 +12583,7 @@ paths:
         and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
         row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
         4 for whole hours) or in the minutes column.
-        Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+        Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
       parameters:
         - name: run_id
           in: path
@@ -12479,7 +12624,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new."
+          description: "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source` BULK."
           content:
             application/json:
               schema:
@@ -12515,9 +12660,18 @@ paths:
           schema:
             type: integer
             format: int32
+        - name: source
+          in: query
+          description: As for createPayrollEntry.
+          required: false
+          schema:
+            type: string
+            enum:
+              - TABLE_CELL
+              - ENTRY_LIST
       responses:
         "204":
-          description: "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."
+          description: "Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`."
         default:
           description: Any error, in the standard error format.
           content:
@@ -12541,6 +12695,15 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: source
+          in: query
+          description: "TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it."
+          required: false
+          schema:
+            type: string
+            enum:
+              - TABLE_CELL
+              - ENTRY_LIST
       requestBody:
         content:
           application/json:
@@ -12549,7 +12712,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited."
+          description: "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Needs payroll.run.edit_amounts. Audited with `source`."
           content:
             application/json:
               schema:
@@ -12979,7 +13142,7 @@ paths:
         required: true
       responses:
         "201":
-          description: "The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited."
+          description: "The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage and payroll.run.edit_amounts. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited."
           content:
             application/json:
               schema:
@@ -13225,6 +13388,40 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRunExclusions"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/mudad-check:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollMudadCheck
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: wage_type
+          in: query
+          description: "The file to check: WAGES (default) or SETTLEMENTS."
+          required: false
+          schema:
+            type: string
+            enum:
+              - WAGES
+              - SETTLEMENTS
+      responses:
+        "200":
+          description: "The Mudad pre-check of a calculated run (T-0244 S9). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MudadCheck"
         default:
           description: Any error, in the standard error format.
           content:
@@ -21980,6 +22177,18 @@ components:
       additionalProperties: false
       required: [name_ar, name_en, status]
       properties:
+        bank_establishment_id:
+          type:
+            - string
+            - "null"
+          pattern: "^[0-9A-Za-z]{1,24}$"
+        usual_daily_hours:
+          type:
+            - integer
+            - "null"
+          format: int32
+          maximum: 8
+          minimum: 1
         name_ar:
           type: string
           description: 1–200 characters after trimming.
@@ -22066,6 +22275,13 @@ components:
         - created_at
         - updated_at
       properties:
+        bank_establishment_id:
+          type:
+            - string
+            - "null"
+        usual_daily_hours:
+          type: integer
+          format: int32
         id:
           type: string
           format: uuid
@@ -23176,6 +23392,19 @@ components:
         - created_at
         - updated_at
       properties:
+        employment_kind:
+          $ref: "#/components/schemas/EmploymentKind"
+        eos_applies:
+          type: boolean
+        hours_warning:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HoursWarning"
+        work_days_per_week:
+          type:
+            - integer
+            - "null"
+          format: int32
         basic_salary:
           $ref: "#/components/schemas/Money"
         contract_type:
@@ -23227,6 +23456,21 @@ components:
         - housing_allowance
         - other_allowances
       properties:
+        employment_kind:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmploymentKind"
+        eos_applies:
+          type:
+            - boolean
+            - "null"
+        work_days_per_week:
+          type:
+            - integer
+            - "null"
+          format: int32
+          maximum: 7
+          minimum: 1
         basic_salary:
           $ref: "#/components/schemas/Money"
           description: Monthly basic salary in halalas, ≥ 0.
@@ -35839,6 +36083,16 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        skip_reason:
+          type:
+            - string
+            - "null"
+          description: Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+        skipped_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
         status:
           $ref: "#/components/schemas/RunStatus"
         warning_count:
@@ -35967,6 +36221,16 @@ components:
           type: string
           description: "`YYYY-MM`."
           pattern: ^\d{4}-\d{2}$
+      additionalProperties: false
+    PayrollRunSkipInput:
+      type: object
+      description: Why a month is skipped.
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          description: 10-300 characters; shown on the run, stays under RLS, never logged.
       additionalProperties: false
     PayrollRunPage:
       type: object
@@ -36647,6 +36911,8 @@ components:
         - nationality
         - payment_method
       properties:
+        salary_destination:
+          $ref: "#/components/schemas/PaymentDestination"
         employee_code:
           type: string
           description: The employee number today.
@@ -37822,6 +38088,14 @@ components:
         - change
         - breakdown_withheld
       properties:
+        by_employment_kind:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryEmploymentKind"
+        by_salary_destination:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunSummaryDestination"
         breakdown_withheld:
           type: boolean
           description: |-
@@ -38417,6 +38691,7 @@ components:
         - REVIEWED
         - APPROVED
         - LOCKED
+        - SKIPPED
     SkipReason:
       type: string
       description: "Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150)."
@@ -38426,10 +38701,294 @@ components:
         - NO_ID_NUMBER
         - ALREADY_PAID
         - WITH_LATER_SALARY
+        - CASH
+        - MISSING_ACCOUNT
+        - SPLIT_MISMATCH
+    EmploymentKind:
+      type: string
+      description: "Full time or part time, as the written contract says (T-0244 S8)."
+      enum:
+        - FULL_TIME
+        - PART_TIME
+    HoursWarning:
+      type: string
+      description: "The hours of a contract do not look like its declared kind (only a warning)."
+      enum:
+        - PART_TIME_HOURS_NOT_BELOW_HALF
+        - FULL_TIME_HOURS_BELOW_HALF
+        - WORK_DAYS_MISSING
+    SalaryDestination:
+      type: string
+      description: "Where the salary of an employee is paid (T-0244 S8)."
+      enum:
+        - BANK_ACCOUNT_KSA
+        - PAYROLL_CARD
+        - FOREIGN_BANK_ACCOUNT
+        - CASH
+    PayrollDetails:
+      type: object
+      description: "Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader)."
+      required:
+        - employee_id
+        - salary_destination
+        - has_iban
+        - account_complete
+        - payroll_card_number
+        - foreign_account
+        - foreign_bank_bic
+        - foreign_bank_name
+        - gosi_prior_periods
+        - gosi_registered_wage
+        - gosi_registered_wage_on
+      properties:
+        account_complete:
+          type: boolean
+        employee_id:
+          type: string
+          format: uuid
+        foreign_account:
+          type:
+            - string
+            - "null"
+        foreign_bank_bic:
+          type:
+            - string
+            - "null"
+        foreign_bank_name:
+          type:
+            - string
+            - "null"
+        gosi_prior_periods:
+          type:
+            - boolean
+            - "null"
+        gosi_registered_wage:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_wage_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        has_iban:
+          type: boolean
+        payroll_card_number:
+          type:
+            - string
+            - "null"
+        salary_destination:
+          $ref: "#/components/schemas/SalaryDestination"
+    PayrollDetailsInput:
+      type: object
+      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null."
+      required:
+        - salary_destination
+      properties:
+        foreign_account:
+          type:
+            - string
+            - "null"
+        foreign_bank_bic:
+          type:
+            - string
+            - "null"
+        foreign_bank_name:
+          description: "FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed)."
+          type:
+            - string
+            - "null"
+        gosi_prior_periods:
+          type:
+            - boolean
+            - "null"
+        gosi_registered_wage:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_wage_on:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        payroll_card_number:
+          type:
+            - string
+            - "null"
+        salary_destination:
+          $ref: "#/components/schemas/SalaryDestination"
+      additionalProperties: false
+    PaymentDestination:
+      type: string
+      description: "Where a person's salary goes as the payroll reads it (T-0244 S8)."
+      enum:
+        - BANK_ACCOUNT_KSA
+        - PAYROLL_CARD
+        - FOREIGN_BANK_ACCOUNT
+        - CASH
+        - MISSING_ACCOUNT
+    RunSummaryDestination:
+      type: object
+      description: "The people of a run and the net paid to them by one salary destination (T-0244 S8)."
+      required:
+        - destination
+        - people
+        - net
+      properties:
+        destination:
+          $ref: "#/components/schemas/PaymentDestination"
+        net:
+          $ref: "#/components/schemas/Money"
+        people:
+          type: integer
+          format: int64
+    RunSummaryEmploymentKind:
+      type: object
+      description: "The people of a run and the net paid to them by kind of employment (T-0244 S8)."
+      required:
+        - kind
+        - people
+        - net
+      properties:
+        kind:
+          $ref: "#/components/schemas/EmploymentKind"
+        net:
+          $ref: "#/components/schemas/Money"
+        people:
+          type: integer
+          format: int64
+    WageType:
+      type: string
+      description: "The kind of money in the file (the Mudad upload asks the same)."
+      enum:
+        - WAGES
+        - SETTLEMENTS
+    FileLanguage:
+      type: string
+      description: "The one language of the names and the description in the file."
+      enum:
+        - AR
+        - EN
+    WpsHeaderGap:
+      type: string
+      description: "A header field of the file the establishment has not recorded."
+      enum:
+        - PAYROLL_BANK
+        - BANK_ESTABLISHMENT_ID
+        - ESTABLISHMENT_ACCOUNT
+        - MHRSD_ESTABLISHMENT_NUMBER
+    MudadFindingCode:
+      type: string
+      description: "What Mudad will say of a row."
+      enum:
+        - NOT_SPLIT
+        - DEDUCTIONS_OVER_HALF
+        - BASIC_ABOVE_GOSI_WAGE
+        - BASIC_BELOW_HALF_GOSI_WAGE
+        - GOSI_WAGE_UNKNOWN
+        - NOT_IN_FILE
+        - PAID_TWICE
+        - OVER_30_DAYS_SINCE_LAST_WAGE
+        - CASH_NOT_EXEMPT
+    MudadLevel:
+      type: string
+      description: "How Mudad treats it."
+      enum:
+        - ERROR
+        - VIOLATION
+        - ALERT
+        - UNCHECKED
+    MudadFinding:
+      type: object
+      description: "One finding about one person."
+      required:
+        - employee_id
+        - employee_code
+        - code
+        - level
+        - value
+        - limit
+        - skip_reason
+      properties:
+        code:
+          $ref: "#/components/schemas/MudadFindingCode"
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        level:
+          $ref: "#/components/schemas/MudadLevel"
+        limit:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        skip_reason:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SkipReason"
+        value:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+    MudadCount:
+      type: object
+      description: "The people per finding code."
+      required:
+        - code
+        - level
+        - people
+      properties:
+        code:
+          $ref: "#/components/schemas/MudadFindingCode"
+        level:
+          $ref: "#/components/schemas/MudadLevel"
+        people:
+          type: integer
+          format: int64
+    MudadCheck:
+      type: object
+      description: "The pre-check of one run."
+      required:
+        - run_id
+        - month
+        - wage_type
+        - people_in_file
+        - findings
+        - counts
+      properties:
+        counts:
+          type: array
+          items:
+            $ref: "#/components/schemas/MudadCount"
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/MudadFinding"
+        month:
+          type: string
+        people_in_file:
+          type: integer
+          format: int64
+        run_id:
+          type: string
+          format: uuid
+        wage_type:
+          $ref: "#/components/schemas/WageType"
     WpsFileInput:
       type: object
       description: "Whom the bank file is for."
       properties:
+        language:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FileLanguage"
+        value_date:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/CivilDate"
+        wage_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/WageType"
         employee_ids:
           type:
             - array
@@ -39380,6 +39939,16 @@ components:
         - total_amount
         - skipped
       properties:
+        file_reference:
+          type: string
+        header_gaps:
+          type: array
+          items:
+            $ref: "#/components/schemas/WpsHeaderGap"
+        value_date:
+          $ref: "#/components/schemas/CivilDate"
+        wage_type:
+          $ref: "#/components/schemas/WageType"
         content:
           type: string
           description: The file text (CRLF line ends).

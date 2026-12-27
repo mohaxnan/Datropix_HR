@@ -29,6 +29,7 @@
 //!   open run as a line that names its month (T-0203);
 //! - [`sick_review`] — locked payslips that took too much for sick leave, a list for HR (T-0228);
 //! - [`month`] — before the run: who will not be paid, or not rightly, and the next step (T-0202);
+//! - [`month_order`] — months close in order: skip a month, an open earlier month blocks a new run (T-0244 S5);
 //! - [`history`] — one employee's payroll months of a year, entries + payslip totals (T-0168);
 //! - [`deduction_limit`] — half of the wage due, court decisions, consent to take money back (T-0229);
 //! - [`sending`] — who stops a run from being sent, why and what to do (T-0229);
@@ -76,6 +77,8 @@ pub mod holds;
 mod inputs;
 mod legal_limits;
 pub mod month;
+pub mod month_order;
+pub mod mudad;
 pub mod name_join;
 pub mod open_differences;
 pub mod open_payments;
@@ -112,8 +115,12 @@ use secrets::Keyring;
 
 /// View payroll runs, payslips, comparisons, pay components and GOSI rates.
 pub const RUN_READ: Permission = Permission::new("payroll.run.read");
-/// Create runs, enter one-off entries, calculate, send for approval.
+/// Create runs, calculate, send for approval (the entries need [`RUN_EDIT_AMOUNTS`] since T-0244 S3).
 pub const RUN_MANAGE: Permission = Permission::new("payroll.run.manage");
+/// Add, change and delete the one-off entries of an open run: the amounts in the run table, by hand, in bulk
+/// or from an Excel file (T-0244 S3). Apart from `RUN_MANAGE`: who prepares the run is not always who may
+/// change money.
+pub const RUN_EDIT_AMOUNTS: Permission = Permission::new("payroll.run.edit_amounts");
 /// Lock an approved run.
 pub const RUN_LOCK: Permission = Permission::new("payroll.run.lock");
 /// Reopen a locked run with a written reason (T-0244 S2). Held by no default role: the company gives it by hand.
@@ -127,7 +134,7 @@ pub const COMPONENT_MANAGE: Permission = Permission::new("payroll.component.mana
 pub const PAYSLIP_READ_OWN: Permission = Permission::new("payroll.payslip.read_own");
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0020.
+/// descriptions equal the catalog rows of migrations 0020 and 0099.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: RUN_READ,
@@ -136,7 +143,13 @@ pub const PERMISSIONS: &[PermissionDef] = &[
     },
     PermissionDef {
         permission: RUN_MANAGE,
-        description: "Create payroll runs, enter additions, deductions and overtime, calculate and send for approval",
+        description: "Create payroll runs, calculate them and send them for approval",
+        roles: &[DefaultRole::HrAdmin],
+    },
+    // T-0244 S3: the roles of `RUN_MANAGE`; migration 0099 gives it to every role that held that one.
+    PermissionDef {
+        permission: RUN_EDIT_AMOUNTS,
+        description: "Add, change and delete the additions, deductions and overtime of an open payroll run",
         roles: &[DefaultRole::HrAdmin],
     },
     PermissionDef {

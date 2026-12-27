@@ -10,7 +10,7 @@ use std::sync::Arc;
 use access::Caller;
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::{HeaderMap, StatusCode};
+use axum::http::{HeaderMap, HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use kernel::{PageRequest, SystemClock};
 use payroll::Payroll;
@@ -21,17 +21,18 @@ use payroll::entry_import::{self, EntryFileCheck, EntryFileSaved};
 use payroll::entry_names::EntryNameList;
 use payroll::gosi::{GosiRate, GosiRateInput, GosiRateList};
 use payroll::history::PayHistory;
+use payroll::mudad::MudadCheck;
 use payroll::name_join::{EntryNameJoinInput, EntryNameJoinPreview, EntryNamesJoined};
 use payroll::payslips::{Payslip, PayslipPage, PayslipsPdfInput, RunComparison};
 use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslipPage};
 use payroll::run_operations::{self, RunAction};
 use payroll::run_table::RunTableInput;
 use payroll::runs::{
-    EntryKind, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
+    EntryKind, EntryScreen, PayrollRun, PayrollRunInput, PayrollRunPage, RunEntriesInput, RunEntry,
     RunEntryInput, RunEntryList, RunEntryUpdate, RunFilter, RunStatus,
 };
 use payroll::summary::RunSummary;
-use payroll::wps::{WpsFile, WpsFileInput};
+use payroll::wps::{WageType, WpsFile, WpsFileInput};
 use serde::Deserialize;
 use utoipa::IntoParams;
 use uuid::Uuid;
@@ -86,6 +87,15 @@ pub struct PayrollReviewQuery {
     /// HR looked at who may be paid twice and both payments are right: the mark of that list, `repeats_check` of
     /// the 409 MAY_PAY_TWICE or of `GET …/attendance`. Without it such a run is refused.
     pub accept_repeats: Option<String>,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MudadCheckQuery {
+    /// The file to check: WAGES (default) or SETTLEMENTS.
+    #[param(inline)]
+    pub wage_type: Option<WageType>,
 }
 
 #[derive(Debug, Deserialize, IntoParams)]
@@ -338,7 +348,7 @@ pub async fn list_payroll_runs(
     operation_id = "createPayrollRun",
     request_body = PayrollRunInput,
     responses(
-        (status = 201, description = "The new DRAFT run.", body = PayrollRun),
+        (status = 201, description = "The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month` EARLIER_THAN_LATEST when it has a run of a later month (detail `latest_month:<YYYY-MM>`, code = its status); 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first run may be any month.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -441,15 +451,33 @@ pub async fn list_payroll_entries(
     ))
 }
 
+/// Where on the screen a single entry is added, changed or deleted (T-0244 S3).
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct EntrySourceQuery {
+    /// TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries.
+    /// Written as `source` into the entry's audit row; informational only, never used to decide who may
+    /// do it.
+    #[param(inline)]
+    pub source: Option<EntryScreen>,
+}
+
+impl EntrySourceQuery {
+    fn source(&self) -> payroll::runs::EntrySource {
+        self.source.unwrap_or_default().into()
+    }
+}
+
 #[utoipa::path(
     post,
     path = "/v1/payroll/runs/{run_id}/entries",
     tag = "payroll",
     operation_id = "createPayrollEntry",
-    params(PayrollRunPath),
+    params(PayrollRunPath, EntrySourceQuery),
     request_body = RunEntryInput,
     responses(
-        (status = 201, description = "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new.", body = RunEntry),
+        (status = 201, description = "The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source`.", body = RunEntry),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -458,11 +486,19 @@ pub async fn create_payroll_entry(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<EntrySourceQuery>,
     ApiJson(input): ApiJson<RunEntryInput>,
 ) -> Result<(StatusCode, ApiJson<RunEntry>), ApiError> {
     let caller = caller(&state, principal);
-    let created =
-        payroll::runs::add_entry(&module(&state), &caller, &meta, path.run_id, &input).await?;
+    let created = payroll::runs::add_entry_from(
+        &module(&state),
+        &caller,
+        &meta,
+        path.run_id,
+        &input,
+        query.source(),
+    )
+    .await?;
     Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
@@ -474,7 +510,7 @@ pub async fn create_payroll_entry(
     params(PayrollRunPath),
     request_body = RunEntriesInput,
     responses(
-        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new.", body = RunEntryList),
+        (status = 201, description = "The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source` BULK.", body = RunEntryList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -497,6 +533,9 @@ pub async fn create_payroll_entries(
 pub struct DeleteEntryQuery {
     /// The `version` of the entry that the person saw.
     pub expected_version: i32,
+    /// As for createPayrollEntry.
+    #[param(inline)]
+    pub source: Option<EntryScreen>,
 }
 
 #[utoipa::path(
@@ -506,7 +545,7 @@ pub struct DeleteEntryQuery {
     operation_id = "deletePayrollEntry",
     params(PayrollEntryPath, DeleteEntryQuery),
     responses(
-        (status = 204, description = "Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited."),
+        (status = 204, description = "Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`."),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -518,13 +557,14 @@ pub async fn delete_payroll_entry(
     ApiQuery(query): ApiQuery<DeleteEntryQuery>,
 ) -> Result<StatusCode, ApiError> {
     let caller = caller(&state, principal);
-    payroll::runs::delete_entry(
+    payroll::runs::delete_entry_from(
         &module(&state),
         &caller,
         &meta,
         path.run_id,
         path.entry_id,
         query.expected_version,
+        query.source.unwrap_or_default().into(),
     )
     .await?;
     Ok(StatusCode::NO_CONTENT)
@@ -535,10 +575,10 @@ pub async fn delete_payroll_entry(
     path = "/v1/payroll/runs/{run_id}/entries/{entry_id}",
     tag = "payroll",
     operation_id = "updatePayrollEntry",
-    params(PayrollEntryPath),
+    params(PayrollEntryPath, EntrySourceQuery),
     request_body = RunEntryUpdate,
     responses(
-        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited.", body = RunEntry),
+        (status = 200, description = "The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Needs payroll.run.edit_amounts. Audited with `source`.", body = RunEntry),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -547,16 +587,18 @@ pub async fn update_payroll_entry(
     Authenticated(principal): Authenticated,
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollEntryPath>,
+    ApiQuery(query): ApiQuery<EntrySourceQuery>,
     ApiJson(input): ApiJson<RunEntryUpdate>,
 ) -> Result<ApiJson<RunEntry>, ApiError> {
     let caller = caller(&state, principal);
-    let entry = payroll::runs::update_entry(
+    let entry = payroll::runs::update_entry_from(
         &module(&state),
         &caller,
         &meta,
         path.run_id,
         path.entry_id,
         &input,
+        query.source(),
     )
     .await?;
     Ok(ApiJson(entry))
@@ -894,7 +936,7 @@ pub async fn download_refused_payroll_entries(
     operation_id = "suggestPayrollEntryNames",
     params(EntryNameQuery),
     responses(
-        (status = 200, description = "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage.", body = EntryNameList),
+        (status = 200, description = "What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts.", body = EntryNameList),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1206,7 +1248,7 @@ pub async fn get_payroll_run_summary(
     params(PayrollRunPath),
     request_body = Option<WpsFileInput>,
     responses(
-        (status = 200, description = "The WPS bank file of a LOCKED run, for everyone (no body) or for chosen people (export only: never sent anywhere; contains IBANs and identity numbers). Whoever is recorded as paid is left out, with the reason ALREADY_PAID in `skipped`. 409 `status` RUN_NOT_LOCKED before the lock.", body = WpsFile),
+        (status = 200, description = "The Saudi WPS bank file of a LOCKED run (T-0244 S9: header group + one TAB-separated row per paid employee with basic, housing, other earnings, deductions and the identity number), for everyone (no body) or for chosen people, as WAGES or SETTLEMENTS, names in Arabic or English, on a value date (default today). Export only: never sent anywhere; contains account and identity numbers. People paid in cash, without a usable account or identity number, already recorded as paid or with a later salary are left out with their reason in `skipped`; `header_gaps` names establishment fields not recorded. 409 `status` RUN_NOT_LOCKED before the lock; 400 `value_date` IN_THE_PAST.", body = WpsFile),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -1216,10 +1258,48 @@ pub async fn export_wps_file(
     Meta(meta): Meta,
     ApiPath(path): ApiPath<PayrollRunPath>,
     OptionalApiJson(input): OptionalApiJson<WpsFileInput>,
-) -> Result<ApiJson<WpsFile>, ApiError> {
+) -> Result<Response, ApiError> {
     let caller = caller(&state, principal);
     let input = input.unwrap_or_default();
-    Ok(ApiJson(
+    Ok(no_store(ApiJson(
         payroll::wps::export(&module(&state), &caller, &meta, path.run_id, &input).await?,
-    ))
+    )))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/mudad-check",
+    tag = "payroll",
+    operation_id = "getPayrollMudadCheck",
+    params(PayrollRunPath, MudadCheckQuery),
+    responses(
+        (status = 200, description = "The Mudad pre-check of a calculated run (T-0244 S9): for the bank file the run would give, what Mudad will flag per person (deductions above half of the earnings, basic wage against the GOSI wage, not in the file, paid twice in the month, more than 30 days since the last wage, lines that do not add up to the net). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = MudadCheck),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn get_payroll_mudad_check(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<MudadCheckQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(no_store(ApiJson(
+        payroll::mudad::check(
+            &module(&state),
+            &caller,
+            path.run_id,
+            query.wage_type.unwrap_or_default(),
+        )
+        .await?,
+    )))
+}
+
+/// Personal data (account and identity numbers): never kept by a browser or proxy cache (s788-2).
+fn no_store(answer: impl IntoResponse) -> Response {
+    (
+        [(header::CACHE_CONTROL, HeaderValue::from_static("no-store"))],
+        answer,
+    )
+        .into_response()
 }

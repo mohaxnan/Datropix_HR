@@ -24,6 +24,42 @@ use rust_xlsxwriter::Workbook;
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
     alerts::PERMISSIONS,
@@ -123,7 +159,7 @@ async fn world() -> World {
         Arc::new(leave::calendar::LeaveCalendar),
         Some(Arc::new(Keyring::new(Arc::new(LocalKek::for_tests(7))))),
     );
-    let run = payroll::runs::create(
+    let run = create_run(
         &module,
         &caller(&hr),
         &meta(),
@@ -344,6 +380,8 @@ async fn the_rows_shown_are_saved_and_the_refused_ones_are_corrected_alone() {
     assert_eq!(remembered(&w).await, 1);
     // One audit row per entry and one for the file; no name and no note in any.
     assert_eq!(audited(&w, "payroll.entry.create").await, 3);
+    // T-0244 S3: each says it came from an Excel file.
+    assert_eq!(audited(&w, r#""source": "EXCEL""#).await, 3);
     assert_eq!(audited(&w, "payroll.entry_file.save").await, 1);
     assert_eq!(audited(&w, NAME).await + audited(&w, NOTE).await, 0);
 

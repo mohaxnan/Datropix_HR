@@ -30,6 +30,7 @@ pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_limits;
 pub mod payroll_month;
+pub mod payroll_month_order;
 pub mod payroll_open;
 pub mod payroll_payments;
 pub mod people;
@@ -254,6 +255,10 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_expiring_documents))
         .routes(routes!(people::list_contracts, people::create_contract))
         .routes(routes!(people::update_contract))
+        .routes(routes!(
+            people::get_employee_payroll_details,
+            people::update_employee_payroll_details
+        ))
         // T-0211 S1: contract end and probation end, decided by a person.
         .routes(routes!(
             people_reviews::get_contract_end_terms,
@@ -613,6 +618,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll::delete_payroll_run
         ))
         .routes(routes!(payroll::preview_payroll_run_deletion))
+        .routes(routes!(payroll_month_order::skip_payroll_run))
+        .routes(routes!(payroll_month_order::unskip_payroll_run))
         .routes(routes!(
             payroll::list_payroll_entries,
             payroll::create_payroll_entry
@@ -653,6 +660,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::get_payroll_run_summary))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(payroll::get_payroll_mudad_check))
         .routes(routes!(payroll_payments::list_run_payments))
         .routes(routes!(payroll_payments::record_run_payments))
         .routes(routes!(payroll_payments::undo_run_payments))

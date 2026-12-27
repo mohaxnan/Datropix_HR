@@ -9,6 +9,7 @@ import { type ApiFailure, callApi, useApiLoad } from '@/lib/apiResult';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { cn } from '@/lib/utils';
 import { DROPDOWN_SIZE, type Notification, announceNotificationsChanged, notificationsApi } from './notificationsApi';
+import { EMAIL_MANAGE } from './emailApi';
 import { notificationHref } from './notificationsModel';
 import { KindIcon, useCreatedAt, useNotificationText } from './notificationsUi';
 import { NOTIFICATIONS_PATHS } from './paths';
@@ -28,13 +29,14 @@ export function NotificationsDropdown({ onNavigate }: { onNavigate: () => void }
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const managesCustody = can(PERMISSION.custodyAssignmentManage);
+  const managesEmail = can(EMAIL_MANAGE);
 
   function open(n: Notification) {
     if (!n.read) {
       // Fire and forget: the screen opens at once; the bell recounts when the call is done.
       void callApi(() => notificationsApi.markRead(client, n.id)).then(() => announceNotificationsChanged());
     }
-    const href = notificationHref(n, { managesCustody });
+    const href = notificationHref(n, { managesCustody, managesEmail });
     onNavigate();
     navigate(href ?? NOTIFICATIONS_PATHS.list);
   }

@@ -13,6 +13,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-27 PR #788 (T-0244 S8+S9a) APPROVE** @ 36589d4b, comment 8108258331; s788-1..5 to T-0116. Card number +
+  foreign account sealed via SealedText (AAD column-bound), audit names only. LESSON: bank numbers are still returned in
+  full to `people.employee.read` (IBAN too) -> masking + audited reveal is the open PDPL item (s788-1); WPS text fields
+  must strip control chars (TAB/CRLF row injection) - #788 does via `field()`.
 - **2026-12-26 PR #752 T-0173 S2 outbox / collector / delivery / log / suppressions (0096) @ d2411e71: APPROVED, no blocker**
   (comment 8092342638; not merged by me; CI pending at review). Every HR endpoint requires alerts.email.manage in the tenant
   tx. UPDATE on the delivery columns is app_worker only. Codes only in rows and logs (lettre has no tracing feature). The
@@ -1077,3 +1081,13 @@
 ## 7x. 2026-12-27 — PR #776 T-0244 S2 re-check (my findings only)
 - APPROVE @ 0aa5ada1 (comment 8109304373). s776-1: later runs of the entity row-locked FOR UPDATE before `in_the_way`; the two-transaction test tells the old and new order apart. s776-2: export stamps `wps_exported_at` under the run lock, reopen needs `acknowledge_bank_file`, trigger sets `reopened_at`. s776-3/5 closed with tests. s776-4 stays in T-0116.
 - Lesson: a race fix is proved only by a test that would pass with the old order failing. Hold the other row in an open tx and wait on `pg_stat_activity` lock waits before committing.
+## 2026-12-27 — PR #775 T-0244 S3 edit_amounts @ 793744a8
+- APPROVE, no blocker. Method that worked: `git grep -iE "(insert into|update|delete from) +payroll_run_entr"` on the PR ref
+  lists every write path; then check each one's `caller.require`. Other money tables (payslip corrections, consents,
+  court decisions) are NOT run entries — flagged as orch decision (s775-1), not a blocker.
+
+## 7i. 2026-12-27 — PR #818 T-0244 S8 follow-ups (security + DB reviewer, migration 0103)
+- APPROVED @ 42d6dde1 (comment 8111394102). 0103 stripped sha256 e4bf9763cfa8c0159d53f2ad8529d40c30c28b32304dcf71ad5c49368639e111; expand-only, RLS unchanged, column UPDATE grant as 0100, catalog row owner-only.
+- Reveal: company-scope right checked before any read, audited {field, recorded} in the same tx, no-store on GET/PUT/reveal.
+- Backlog T-0116: s818-1 (employee GET still full IBAN, s788-1 not closed for IBAN), s818-2..4, d0103-1.
+- Lesson: when a field gets masked + reveal, grep every response struct that carries it (`pub iban:`); one unmasked view voids the gate.

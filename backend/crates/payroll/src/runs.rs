@@ -39,8 +39,8 @@ use crate::gosi::{GosiRegime, terms_on};
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts};
 use crate::work_days::Employment;
 use crate::{
-    APPROVAL_TYPE_CODE, Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict, ensure_setup,
-    field_error, invalid, query_failed,
+    APPROVAL_TYPE_CODE, Payroll, RUN_EDIT_AMOUNTS, RUN_LOCK, RUN_MANAGE, RUN_READ, conflict,
+    ensure_setup, field_error, invalid, query_failed,
 };
 use discipline::payroll::CapReason;
 
@@ -55,13 +55,49 @@ pub const RUN_REOPENED: Action = Action::new("payroll.run.reopen");
 pub const ENTRY_CREATED: Action = Action::new("payroll.entry.create");
 pub const ENTRY_UPDATED: Action = Action::new("payroll.entry.update");
 pub const ENTRY_DELETED: Action = Action::new("payroll.entry.delete");
+
+/// Where an entry was added, changed or deleted: `source` in the entry's audit row (T-0244 S3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntrySource {
+    /// A cell of the run table.
+    TableCell,
+    /// The run's list of entries (also a client that names no place).
+    EntryList,
+    /// One entry for several employees ([`add_entries`]).
+    Bulk,
+    /// An Excel file ([`crate::entry_import::save`]).
+    Excel,
+}
+
+/// The place on the screen that a single entry was changed from, as the client names it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EntryScreen {
+    /// A cell of the run table.
+    TableCell,
+    /// The run's list of entries.
+    #[default]
+    EntryList,
+}
+
+impl From<EntryScreen> for EntrySource {
+    fn from(screen: EntryScreen) -> Self {
+        match screen {
+            EntryScreen::TableCell => EntrySource::TableCell,
+            EntryScreen::EntryList => EntrySource::EntryList,
+        }
+    }
+}
+
 const MAX_AMOUNT: i64 = 100_000_000_000;
 /// Days of one entry: no month is longer.
 const MAX_DAYS: i32 = 31;
 
 macro_rules! run_columns {
     () => {
-        "id, legal_entity_id, period_start, period_end, status, approval_request_id, employee_count, \
+        "id, legal_entity_id, period_start, period_end, status, skipped_at, skip_reason, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
          reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at"
@@ -85,6 +121,8 @@ pub enum RunStatus {
     Reviewed,
     Approved,
     Locked,
+    /// The month was skipped: no salary run for it (T-0244 S5). Back to DRAFT only while no later run exists.
+    Skipped,
 }
 
 impl RunStatus {
@@ -95,6 +133,7 @@ impl RunStatus {
             RunStatus::Reviewed => "REVIEWED",
             RunStatus::Approved => "APPROVED",
             RunStatus::Locked => "LOCKED",
+            RunStatus::Skipped => "SKIPPED",
         }
     }
 
@@ -105,6 +144,7 @@ impl RunStatus {
             "REVIEWED" => Some(RunStatus::Reviewed),
             "APPROVED" => Some(RunStatus::Approved),
             "LOCKED" => Some(RunStatus::Locked),
+            "SKIPPED" => Some(RunStatus::Skipped),
             _ => None,
         }
     }
@@ -126,6 +166,12 @@ pub struct PayrollRun {
     pub period_start: CivilDate,
     pub period_end: CivilDate,
     pub status: RunStatus,
+    /// When the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub skipped_at: Option<Timestamp>,
+    /// Why the month was skipped; null unless SKIPPED (T-0244 S5). Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub skip_reason: Option<String>,
     /// The approvals request of the latest review (`/v1/approvals/requests/{id}`).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -336,7 +382,8 @@ pub struct RunEntryInput {
 // --- create / read ------------------------------------------------------------------------------
 
 /// Needs `payroll.run.manage`. 400 unknown legal entity or bad month; 409 when the entity already
-/// has a run for that month. Audited.
+/// has a run for that month, and 409 `month` PREVIOUS_UNCLOSED while an earlier month of the entity is
+/// neither LOCKED nor SKIPPED (T-0244 S5, [`crate::month_order`]). Audited.
 pub async fn create(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -366,6 +413,8 @@ pub async fn create(
             "DUPLICATE",
         ));
     };
+    // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
+    crate::month_order::refuse_unclosed(&mut tx, input.legal_entity_id, from).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -639,6 +688,8 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         period_end: CivilDate::from_naive(end),
         status: RunStatus::from_db(&status)
             .ok_or_else(|| sqlx::Error::Decode("unknown run status".into()))?,
+        skipped_at: at("skipped_at")?,
+        skip_reason: row.try_get("skip_reason")?,
         approval_request_id: row.try_get("approval_request_id")?,
         employee_count: row.try_get("employee_count")?,
         gross_total: money("gross_total")?,
@@ -661,10 +712,7 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
 
 // --- entries ------------------------------------------------------------------------------------
 
-/// Needs `payroll.run.manage`. 404 unknown run; 409 RUN_NOT_OPEN; 400 for an employee the run does
-/// not pay. A typed name is remembered in the same transaction. Audited (the code; no name and no note
-/// text in the audit row). With an `idempotency_key` a repeat returns the stored entry and changes
-/// nothing (q406-1); two repeats at once wait for each other on the run's row lock.
+/// [`add_entry_from`] the run's list of entries.
 pub async fn add_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -672,13 +720,28 @@ pub async fn add_entry(
     run_id: Uuid,
     input: &RunEntryInput,
 ) -> Result<RunEntry, AppError> {
+    add_entry_from(module, caller, meta, run_id, input, EntrySource::EntryList).await
+}
+
+/// Needs `payroll.run.edit_amounts`. 404 unknown run; 409 RUN_NOT_OPEN; 400 for an employee the run
+/// does not pay. A typed name is remembered in the same transaction. Audited (the code and `source`; no
+/// name and no note text in the audit row). With an `idempotency_key` a repeat returns the stored entry
+/// and changes nothing (q406-1); two repeats at once wait for each other on the run's row lock.
+pub async fn add_entry_from(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    input: &RunEntryInput,
+    source: EntrySource,
+) -> Result<RunEntry, AppError> {
     let item = check_entry(input)?;
     check_consent_date(input.consent_on, module.today())?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if let Some(key) = input.idempotency_key {
         if let Some(mut stored) = entry_with_key(&mut tx, key).await? {
@@ -708,7 +771,7 @@ pub async fn add_entry(
         return Err(invalid("employee_id", "NOT_IN_RUN"));
     }
     let item = stored_item(&mut tx, caller, input.kind, item).await?;
-    let created = insert_entry(&mut tx, caller, meta, run_id, input, &item).await?;
+    let created = insert_entry(&mut tx, caller, meta, run_id, input, &item, source).await?;
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
     Ok(created)
@@ -786,8 +849,9 @@ async fn stored_with_bulk_key(
         .count())
 }
 
-/// Needs `payroll.run.manage`. [`add_entry`] for several employees in one transaction: every entry or
-/// none (T-0198). The refusals of a single entry, and see [`RunEntriesInput`]. Each entry is audited.
+/// Needs `payroll.run.edit_amounts`. [`add_entry`] for several employees in one transaction: every entry
+/// or none (T-0198). The refusals of a single entry, and see [`RunEntriesInput`]. Each entry is audited
+/// with `source` BULK.
 pub async fn add_entries(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -799,7 +863,7 @@ pub async fn add_entries(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     if input.employee_ids.is_empty() {
         return Err(invalid("employee_ids", "REQUIRED"));
     }
@@ -876,7 +940,9 @@ pub async fn add_entries(
     let item = stored_item(&mut tx, caller, input.kind, item).await?;
     let mut items = Vec::with_capacity(wanted.len());
     for one in &wanted {
-        items.push(insert_entry(&mut tx, caller, meta, run_id, one, &item).await?);
+        items.push(
+            insert_entry(&mut tx, caller, meta, run_id, one, &item, EntrySource::Bulk).await?,
+        );
     }
     mark_stale(&mut tx, &run).await?;
     tx.commit().await?;
@@ -944,6 +1010,7 @@ pub(crate) async fn insert_entry(
     run_id: Uuid,
     input: &RunEntryInput,
     (code, name_ar, name_en): &StoredItem,
+    source: EntrySource,
 ) -> Result<RunEntry, AppError> {
     let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
@@ -991,7 +1058,7 @@ pub(crate) async fn insert_entry(
             after: Some(json!({
                 "run_id": run_id, "employee_id": input.employee_id, "kind": input.kind, "code": code,
                 "amount": amount, "overtime_minutes": input.overtime_minutes, "days": input.days,
-                "consent_on": input.consent_on,
+                "consent_on": input.consent_on, "source": source,
             })),
         },
     )
@@ -1248,10 +1315,7 @@ fn audited(entry: &RunEntry) -> serde_json::Value {
     })
 }
 
-/// Needs `payroll.run.manage`. Changes one entry of an open run (T-0198). 404 unknown run or entry; 409
-/// RUN_NOT_OPEN; 409 STALE_VERSION when someone else changed it since it was read; the 400s of
-/// [`add_entry`]. The same change sent again finds the entry as it wants it and changes nothing, whatever
-/// the version and the run's status are. Audited with before and after.
+/// [`update_entry_from`] the run's list of entries.
 pub async fn update_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1260,12 +1324,29 @@ pub async fn update_entry(
     entry_id: Uuid,
     change: &RunEntryUpdate,
 ) -> Result<RunEntry, AppError> {
+    let source = EntrySource::EntryList;
+    update_entry_from(module, caller, meta, run_id, entry_id, change, source).await
+}
+
+/// Needs `payroll.run.edit_amounts`. Changes one entry of an open run (T-0198). 404 unknown run or entry;
+/// 409 RUN_NOT_OPEN; 409 STALE_VERSION when someone else changed it since it was read; the 400s of
+/// [`add_entry`]. The same change sent again finds the entry as it wants it and changes nothing, whatever
+/// the version and the run's status are. Audited with before and after (and `source`).
+pub async fn update_entry_from(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    entry_id: Uuid,
+    change: &RunEntryUpdate,
+    source: EntrySource,
+) -> Result<RunEntry, AppError> {
     check_consent_date(change.consent_on, module.today())?;
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     // The run's row lock serialises every change of its entries.
     let run = lock_status(&mut tx, run_id).await?;
     let mut stored = entry_of(&mut tx, run_id, entry_id)
@@ -1335,6 +1416,7 @@ pub async fn update_entry(
     }
     let mut after = audited(&entry);
     after["note_changed"] = json!(!same_note);
+    after["source"] = json!(source);
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1375,9 +1457,7 @@ async fn entry_of(
     .map_err(query_failed("decode payroll entry"))
 }
 
-/// Needs `payroll.run.manage`. 404 unknown run or entry; 409 RUN_NOT_OPEN; 409 STALE_VERSION when someone
-/// else changed it since it was read (as [`update_entry`]). The entry's files go with it, in the same
-/// transaction. Audited.
+/// [`delete_entry_from`] the run's list of entries.
 pub async fn delete_entry(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -1386,11 +1466,36 @@ pub async fn delete_entry(
     entry_id: Uuid,
     expected_version: i32,
 ) -> Result<(), AppError> {
+    let source = EntrySource::EntryList;
+    delete_entry_from(
+        module,
+        caller,
+        meta,
+        run_id,
+        entry_id,
+        expected_version,
+        source,
+    )
+    .await
+}
+
+/// Needs `payroll.run.edit_amounts`. 404 unknown run or entry; 409 RUN_NOT_OPEN; 409 STALE_VERSION when
+/// someone else changed it since it was read (as [`update_entry`]). The entry's files go with it, in the
+/// same transaction. Audited (the entry before, `source` after).
+pub async fn delete_entry_from(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    run_id: Uuid,
+    entry_id: Uuid,
+    expected_version: i32,
+    source: EntrySource,
+) -> Result<(), AppError> {
     let mut tx = module
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let run = lock_status(&mut tx, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
@@ -1458,7 +1563,7 @@ pub async fn delete_entry(
                 "code": deleted.code, "amount": deleted.amount, "overtime_minutes": deleted.overtime_minutes,
                 "days": deleted.days, "consent_on": deleted.consent_on,
             })),
-            after: None,
+            after: Some(json!({ "source": source })),
         },
     )
     .await?;
@@ -1733,7 +1838,11 @@ pub(crate) async fn months_of(
         } else {
             0
         };
-        let regime = GosiRegime::of(&employee.nationality, employee.hire_date);
+        let regime = GosiRegime::of(
+            &employee.nationality,
+            employee.hire_date,
+            employee.gosi_prior_periods,
+        );
         let attendance = month_read.person(employee.id);
         let mine = entries.iter().filter(|e| e.employee_id == employee.id);
         let mut additions = Vec::new();

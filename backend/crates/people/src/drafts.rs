@@ -659,6 +659,9 @@ fn contract_input(data: &EmployeeDraftContract) -> Result<ContractInput, Vec<Fie
         basic_salary,
         housing_allowance: data.housing_allowance.unwrap_or(Money::ZERO),
         other_allowances: data.other_allowances.unwrap_or(Money::ZERO),
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
     })
 }
 
