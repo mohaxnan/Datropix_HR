@@ -21,7 +21,7 @@
 -- Not expand only: the unique key (tenant_id, legal_entity_id, period_start) is replaced by (tenant_id, legal_entity_id,
 -- pay_group_id, period_start), and the release before this one names the old key in `ON CONFLICT`, so it must not run
 -- against this schema (deploy code and migration together). Data: every legal entity gets one default group and every
--- run its default group, under NO FORCE for this file's transaction only (0033 pattern); the four row triggers of
+-- run its default group, under NO FORCE on legal_entities and payroll_runs for those statements only (0033 pattern); the four row triggers of
 -- payroll_runs that judge UPDATEs are disabled for that one UPDATE and enabled again (a LOCKED or SKIPPED run never
 -- changes for a service).
 --
@@ -70,12 +70,14 @@ REVOKE ALL ON FUNCTION payroll_pay_groups_check() FROM PUBLIC;
 CREATE TRIGGER payroll_pay_groups_check BEFORE UPDATE ON payroll_pay_groups
     FOR EACH ROW EXECUTE FUNCTION payroll_pay_groups_check();
 
--- One default group per legal entity, before RLS is switched on (the table is new, so nothing hides a row yet).
+-- One default group per legal entity: legal_entities is read under NO FORCE for this one statement (FORCE RLS would hide
+-- every row from the migration), and FORCE on the new table waits until the runs are attached (3).
+ALTER TABLE legal_entities NO FORCE ROW LEVEL SECURITY;
 INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en, is_default)
 SELECT tenant_id, id, 'المجموعة الأساسية', 'Main group', true FROM legal_entities;
+ALTER TABLE legal_entities FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE payroll_pay_groups ENABLE ROW LEVEL SECURITY;
-ALTER TABLE payroll_pay_groups FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON payroll_pay_groups
     USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
     WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
@@ -152,6 +154,7 @@ BEGIN
 END
 $$;
 ALTER TABLE payroll_runs FORCE ROW LEVEL SECURITY;
+ALTER TABLE payroll_pay_groups FORCE ROW LEVEL SECURITY;
 
 ALTER TABLE payroll_runs
     ALTER COLUMN pay_group_id SET NOT NULL,

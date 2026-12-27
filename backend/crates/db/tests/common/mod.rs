@@ -1501,12 +1501,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT h.tenant_id, p.run_id, p.employee_id, 'SALARY_HELD', h.id FROM payroll_salary_holds h \
          JOIN payroll_payslips p ON p.tenant_id = h.tenant_id AND p.employee_id = h.employee_id \
          WHERE h.tenant_id = $1 LIMIT 1",
-        // T-0250 S1: a second pay group of the legal entity with an employee from 2030-01.
-        "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en) \
-         SELECT $1, id, 'مجموعة تجريبية', 'Synthetic group' FROM legal_entities WHERE tenant_id = $1 LIMIT 1",
+        // T-0250 S1: the runs above made the default pay group of the legal entity (one row per table); an employee
+        // placed in it from 2030-01.
         "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
          SELECT $1, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM payroll_pay_groups g, employees e \
-         WHERE g.tenant_id = $1 AND e.tenant_id = $1 AND NOT g.is_default LIMIT 1",
+         WHERE g.tenant_id = $1 AND e.tenant_id = $1 AND g.is_default LIMIT 1",
         // T-0244 S5 safeguards: a penalty the skipped month gave back.
         "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
          SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \
