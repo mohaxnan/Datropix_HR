@@ -16,13 +16,23 @@ import type {
   Position,
   PositionInput,
 } from '@/modules/people/peopleTypes';
+import type { EmployeeDraftData } from '@/modules/people/drafts/draftsApi';
+import { DRAFT_CODES } from '@/modules/prehire/reviewModel';
 import { createAreaHandlers } from './areaHandlers';
 import { createCatalogueHandlers, gradeOrderText, isSwitchedOff } from './catalogueHandlers';
 import { unitsWithoutHead, withHead } from './departmentHeads';
 import { createCustomFieldsHandlers, customValues, meetsConditions, readListFields } from './customFieldsMock';
-import { createDraftHandlers } from './draftHandlers';
-import { createPrehireDb, createPrehireHandlers } from './prehireHandlers';
-import { createEmployeeFileHandlers, errorBody } from './employeeFileHandlers';
+import { createDraftHandlers, finishWith } from './draftHandlers';
+import { type PrehireHire, createPrehireDb, createPrehireHandlers } from './prehireHandlers';
+import {
+  NO_HOME,
+  createEmployeeFileHandlers,
+  dependantRecord,
+  emergencyRecord,
+  errorBody,
+  newRecordId,
+  qualificationRecord,
+} from './employeeFileHandlers';
 import { createGroupsHandlers } from './groupsHandlers';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
@@ -313,10 +323,56 @@ export function linkDecisionPapers(db: PeopleDb, files: FilesDb): void {
   files.modules.employment_event_paper = (id, action) => change([...db.events.values()].flat().find((one) => one.id === id)?.employee_id, action);
 }
 
+/**
+ * Publishing a pre-hire file (T-0264 S2): the draft finished with the accepted values of the fields a draft holds (an
+ * empty one keeps the draft's), then home data, emergency contacts, family and qualifications on the new employee.
+ */
+function prehireHire(db: PeopleDb, add: (input: EmployeeInput, contract: ContractInput | null) => Response | Employee): PrehireHire {
+  const live = (id: string) => db.drafts.drafts.find((draft) => draft.id === id && Date.parse(draft.expires_at) > Date.now());
+  return {
+    draft: (id) => {
+      const draft = live(id);
+      return draft ? { version: draft.version, data: draft.data as Record<string, unknown> } : null;
+    },
+    employeeKnown: (id) => db.employees.some((employee) => employee.id === id),
+    publish: (draftId, values) => {
+      const draft = live(draftId);
+      if (!draft) return errorBody(404, 'NOT_FOUND');
+      const given = values as Record<string, unknown>;
+      const merged: Record<string, unknown> = { ...draft.data };
+      for (const code of DRAFT_CODES) if (given[code] !== undefined && given[code] !== null && given[code] !== '') merged[code] = given[code];
+      const made = finishWith(db, draftId, merged as EmployeeDraftData, add);
+      if (made instanceof Response) return made;
+      if (values.personal_email || values.national_address || values.home_country_address) {
+        db.file.homes.set(made.id, {
+          ...NO_HOME,
+          personal_email: values.personal_email ?? null,
+          national_address: values.national_address ?? null,
+          home_country_address: values.home_country_address ?? null,
+        });
+      }
+      if (values.emergency_contacts?.length) db.file.emergency.set(made.id, values.emergency_contacts.map((one) => emergencyRecord(newRecordId(), one)));
+      if (values.dependants?.length) db.file.dependants.set(made.id, values.dependants.map((one) => dependantRecord(newRecordId(), one)));
+      if (values.qualifications?.length) db.file.qualifications.set(made.id, values.qualifications.map((one) => qualificationRecord(newRecordId(), one)));
+      return made;
+    },
+  };
+}
+
 export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHandler[] {
   const find = (id: unknown) => db.employees.find((e) => e.id === id);
   const notFound = () => errorBody(404, 'NOT_FOUND');
+  const add = (input: EmployeeInput, contract: ContractInput | null): Response | Employee => {
+    const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
+    if (created instanceof Response) return created;
+    const first = contract ? toContract(created.id, `0c100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, contract) : null;
+    if (first instanceof Response) return first;
+    db.employees.push(created);
+    if (first) db.contracts.set(created.id, [first]);
+    return created;
+  };
   const prehire = (db.prehire ??= createPrehireDb({ draftIds: () => db.drafts.drafts.map(({ id }) => id), files: db.files ?? null, today: db.today }));
+  prehire.hire = prehireHire(db, add);
   const reviews = (db.reviews ??= createReviewDb());
   return [
     ...createPrehireHandlers(prehire),
@@ -328,15 +384,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createCatalogueHandlers(db),
     ...createAreaHandlers(db),
     ...createGroupsHandlers(db),
-    ...createDraftHandlers(db, (input, contract) => {
-      const created = applyInput(db, input, null, employeeId(db.employees.length + 1000));
-      if (created instanceof Response) return created;
-      const first = contract ? toContract(created.id, `0c100000-0000-4000-8000-${String(++sequence).padStart(12, '0')}`, contract) : null;
-      if (first instanceof Response) return first;
-      db.employees.push(created);
-      if (first) db.contracts.set(created.id, [first]);
-      return created;
-    }),
+    ...createDraftHandlers(db, add),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
       HttpResponse.json({

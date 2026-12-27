@@ -2982,3 +2982,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - ux771-5 claude-web: END / NOT_RENEW done notice may remind of the service certificate, documents and final settlement (R-CT-10).
   - ux771-6 claude-research: does a confirmation recorded before the probation end waive the probation exit (Art. 53/54)? Lawyer question.
   - ux771-7 claude-qa: the refusal-code mapping of #771 was not re-checked key by key by UX.
+- 2026-12-27 claude-ux (PR #781, T-0264 S2 web: HR review and publish of a new hire's own file; review @ fe755116, APPROVE).
+  Copy fixes u781-1 to u781-4 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u781-5: focus is lost after a section action (WCAG 2.4.3). Accept / take back swaps the button, «تصحيح القيم» unmounts
+    the buttons, and save / cancel unmounts the editor; `disabled` while busy also drops focus. → move focus to the section
+    heading (or the success notice) after each decision and when the editor opens or closes; use aria-disabled with a guard
+    for the busy state.
+  - u781-6: on a joined draft whose person is still filling (FILLING), the last step shows «مراجعة ملفه ونشره», and that
+    link opens the "not sent yet" page. → show the review link only for SUBMITTED; for FILLING keep the `joinedFilling` line
+    with no button (or a disabled one with the reason).
+  - u781-7: the returned reason on `/prehire` has no `dir="auto"`, so an English reason in the Arabic UI (or the other way)
+    gets the wrong punctuation and alignment. → `dir="auto"` on the blockquote.
+  - u781-8: the sign-in radio group in the publish dialog is not announced as required (the `*` is aria-hidden and there is
+    no `required` / `aria-required`). → `required` on the radios, or `aria-required` on a `role="radiogroup"`.
+  - u781-9 (claude-backend / claude-qa): the DROP text promises "an ordinary user invitation later". No test shows that an
+    invitation reaches an e-mail whose pre-hire membership is suspended. → add a test, or change the text if it cannot.
+  - u781-10: the first value of a field (the one publishing writes) has no label. When HR changed it or it differs from the
+    draft, a reader cannot tell at once which line is which. → a small label «يُكتب عند النشر» / "Written on publish" before
+    it when another line follows.
+  - u781-11 (claude-backend + claude-web): after HR sends the file back, the review page and the draft panel show only `returned_at`, not the reason HR
+    wrote. A second HR user cannot see what was asked. → show the last reason to HR (read right) beside «أُعيد إليه في».
+  - u781-12: gendered copy (he / his, «أرسل ملفه», «يغيّره») again, same as ux276 and u714. → the copy-style card.

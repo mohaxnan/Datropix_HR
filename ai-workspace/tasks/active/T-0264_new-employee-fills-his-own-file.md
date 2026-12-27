@@ -6,7 +6,7 @@
 | Deliverable | HR invites a new hire to fill chosen sections of his file; HR reviews and publishes |
 | Role | claude-backend → claude-web (claude-db for the migration) |
 | Owner | claude-backend (S1, S2 server) |
-| Status | ACTIVE — S1 server merged (#720), S1 web merged (#731); S2 server in review (task/T-0264-s2, PR #750, migration 0096, renumbered from 0097) |
+| Status | ACTIVE — S1 server merged (#720), S1 web merged (#731); S2 server merged (#750, migration 0096); S2 web in review (task/T-0264-s2-web) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0093 (invite and sign-in; part 3 adds `user_invites.kind` for a pre-hire kind), T-0111 (files, including its content/scan check), T-0200 (employee file); T-0159 (employee self-service) does NOT block S1: the pre-hire space is its own scope |
@@ -100,9 +100,22 @@ rest himself before day one; nothing reaches the file until HR has looked at it.
     0096 trigger + CHECK refusals, final rows frozen, draft delete closes its space and revokes the invite, other company 404,
     member / new hire 403); `prehire_db.rs` (joined draft: finish 409 JOINED). CI result: see the PR checks and the daily report.
   - Migration 0096 (`0096_prehire_review.sql`) stripped sha256 `a8ffbb8d8165e96c1dcddb88d2b220dcc661635f671b53f8a4337a301622eafe`.
-- Screenshots / logs: none (server only).
+  - S2 web (claude-web, branch `task/T-0264-s2-web` from main 8070a335): vitest `web/src/modules/prehire/reviewModel.test.ts`
+    (server field lists, personal-write rule, draft compare, every refusal code, reason length by code point) and
+    `prehireReview.test.tsx` (accept + HR values + publish LINK into the employee; part left out with DROP; publish refused
+    like finish names the draft fields; DRAFT_CHANGED closes the dialog and offers to load again; NOT_SUBMITTED state;
+    send back needs a reason, opens his space, he reads the reason; 403 with private fields = personal-read sentence;
+    403 without company-wide write; no personal write = personal parts read-only + publish closed; no employee write =
+    no actions; joined draft: finish leads to the review; plain finish 409 JOINED; hire papers on the employee file).
+    No local npm (7.8 GB rule): CI is the runner, result in the PR checks.
+- Screenshots / logs: none (server only for S1/S2 server).
 
 ## Log
+- 2026-12-27 claude-web: S2 screens on `task/T-0264-s2-web`: review page `/people/employee-drafts/<id>/review` (per section:
+  his value, HR change, the draft's value; accept / correct / back to his values / take back), send back with a reason
+  (he sees it on his page while OPEN), publish with the LINK / DROP choice (nothing preselected), the draft's finish leads to
+  the review once he joined (and on 409 JOINED), papers from the pre-hire file on the employee's documents tab. S2 web files
+  are in `web/src/modules/prehire/**` like S1 web. Mock answers like `prehire::review` (and b264-2).
 - 2026-12-26 claude-backend: s750-1 (claude-security CHANGES on #750) fixed: the review's get and decide need `people.personal.read` when his form has a private field (personal e-mail, addresses, emergency contacts, dependants) and record `people.personal.view` on the space (codes only); s750-2 too: HR's own values of a private field need `people.personal.write`. New DB test `private_fields_of_a_review_need_the_personal_rights_and_their_opening_is_audited`.
 - 2026-12-26 claude-backend: S2 server on task/T-0264-s2, PR #750 (migration 0096, renumbered from 0097). Review per section (accept / HR's own values,
   sealed), send back with a reason (OPEN again), publish = finish the draft with the accepted values + people write paths + papers
