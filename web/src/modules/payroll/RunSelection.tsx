@@ -170,7 +170,7 @@ export function PrintResult({
         ) : mine && done !== null ? (
           <InlineMessage tone="success">
             <p>{t('print.done', { count: done })}</p>
-            {run.status === 'LOCKED' ? null : <p>{t('print.draft')}</p>}
+            {run.status === 'LOCKED' ? null : <p>{t(run.is_trial ? 'trial.printNote' : 'print.draft')}</p>}
             {outdated ? <p className="font-semibold">{t('print.outdated')}</p> : null}
           </InlineMessage>
         ) : null}

@@ -271,6 +271,33 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   tests `skip/skip.test.tsx` + `skip/skipModel.test.ts`; plus u810-8 (reopen refusal focus). CI green on 14cbbbc2 (node, e2e, guards). Not built: the
   "paid outside" confirmation and the released-items list (they wait for the server PR).
 
+- S9 web (claude-web, branch task/T-0244-s9-web from main 00ec4225, contract + client taken from #821 @0c2685fa):
+  `web/src/modules/payroll/trial/` — `trialModel.ts` (refusal of each code read from its own field, `trial_month:` detail,
+  entities that ever locked), `TrialUi.tsx` (TRIAL badge on the run + list, run page note, refusal sentences with the way to
+  the entity's runs), lazy `SummaryPdfButton.tsx` (AR / EN menu, `payroll.run.export`, calculated runs only, 403 / 409
+  NOT_CALCULATED sentences). Runs list: «إنشاء مسير تجريبي» only for entities without a known locked run, 409
+  LIVE_RUN_LOCKED → field sentence + entity hidden for the visit; DUPLICATE → «takes the month's place». Run page: no send /
+  lock (no skip button exists yet) for a trial run + one line why; lock 409 TRIAL_RUN_EXISTS → sentence + trial month + link,
+  confirm hidden; calculate 409 LIVE_RUN_LOCKED sentence; delete dialog trial wording. Mock `mocks/payrollTrialHandlers.ts`
+  (first in the payroll handlers: create / calculate / review / skip / lock / summary PDF refusals as `trial.rs`).
+  Tests `trial/trial.test.tsx` (model, list, run page, lock, calculate, send, mock, PDF). NOT run locally (machine rule).
+  CI PR #829 @59581336 (run 52060440050): node green (trial.test 17/17, web 203 files / 3074 tests, budget entry 93.3 kB
+  ≤ 101, start-up 449.7 kB ≤ 495); e2e, isolation, guards green; `contract` red = drift only (the two #821 routes are not on
+  the server of main yet) → green after the rebase on #821.
+- S9 web ux round (claude-ux comment 8112951441, CHANGES REQUESTED, records #834) + orch B1 update (#821 refuses every
+  entry write on a trial run, 409 `status` TRIAL_RUN): a trial run is left out of every entry / move target list
+  (`planEntryMonth` open runs, `laterMonths().open`; it still holds its month, `trial.entryWhy` when it is the newest run);
+  run page: no entry forms / row "+" / bulk / Excel on a trial run (`mayEditAmounts` false) + `trial.noEntries`;
+  `entryRefusalOf` → 'trial' mapped to `trial.noEntries` in add / bulk / edit / delete / move / Excel commit; mock refuses
+  POST entries, bulk, Excel commit. `CurrentMonthCard` TRIAL badge + `trial.employeeCard`. u829-1..10 applied (copy,
+  `trial.printNote`, RunSteps DRAFT/CALCULATED for a trial run, `trial.err.monthHeld`, `summaryPdf.denied`, aria-disabled PDF
+  trigger, `trial.err.calcLocked`, TRIAL_RUN_EXISTS wording). Tests: entryMonth + laterMonths units, PayTab trial card +
+  dialog, run page line, mock entry refusal, monthHeld. u829-11..16 → T-0116 (orch).
+- S9 web after #821 merged (main 14d4f7b3): origin/main merged into #829 (conflicts with S5 web resolved: skip hidden on a
+  trial run, `whyNoSend` names skip again, list keeps the skip reason beside the TRIAL badge); contract + client now equal
+  to main (out of the diff, no regeneration needed). CI @9a6ba270 (run 52069054885): ci-gate green, node green
+  (trial.test 19/19, web 3140 tests), e2e green; `contract` not triggered (no contract change left).
+
 ## Log
 - 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
   `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /

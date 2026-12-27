@@ -2520,6 +2520,47 @@
       "PART_TIME": "Part time"
     }
   },
+  "trial": {
+    "badge": "Trial",
+    "new": "Create trial run",
+    "newTitle": "Trial payroll run",
+    "newHint": "Try a month's payroll before this legal entity's first run is locked: calculate it, check the table and download its payslips, table and summary.",
+    "create": "Create trial run",
+    "point": {
+      "never": "It is never sent for approval, skipped, locked or paid, and employees never see its payslips.",
+      "slot": "It takes its month's place: delete it before you create the real run of that month.",
+      "firstLock": "Only before the first run of this legal entity is locked, and no run of it is locked while the trial run exists."
+    },
+    "noteTitle": "This is a trial run",
+    "noteWhat": "Calculate it, check the table and download its payslips, table and summary as often as you like. It is never sent for approval or paid, it has no WPS file, and employees never see its payslips.",
+    "noteSlot": "It takes the place of the {{month}} run: delete it before you create the real run of that month, and before any run of this legal entity is locked.",
+    "whyNoSend": "A trial run is never sent for approval, skipped or locked, so the send, skip and lock buttons are not shown.",
+    "dropAbout": "The trial run is deleted for good. Nothing of it was paid or seen by employees, and the month is free for the real run.",
+    "err": {
+      "TRIAL_RUN": "A trial run is never sent for approval or skipped. Delete it, then create the real run of this month.",
+      "LIVE_RUN_LOCKED": "Trial runs are only allowed before the first run of this legal entity is locked, and one was locked already.",
+      "TRIAL_RUN_EXISTS": "Delete the trial run of this legal entity first, then try the lock again.",
+      "trialMonth": "The trial run is the {{month}} run.",
+      "openRuns": "Open the runs of this legal entity",
+      "monthTaken": "This legal entity already has a run for this month, and a trial run takes the month's place. Choose another month or delete that run first.",
+      "monthHeld": "A trial run holds this month. Delete it first, then create the real run.",
+      "calcLocked": "This trial run can no longer be calculated, because a run of this legal entity has been locked. Delete it to free the month for the real run."
+    },
+    "employeeCard": "Trial run: this pay is only a trial and is never paid.",
+    "printNote": "Every page says TRIAL RUN, because this run is never locked or paid.",
+    "noEntries": "A trial run takes no items (additions, deductions or overtime), because they would be deleted with it. Enter them in the real run.",
+    "entryWhy": "The {{month}} run is a trial run and takes no items. Create the {{next}} run, or delete the trial run and then create the real run of its month."
+  },
+  "summaryPdf": {
+    "button": "Run summary PDF",
+    "busy": "Preparing the summary…",
+    "in": {
+      "AR": "In Arabic",
+      "EN": "In English"
+    },
+    "notCalculated": "Calculate the run first: the summary is built from the last calculation.",
+    "denied": "The summary was not downloaded: you don't have the right \"Export the bank transfer file\". Ask the account owner for it."
+  },
   "reopen": {
     "button": "Reopen the run",
     "title": "Reopen the {{month}} run",

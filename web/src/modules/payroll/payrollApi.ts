@@ -116,6 +116,11 @@ export const payrollApi = {
       params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) },
     }),
   createRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/runs', { body }),
+  /** A DRAFT trial run (T-0244 S9): only before the legal entity's first lock (409 LIVE_RUN_LOCKED). */
+  createTrialRun: (client: ApiClient, body: PayrollRunInput) => draft(client).POST<PayrollRun>('/v1/payroll/trial-runs', { body }),
+  /** The run summary as a PDF, without names (T-0244 S9, payroll.run.export); audited by the server. */
+  summaryPdf: (client: ApiClient, runId: string, language: 'AR' | 'EN') =>
+    client.GET('/v1/payroll/runs/{run_id}/summary/pdf', { params: { path: { run_id: runId }, query: { language } }, parseAs: 'blob' }),
   getRun: (client: ApiClient, runId: string) => draft(client).GET<PayrollRun>('/v1/payroll/runs/{run_id}', { params: run(runId) }),
   /** What {@link payrollApi.deleteRun} would do now; nothing is changed. */
   previewRunDeletion: (client: ApiClient, runId: string) =>

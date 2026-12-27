@@ -210,7 +210,9 @@ function CreateMonth({
   const why =
     newest === null
       ? t('open.none', { month: next })
-      : t(newest.status === 'REVIEWED' ? 'open.reviewed' : newest.status === 'APPROVED' ? 'open.approved' : 'open.locked', {
+      : newest.is_trial
+        ? t('trial.entryWhy', { month: monthLabel(newest.month), next })
+        : t(newest.status === 'REVIEWED' ? 'open.reviewed' : newest.status === 'APPROVED' ? 'open.approved' : 'open.locked', {
           month: monthLabel(newest.month),
           next,
         });
