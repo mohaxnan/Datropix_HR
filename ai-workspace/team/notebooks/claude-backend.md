@@ -1576,3 +1576,13 @@
   the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
   A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
   publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.
+
+- 2026-12-27 T-0244 S8 + S9a (PR #788, migration 0100): a new sealed value of another kind (payroll card, foreign account)
+  gets its own `_enc` column and a `SealedText` (no blind index) instead of reusing `iban_enc`, so the old field's
+  validation stays exact. A field edited with its own rules goes to a sub-resource (`/payroll-details`) instead of
+  widening a `deny_unknown_fields` input that every test literal names. A CHECK that ties two columns (PART_TIME =>
+  FIXED) also needs the service check on UPDATE when the input omits one of them (kind kept from the row). New wire
+  enum value with a digit: `Over30Days...` serializes as `OVER30_...`; give it `#[serde(rename = "OVER_30_...")]`.
+  New output fields on a type a web mock builds (`WpsFile` in `payrollHandlers.ts`, `carry.test.tsx`) stay
+  `schema(required = false)`. `contracts/tools/node_modules` of a worktree may be an empty folder: link one that has
+  31 packages (t0241) before `node src/cli.mjs generate` (run from `contracts/tools`). Migration hash: compute on LF.

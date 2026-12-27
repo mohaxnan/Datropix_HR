@@ -149,9 +149,24 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `runSummary.*`. Locks used beyond the slice list (claude-web zone): `PayrollRunPage.tsx` (mount, 3 lines),
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
+- S8 + S9a server (claude-backend, branch task/T-0244-s8-wps, PR #788, migration 0100, SQL hash `d1d4cd73f50cdad9`
+  comments stripped): contracts `employment_kind` (PART_TIME only FIXED: CHECK + 400 PART_TIME_FIXED_ONLY, also when an
+  update keeps PART_TIME), `work_days_per_week`, `eos_applies` (default false for part time, follows a kind change),
+  `hours_warning` (warning only, from legal entity `usual_daily_hours`); legal entity `usual_daily_hours`,
+  `bank_establishment_id`; employee `salary_destination` + sealed card number / foreign account (no blind index),
+  BIC, bank name, `gosi_prior_periods`, registered GOSI wage, via `GET/PUT /v1/people/employees/{id}/payroll-details`
+  (employee read / write rights; CASH 409 CASH_NOT_EXEMPT without the recorded exemption; audit = changed field names;
+  bank-change notice). GOSI regime reads `gosi_prior_periods`. Summary `by_salary_destination` (4 + MISSING_ACCOUNT),
+  `by_employment_kind`; payslip employee `salary_destination`. `wps.rs`: Saudi WPS layout (§3.1) replaces the UAE SIF;
+  WAGES / SETTLEMENTS, AR / EN, value date (400 IN_THE_PAST), deterministic `file_reference`, `header_gaps`; skips CASH,
+  MISSING_ACCOUNT, SPLIT_MISMATCH. `GET /v1/payroll/runs/{id}/mudad-check` (payroll.run.read). Contract + client updated.
+- Tests (S8/S9a): unit tests in contracts, payroll_details, wps, mudad, gosi, summary, legal_entities;
+  `crates/people/tests/payroll_details_db.rs` (2 DB tests); `crates/payroll/tests/payroll_db.rs` (Saudi file, Mudad,
+  summary); permission matrix rows for the 3 routes. No local cargo (machine limit): CI on PR #788 is the build.
 
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
+- 2026-12-27 claude-backend: built S8 + S9a server side (PR #788, migration 0100). Decisions taken in the build: the foreign account has its own sealed column (the IBAN stays Saudi-only); the destination is edited through its own `payroll-details` sub-resource; `[FILE-REF]` is derived (no new table); `[57-BANK]` empty for Saudi IBANs and `[BANK-ACC]` reported as a header gap; `eos_applies` is stored but the EOS crate does not read it yet. Open questions with a recommendation in the PR report to claude-orch.
