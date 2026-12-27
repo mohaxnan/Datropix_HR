@@ -1028,6 +1028,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM g, e"
         ),
     },
+    // T-0251 S1 (0114): what a new pay group of a new legal entity states about the payroll calculation.
+    TenantTable {
+        name: "public.payroll_calculation_settings",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
+             SELECT g.tenant_id, g.id, 'DAYS_30' FROM g"
+        ),
+    },
     TenantTable {
         name: "public.payroll_salary_holds",
         insert: with_params!(
@@ -2670,6 +2682,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, \
                     from_month) SELECT $2, $1::uuid, g.legal_entity_id, g.id, DATE '2041-01-01' FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY g.id LIMIT 1",
+    },
+    // T-0251 S1: calculation settings pointing at B's pay group.
+    FkProbe {
+        constraint: "public.payroll_calculation_settings.payroll_calculation_settings_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
+                    SELECT $2, $1::uuid, 'DAYS_30' WHERE $3::uuid IS NOT NULL",
     },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_created_by_fk",

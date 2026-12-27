@@ -3462,6 +3462,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/calculation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollCalculationSettings"];
+        put: operations["setPayrollCalculationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/company-entry-names": {
         parameters: {
             query?: never;
@@ -3795,6 +3811,22 @@ export interface paths {
         options?: never;
         head?: never;
         patch: operations["updatePayGroup"];
+        trace?: never;
+    };
+    "/v1/payroll/pay-groups/{pay_group_id}/calculation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayGroupCalculationSettings"];
+        put: operations["setPayGroupCalculationSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/payroll/pay-groups/{pay_group_id}/members": {
@@ -7674,8 +7706,11 @@ export interface paths {
         get: operations["listTimePolicies"];
         put?: never;
         /**
-         * Add an attendance policy at the bottom of its list.
-         * @description Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+         * Add an attendance policy.
+         * @description Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+         *     goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+         *     rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+         *     list. Saved policies are not reordered, except that the last one moves one down.
          *     400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
@@ -9709,6 +9744,34 @@ export interface components {
             /** @description True when the reader may read only some employees: managers and counts cover only those. */
             limited: boolean;
         };
+        /** @description The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1). */
+        CalculationSettings: {
+            day_basis: components["schemas"]["DayBasis"];
+            /** @description `day_basis` is not stated here: a pay group follows the company default, the company the built-in value. */
+            day_basis_inherited: boolean;
+            /** @description The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED). */
+            offered_day_bases: components["schemas"]["DayBasis"][];
+            /** @description The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED). */
+            offered_prorations: components["schemas"]["Proration"][];
+            /**
+             * Format: uuid
+             * @description The pay group these are the settings of; null = the company default.
+             */
+            pay_group_id: string | null;
+            proration: components["schemas"]["Proration"];
+            /** @description `proration` is not stated here: a pay group follows the company default, the company the built-in value. */
+            proration_inherited: boolean;
+        };
+        /**
+         * @description What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
+         *     out is not stated (inherited).
+         */
+        CalculationSettingsInput: {
+            /** @description One of `offered_day_bases`, or null. */
+            day_basis?: null | components["schemas"]["DayBasis"];
+            /** @description One of `offered_prorations`, or null. */
+            proration?: null | components["schemas"]["Proration"];
+        };
         /**
          * @description Which calendar the source document used.
          * @enum {string}
@@ -10881,6 +10944,14 @@ export interface components {
             unpaid_break_minutes?: number | null;
         };
         /**
+         * @description What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
+         *     share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
+         *     minutes. DAYS_30 = 30 days, whatever the month (the built-in value); CALENDAR_DAYS = the days of the month,
+         *     28 to 31. Overtime always divides by 30.
+         * @enum {string}
+         */
+        DayBasis: "DAYS_30" | "CALENDAR_DAYS";
+        /**
          * @description Which days of a leave count.
          * @enum {string}
          */
@@ -10923,6 +10994,14 @@ export interface components {
          * @enum {string}
          */
         DayPart: "FIRST_HALF" | "SECOND_HALF";
+        /**
+         * @description The day rules a run is calculated with (T-0251 S1): taken from the payroll calculation settings when the run
+         *     was opened, and kept.
+         */
+        DayRules: {
+            day_basis: components["schemas"]["DayBasis"];
+            proration: components["schemas"]["Proration"];
+        };
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
         /** @description Body of deactivate. */
@@ -17680,6 +17759,12 @@ export interface components {
             approved_at: components["schemas"]["Timestamp"] | null;
             calculated_at: components["schemas"]["Timestamp"] | null;
             created_at: components["schemas"]["Timestamp"];
+            /**
+             * @description What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
+             *     from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and
+             *     kept: a later change of the settings reaches the runs opened after it. Always sent.
+             */
+            day_rules?: components["schemas"]["DayRules"];
             deduction_total: components["schemas"]["Money"];
             /** Format: int32 */
             employee_count: number;
@@ -18939,6 +19024,14 @@ export interface components {
          * @enum {string}
          */
         ProbationPause: "EID_AL_FITR" | "EID_AL_ADHA" | "NATIONAL_DAY" | "FOUNDING_DAY" | "SICK_LEAVE";
+        /**
+         * @description How the fixed components of a month worked in part (joined or left inside it) are paid (T-0251 S1); a full
+         *     month is always paid in full. CALENDAR_DAYS = employed days over the days of the month (the built-in value);
+         *     DAY_BASIS = employed days at the wage of a day of the day basis, never more than the full amount (with 30
+         *     days, 16 employed days pay 16 / 30 in every month).
+         * @enum {string}
+         */
+        Proration: "CALENDAR_DAYS" | "DAY_BASIS";
         PublishCheck: {
             changes: components["schemas"]["FormChange"][];
             /** @description Blocking: NO_FIELDS, NO_FALLBACK, CONDITION_FIELD_MISSING, AUDIENCE_EMPTY, NOTHING_TO_PUBLISH. */
@@ -32609,6 +32702,68 @@ export interface operations {
             };
         };
     };
+    getPayrollCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis and the proration the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayrollCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations`. Needs payroll.component.manage. Audited with the old and the new value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listCompanyEntryNames: {
         parameters: {
             query?: never;
@@ -33456,6 +33611,72 @@ export interface operations {
             };
         };
     };
+    getPayGroupCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The payroll calculation settings of one pay group (T-0251 S1): the values its next run will take, each marked as inherited when the group states nothing (it then follows the company default), and the values that can be chosen. 404 unknown group. Needs payroll.run.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setPayGroupCalculationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pay_group_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CalculationSettingsInput"];
+            };
+        };
+        responses: {
+            /** @description The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CalculationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     placePayGroupMember: {
         parameters: {
             query?: never;
@@ -33506,7 +33727,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
+            /** @description A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;

@@ -1198,6 +1198,7 @@ mod tests {
             pay_group_id: uuid::Uuid::nil(),
             pay_group: None,
             nobody_to_pay: false,
+            day_rules: Default::default(),
         }
     }
 

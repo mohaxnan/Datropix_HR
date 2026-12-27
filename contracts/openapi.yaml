@@ -1084,11 +1084,107 @@ paths:
         required: true
       responses:
         "201":
-          description: "A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited."
+          description: "A new DRAFT run (or trial run) of the group: the rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` for the runs of this group. A live run: 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first). 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/calculation-settings:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollCalculationSettings
+      responses:
+        "200":
+          description: "The payroll calculation settings of the company (T-0251 S1), the default of every pay group that states nothing: the day basis and the proration the next run opened will take, whether each is stated or the built-in value, and the values that can be chosen. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: setPayrollCalculationSettings
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CalculationSettingsInput"
+        required: true
+      responses:
+        "200":
+          description: "The settings after the change. What the company states replaces what it stated; a value that is null or left out is not stated (the built-in value holds). The runs opened after the change take it; an open month and a closed month keep the values of their run (`PayrollRun.day_rules`). 400 `day_basis` / `proration` NOT_OFFERED for a value outside `offered_day_bases` / `offered_prorations`. Needs payroll.component.manage. Audited with the old and the new value."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/pay-groups/{pay_group_id}/calculation-settings:
+    get:
+      tags:
+        - payroll
+      operationId: getPayGroupCalculationSettings
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The payroll calculation settings of one pay group (T-0251 S1): the values its next run will take, each marked as inherited when the group states nothing (it then follows the company default), and the values that can be chosen. 404 unknown group. Needs payroll.run.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - payroll
+      operationId: setPayGroupCalculationSettings
+      parameters:
+        - name: pay_group_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CalculationSettingsInput"
+        required: true
+      responses:
+        "200":
+          description: "The settings of the group after the change. What the group states replaces what it stated; a value that is null or left out is inherited from the company default. The runs of the group opened after the change take it; an open month and a closed month keep the values of their run, and no other group changes. 404 unknown group; 400 `day_basis` / `proration` NOT_OFFERED. Needs payroll.component.manage. Audited with the old and the new value."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CalculationSettings"
         default:
           description: Any error, in the standard error format.
           content:
@@ -9887,9 +9983,12 @@ paths:
     post:
       tags: [time]
       operationId: createTimePolicy
-      summary: Add an attendance policy at the bottom of its list.
+      summary: Add an attendance policy.
       description: |
-        Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+        Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+        goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+        rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+        list. Saved policies are not reordered, except that the last one moves one down.
         400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
         UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
         `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
@@ -21655,6 +21754,94 @@ components:
           description: "`YYYY-MM`."
           pattern: ^\d{4}-\d{2}$
       additionalProperties: false
+    CalculationSettings:
+      type: object
+      description: "The payroll calculation settings of the company or of one pay group, as the next run opened will take them (T-0251 S1)."
+      required:
+        - pay_group_id
+        - day_basis
+        - day_basis_inherited
+        - proration
+        - proration_inherited
+        - offered_day_bases
+        - offered_prorations
+      properties:
+        day_basis:
+          $ref: "#/components/schemas/DayBasis"
+        day_basis_inherited:
+          type: boolean
+          description: "`day_basis` is not stated here: a pay group follows the company default, the company the built-in value."
+        offered_day_bases:
+          type: array
+          items:
+            $ref: "#/components/schemas/DayBasis"
+          description: "The day bases that can be chosen; every other value is refused (400 `day_basis` NOT_OFFERED)."
+        offered_prorations:
+          type: array
+          items:
+            $ref: "#/components/schemas/Proration"
+          description: "The prorations that can be chosen; every other value is refused (400 `proration` NOT_OFFERED)."
+        pay_group_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "The pay group these are the settings of; null = the company default."
+        proration:
+          $ref: "#/components/schemas/Proration"
+        proration_inherited:
+          type: boolean
+          description: "`proration` is not stated here: a pay group follows the company default, the company the built-in value."
+    CalculationSettingsInput:
+      type: object
+      description: |-
+        What the company or a pay group states from now on. It replaces what was stated: a value that is null or left
+        out is not stated (inherited).
+      properties:
+        day_basis:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/DayBasis"
+          description: "One of `offered_day_bases`, or null."
+        proration:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Proration"
+          description: "One of `offered_prorations`, or null."
+      additionalProperties: false
+    DayBasis:
+      type: string
+      description: |-
+        What the monthly wage is divided by for the wage of a day (T-0251 S1): of absence, unpaid leave, the unpaid
+        share of sick days, days added or taken off by hand, and the minute wage of late, early-leave and short
+        minutes. DAYS_30 = 30 days, whatever the month (the built-in value); CALENDAR_DAYS = the days of the month,
+        28 to 31. Overtime always divides by 30.
+      enum:
+        - DAYS_30
+        - CALENDAR_DAYS
+    DayRules:
+      type: object
+      description: |-
+        The day rules a run is calculated with (T-0251 S1): taken from the payroll calculation settings when the run
+        was opened, and kept.
+      required:
+        - day_basis
+        - proration
+      properties:
+        day_basis:
+          $ref: "#/components/schemas/DayBasis"
+        proration:
+          $ref: "#/components/schemas/Proration"
+    Proration:
+      type: string
+      description: |-
+        How the fixed components of a month worked in part (joined or left inside it) are paid (T-0251 S1); a full
+        month is always paid in full. CALENDAR_DAYS = employed days over the days of the month (the built-in value);
+        DAY_BASIS = employed days at the wage of a day of the day basis, never more than the full amount (with 30
+        days, 16 employed days pay 16 / 30 in every month).
+      enum:
+        - CALENDAR_DAYS
+        - DAY_BASIS
     ReopenedPayslip:
       type: object
       description: "One payslip of a locked version of a run, as it was when the run was reopened (d776-2)."
@@ -37991,6 +38178,12 @@ components:
             - type: "null"
         created_at:
           $ref: "#/components/schemas/Timestamp"
+        day_rules:
+          $ref: "#/components/schemas/DayRules"
+          description: |-
+            What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
+            from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and
+            kept: a later change of the settings reaches the runs opened after it. Always sent.
         deduction_total:
           $ref: "#/components/schemas/Money"
         employee_count:

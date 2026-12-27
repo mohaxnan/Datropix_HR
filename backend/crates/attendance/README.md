@@ -95,7 +95,9 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 - Fourth policy kind PUNCH_LOCATION in the same engine: `PunchLocationRules` {mode SCHEDULE / ANY_COMPANY_LOCATION / ANYWHERE /
   BLOCKED / LOCATION_GROUP, channels MOBILE / WEB, location_group_id}. The default row (and a company without rows) is BLOCKED and marked `is_default` (exactly one per company: marking another clears it; the default is neither
   unmarked nor deleted). Resolution: own policy › first covering by position › the default › built-in BLOCKED. A new
-  location policy goes ABOVE a last policy that covers everybody (`manage::new_position`): that one stays the rule for new hires.
+  location policy goes ABOVE a last policy that covers everybody (`manage::goes_above_last`): that one stays the rule for new hires.
+  The same holds for a new policy of every kind that names people (org units, groups, employees): it applies to them when saved;
+  a new overtime / excuse / correction policy for everybody goes to the bottom. The conflict preview places a draft by the same function.
 - `overrides`: one row per employee in `time_punch_policy_overrides` beats the order (`pick`); a policy someone has as his own is not
   deleted (409 IN_USE); counts in the list count an override first.
 - `groups`: `time_punch_location_groups` + items (side IN / OUT / BOTH); 409 IN_USE while a policy names it. Groups, overrides and

@@ -51,7 +51,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 43] = [
+const NO_INPUT_ACTIONS: [&str; 44] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -59,6 +59,7 @@ const NO_INPUT_ACTIONS: [&str; 43] = [
     "loans.loan.change_request",
     "loans.loan.request",
     "loans.loan.statement",
+    "payroll.calculation_setting.update",
     "payroll.entry_file.template",
     "payroll.pay_group.create",
     "payroll.pay_group.update",
@@ -472,6 +473,7 @@ mod tests {
             overtime_day: Default::default(),
             overtime_premium_bp: crate::calc::LEGAL_OVERTIME_PREMIUM_BP,
             minutes: Default::default(),
+            rules: Default::default(),
         }
     }
 
