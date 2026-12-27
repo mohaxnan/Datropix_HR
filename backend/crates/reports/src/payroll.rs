@@ -176,11 +176,15 @@ fn status_label(status: RunStatus) -> &'static str {
         RunStatus::Reviewed => "بانتظار الاعتماد",
         RunStatus::Approved => "معتمد",
         RunStatus::Locked => "مقفل",
+        RunStatus::Skipped => "متخطى",
     }
 }
 
 fn can_change(status: RunStatus) -> bool {
-    !matches!(status, RunStatus::Approved | RunStatus::Locked)
+    !matches!(
+        status,
+        RunStatus::Approved | RunStatus::Locked | RunStatus::Skipped
+    )
 }
 
 /// Above the figures of every sheet (T-0195): a copied sheet still says what it is worth.

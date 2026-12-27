@@ -305,7 +305,7 @@ pub(crate) async fn record_event(
     Ok(())
 }
 
-async fn bump_version(tx: &mut TenantTx, loan_id: Uuid) -> Result<i32, AppError> {
+pub(crate) async fn bump_version(tx: &mut TenantTx, loan_id: Uuid) -> Result<i32, AppError> {
     sqlx::query_scalar(
         "UPDATE loans SET schedule_version = schedule_version + 1 WHERE tenant_id = $1 AND id = $2 \
          RETURNING schedule_version",

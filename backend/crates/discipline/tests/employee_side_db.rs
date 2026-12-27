@@ -28,6 +28,42 @@ use payroll::Payroll;
 use payroll::runs::PayrollRunInput;
 use uuid::Uuid;
 
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
+async fn create_run(
+    module: &payroll::Payroll,
+    by: &access::Caller<'_>,
+    meta: &audit::RequestMeta,
+    input: &payroll::runs::PayrollRunInput,
+) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
+    match payroll::runs::create(module, by, meta, input).await {
+        Err(error)
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
+        {
+            let tenant = by.principal.tenant;
+            let mut tx = module.database().begin_tenant(&tenant).await.unwrap();
+            let id: uuid::Uuid = sqlx::query_scalar(
+                "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, created_by_membership_id) \
+                 SELECT $1, $2, m.d, (m.d + interval '1 month - 1 day')::date, $4 FROM (SELECT $3::date AS d) m RETURNING id",
+            )
+            .bind(*tenant.tenant_id.as_uuid())
+            .bind(input.legal_entity_id)
+            .bind(format!("{}-01", input.month))
+            .bind(by.principal.membership_id)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+            payroll::runs::get(module, by, id).await
+        }
+        other => other,
+    }
+}
+
 static ACCESS: RoleAccess = RoleAccess;
 const REGISTRY: Registry = Registry::new(&[
     access::PERMISSIONS,
@@ -458,7 +494,7 @@ async fn a_lock_after_an_objection_changed_is_refused_until_recalculated() {
 
     // Case 1: the objection is FILED after the calculation.
     let penalty = approved(&w, w.senior, "absence_day", day(2026, 12, 1)).await;
-    let december = payroll::runs::create(&w.payroll, &hr, &meta(), &month_run("2026-12"))
+    let december = create_run(&w.payroll, &hr, &meta(), &month_run("2026-12"))
         .await
         .unwrap();
     payroll::runs::calculate_run(&w.payroll, &hr, &meta(), december.id)
@@ -958,7 +994,7 @@ async fn objection_deadline_deciders_payroll_and_refund() {
         .unwrap();
     assert_eq!(held.deduction_status, DeductionStatus::OnHold);
     assert_eq!(held.objection_status, Some(ObjectionStatus::Submitted));
-    let december = payroll::runs::create(
+    let december = create_run(
         &w.payroll,
         &hr,
         &meta(),
@@ -1124,7 +1160,7 @@ async fn objection_deadline_deciders_payroll_and_refund() {
     // The next run pays it back as a visible line; its manual lock confirms it.
     w.clock
         .set(Utc.with_ymd_and_hms(2027, 1, 20, 9, 0, 0).unwrap());
-    let january = payroll::runs::create(
+    let january = create_run(
         &w.payroll,
         &hr,
         &meta(),

@@ -10,7 +10,8 @@
     "CALCULATED": "Calculated",
     "REVIEWED": "Awaiting approval",
     "APPROVED": "Approved",
-    "LOCKED": "Locked"
+    "LOCKED": "Locked",
+    "SKIPPED": "Skipped"
   },
   "runs": {
     "title": "Payroll runs",

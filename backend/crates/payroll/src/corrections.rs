@@ -1439,7 +1439,7 @@ pub async fn cancel(
         .unwrap_or_default();
     // A locked run is final: a mistake cannot undo it, and a final settlement adds the rest to it.
     let in_the_way = |s: &PayslipCorrectionSettlement| match s.run_status {
-        RunStatus::Draft | RunStatus::Calculated => false,
+        RunStatus::Draft | RunStatus::Calculated | RunStatus::Skipped => false,
         RunStatus::Reviewed | RunStatus::Approved => true,
         RunStatus::Locked => mistake,
     };
