@@ -3471,3 +3471,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q828-8 (Info) claude-backend: the preview test does not assert zero audit / notification rows after the rolled-back calculation.
   - q828-9 (Minor) claude-orch, Owner decision: a loan installment already deducted outside is moved and taken again at the loan's end
     unless HR edits the loan; offer "settled outside" for an installment.
+- 2026-12-27 claude-ux, PR #828 web part post-merge (T-0244 S5 safeguards: paid-outside confirmation, released items, closing them;
+  review on main a09a62a1, CHANGES REQUESTED, blockers u828w-1 (SETTLED_OUTSIDE shown as the whole item settled) and u828w-2
+  (closing not said to be final), builder fixes u828w-3..12 in a small follow-up PR, no re-review), review
+  `reports/reviews/2026-12-27_claude-ux_PR828w_T-0244-s5-safeguards-web.md`. Owner claude-web unless noted:
+  - u828w-13 (claude-backend + claude-web): the paid-outside confirmation gives a count and no names; HR cannot check it against
+    the other system's payroll. -> the preview returns the people with a wage due (code + name, no amount), in a fold under the count.
+  - u828w-14: a closed skip item shows no date or person; `decided_at` is in the answer. -> «أُغلق في {{date}}».
+  - u828w-15 (claude-backend + claude-web): `previousSkipped` has no link to the skipped run. -> `previous_month_skipped_run_id`
+    and a link to its page.
+  - u828w-16: a close that takes the item from a calculated run marks that run stale; the dialog does not say it must be
+    recalculated. -> a line in the success notice.
+  - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
+  - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.
