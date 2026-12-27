@@ -146,3 +146,5 @@ the company sets and are assigned by role in the org structure, with a warning w
   "names only, no rule" as everyone, so a plan that named one person reached all. For exit plans a names-only plan is
   for the named people alone (`fit`, unit + DB test). Remaining reds expected: the gapless migration tests (0111, 0112
   are open PRs).
+- 2026-12-27 claude-backend: CI on db3dc890: all green except the two gapless migration tests. main merged in again
+  after 0111 landed (AREA.md and notebook conflicts only); 0112 is still an open PR, so the gapless tests stay red.

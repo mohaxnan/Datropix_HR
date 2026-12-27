@@ -2278,6 +2278,13 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, employee_id) \
                     SELECT $2, p.id, $1::uuid FROM time_policies p WHERE p.tenant_id = $2 LIMIT 1",
     },
+    // T-0237 slice 2 (0111): an employee group as the target of an attendance policy.
+    FkProbe {
+        constraint: "public.time_policy_targets.time_policy_targets_group_fk",
+        target: FkTarget::EmployeeGroup,
+        statement: "INSERT INTO time_policy_targets (tenant_id, policy_id, group_id) \
+                    SELECT $2, p.id, $1::uuid FROM time_policies p WHERE p.tenant_id = $2 LIMIT 1",
+    },
     // T-0172 (0068): the manager of a group, and the people named in one.
     FkProbe {
         constraint: "public.employee_groups.employee_groups_manager_employee_fk",

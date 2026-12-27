@@ -111,7 +111,7 @@ export const payrollApi = {
     }),
   listRuns: (
     client: ApiClient,
-    query: { legal_entity_id?: string; status?: RunStatus; limit?: number; cursor?: string } = {},
+    query: { legal_entity_id?: string; /** Only the runs of this pay group (T-0250 S1). */ pay_group_id?: string; status?: RunStatus; limit?: number; cursor?: string } = {},
   ) =>
     draft(client).GET<PayrollRunPage>('/v1/payroll/runs', {
       params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) },

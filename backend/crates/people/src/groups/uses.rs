@@ -31,6 +31,8 @@ pub enum GroupUseKind {
     RequestTypeAudience,
     /// Who may ask for a company leave type (`/v1/leave/types`, T-0248).
     LeaveTypeAudience,
+    /// Whom an attendance policy covers (`/v1/time/policies`, T-0237 slice 2); `code` is the policy's kind.
+    TimePolicyTarget,
 }
 
 pub type GroupUseFuture<'a> =

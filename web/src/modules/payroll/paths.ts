@@ -1,6 +1,13 @@
 /** Payroll screen paths (one place; the app routes and every link use these). */
 export const PAYROLL_PATHS = {
   runs: '/payroll/runs',
+  /** The runs list of one legal entity and / or one pay group (the choice stays in the URL). */
+  runsOf: (entity?: string | null, group?: string | null) => {
+    const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(group ? { group } : {}) }).toString();
+    return query ? `/payroll/runs?${query}` : '/payroll/runs';
+  },
+  /** The pay groups of each legal entity (T-0250 S1). */
+  payGroups: '/payroll/pay-groups',
   /** The runs page with the dialog of a new run open (nothing is created before it is confirmed). */
   newRun: (entity: string, month: string) => `/payroll/runs?${new URLSearchParams({ entity, new: month }).toString()}`,
   /** Before and around the run of one month (T-0202). */
@@ -68,8 +75,17 @@ export function readMonthQuery(search: string): { entity: string | null; month: 
   return { entity: new RegExp(`^${ID}$`, 'i').test(entity) ? entity : null, month: isMonth(month) ? month : null };
 }
 
-/** `?entity=<id>` of the runs list (the chosen legal entity stays in the URL); `?new=YYYY-MM` opens the dialog of a new run. */
-export function readRunsQuery(search: string): { entity: string | null; newMonth: string | null } {
-  const month = new URLSearchParams(search).get('new') ?? '';
-  return { entity: readMonthQuery(search).entity, newMonth: isMonth(month) ? month : null };
+/**
+ * `?entity=<id>` and `?group=<id>` of the runs list (the chosen legal entity and pay group stay in the URL);
+ * `?new=YYYY-MM` opens the dialog of a new run.
+ */
+export function readRunsQuery(search: string): { entity: string | null; group: string | null; newMonth: string | null } {
+  const params = new URLSearchParams(search);
+  const month = params.get('new') ?? '';
+  const group = params.get('group') ?? '';
+  return {
+    entity: readMonthQuery(search).entity,
+    group: new RegExp(`^${ID}$`, 'i').test(group) ? group : null,
+    newMonth: isMonth(month) ? month : null,
+  };
 }

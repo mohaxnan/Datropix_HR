@@ -331,9 +331,13 @@ INSERT INTO time_corrections (tenant_id, employee_id, work_date, check_in_at, re
 SELECT tenant_id, id, DATE '2026-03-04', TIMESTAMPTZ '2026-03-04 05:00Z', 'Synthetic correction', 'APPROVED', now()
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0207 (migration 0051): hours away inside a work day, approved.
-INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason)
+-- T-0237 slice 2 (migration 0111): its kind, its reason kind and the figures shown before the decision.
+INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, reason,
+                                 kind, reason_kind, effect)
 SELECT tenant_id, id, DATE '2026-03-05', TIMESTAMPTZ '2026-03-05 05:00Z', TIMESTAMPTZ '2026-03-05 06:00Z', 60, 60,
-       'Synthetic absence'
+       'Synthetic absence', 'LATE_ARRIVAL', 'PERSONAL',
+       '{"before": null, "after": null, "month_excuse_minutes": 0, "month_late_minutes": 0,
+         "as_of": "2026-03-05T05:00:00.000Z"}'::jsonb
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 UPDATE time_short_absences SET status = 'APPROVED', decided_at = now() WHERE tenant_id = :'tenant'::uuid;
 -- T-0207 slice 2 (migration 0064): overtime asked for, approved.
@@ -397,6 +401,10 @@ WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC';
 INSERT INTO employee_group_managers (tenant_id, group_id, employee_id)
 SELECT e.tenant_id, g.id, e.id FROM employees e JOIN employee_groups g ON g.tenant_id = e.tenant_id
 WHERE e.tenant_id = :'tenant'::uuid AND g.kind = 'STATIC' LIMIT 1;
+-- T-0237 slice 2 (migration 0111): the synthetic overtime policy also covers the synthetic list.
+INSERT INTO time_policy_targets (tenant_id, policy_id, group_id)
+SELECT p.tenant_id, p.id, g.id FROM time_policies p JOIN employee_groups g ON g.tenant_id = p.tenant_id
+WHERE p.tenant_id = :'tenant'::uuid AND p.kind = 'OVERTIME' AND g.kind = 'STATIC';
 -- T-0121 payroll (migration 0020): a GOSI rate, a component per employee, one run with an entry and payslips.
 INSERT INTO payroll_gosi_rates (tenant_id, regime, effective_from, employee_rate_bp, employer_rate_bp, min_wage, max_wage)
 VALUES (:'tenant'::uuid, 'SAUDI_LEGACY', DATE '2000-01-01', 975, 1175, 150000, 4500000);
