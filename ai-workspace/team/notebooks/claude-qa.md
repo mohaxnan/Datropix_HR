@@ -1691,3 +1691,6 @@
   a sent notice). The guard usually covers only the first kind. Also: re-fetch the head before posting. And when a
   rule reads "current" state (an open hold), ask what every LATER recalculation of a sent month reads: the lock's
   input check and a reopen both recalculate.
+- 2026-12-27 re-check #799 @ b21f51b7: B1 (`due_month = $3`, tests for later loan + skip-unskip-skip) and B2 fixed, EARLIER_THAN_LATEST
+  in (q799-2), CI 52051465220 green, **APPROVE**; 0101 blob aa76e70b unchanged (stripped sha256 f2cea713). #801: CI fixes in; only gapless
+  red; final APPROVE on green ci-gate after 0101 is on main (head dca4524e CONFLICTING, no checks). Records PR from records/qa-pr799-pr801-recheck.
