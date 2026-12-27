@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1958,3 +1958,16 @@
   seeds in that month. The two halves of one day arrive in list order (approved list first), not first half first.
 - Trap: `SessionProvider` renders its children while the session loads: a view read once in `useState` misses the membership.
 - Shared limits on the Mac: `source /Users/uq/dev/BUILD-LIMITS.env`, vitest `--maxWorkers=2`, changed files only while working.
+## 2026-12-28 — T-0237 web review follow-ups (PR open, branch `task/T-0237-policy-web-followups` from main dcbb858a4)
+- Rows closed in T-0116: q897-1, u878-1..4, u889-1..3, q889-1. Web and strings only.
+- q897-1, what the server does (read before writing a sentence about a policy): `policies::load_kind_for` has no date in its
+  query, so every reader gets the policies as saved now; `on` only judges group members. Overtime: requests read it at preview and
+  send, payroll reads the rate when a run is calculated (`payroll/src/runs.rs` `months_of`), so the border is a LOCKED run, not a
+  confirmed sheet. Excuse and punch correction: preview and send only. Punch place: at the punch. The web keeps this in
+  `policyModel.countsForEarlierDays` and says it in `policyUi.NoStartDateNotice` (form + delete dialog, overtime only).
+- A change of order moves the rate the same way and has no dialog; not said anywhere yet.
+- `excuseProblemKey(problem, kind)` names the part of the day from the preview's `kind`; the allowed parts are not in any answer.
+- Trap: a live region that must stay mounted but empty is a flex child and doubles the gap; `empty:absolute` takes it out of
+  the column without `display: none` (which would end the region for a screen reader).
+- Trap: the Arabic dual from `common.days` is nominative («يومان»): put it after a colon, not after a preposition.
+- Trap: the demo leave type ids are made from the code (length × 7 + first letter): two codes can collide; give a new type its own id.

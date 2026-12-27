@@ -379,7 +379,7 @@ export function RequestLeaveDialog({
           <p>
             {t(`dayCount.${selected.day_count}`)}
             {balance && forDates === undefined ? ` · ${t('request.available', { days: t('common.days', { ...dayWords(formatDaysX100(balance.available_x100)) }) })}` : ''}
-            {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: paperRule })}` : ''}
+            {typeof paperRule === 'number' ? ` · ${paperRule === 0 ? t('types.paperAlways') : t('types.paperAfter', { days: t('common.days', { ...dayWords(paperRule) }) })}` : ''}
           </p>
           {!employeeId && selected.min_notice_days ? (
             <p>{t('request.notice', { days: t('common.days', { ...dayWords(selected.min_notice_days) }) })}</p>
@@ -454,7 +454,9 @@ export function RequestLeaveDialog({
         )}
         {part ? null : dateField('end_date', t('request.field.end_date'), true)}
       </div>
-      <div role="status" aria-live="polite">
+      {/* A status region stays mounted so that what appears in it is announced. Empty, it is taken out of the column:
+          otherwise it is a flex child without height and the gap is there twice (u889-2). */}
+      <div role="status" aria-live="polite" className="empty:absolute">
         {askReason ? (
           <InlineMessage tone="warning">
             <span id={windowNoteId}>{t(miss && mayPass ? 'window.outsideMayPass' : 'window.reasonAsked')}</span>
@@ -485,7 +487,7 @@ export function RequestLeaveDialog({
           </Field>
         </div>
       ) : null}
-      <div role="status" aria-live="polite">
+      <div role="status" aria-live="polite" className="empty:absolute">
         {count.status === 'loading' ? (
           <p className="text-sm text-muted-foreground">{t('request.counting')}</p>
         ) : count.status === 'failed' ? (
