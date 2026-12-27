@@ -1742,3 +1742,8 @@
   goes to the audit (once, on `operations::start_new().created`), never to the operation request. Stripped migration hash =
   sha256 of the LF text without lines whose trimmed start is `--`. The harness can remove an agent worktree mid-task:
   recreate it with `git worktree add` from the same branch; never fall back to the main checkout (other agents' edits).
+
+- 2026-12-27 T-0252 dispatch (no code, records branch `records/T-0252-slice-status`): the card's status line was stale
+  (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
+  header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
+  until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
