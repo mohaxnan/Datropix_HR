@@ -1,5 +1,6 @@
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -20,6 +21,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
+  reopen in parallel, gapless red until it merges; stripped hash now `3ef30fd9ef703a8f...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind); claude-db re-sign of the diff + claude-qa asked).
+  d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
+  release gives locked months back as payslip corrections (`corrections::give_back_held`); carry/payments/wps back to main.
+  Orch legal: plain release keeps what was held (court/creditor money); `give_back` + `cancel_reference` only on a
+  cancelled order. Enforcement Law Art. 26(3): `debt_kind` caps a hold at 1/2 (NAFAQA) or 1/3 (OTHER) of the wage.
+  `payroll::exclusions` (calculation stores one row per unpaid payslip, typed reason from month.rs `ended_before` / `net_code`
+  + wps `skip_reasons`; FK to payslip ON DELETE CASCADE so recalculation / delete need no code), `payroll::holds` (COURT_ORDER
+  only + document reference = orch legal decision 2026-12-27 / claude-research D15; release carries locked held months via
+  `carry::carry_released`; held runs sent but not locked block release). runs.rs touched by ONE line (store call).
+  LESSONS: legal check before building any "withhold pay" feature (orch stopped a free hold mid-build); the matrix needs 2xx
+  for allowed roles: a POST that creates must not collide with a fixture row (other employee, month no run covers).
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
