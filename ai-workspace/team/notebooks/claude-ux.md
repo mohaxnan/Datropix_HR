@@ -10,6 +10,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #838 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #829 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #840 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #828 web post-merge review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -139,6 +140,17 @@
   Record `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md` on `records/ux-pr840`.
   Lesson: when a value becomes derived (the total from parts), walk every way to empty its remaining inputs: the hidden value
   can vanish with no field showing it. And after a two-step save, read the generic failure text: it may say "nothing changed".
+- 2026-12-27: post-merge UX review of PR #828 web (T-0244 S5 safeguards: paid-outside tick, released items, closing them) on
+  main a09a62a1 → CHANGES REQUESTED, 2 blockers, copy plus a small code change, PR comment 8114608280. B u828w-1: SETTLED_OUTSIDE
+  settles only the skipped month's share (`settle_outside` adds `row.amount`), the rest stays for the next runs, but the option and
+  the row read «سُوّي خارج هذا النظام» (whole item); CANCELLED waives ALL that is left, not the shown amount. B u828w-2: closing
+  is final (no reopen, unskip keeps `outcome`) and the dialog says nothing, so add `closeFinal` + destructive submit. u828w-3..12
+  to the builder (tick covers every one + the consequence; next-run line says what it DOES take; close before the next send;
+  loan already deducted outside; a11y focus on the missing tick). u828w-13..18 → T-0116. Record
+  `reports/reviews/2026-12-27_claude-ux_PR828w_T-0244-s5-safeguards-web.md` on `records/ux-pr828w`.
+  Lesson: for a "settle" or "close" action on money, read the UPDATE. Does it settle the share shown or the whole remainder?
+  The two outcomes of one dialog may differ, and the label must say which.
+
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
