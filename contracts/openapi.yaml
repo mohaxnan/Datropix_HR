@@ -1387,6 +1387,11 @@ paths:
         lapses) | `CARRY_ALL` | `RESET` (nothing is carried; T-0252 S3) ·
         `leave.request_max_past_days` and `leave.request_max_future_days` -1–3650 (default -1 = no limit; how many days
         before / after today a leave request may start, a leave type may have its own; T-0254 S1) ·
+        `time.punch_reminder.before_start_minutes`, `time.punch_reminder.before_late_minutes`,
+        `time.punch_reminder.before_end_minutes` and `time.punch_reminder.after_end_minutes` 0–120 (default 0 = that
+        reminder is off; minutes before the shift starts, before the late grace ends, before the shift ends and after it
+        ended at which an employee who checks in himself gets the in-app notification PUNCH_REMINDER; group ATTENDANCE;
+        T-0265) ·
         `leave.half_day_enabled` true | false (default: whole days only; with true, a leave type whose
         `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
         attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
@@ -35541,7 +35546,12 @@ components:
         (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice
         e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or
         FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the
-        company).
+        company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his
+        published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work
+        day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends
+        soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and
+        he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own
+        employee id; the minutes are the company settings `time.punch_reminder.*`).
       enum:
         - APPROVAL_WAITING
         - REQUEST_APPROVED
@@ -35601,6 +35611,7 @@ components:
         - SALARY_RECORD_UNDONE
         - SALARY_CARRY_FAILED
         - EMAIL_DELIVERY_FAILING
+        - PUNCH_REMINDER
     NotificationEntityType:
       type: string
       description: The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster
@@ -35694,7 +35705,7 @@ components:
           description: "APPROVAL_STEP_TAKEN: the employee who got the step; his name is the notification's `given_to`."
         state:
           type: [string, "null"]
-          description: "EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed)."
+          description: "EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). PUNCH_REMINDER: BEFORE_START, BEFORE_LATE, BEFORE_END or AFTER_END."
     NotificationLegalEntity:
       type: object
       description: The legal entity a notification is about, read live (T-0191).

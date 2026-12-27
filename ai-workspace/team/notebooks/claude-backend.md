@@ -1791,3 +1791,15 @@
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+- 2026-12-28 T-0265 S1a (branch task/T-0265-s1, no migration; Attendance operations area on the Mac): punch reminders =
+  four tenancy settings (`time.punch_reminder.*_minutes`, 0 = off; a key in `tenancy::settings::SETTINGS` needs no migration,
+  only the array length and the contract text) + `attendance::punch_reminders` (per-minute job, 10-minute look-back, dedupe
+  key `PUNCH_REMINDER:<employee>:<date>.<STATE>`) + the schedule kept in step by a hook in the api settings route
+  (`routes/tenancy.rs`, beside `leave::years::settings_changed`). A new NotificationKind needs no migration and no web edit
+  (the web shows `kind.UNKNOWN` + a bell); it needs the enum line in the contract and `generate`. Cut a slice so the part
+  without a migration merges alone: reserved numbers behind 9 open PRs keep the gapless test red for days. Mac rules of
+  claude-orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, `cargo check/clippy -p`
+  only while the disk is under 25 GB, never `--workspace`; `npm ci` in `contracts/tools` works on the Mac (no junction trick).
+  NEXT: S1b = own mute of reminders 1 and 3 (migration 0122, one table, `/v1/me/punch-reminders`); S2 = claude-web.
+  Other cards of the area: T-0256 S4/S5 need `sheet/**` (locked by other sessions), T-0262 S3/S4 free, T-0266 waits for the
+  Owner's device decision + ADR.

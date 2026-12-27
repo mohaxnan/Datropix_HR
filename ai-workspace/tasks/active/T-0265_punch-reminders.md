@@ -1,0 +1,86 @@
+# T-0265 — Punch reminders to the employee
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md` (reference parity, capture 2026-12-24) |
+| Deliverable | Four reminders around the shift so an employee does not forget to punch |
+| Role | claude-backend (then the mobile app) |
+| Owner | claude-backend (S1) |
+| Status | ACTIVE — S1a server in review (branch task/T-0265-s1, no migration); S1b (own mute, migration 0122) and S2 open |
+| Priority | P1 |
+| Size | M (3 slices: S1a, S1b, S2) |
+| Depends on | T-0242 S2 (self punch), T-0173 (notifications), the mobile app (push); until push exists S1 delivers in-app and by email |
+| Reviewer | claude-qa |
+| Branch | task/T-0265-<slice> |
+| Created / Started / Done | 2026-12-24 / 2026-12-28 / — |
+
+evidence: private repo, indexed in its README.md
+
+## Goal
+An employee who punches himself gets a reminder at the moments that matter, set by the company.
+
+## Slices (each slice = one PR)
+
+### S1 — server: the four reminders
+- Company settings, each on / off with minutes: (1) before the shift starts, (2) before the late deduction starts
+  (the end of the grace time) when no check-in exists, (3) before the shift ends, (4) after the shift ends when no
+  check-out exists.
+- Sent only to employees who punch themselves and are scheduled that day; not on leave, holiday or a day off; never twice
+  for one event; times follow the work location's time zone.
+- Runs on the job queue; delivery through the notification service (in-app, email; push when the mobile app has it).
+- The employee may mute reminders 1 and 3 for himself; 2 and 4 follow the company setting.
+
+S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
+- **S1a (no migration)**: the four company settings (`time.punch_reminder.*`, minutes, 0 = off), the per-minute job, the
+  in-app notification PUNCH_REMINDER. Mergeable on its own.
+- **S1b (migration 0122)**: the employee's own mute of reminders 1 and 3 (`/v1/me/...`), one small table. E-mail delivery is
+  decided there too (open question below).
+
+### S2 — settings screen and mobile push
+- Settings screen under attendance settings; the mobile app registers for push and opens the punch screen from the reminder.
+
+## Scope
+- In: the two slices.
+- Out (do NOT do here): reminders to managers; automatic punches; SMS.
+
+## Files / areas locked
+- `backend/crates/attendance/**` (reminder job), `backend/crates/alerts/**`, `backend/bins/worker/src/**` (wiring only)
+- `backend/migrations/` (one new migration for the settings; number reserved by claude-orch)
+- `contracts/openapi.yaml`, `packages/api-client/src/**`
+- `web/src/modules/time/**`, `web/src/modules/notifications/**`, mocks and i18n files; the mobile app when it exists
+
+## Acceptance criteria
+- [ ] Each reminder fires once at the right minute for a scheduled self-punch employee, and not when the punch already exists.
+- [ ] No reminder on leave, holiday, day off, or for an employee who does not punch himself.
+- [ ] A location in another time zone gets its reminders at its local time.
+- [ ] A job retry does not send a duplicate; a muted reminder is not sent.
+- [ ] Settings audited; ar / en texts; contract first, client regenerated.
+
+## Evidence (filled by owner before moving to review/)
+- S1a (branch task/T-0265-s1, no migration). Local: `cargo test -p attendance --lib punch_reminders` = 7 passed;
+  `cargo clippy --locked -p attendance -p tenancy -p alerts -p worker -p api --all-targets -- -D warnings` clean. The DB
+  tests (`attendance/tests/punch_reminders_db.rs`, 5 tests) were NOT run locally (disk rule of claude-orch, 12 GB free):
+  CI runs them; result in the PR.
+- Tests: each reminder once at its minute and not when the punch exists (retry and overlapping look-back add nothing);
+  a late run sends within 10 minutes and never a stale reminder; none on leave, holiday, rest day, BLOCKED policy,
+  self check-in off, reminder off; a site in another time zone at its local time; the schedule follows the settings.
+- Library reused: none new. The job queue (`jobs` crate: `CronSchedule`, `upsert_schedule`), `alerts::notify` (dedupe key),
+  `jiff` zones through `attendance::zones`, the shift book and `DayPlan` as they are (compute.rs and sheet/** untouched).
+- NOT verified: the job under the real worker loop; load with thousands of employees (one pass reads the book, the
+  employees and their zones every minute while a reminder is on).
+- Screenshots / logs: n/a (server slice).
+
+## Open questions
+1. E-mail for minute-level reminders: the card says "in-app, email". S1a sends in-app only (a mail collected once a minute
+   for "your shift starts in 10 minutes" looked wrong, and it needs a new e-mail kind + template + company switch). Wanted?
+2. The reference keeps one configuration per legal entity; ours is per company (the card's wording). Per entity = later.
+3. A half-day leave (T-0253 S2) will make "on leave" a part of the day: today any approved leave of the day silences all four.
+
+## Log
+- 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-15). Nothing built or run.
+- 2026-12-28 claude-backend: claimed (Attendance operations area). S1 cut into S1a / S1b. S1a built: settings
+  `time.punch_reminder.{before_start,before_late,before_end,after_end}_minutes` (0–120, 0 = off, group ATTENDANCE, audited by
+  tenancy), `attendance::punch_reminders` (moments from the day plan in the location's zone, 10-minute look-back, sent only
+  to self check-in employees with a fixed-hours work day), job `time.punch_reminders.send` on a per-minute schedule that
+  follows the settings, notification kind PUNCH_REMINDER (`state`, `due_date`). Contract + client. No web change: an unknown
+  kind shows the generic sentence until claude-web adds the four sentences (S2).
