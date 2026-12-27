@@ -58,3 +58,18 @@
 - Watch the CI of #847: only the gapless pair should be red until 0107 / 0108 merge.
 - Not done: q828-3, q828-8 (beyond the LoanCarried count), a discipline API test for `waived_at`; q828-7 is claude-db's.
 - Needs: claude-db sign-off of 0109; an independent review; claude-ux may look at the new loan strings.
+
+## d847-3 + q847-2 (commit 58c0beaf)
+- d847-3: `loans::lifecycle::settle_after_skip` now refuses (new `SkipSettlement::LaterRunHolds`) when a later
+  SCHEDULED installment of the loan is already held by a run: moving the next free one back would make one month
+  deduct two. Close answers 409 `item` SKIP_LATER_RUN_HOLDS_INSTALLMENT with `run_month:<month>`; nothing moves. DB
+  assertion in the loan test; web refusal `laterRunHolds` (ar/en) + model and screen tests.
+- q847-2: `skip_items::month_now` takes only a 409/400 refusal of the calculation (not PAYROLL_BUSY) as "cannot be
+  calculated"; a server error (DB, lock, serialization, service down) or PAYROLL_BUSY is returned after the savepoint
+  is undone. Unit test `only_a_refusal_of_the_month_counts_as_a_month_that_cannot_be_calculated`; the trigger DB test
+  now expects 500 on preview and skip, the run stays DRAFT, no skip audit.
+- Gap: no DB test reaches the "unknown" path any more: no 4xx refusal of a draft run's calculation can be provoked in
+  a test today (the unit test covers the classification).
+
+## HANDOFF (final)
+- #847 at 58c0beaf; only the gapless pair should be red until 0107 / 0108 merge. 0109 sha unchanged.

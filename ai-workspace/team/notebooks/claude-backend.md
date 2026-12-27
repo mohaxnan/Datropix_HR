@@ -1713,3 +1713,7 @@
   running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
   itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
 
+- 2026-12-27 T-0244 d847-3 / q847-2 (PR #847): moving free installments back after a skip must look for a LATER held
+  one first (a held row never moves, so two land in one month). A fallback on "calculation failed" must whitelist the
+  domain refusals (Conflict/ValidationFailed minus PAYROLL_BUSY); DB errors all map to Internal, so a trigger can only
+  test the propagation, not the fallback.
