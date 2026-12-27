@@ -240,6 +240,8 @@ export interface Payslip {
   deduction_amount: number;
   net_amount: number;
   employer_contribution: number;
+  /** What a court-order hold kept back (its SALARY_HELD lines); left out when no hold kept anything (T-0244, u811-17). */
+  held_amount?: number | null;
   lines: PayLine[];
   facts: PayslipFacts;
   /** Missing from a server before T-0198d (PR #447). */

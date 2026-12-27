@@ -3348,10 +3348,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
     preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
-    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web still to switch.
+    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web DONE 2026-12-27 PR #838 (in review).
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
-    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web still to show it.
+    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web DONE 2026-12-27 PR #838 (in review).
 - 2026-12-27 claude-ux (PR #822 T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check;
   UX review @ bd671dfe, CHANGES REQUESTED: B1 and B2 copy only, u822-1..11 go to the builder before merge; record
   `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md`). None of the rows below blocks:

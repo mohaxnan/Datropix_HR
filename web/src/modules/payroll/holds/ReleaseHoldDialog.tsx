@@ -1,16 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { LoadingState } from '@/components/states';
+import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
-import { type ApiFailure, type CallOutcome, callApi } from '@/lib/apiResult';
+import { type ApiFailure, type LoadState, callApi, useApiLoad } from '@/lib/apiResult';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
-import { holdsApi, loadHeldMonths } from './holdsApi';
+import { holdsApi } from './holdsApi';
 import {
   EMPTY_RELEASE,
-  type HeldMonth,
   REASON,
   REFERENCE_MAX,
   type ReleaseErrors,
@@ -19,7 +19,7 @@ import {
   type SalaryHold,
   type SalaryHoldMonth,
   type SalaryHoldRelease,
-  previewRelease,
+  type SalaryHoldReleasePreview,
   releaseServerErrors,
   totalOf,
   validateRelease,
@@ -28,8 +28,8 @@ import {
 export const textareaClasses =
   'min-h-20 w-full rounded-input border border-input bg-card px-3 py-2 text-sm text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background aria-invalid:border-danger-border';
 
-/** Months with an amount each, and their total. */
-function MonthList({ months, label }: { months: ReadonlyArray<Pick<SalaryHoldMonth, 'month' | 'amount'>>; label: string }) {
+/** Months with an amount each, and their total (`total` = the server's sum when it sends one). */
+function MonthList({ months, label, total }: { months: ReadonlyArray<Pick<SalaryHoldMonth, 'month' | 'amount'>>; label: string; total?: number }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
   return (
@@ -43,56 +43,83 @@ function MonthList({ months, label }: { months: ReadonlyArray<Pick<SalaryHoldMon
       {months.length > 1 ? (
         <li className="flex flex-wrap justify-between gap-x-4 border-t border-border pt-0.5 font-semibold">
           <span>{t('holds.release.total')}</span>
-          <Sar halalas={totalOf(months)} unit />
+          <Sar halalas={total ?? totalOf(months)} unit />
         </li>
       ) : null}
     </ul>
   );
 }
 
-/** What the chosen release would do, read from his payslips as they are now; the server's answer is what counts. */
-function Preview({ held, mode }: { held: CallOutcome<HeldMonth[] | null> | null; mode: ReleaseMode }) {
+function Months({ title, months, total }: { title: string; months: ReadonlyArray<SalaryHoldMonth>; total?: number }) {
+  return (
+    <div>
+      <p className="mb-1 font-medium">{title}</p>
+      <MonthList months={months} label={title} total={total} />
+    </div>
+  );
+}
+
+/** The preview of the chosen mode, or null while the other mode's answer is still on the screen. */
+const previewOf = (state: LoadState<SalaryHoldReleasePreview>, mode: ReleaseMode) =>
+  state.status === 'ready' && state.data.mode === mode ? state.data : null;
+
+/** What ending the hold now would do, as the server works it out (`previewSalaryHoldRelease`); nothing is changed. */
+function Preview({ state, mode, holdFrom, onRetry }: { state: LoadState<SalaryHoldReleasePreview>; mode: ReleaseMode; holdFrom: string; onRetry: () => void }) {
   const { t } = usePayrollTranslation();
   const monthLabel = useMonthLabel();
-  if (held === null) return <LoadingState lines={2} label={t('holds.release.reading')} />;
-  if (!held.ok || held.data === null) {
-    return (
-      <InlineMessage tone="info" role="status">
-        {t('holds.release.unread')}
+  if (state.status === 'failed') {
+    // A refusal the release would give too (ended meanwhile, his own salary, gone) is said as the release says it.
+    const refused = releaseServerErrors(state.failure).whole;
+    return refused ? (
+      <InlineMessage tone="warning" role="status">
+        {t(refused)}
       </InlineMessage>
+    ) : (
+      <div className="flex flex-wrap items-center gap-3">
+        <InlineMessage tone="info" role="status">
+          {t('holds.release.unread')}
+        </InlineMessage>
+        <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+          {t('holds.release.retry')}
+        </Button>
+      </div>
     );
   }
-  const preview = previewRelease(held.data, mode);
-  if (held.data.length === 0) return <p className="text-sm text-muted-foreground">{t('holds.release.nothingHeld')}</p>;
+  const preview = previewOf(state, mode);
+  if (!preview) return <LoadingState lines={2} label={t('holds.release.reading')} />;
+  const nothing = preview.kept.length === 0 && preview.given_back.length === 0 && preview.recalculate.length === 0;
   return (
     <div className="flex flex-col gap-3 text-sm" data-release-preview={mode}>
       <p className="text-muted-foreground">{t('holds.release.asNow')}</p>
-      {preview.blockedBy ? (
+      {preview.blocked_by ? (
         <InlineMessage tone="warning" role="status">
-          {t('holds.release.blocked', { month: monthLabel(preview.blockedBy.month) })}
+          {t('holds.release.blocked', { month: monthLabel(preview.blocked_by.month) })}
         </InlineMessage>
       ) : null}
-      {mode === 'GIVE_BACK' ? (
-        preview.givenBack.length > 0 ? (
-          <div>
-            <p className="mb-1 font-medium">{t('holds.release.willGiveBack')}</p>
-            <MonthList months={preview.givenBack} label={t('holds.release.willGiveBack')} />
-          </div>
-        ) : (
-          <p>{t('holds.release.noneToGiveBack')}</p>
-        )
-      ) : preview.staysHeld.length > 0 ? (
-        <div>
-          <p className="mb-1 font-medium">{t('holds.release.staysHeld')}</p>
-          <MonthList months={preview.staysHeld} label={t('holds.release.staysHeld')} />
-        </div>
-      ) : null}
-      {preview.recalculated.length > 0 ? (
-        <div>
-          <p className="mb-1 font-medium">{t('holds.release.willRecalculate')}</p>
-          <MonthList months={preview.recalculated} label={t('holds.release.willRecalculate')} />
-        </div>
-      ) : null}
+      {mode === 'STOP' ? (
+        <>
+          <p>
+            {preview.to_month !== null && preview.to_month >= holdFrom
+              ? t('holds.release.toMonth', { month: monthLabel(preview.to_month) })
+              : t('holds.release.noneSent')}{' '}
+            {t('holds.release.stopsFrom', { month: monthLabel(preview.stops_from) })}
+          </p>
+          {preview.kept.length > 0 ? <Months title={t('holds.release.staysHeld')} months={preview.kept} /> : null}
+        </>
+      ) : preview.given_back.length > 0 ? (
+        <>
+          <Months title={t('holds.release.willGiveBack')} months={preview.given_back} total={preview.given_back_total} />
+          <p data-paid-in="">
+            {preview.paid_in
+              ? t('holds.release.paidIn', { month: monthLabel(preview.paid_in.month) })
+              : t('holds.release.paidInNext')}
+          </p>
+        </>
+      ) : preview.blocked_by ? null : (
+        <p>{t('holds.release.noneToGiveBack')}</p>
+      )}
+      {preview.recalculate.length > 0 ? <Months title={t('holds.release.willRecalculate')} months={preview.recalculate} /> : null}
+      {nothing && mode === 'STOP' ? <p className="text-muted-foreground">{t('holds.release.nothingHeld')}</p> : null}
     </div>
   );
 }
@@ -139,7 +166,11 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [result, setResult] = useState<SalaryHoldRelease | null>(null);
-  const [held, setHeld] = useState<CallOutcome<HeldMonth[] | null> | null>(null);
+  const preview = useApiLoad(() => holdsApi.releasePreview(client, employeeId, hold.id, values.mode), [client, employeeId, hold.id, values.mode]);
+  // A held month sent and not locked (HELD_RUN_SENT), or a refusal the release would give too: it is not offered.
+  const blocked =
+    previewOf(preview.state, values.mode)?.blocked_by != null ||
+    (preview.state.status === 'failed' && releaseServerErrors(preview.state.failure).whole !== null);
   const set = (part: Partial<ReleaseValues>) => {
     setValues((prev) => ({ ...prev, ...part }));
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !(key in part))));
@@ -147,19 +178,12 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
   };
   const err = (key: keyof ReleaseValues) => (errors[key] ? t(errors[key]!, { ...REASON, max_reference: REFERENCE_MAX }) : undefined);
 
-  useEffect(() => {
-    let live = true;
-    void loadHeldMonths(client, employeeId, hold.from_month).then((outcome) => live && setHeld(outcome));
-    return () => {
-      live = false;
-    };
-  }, [client, employeeId, hold.from_month]);
-
   async function submit() {
     const checked = validateRelease(values);
     setErrors(checked.errors);
     const { body } = checked;
     if (!body) return true;
+    if (blocked) return false;
     setSaving(true);
     setFailure(null);
     setWhole(null);
@@ -205,6 +229,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
       onSubmit={submit}
       submitLabel={t(values.mode === 'GIVE_BACK' ? 'holds.release.saveGiveBack' : 'holds.release.saveStop')}
       submitVariant={values.mode === 'GIVE_BACK' ? 'destructive' : 'default'}
+      submitDisabled={blocked}
       stickyActions
     >
       {whole ? (
@@ -242,7 +267,7 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
           <textarea {...control} className={textareaClasses} rows={3} maxLength={REASON.max} value={values.reason} onChange={({ target }) => set({ reason: target.value })} />
         )}
       </Field>
-      <Preview held={held} mode={values.mode} />
+      <Preview state={preview.state} mode={values.mode} holdFrom={hold.from_month} onRetry={preview.reload} />
     </FormDialog>
   );
 }

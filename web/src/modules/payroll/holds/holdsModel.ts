@@ -5,7 +5,6 @@ import { PERMISSION, type Permissions } from '@/lib/permissions';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { PAYROLL_PATHS } from '../paths';
 import { parseSar } from '../payrollModel';
-import type { RunStatus } from '../payrollTypes';
 
 // Court-order salary holds and the people a run leaves out (T-0244 S7). Every rule here repeats the server's
 // (`backend/crates/payroll/src/holds.rs`, `exclusions.rs`): the screen checks first so a form is not sent in vain,
@@ -25,8 +24,7 @@ export type ExcludedPerson = Schemas['PayrollExcludedPerson'];
 export const EXCLUSION_REASONS: readonly ExclusionReason[] = ['SALARY_HELD', 'NO_CONTRACT', 'CONTRACT_ENDED', 'NET_ZERO', 'NET_NEGATIVE'];
 export const DEBT_KINDS: readonly DebtKind[] = ['NAFAQA', 'OTHER'];
 
-/** The line a hold keeps back of a payslip, and the warning when less than ordered fits. */
-export const HELD_LINE = 'SALARY_HELD';
+/** The warning when less than the order asks fits in the month. */
 export const HOLD_LIMITED = 'SALARY_HOLD_LIMITED';
 
 export const REFERENCE_MAX = 120;
@@ -161,58 +159,11 @@ export function releaseServerErrors(failure: Pick<ApiFailure, 'code' | 'details'
   return { errors, whole };
 }
 
-// --- what a release would do, read from his payslips ----------------------------------------------------
+// --- what a release would do: the server's preview (u811-16) -------------------------------------------
 
-/** A month whose payslip has a SALARY_HELD line, as his payslips stand now. */
-export interface HeldMonth {
-  run_id: string;
-  month: string;
-  status: RunStatus;
-  amount: number;
-}
-
-export interface ReleasePreview {
-  /** GIVE_BACK: LOCKED months, given back as a correction that the next run pays. */
-  givenBack: HeldMonth[];
-  /** STOP: sent or locked months; what they kept stays for the court or the creditor. */
-  staysHeld: HeldMonth[];
-  /** Open months: calculated again, then they keep nothing. */
-  recalculated: HeldMonth[];
-  /** GIVE_BACK: a held month sent for approval and not locked yet stops the release (HELD_RUN_SENT). */
-  blockedBy: HeldMonth | null;
-}
-
-const isOpen = (status: RunStatus) => status === 'DRAFT' || status === 'CALCULATED';
-
-/**
- * As `holds::release` decides it. STOP keeps the hold for every month up to the last sent one (`to_month`); an open
- * month after it is calculated again. GIVE_BACK: open months are calculated again, LOCKED ones are given back, and a
- * REVIEWED / APPROVED one refuses the whole release. A guide only: the server reads the runs of the whole legal entity.
- */
-export function previewRelease(months: readonly HeldMonth[], mode: ReleaseMode): ReleasePreview {
-  const sorted = [...months].sort((a, b) => a.month.localeCompare(b.month));
-  if (mode === 'GIVE_BACK') {
-    return {
-      givenBack: sorted.filter((one) => one.status === 'LOCKED'),
-      staysHeld: [],
-      recalculated: sorted.filter((one) => isOpen(one.status)),
-      blockedBy: sorted.find((one) => one.status === 'REVIEWED' || one.status === 'APPROVED') ?? null,
-    };
-  }
-  const lastSent = sorted.filter((one) => !isOpen(one.status)).at(-1)?.month ?? '';
-  return {
-    givenBack: [],
-    staysHeld: sorted.filter((one) => !isOpen(one.status) || one.month <= lastSent),
-    recalculated: sorted.filter((one) => isOpen(one.status) && one.month > lastSent),
-    blockedBy: null,
-  };
-}
+export type SalaryHoldReleasePreview = Schemas['SalaryHoldReleasePreview'];
 
 export const totalOf = (months: ReadonlyArray<{ amount: number }>): number => months.reduce((sum, one) => sum + one.amount, 0);
-
-/** What a payslip kept back for the hold (its SALARY_HELD deduction lines). */
-export const heldIn = (lines: ReadonlyArray<{ code: string; kind: string; amount: number }>): number =>
-  lines.reduce((sum, line) => sum + (line.code === HELD_LINE && line.kind === 'DEDUCTION' ? line.amount : 0), 0);
 
 // --- left-out people --------------------------------------------------------------------------------
 
