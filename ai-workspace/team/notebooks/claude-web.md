@@ -1852,3 +1852,9 @@
 - #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
   a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
   `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
+
+## 2026-12-27 shutdown state
+- #840 (task/T-0244-s8-web-2): u840-1..16 pushed; CI on the review commit not yet confirmed. Resume: `gh pr checks 840`.
+- Lessons from #840 review: never `disabled` on a focused button while busy (use aria-disabled); after a partial save the
+  alert must say what WAS saved (not the general "nothing saved"); masked numbers need an sr-only name, bullets aria-hidden;
+  a live total must be empty while any part is unreadable.
