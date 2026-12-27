@@ -1791,3 +1791,12 @@
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+
+- 2026-12-28 T-0151 S1 (PR #890, no migration): a bulk file is best judged by running the REAL single-employee writers
+  per row inside a savepoint and diffing a value snapshot before / after; the check is the same run rolled back, so the
+  preview cannot drift from the commit. Decide OUTDATED only after the row's writes: a row that ends with no difference
+  is UNCHANGED whatever its stamp says (the same file sent twice must not come back as rejected). In DB tests the
+  migrator is under FORCE RLS: read tenant rows through `app_user().begin_tenant`, write owner-only tables (payroll_runs)
+  with `set_config('app.tenant_id', ..., true)` in a migrator transaction and walk the run status step by step.
+  Contract block for new routes: `cargo run -p api --bin dump-openapi` → take the paths / schemas as YAML → `check --
+  --server-json <file>` runs the drift check without a second build. Never use a target shared between worktrees.

@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Employee file slice 1 |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE — S1 server in PR #890, S2 open |
 | Priority | P0 |
 | Depends on | T-0171 merged (same crate) |
 | Reviewer | claude-security |
-| Branch | task/T-0151-complete-employee-files |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Branch | task/T-0151-s1-server (S1) |
+| Created / Started / Done | 2026-12-15 / 2026-12-28 / — |
 
 ## Goal
 HR downloads a file with the gaps of every employee, fills it, uploads it, and gets back only the rows that were refused and why. Each file shows how complete it is.
@@ -26,6 +26,13 @@ In:
 
 Out (do NOT do here):
 - Own custom fields; dated changes of job, unit and salary (later slices); document files (T-0111); the employee's own edits (T-0159).
+
+## Slices
+- **S1 server (PR #890, claude-backend):** export, check, commit and rejected file under
+  `/v1/people/employees/file-update`, contract and generated client. The fields of the card exist already (T-0200,
+  T-0116), so no migration and no new permission; number 0121 was reserved and is not used.
+- **S2 (open):** the web upload page (export with columns, preview with the pay changes apart, save, rejected file),
+  completeness per employee and the list filter "what is missing", mocks and ar / en text.
 
 ## Build steps (each part is one agent session, in this order)
 | Part | Role | Steps |
@@ -65,8 +72,21 @@ Out (do NOT do here):
 - [ ] Contract first, client regenerated, ar / en text in step, mocks answer like the server, phone width works; the module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result (S1 server, PR #890, 2026-12-28, the worktree's own target, local PostgreSQL):
+  - `cargo test -p people`: every binary ok, among them the module's unit tests and `file_update_db` 6 / 6.
+  - `cargo test -p api --test file_update_api`: 3 / 3. `cargo test -p api --test permission_matrix`: 9 / 9 (the 4 new
+    routes are in the matrix).
+  - `cargo fmt --all --check` clean; `cargo clippy -p people -p api --all-targets --all-features -- -D warnings` clean.
+  - `npm --prefix contracts/tools run check -- --server-json <dump-openapi output>`: lint clean, server matches the
+    contract, client up to date; `run typecheck` clean.
+- Acceptance rows S1 proves: "a bank change never alters a calculated or locked run" (`file_update_db`: the rows of a
+  LOCKED run and its payslip are identical before and after); "personal values never appear in logs, job errors or
+  audit text" (audit rows searched for every typed value; the module logs no value); another company's numbers are
+  unknown (`file_update_db`, `file_update_api`). No new table.
+- Screenshots / logs: none (server slice; the page is S2).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
+- 2026-12-28 claude-backend: S1 server built (PR #890). The card was partly out of date: the contact, address,
+  emergency and bank fields exist since T-0200 / T-0116, so part 1 (claude-db) is not needed and no migration or
+  permission was added. Completeness per employee and the list filter moved to S2; the export has `lacking_only`.

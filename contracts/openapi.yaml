@@ -3044,6 +3044,343 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/check:
+    post:
+      tags:
+        - people
+      operationId: checkEmployeeFileUpdate
+      description: |-
+        Step 2: what the filled file would change, row by row, and the rejected rows with field and reason.
+        Nothing is saved. An empty cell keeps the value; a cell with exactly `-` clears it; a masked number left
+        as exported keeps the stored one. A row that asks for a change over values that changed after its export
+        is rejected (`row` OUTDATED); a row that asks for what is stored already is UNCHANGED. An employee number
+        that is unknown or outside your reach is `employee_code` NOT_FOUND (the same code). Every value is
+        checked by the single-employee endpoint of its column. Needs `people.employee.read` and one of
+        `people.employee.write`, `people.personal.write` (403 before the file is read). The file is read in
+        memory and not kept.
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "What the filled file would change, row by row: old and new value per column (account numbers masked;
+            `sensitive` marks a change of where the salary is paid), and the rejected rows with their problems.
+            Nothing is saved. An empty cell leaves the value as it is; a cell with exactly `-` clears it; a masked
+            number left as exported keeps the stored one. A row that asks for a change after the values its export
+            showed were changed is rejected (`row` OUTDATED), never written over. An employee number that is unknown
+            or outside the caller's reach is `employee_code` NOT_FOUND; one that is twice in the file is `row`
+            REPEATED_IN_FILE on each. A cell that asks for a change of a column the caller may not change is
+            NOT_ALLOWED on its field, and so is any filled cell of a column he may not see (the columns are listed in
+            `refused_columns`). Every other problem is the one the single-employee endpoint of the column gives. Needs
+            people.employee.read and one of people.employee.write, people.personal.write (403 before the file is
+            read). The file as a whole: 413 `file` TOO_LARGE; 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or
+            MACROS_NOT_ALLOWED (macros, ActiveX or embedded objects); 400 `file` EMPTY_FILE, TOO_MANY_ROWS (more than
+            1000 rows), MISSING_COLUMNS (`employee_code`, `stamp`, or `columns` when no column to update is there) or
+            REPEATED_COLUMNS. Audited (columns and counts)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpdateResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/commit:
+    post:
+      tags:
+        - people
+      operationId: commitEmployeeFileUpdate
+      description: |-
+        Step 3: the same file saved. Every CHANGED row is written by the single-employee endpoint of its
+        columns (their checks, audit rows and notices), all in one transaction; a rejected row saves nothing of
+        itself, a failed request saves nothing at all. The same rights, rules and refusals as the check. Audited
+        once for the file (columns, counts and the ids of the changed employees, never a value).
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "The same file as checkEmployeeFileUpdate, saved: every CHANGED row is written through the
+            single-employee endpoint of its columns (their checks, audit rows and notices), all rows in one
+            transaction: everything of the good rows is saved, or nothing when the request fails. A rejected row saves
+            nothing of itself; downloadRejectedEmployeeFileUpdateRows gives those rows as a file. The same rights,
+            rules and refusals as the check. Audited once for the file (columns, counts and the ids of the changed
+            employees)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpdateResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/export:
+    get:
+      tags:
+        - people
+      operationId: exportEmployeeFileUpdate
+      description: |-
+        Step 1 of updating many employee files from one Excel file (T-0151 S1): the file to fill in. One row
+        per employee the filters find among those you read in the list, with the employee number (the key), the
+        name (read only), the present values of the chosen columns and a stamp of the row. A column comes only
+        with its read right; account numbers are always masked (last 4 characters), a file never reveals one.
+        Needs `people.employee.read` at any scope. Audited (columns and count, never a value).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: columns
+          in: query
+          description: |-
+            Codes of `FileUpdateColumn` separated by commas (the file keeps its own order); none = every column the
+            caller may see. WORK_EMAIL, WORK_PHONE, WORK_PHONE_EXTENSION come with the list; MOBILE, PERSONAL_EMAIL,
+            the ADDRESS_ and EMERGENCY_ columns need `people.personal.read`; IBAN, SALARY_DESTINATION,
+            PAYROLL_CARD_NUMBER and the FOREIGN_ columns need `people.employee.read` for the whole company (403,
+            `columns.<CODE>` NOT_ALLOWED per refused column; 400 `columns` INVALID_VALUE for an unknown or repeated
+            code).
+          required: false
+          schema:
+            type: string
+        - name: lacking_only
+          in: query
+          description: |-
+            True: only employees whose file lacks a value in one of the columns (an account number counts only for
+            the way the employee is paid; an extension never counts).
+          required: false
+          schema:
+            type: boolean
+        - name: custom_filters
+          in: query
+          description: Conditions on the company's own fields, as in `listEmployees`.
+          required: false
+          schema:
+            type: string
+        - name: employment_state
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              What an employee's dates say about him today (Saudi time). Derived on every read from the
+              status, the hire date, the last working day and the latest contract; never stored. Every
+              employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+              (a NEW employee is usually also on PROBATION).
+            enum:
+              - ACTIVE
+              - NEW
+              - PROBATION
+              - NOTICE
+              - TERMINATED
+        - name: document_expiry
+          in: query
+          required: false
+          schema:
+            type: string
+            description: How a document-expiry filter compares the expiry with today.
+            enum:
+              - EXPIRED
+              - EXPIRING
+              - EXPIRED_OR_EXPIRING
+        - name: expiry_document
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Which documents a document-expiry filter looks at; none = any of them.
+            enum:
+              - CONTRACT
+              - ID
+              - PASSPORT
+        - name: expiry_within_days
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: payment_details
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+              was entered; there is no bank verification to filter by (yet).
+            enum:
+              - PRESENT
+              - MISSING
+        - name: contract_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - FIXED
+              - INDEFINITE
+        - name: hire_date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hire_date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: user_account
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the employee is linked to a user of the system. A user exists only after the person
+              signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+            enum:
+              - LINKED
+              - NONE
+        - name: business_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: area_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "An Excel file to fill in and send back: one row per employee the filters find among those the caller
+            reads in the list, with the employee number (the key), the name (read only), the present values of the
+            columns and a stamp of the row (attachment, not cached). Account numbers are masked (last 4 characters): a
+            file never reveals one. Needs people.employee.read at any scope. 400 `file` TOO_MANY_ROWS above 1000
+            employees (narrow the filters), or above 10000 before `lacking_only` narrows them. Audited (columns and
+            count)."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/rejected:
+    post:
+      tags:
+        - people
+      operationId: downloadRejectedEmployeeFileUpdateRows
+      description: |-
+        Step 4: the rejected rows of the same file as a new Excel file, as they were typed, each with its
+        reason in Arabic in the last column; corrected, it is sent like any other file. Nothing is saved and no
+        stored value is shown. The same rights and refusals of the file as a whole.
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: The rejected rows of this file as an Excel file, as typed, each with its reason in Arabic as the last
+            column (attachment, not cached). The same check as checkEmployeeFileUpdate, so after a commit of the same
+            file these are the rows it did not save. Nothing is saved and no stored value is shown. The same rights
+            and refusals of the file as a whole.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/people/employees/xlsx:
     get:
       tags:
@@ -34875,6 +35212,142 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RosterImportRow"
+    FileUpdateChange:
+      type: object
+      description: One value a row changes.
+      required:
+        - column
+        - old_value
+        - new_value
+        - sensitive
+      properties:
+        column:
+          $ref: "#/components/schemas/FileUpdateColumn"
+        new_value:
+          type:
+            - string
+            - "null"
+          description: The value after; null when it is cleared. Masked like `old_value`.
+        old_value:
+          type:
+            - string
+            - "null"
+          description: The stored value before; null when there was none. An account number is masked (last 4 characters).
+        sensitive:
+          type: boolean
+          description: "The change moves where the salary is paid: show these apart, before saving."
+    FileUpdateColumn:
+      type: string
+      description: A column of the file that updates many employees. The codes are stable.
+      enum:
+        - WORK_EMAIL
+        - WORK_PHONE
+        - WORK_PHONE_EXTENSION
+        - MOBILE
+        - PERSONAL_EMAIL
+        - ADDRESS_BUILDING_NO
+        - ADDRESS_STREET
+        - ADDRESS_DISTRICT
+        - ADDRESS_CITY
+        - ADDRESS_POSTAL_CODE
+        - ADDRESS_ADDITIONAL_NO
+        - ADDRESS_SHORT
+        - EMERGENCY_NAME
+        - EMERGENCY_RELATIONSHIP
+        - EMERGENCY_PHONE
+        - IBAN
+        - SALARY_DESTINATION
+        - PAYROLL_CARD_NUMBER
+        - FOREIGN_ACCOUNT
+        - FOREIGN_BANK_BIC
+        - FOREIGN_BANK_NAME
+    FileUpdateResult:
+      type: object
+      description: What one file does (commit) or would do (check).
+      required:
+        - committed
+        - changed
+        - unchanged
+        - rejected
+        - refused_columns
+        - rows
+      properties:
+        changed:
+          type: integer
+          format: int64
+        committed:
+          type: boolean
+          description: "True: the CHANGED rows are saved. False: a check, nothing was saved."
+        refused_columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateColumn"
+          description: |-
+            Columns of the file the caller may not change: a row that asks for a change of one is rejected, and
+            when he may not see the column either, a row that fills it at all.
+        rejected:
+          type: integer
+          format: int64
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateRow"
+        unchanged:
+          type: integer
+          format: int64
+    FileUpdateRow:
+      type: object
+      description: One filled row of the file.
+      required:
+        - row
+        - status
+        - employee_code
+        - employee_id
+        - changes
+        - problems
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateChange"
+          description: |-
+            CHANGED only: every value that differs after the row, also one the row did not name (a way of paying
+            that drops the number of the old one).
+        employee_code:
+          type: string
+          description: As typed in the file.
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Null when the number is unknown or outside the caller's reach.
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: |-
+            Empty unless REJECTED. `field`: `employee_code` (REQUIRED, NOT_FOUND = unknown or outside the caller's
+            reach), `row` (REPEATED_IN_FILE, OUTDATED = the file changed after the export), `stamp` (REQUIRED,
+            INVALID_VALUE), or the field of a column as its own endpoint names it (`work_email`,
+            `national_address.postal_code`, `emergency_contact.phone`, `iban`, …) with that endpoint's code
+            (INVALID_FORMAT, INVALID_VALUE, REQUIRED, DUPLICATE, NOT_FOR_DESTINATION, CASH_NOT_EXEMPT, …),
+            NOT_ALLOWED (the caller may not change the column, or may not see it) or CANNOT_CLEAR.
+        row:
+          type: integer
+          format: int64
+          description: The row number in Excel (the headers are row 1).
+        status:
+          $ref: "#/components/schemas/FileUpdateRowStatus"
+    FileUpdateRowStatus:
+      type: string
+      description: |-
+        CHANGED: the row changes the file (a check says it would, a commit did). UNCHANGED: every filled cell
+        already is the stored value. REJECTED: nothing of the row is saved, `problems` says why.
+      enum:
+        - CHANGED
+        - UNCHANGED
+        - REJECTED
     RosterDiscardResult:
       type: object
       required: [discarded]
