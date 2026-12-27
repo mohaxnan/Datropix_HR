@@ -1805,3 +1805,5 @@
 - 2026-12-28 PR #902 (T-0250 pay-group correctness) @ 458b6744c: one round **APPROVE** when CI is green, with the claude-security view; q902-1..2 to T-0116;
   records/claude-qa-pr902. Lesson: since trial runs are judged per pay group, "no trial run beside a locked run" is no longer true for the legal entity:
   try a trial run of one group beside the live runs of another.
+- 2026-12-28 PR #901 (T-0254 S5 team leave calendar, server) @ 73cfa8c03: one round **APPROVE** when CI is green, with the claude-security view; s901-1, q901-1
+  to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
