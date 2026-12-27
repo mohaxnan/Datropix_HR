@@ -1,15 +1,17 @@
 import { daysBetween, instantToCivilDate } from '@datropix/date-utils';
 import { BanIcon, CalendarClockIcon, CircleAlertIcon, CircleCheckIcon, ClockIcon, type LucideIcon } from 'lucide-react';
 import { useState } from 'react';
+import { Link } from '@/app/router';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { InlineMessage } from '@/components/ui/field';
 import { useMonthLabel } from '@/modules/time/timeUi';
+import { headerGapFix, orderedGaps, skipFix } from '../bankFile/bankFileModel';
 import { downloadText } from '../payrollModel';
 import { payrollApi } from '../payrollApi';
-import type { PayrollRun, Payslip, WpsFile } from '../payrollTypes';
+import type { PayrollRun, Payslip, WpsFile, WpsFileInput } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
 import { type RunPaymentItem, type RunPaymentSummary, type SalaryCarry, type SalaryPayment, paidOut } from './paymentsModel';
@@ -234,36 +236,47 @@ export function useBankFile(run: PayrollRun) {
       setFile(null);
       setFailure(null);
     },
-    async download(employeeIds?: string[]) {
-      if (busy) return;
+    /** `options` = the value date, wage type and language of the bank file dialog; without them the server's defaults. */
+    async download(employeeIds?: string[], options?: Omit<WpsFileInput, 'employee_ids'>): Promise<WpsFile | null> {
+      if (busy) return null;
       setBusy(true);
       setFile(null);
       setFailure(null);
-      const outcome = await callApi(() => payrollApi.wpsFile(client, run.id, employeeIds));
+      const outcome = await callApi(() => payrollApi.wpsFile(client, run.id, employeeIds, options));
       setBusy(false);
-      if (!outcome.ok) return setFailure(outcome.failure);
+      if (!outcome.ok) {
+        setFailure(outcome.failure);
+        return null;
+      }
       const { file_name, content, content_type, record_count } = outcome.data;
       // Nobody in it: there is nothing to give to a bank.
-      if (record_count > 0) downloadText(file_name, content, `${content_type || 'text/csv'};charset=utf-8`);
+      if (record_count > 0) downloadText(file_name, content, `${content_type || 'text/plain'};charset=utf-8`);
       setFile(outcome.data);
+      return outcome.data;
     },
   };
 }
 
-/** What went into the bank file, and who was left out, by reason: whoever is paid already must not be paid again. */
+/**
+ * What went into the bank file, what its header still lacks, and who was left out, by reason: whoever is paid already
+ * must not be paid again. With `runId`, each person left out for something that can be put right links to the place.
+ */
 export function BankFileResult({
   file,
   names,
+  runId = null,
 }: {
   file: WpsFile;
   /** Names by employee id, when the page has them: people left out are named, not only numbered (T-0231 s4). */
   names?: ReadonlyMap<string, string>;
+  runId?: string | null;
 }) {
   const { t } = usePayrollTranslation();
   const reasons = [...new Set(file.skipped.map((item) => item.reason))];
+  const gaps = orderedGaps(file.header_gaps);
   return (
     <div role="status" className="flex flex-col gap-2">
-      <InlineMessage tone={file.skipped.length > 0 ? 'warning' : 'success'}>
+      <InlineMessage tone={file.skipped.length > 0 || gaps.length > 0 ? 'warning' : 'success'}>
         {file.record_count > 0 ? (
           <p>
             {t('wps.done', { count: file.record_count })} <Sar halalas={file.total_amount} unit />
@@ -271,6 +284,34 @@ export function BankFileResult({
         ) : (
           <p>{t('wps.nobody')}</p>
         )}
+        {file.record_count > 0 && file.file_reference ? (
+          <p className="mt-1 text-sm">
+            {t('wps.reference')} <bdi dir="ltr" className="font-mono">{file.file_reference}</bdi>
+          </p>
+        ) : null}
+        {gaps.length > 0 ? (
+          <>
+            <p className="mt-1 font-medium">{t('wps.gaps')}</p>
+            <ul className="mt-1 list-disc ps-5">
+              {gaps.map((gap) => {
+                const fix = headerGapFix(gap);
+                return (
+                  <li key={gap} data-header-gap={gap}>
+                    {t(`wps.gap.${gap}`, { defaultValue: gap })}
+                    {fix ? (
+                      <>
+                        {' '}
+                        <Link href={fix} className="font-medium underline underline-offset-4">
+                          {t('wps.gapFix')}
+                        </Link>
+                      </>
+                    ) : null}
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        ) : null}
         {file.skipped.length > 0 ? (
           <>
             <p className="mt-1">{t('wps.skipped', { count: file.skipped.length })}</p>
@@ -278,15 +319,29 @@ export function BankFileResult({
               {reasons.map((reason) => {
                 const left = file.skipped.filter((item) => item.reason === reason);
                 return (
-                  <li key={reason}>
-                    {t(`wps.reason.${reason}`)} ({left.length}):{' '}
-                    {left.map((item, index) => (
-                      <span key={item.employee_id}>
-                        {index > 0 ? t('common.comma') : null}
-                        {names?.get(item.employee_id) ? <>{names.get(item.employee_id)} </> : null}
-                        <bdi dir="ltr" className="font-mono">{item.employee_code}</bdi>
-                      </span>
-                    ))}
+                  <li key={reason} data-skip-reason={reason}>
+                    {t(`wps.reason.${reason}`, { defaultValue: t('wps.reasonUnknown') })} ({left.length}):{' '}
+                    {left.map((item, index) => {
+                      const fix = skipFix(item.reason, item.employee_id, runId);
+                      const who = (
+                        <>
+                          {names?.get(item.employee_id) ? <>{names.get(item.employee_id)} </> : null}
+                          <bdi dir="ltr" className="font-mono">{item.employee_code}</bdi>
+                        </>
+                      );
+                      return (
+                        <span key={item.employee_id}>
+                          {index > 0 ? t('common.comma') : null}
+                          {fix && runId ? (
+                            <Link href={fix} className="underline underline-offset-4">
+                              {who}
+                            </Link>
+                          ) : (
+                            who
+                          )}
+                        </span>
+                      );
+                    })}
                   </li>
                 );
               })}

@@ -27,9 +27,12 @@ import type {
   RunStatus,
   RunTableInput,
   WpsFile,
+  WpsFileInput,
 } from './payrollTypes';
 import { REOPEN_ACTION, RUN_ENTITY } from './reopen/reopenModel';
 import type { OpenDifferencesQuery, OpenSalariesQuery } from './waiting/waitingModel';
+
+type WageType = Schemas['WageType'];
 
 type Init = { params?: { path?: Record<string, string>; query?: Record<string, unknown> }; body?: unknown };
 
@@ -235,12 +238,20 @@ export const payrollApi = {
     client.GET('/v1/payroll/open-payments', { params: { query: compact({ limit: PAYROLL_PAGE_SIZE, ...query }) } }),
   comparison: (client: ApiClient, runId: string) =>
     draft(client).GET<RunComparison>('/v1/payroll/runs/{run_id}/comparison', { params: run(runId) }),
-  /** POST: every export is audited on the server (the file holds IBANs and identity numbers). */
-  wpsFile: (client: ApiClient, runId: string, employeeIds?: string[]) =>
-    draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', {
+  /**
+   * POST: every export is audited on the server (the file holds IBANs and identity numbers). No body = everybody, today,
+   * wages, Arabic; `options` = the choices of the bank file dialog (T-0244 S9a).
+   */
+  wpsFile: (client: ApiClient, runId: string, employeeIds?: string[], options?: Omit<WpsFileInput, 'employee_ids'>) => {
+    const body: WpsFileInput = { ...(employeeIds ? { employee_ids: employeeIds } : {}), ...options };
+    return draft(client).POST<WpsFile>('/v1/payroll/runs/{run_id}/wps-file', {
       params: run(runId),
-      ...(employeeIds ? { body: { employee_ids: employeeIds } } : {}),
-    }),
+      ...(Object.keys(body).length > 0 ? { body } : {}),
+    });
+  },
+  /** What Mudad will say of the bank-processed file, before it goes to the bank (T-0244 S9a). Read only. */
+  mudadCheck: (client: ApiClient, runId: string, wageType: WageType) =>
+    client.GET('/v1/payroll/runs/{run_id}/mudad-check', { params: { path: { run_id: runId }, query: { wage_type: wageType } } }),
   /** Who was paid from a LOCKED run: everybody in one answer (T-0150). Recording sends no money. */
   payments: (client: ApiClient, runId: string) => client.GET('/v1/payroll/runs/{run_id}/payments', { params: run(runId) }),
   recordPayments: (client: ApiClient, runId: string, body: SalaryPaymentInput) =>

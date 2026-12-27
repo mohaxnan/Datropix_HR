@@ -1740,6 +1740,16 @@
 - RUN_SETTLED_DEDUCTIONS sentence names the court-ordered salary hold as the orch asked; the server list gets SALARY_HELD with
   #779 (q779-B1), not on main yet.
 
+
+## 2026-12-27 T-0244 S8 + S9a web (branch task/T-0244-s8-web)
+- Bank file naming: always «ملف البنك (حماية الأجور)» / "Bank file (WPS)", never a Mudad file. The run page opens `BankFileDialog`
+  (lazy) instead of downloading at once; the payments page still downloads with the server defaults.
+- `WpsSkipReason` = `Schemas['SkipReason']`; an unknown reason (SALARY_HELD from S7) falls back to `wps.reasonUnknown`.
+- Header gap ESTABLISHMENT_ACCOUNT has no fix link: the entity IBAN is not writable yet (server reports it always).
+- Payroll details: shown as returned, never logged / cached / stored; the mock answers `Cache-Control: no-store`. PUT sends only the
+  chosen destination's fields (server says NOT_FOR_DESTINATION otherwise). Card + foreign numbers unmasked until the server masks them.
+- Contract kind fields live outside CONTRACT_FIELDS (drafts reuse that list). `eos_applies` follows the kind until the user ticks it.
+- Mock has two cash-exemption flags (payroll db and payrollDetailsMock) — join them if a test needs both.
 ## 2026-12-27 — T-0244 S3 web: the amounts right in the run table (IN REVIEW, branch `task/T-0244-s3-web` from 7155b39f)
 - Server (#775, 0099): `payroll.run.edit_amounts` for entry POST / PATCH / DELETE, bulk, Excel, entry files, `GET entry-names`;
   `payroll.run.manage` keeps create / calculate / send / delete run / company names / payments. Both rights: payslip
