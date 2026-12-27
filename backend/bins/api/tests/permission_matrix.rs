@@ -4149,6 +4149,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/documents/{document}"),
             Some(document_body),
         ),
+        // T-0116 q818-1: the whole document number has the reveal right (before the DELETE ends it).
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/documents/{document_id}/reveal",
+                format!("/v1/people/employees/{employee}/documents/{document}/reveal"),
+                None,
+            )
+        },
         case(
             "DELETE",
             "/v1/people/employees/{employee_id}/documents/{document_id}",
@@ -4244,6 +4254,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
                 "/v1/people/employees/{employee_id}/payroll-details/reveal",
                 format!("/v1/people/employees/{employee}/payroll-details/reveal"),
                 Some(json!({"field": "IBAN"})),
+            )
+        },
+        // T-0116 q818-1: a whole identity number, with the same right.
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/identity-numbers/reveal",
+                format!("/v1/people/employees/{employee}/identity-numbers/reveal"),
+                Some(json!({"field": "NATIONAL_ID"})),
             )
         },
     ];

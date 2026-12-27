@@ -91,8 +91,19 @@ export function ibanChecksumOk(iban: string): boolean {
   return remainder === 1;
 }
 
+/**
+ * The masked number the server sends on every read (T-0116 s818-1 IBAN, q818-1 national ID, iqama, passport and
+ * document numbers): `*` for all but the last 4 characters. Sent back unchanged, it keeps the stored number.
+ */
+export const MASKED_NUMBER_PATTERN = /^\*+[0-9A-Z-]{0,4}$/;
+
+export function isMaskedNumber(raw: string): boolean {
+  return MASKED_NUMBER_PATTERN.test(toLatinDigits(raw).replace(/\s+/g, '').toUpperCase());
+}
+
 /** Error key (under `people:form.error.`) for an ID number of the chosen type, or null when valid. */
 export function idNumberError(idType: string, raw: string): string | null {
+  if (isMaskedNumber(raw)) return null;
   const value = toLatinDigits(raw.trim());
   if (!/^[0-9]{10}$/.test(value)) return 'id_length';
   if (idType === 'NATIONAL_ID' && !NATIONAL_ID_PATTERN.test(value)) return 'national_id_prefix';
@@ -212,7 +223,7 @@ export function validate(values: FormValues, { today }: { today: string }): Form
     if (problem) errors.id_number = `people:form.error.${problem}`;
   }
   const passport = toLatinDigits(values.passport_number.trim()).toUpperCase();
-  if (passport && !PASSPORT_PATTERN.test(passport)) errors.passport_number = 'people:form.error.passport';
+  if (passport && !isMaskedNumber(passport) && !PASSPORT_PATTERN.test(passport)) errors.passport_number = 'people:form.error.passport';
   if (values.iban.trim() !== '') {
     const problem = ibanError(values.iban);
     if (problem) errors.iban = `people:form.error.${problem}`;

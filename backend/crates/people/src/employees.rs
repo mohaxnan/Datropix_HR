@@ -133,13 +133,16 @@ pub struct EmployeeInput {
     pub third_name_en: Option<String>,
     /// 1–100 characters.
     pub family_name_en: String,
-    /// Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted.
-    #[cfg_attr(feature = "openapi", schema(pattern = r"^1[0-9]{9}$"))]
+    /// Saudi national ID: 10 digits starting with 1. Unique within the company. Stored encrypted. On update, the
+    /// masked value of a read sent back unchanged keeps the stored number (T-0116 q818-1); null clears it.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^(1[0-9]{9}|\*{6}[0-9]{4})$"))]
     pub national_id: Option<String>,
-    /// Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted.
-    #[cfg_attr(feature = "openapi", schema(pattern = r"^2[0-9]{9}$"))]
+    /// Iqama number: 10 digits starting with 2. Unique within the company. Stored encrypted. On update, the masked
+    /// value of a read sent back unchanged keeps the stored number; null clears it.
+    #[cfg_attr(feature = "openapi", schema(pattern = r"^(2[0-9]{9}|\*{6}[0-9]{4})$"))]
     pub iqama_number: Option<String>,
-    /// Passport number, 5–20 letters/digits (stored upper case, encrypted).
+    /// Passport number, 5–20 letters/digits (stored upper case, encrypted). On update, the masked value of a read
+    /// sent back unchanged keeps the stored number; null clears it.
     pub passport_number: Option<String>,
     /// Saudi IBAN `SA` + 22 digits (spaces allowed on input). Stored encrypted. On update, the masked value of a
     /// read sent back unchanged keeps the stored IBAN; null clears it.
@@ -179,7 +182,7 @@ pub struct EmployeeInput {
     pub grade_id: Option<Option<Uuid>>,
 }
 
-/// An employee with every field (identity numbers decrypted for the reader; the IBAN masked to its last 4).
+/// An employee with every field (identity numbers and IBAN masked to their last 4, T-0116 s818-1 / q818-1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct Employee {
@@ -200,10 +203,14 @@ pub struct Employee {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub third_name_en: Option<String>,
     pub family_name_en: String,
+    /// Masked: `*` for every character but the last 4 (T-0116 q818-1). The whole number:
+    /// `POST /v1/people/employees/{id}/identity-numbers/reveal` (own right, audited).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub national_id: Option<String>,
+    /// Masked like `national_id`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub iqama_number: Option<String>,
+    /// Masked like `national_id`.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub passport_number: Option<String>,
     /// Masked: `*` for every character but the last 4 (T-0116 s818-1). The whole number:
@@ -304,10 +311,11 @@ pub struct EmployeeSummary {
     /// Linked to a user of the system (has signed in at least once).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub has_user_account: bool,
-    /// On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama.
+    /// On request (`ID_NUMBER`, company-wide `people.employee.read`): national ID, else iqama, masked to its last 4
+    /// (T-0116 q818-1).
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub id_number: Option<String>,
-    /// On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`).
+    /// On request (`PASSPORT_NUMBER`, company-wide `people.employee.read`), masked to its last 4.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub passport_number: Option<String>,
     /// On request (`LEAVING_REASON`, company-wide `people.employee.read`): of the latest end of
@@ -990,6 +998,8 @@ pub async fn matching(
         if asked(EmployeeColumn::IdNumber) {
             let national = sealed("national_id_enc")?;
             let iqama = sealed("iqama_number_enc")?;
+            // Masked to the last 4 in the list and its file (T-0116 q818-1); the whole number only through the
+            // audited reveal. The search runs on the blind index of the whole number.
             item.id_number = match NATIONAL_ID
                 .open_opt(keyring, tx, item.id, national.as_deref())
                 .await?
@@ -1000,13 +1010,17 @@ pub async fn matching(
                         .open_opt(keyring, tx, item.id, iqama.as_deref())
                         .await?
                 }
-            };
+            }
+            .as_deref()
+            .map(mask);
         }
         if asked(EmployeeColumn::PassportNumber) {
             let passport = sealed("passport_number_enc")?;
             item.passport_number = PASSPORT
                 .open_opt(keyring, tx, item.id, passport.as_deref())
-                .await?;
+                .await?
+                .as_deref()
+                .map(mask);
         }
         if asked(EmployeeColumn::PersonalEmail) {
             let private: Option<Uuid> = row
@@ -1300,10 +1314,16 @@ pub async fn update(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
-    // Reads show the IBAN masked (s818-1): the mask sent back unchanged keeps the stored IBAN.
-    let stored_iban = stored_iban(&mut tx, ctx.keyring, id).await?;
+    // Reads show the identity numbers and the IBAN masked (s818-1, q818-1): a mask sent back unchanged keeps the
+    // stored number, before any check of its format.
+    let stored = stored_numbers(&mut tx, ctx.keyring, id)
+        .await?
+        .unwrap_or_default();
     let wanted = &EmployeeInput {
-        iban: unmask(&input.iban, stored_iban.as_deref()),
+        national_id: unmask(&input.national_id, stored.national_id.as_deref()),
+        iqama_number: unmask(&input.iqama_number, stored.iqama_number.as_deref()),
+        passport_number: unmask(&input.passport_number, stored.passport_number.as_deref()),
+        iban: unmask(&input.iban, stored.iban.as_deref()),
         ..input.clone()
     };
     let input = validate(wanted)?;
@@ -1750,17 +1770,23 @@ pub(crate) async fn find(
     let passport_enc = sealed("passport_number_enc")?;
     let iban_enc = sealed("iban_enc")?;
     let mut employee = to_employee(&row).map_err(query_failed("read employee"))?;
+    // Masked to their last 4 on every read (T-0116 s818-1, q818-1); the whole numbers only through the audited
+    // reveals (`identity_numbers::reveal`, `payroll_details::reveal`) and the bank file.
     employee.national_id = NATIONAL_ID
         .open_opt(keyring, tx, id, national_enc.as_deref())
-        .await?;
+        .await?
+        .as_deref()
+        .map(mask);
     employee.iqama_number = IQAMA
         .open_opt(keyring, tx, id, iqama_enc.as_deref())
-        .await?;
+        .await?
+        .as_deref()
+        .map(mask);
     employee.passport_number = PASSPORT
         .open_opt(keyring, tx, id, passport_enc.as_deref())
-        .await?;
-    // Masked to its last 4 on every read (T-0116 s818-1); the whole IBAN only through the audited reveal
-    // (`payroll_details::reveal`) and the bank file.
+        .await?
+        .as_deref()
+        .map(mask);
     employee.iban = IBAN
         .open_opt(keyring, tx, id, iban_enc.as_deref())
         .await?
@@ -1769,21 +1795,53 @@ pub(crate) async fn find(
     Ok(Some(employee))
 }
 
-/// The whole stored IBAN of row `id` (`None` without one or for an unknown id). Server side only.
-async fn stored_iban(
+/// The whole sealed numbers of an employee (server side only: every read of [`Employee`] masks them).
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct StoredNumbers {
+    pub national_id: Option<String>,
+    pub iqama_number: Option<String>,
+    pub passport_number: Option<String>,
+    pub iban: Option<String>,
+}
+
+/// The whole stored numbers of row `id`; `None` for an unknown id.
+pub(crate) async fn stored_numbers(
     tx: &mut TenantTx,
     keyring: Option<&Keyring>,
     id: Uuid,
-) -> Result<Option<String>, AppError> {
-    let sealed: Option<Option<Vec<u8>>> =
-        sqlx::query_scalar("SELECT iban_enc FROM employees WHERE tenant_id = $1 AND id = $2")
-            .bind(tx.tenant().tenant_id.as_uuid())
-            .bind(id)
-            .fetch_optional(&mut **tx)
-            .await
-            .map_err(query_failed("read employee iban"))?;
-    IBAN.open_opt(keyring, tx, id, sealed.flatten().as_deref())
-        .await
+) -> Result<Option<StoredNumbers>, AppError> {
+    let row = sqlx::query(
+        "SELECT national_id_enc, iqama_number_enc, passport_number_enc, iban_enc FROM employees \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read employee numbers"))?;
+    let Some(row) = row else {
+        return Ok(None);
+    };
+    let sealed = |column: &str| -> Result<Option<Vec<u8>>, AppError> {
+        row.try_get(column)
+            .map_err(query_failed("read employee numbers"))
+    };
+    let (national, iqama, passport, iban) = (
+        sealed("national_id_enc")?,
+        sealed("iqama_number_enc")?,
+        sealed("passport_number_enc")?,
+        sealed("iban_enc")?,
+    );
+    Ok(Some(StoredNumbers {
+        national_id: NATIONAL_ID
+            .open_opt(keyring, tx, id, national.as_deref())
+            .await?,
+        iqama_number: IQAMA.open_opt(keyring, tx, id, iqama.as_deref()).await?,
+        passport_number: PASSPORT
+            .open_opt(keyring, tx, id, passport.as_deref())
+            .await?,
+        iban: IBAN.open_opt(keyring, tx, id, iban.as_deref()).await?,
+    }))
 }
 
 pub(crate) fn full_name(parts: [Option<&str>; 4]) -> String {

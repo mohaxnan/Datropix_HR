@@ -81,6 +81,14 @@ fn first_step() -> EmployeeDraftData {
     }
 }
 
+/// `data` as a read shows it: the national ID masked to its last 4 (T-0116 q818-1).
+fn as_read(data: EmployeeDraftData) -> EmployeeDraftData {
+    EmployeeDraftData {
+        national_id: Some("******0001".into()),
+        ..data
+    }
+}
+
 fn complete(company: &Company) -> EmployeeDraftData {
     EmployeeDraftData {
         employee_code: Some("NEW-1".into()),
@@ -129,7 +137,7 @@ async fn a_half_entered_person_counts_nowhere_until_he_is_finished() {
     let page = PageRequest::new(None, None).unwrap();
 
     let draft = drafts::create(&ctx, &meta(), &first_step()).await.unwrap();
-    assert_eq!((draft.version, &draft.data), (1, &first_step()));
+    assert_eq!((draft.version, &draft.data), (1, &as_read(first_step())));
     let listed = drafts::list(&ctx).await.unwrap().items;
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name_en.as_deref(), Some("Halfway"));
@@ -195,7 +203,8 @@ async fn a_half_entered_person_counts_nowhere_until_he_is_finished() {
     let employee = drafts::finish(&ctx, &meta(), draft.id, &finish)
         .await
         .unwrap();
-    assert_eq!(employee.national_id.as_deref(), Some("1000000001"));
+    // Masked on every read (T-0116 q818-1).
+    assert_eq!(employee.national_id.as_deref(), Some("******0001"));
     assert_eq!(employee.full_name_en, "Halfway Person");
     let contract = contracts::list(&ctx, employee.id).await.unwrap().items;
     assert_eq!(contract.len(), 1);
@@ -258,7 +267,7 @@ async fn a_refused_employee_leaves_no_half_made_person() {
     assert_eq!(error.code, ErrorCode::Conflict);
     assert_eq!(error.details[0].code, "DUPLICATE");
     let kept = drafts::get(&ctx, second.id).await.unwrap();
-    assert_eq!(kept.data, complete(&company));
+    assert_eq!(kept.data, as_read(complete(&company)));
     let page = PageRequest::new(None, None).unwrap();
     let everybody = employees::list(&ctx, &EmployeeFilter::default(), &page)
         .await
@@ -374,7 +383,8 @@ async fn only_who_may_enter_employees_of_this_company_reaches_a_draft() {
     }
 }
 
-/// T-0116 s818-1: a draft shows its IBAN masked; the mask sent back keeps it and the employee gets the whole one.
+/// T-0116 s818-1 / q818-1: a draft shows its IBAN and identity numbers masked; the masks sent back keep them and the
+/// employee gets the whole ones.
 #[tokio::test]
 async fn a_draft_shows_its_iban_masked_and_keeps_it_when_the_mask_comes_back() {
     let db = TestDb::create().await;
@@ -384,12 +394,15 @@ async fn a_draft_shows_its_iban_masked_and_keeps_it_when_the_mask_comes_back() {
 
     let data = EmployeeDraftData {
         iban: Some("SA0380000000608010167519".into()),
+        passport_number: Some("A1234567".into()),
         ..complete(&company)
     };
     let draft = drafts::create(&ctx, &meta(), &data).await.unwrap();
     assert_eq!(draft.data.iban.as_deref(), Some("********************7519"));
+    assert_eq!(draft.data.national_id.as_deref(), Some("******0001"));
+    assert_eq!(draft.data.passport_number.as_deref(), Some("****4567"));
     let read = drafts::get(&ctx, draft.id).await.unwrap();
-    assert_eq!(read.data.iban, draft.data.iban);
+    assert_eq!(read.data, draft.data);
     // The form sends what it read: nothing changes.
     let echo = EmployeeDraftUpdate {
         version: read.version,
@@ -398,8 +411,19 @@ async fn a_draft_shows_its_iban_masked_and_keeps_it_when_the_mask_comes_back() {
     let saved = drafts::update(&ctx, &meta(), draft.id, &echo)
         .await
         .unwrap();
-    assert_eq!(saved.data.iban, read.data.iban);
-    drafts::finish(
+    assert_eq!(saved.data, read.data);
+    // Nothing changed, so no update is audited.
+    let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
+    let updates: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM audit_events WHERE entity_id = $1 AND action = 'people.employee_draft.update'",
+    )
+    .bind(draft.id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(updates, 0);
+    let employee = drafts::finish(
         &ctx,
         &meta(),
         draft.id,
@@ -409,6 +433,19 @@ async fn a_draft_shows_its_iban_masked_and_keeps_it_when_the_mask_comes_back() {
     )
     .await
     .unwrap();
+    assert_eq!(employee.national_id.as_deref(), Some("******0001"));
+    // The whole numbers reached the employee: the search by the whole national ID finds him.
+    let found = employees::list(
+        &ctx,
+        &EmployeeFilter {
+            q: Some("1000000001".into()),
+            ..EmployeeFilter::default()
+        },
+        &PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(found.items.len(), 1);
     let mut tx = db.app_user().begin_tenant(&company.tenant).await.unwrap();
     let id: Uuid = sqlx::query_scalar("SELECT id FROM employees WHERE employee_code = 'NEW-1'")
         .fetch_one(&mut *tx)
