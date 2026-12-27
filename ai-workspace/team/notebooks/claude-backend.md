@@ -1800,3 +1800,6 @@
   with `set_config('app.tenant_id', ..., true)` in a migrator transaction and walk the run status step by step.
   Contract block for new routes: `cargo run -p api --bin dump-openapi` → take the paths / schemas as YAML → `check --
   --server-json <file>` runs the drift check without a second build. Never use a target shared between worktrees.
+  The isolation job's static scan (I-SQL-6) refuses `sqlx::query(variable)` even for a `&'static str` parameter: write
+  each statement as a literal at the call (an enum + match for savepoints). Run it locally before pushing:
+  `cd tests/isolation && cargo test --test static_scan` (no database, under a minute).

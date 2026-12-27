@@ -419,9 +419,26 @@ async fn lock_updates(tx: &mut TenantTx) -> Result<(), AppError> {
     Ok(())
 }
 
+/// A step of the two savepoints: the one around a row and the one around a whole check.
+#[derive(Debug, Clone, Copy)]
+enum Mark {
+    Row,
+    UndoRow,
+    KeepRow,
+    Check,
+    UndoCheck,
+}
+
 /// A fixed statement about a savepoint (no value is ever part of it).
-async fn savepoint(tx: &mut TenantTx, statement: &'static str) -> Result<(), AppError> {
-    sqlx::query(statement)
+async fn savepoint(tx: &mut TenantTx, mark: Mark) -> Result<(), AppError> {
+    let statement = match mark {
+        Mark::Row => sqlx::query("SAVEPOINT file_update_row"),
+        Mark::UndoRow => sqlx::query("ROLLBACK TO SAVEPOINT file_update_row"),
+        Mark::KeepRow => sqlx::query("RELEASE SAVEPOINT file_update_row"),
+        Mark::Check => sqlx::query("SAVEPOINT file_update_check"),
+        Mark::UndoCheck => sqlx::query("ROLLBACK TO SAVEPOINT file_update_check"),
+    };
+    statement
         .execute(&mut **tx)
         .await
         .map_err(query_failed("file update savepoint"))?;
@@ -662,7 +679,7 @@ async fn run(
                 }
             }
         };
-        savepoint(tx, "SAVEPOINT file_update_row").await?;
+        savepoint(tx, Mark::Row).await?;
         match apply::apply(tx, ctx, meta, follows, employee, &wanted).await {
             Ok(()) => {
                 let after = current::load(tx, ctx.keyring, &[employee], read)
@@ -672,19 +689,19 @@ async fn run(
                 if before == &after {
                     // What the row asks for is what is stored (the same file sent again, a value typed as it
                     // is): nothing of it is kept, whatever its stamp says.
-                    savepoint(tx, "ROLLBACK TO SAVEPOINT file_update_row").await?;
+                    savepoint(tx, Mark::UndoRow).await?;
                     judged.status = FileUpdateRowStatus::Unchanged;
                 } else if let Some(stale) = stale {
-                    savepoint(tx, "ROLLBACK TO SAVEPOINT file_update_row").await?;
+                    savepoint(tx, Mark::UndoRow).await?;
                     judged.problems = vec![stale];
                 } else {
-                    savepoint(tx, "RELEASE SAVEPOINT file_update_row").await?;
+                    savepoint(tx, Mark::KeepRow).await?;
                     judged.changes = changes_of(visible, before, &after);
                     judged.status = FileUpdateRowStatus::Changed;
                 }
             }
             Err(error) => {
-                savepoint(tx, "ROLLBACK TO SAVEPOINT file_update_row").await?;
+                savepoint(tx, Mark::UndoRow).await?;
                 judged.problems = match error.code {
                     // A row that is not over the values of its export is told so first.
                     ErrorCode::ValidationFailed | ErrorCode::Conflict | ErrorCode::NotFound
@@ -737,9 +754,9 @@ pub async fn check(
         .database
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
-    savepoint(&mut tx, "SAVEPOINT file_update_check").await?;
+    savepoint(&mut tx, Mark::Check).await?;
     let run = run(&mut tx, ctx, meta, follows, &sheet).await?;
-    savepoint(&mut tx, "ROLLBACK TO SAVEPOINT file_update_check").await?;
+    savepoint(&mut tx, Mark::UndoCheck).await?;
     let result = run.result(false);
     audit::record(
         &mut tx,
