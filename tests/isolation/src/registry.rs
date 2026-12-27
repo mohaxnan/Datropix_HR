@@ -3889,20 +3889,25 @@ pub const FK_PROBES: &[FkProbe] = &[
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_operation_fk",
         target: FkTarget::AsyncOperation,
-        statement: "INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+        // A new file for each attempt: the file is unique per row, so only the foreign key can refuse.
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
                     file_id, owner_ref, run_calculated_at, made_while_locked) \
                     SELECT $2, $1::uuid, gen_random_uuid(), e.id, 'P1', f.id, gen_random_uuid(), now(), false \
-                    FROM employees e, files f WHERE e.tenant_id = $2 AND f.tenant_id = $2 \
-                    ORDER BY e.id, f.id LIMIT 1",
+                    FROM employees e, f WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_employee_fk",
         target: FkTarget::Employee,
-        statement: "INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
                     file_id, owner_ref, run_calculated_at, made_while_locked) \
                     SELECT $2, o.id, gen_random_uuid(), $1::uuid, 'P1', f.id, gen_random_uuid(), now(), false \
-                    FROM async_operations o, files f WHERE o.tenant_id = $2 AND f.tenant_id = $2 \
-                    ORDER BY o.id, f.id LIMIT 1",
+                    FROM async_operations o, f WHERE o.tenant_id = $2 ORDER BY o.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.payroll_payslip_files.payroll_payslip_files_file_fk",
