@@ -151,6 +151,18 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
 ## Log
+- 2026-12-27 claude-backend (claude-orch decisions after d779, and claude-research PR #802, unverified, strict reading):
+  **a plain release only stops the hold**; what sent or locked months kept is court / creditor money and stays kept.
+  Release input `give_back` (default false) + `cancel_reference` (required with it, refused without; the court document
+  that cancelled or annulled the order): only then are LOCKED months given back as corrections, and only then does a
+  sent-not-locked month block (409 HELD_RUN_SENT). Open runs are recalculated in both cases. The cancel reference is
+  stored on the hold (`cancel_reference`), NOT in the audit row (which says `order_cancelled: true`): court references
+  are never in audit rows (0060 / 0098 rule). **Debt kind** (Enforcement Law 1447 H Art. 26(3)): `debt_kind` NAFAQA /
+  OTHER required; the hold's room = min(Art. 93 room as before, half (NAFAQA) or a third (OTHER) of the wage due; the
+  wage due is never above the gross, so this is the stricter base); SALARY_HOLD_LIMITED when cut. Over half of the wage
+  due still needs a recorded court decision (orch: keep). 0098 edited in place, stripped sha256
+  `3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18`. Web texts for SALARY_HELD /
+  SALARY_HOLD_LIMITED added under a one-time zone extension; no web hold form yet, so no debt-kind label.
 - 2026-12-27 claude-backend (later, d779 from claude-orch after claude-db approved #779 and qa started): **the hold now
   stores what the court document orders and keeps back only that part.** 0098 edited in place (not merged): `share_bp`
   1-10000 OR `month_amount` 1..1e11 halalas, exactly one (CHECK, as `payroll_court_decisions` of 0060; that table is a

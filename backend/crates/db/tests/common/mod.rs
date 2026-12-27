@@ -683,8 +683,8 @@ pub const TENANT_TABLES: [TenantTable; 141] = [
                  SELECT $1, 'sh_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
-                 share_bp, reason, created_by_membership_id) \
-                 SELECT tenant_id, id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, 'Synthetic hold reason', $3 \
+                 share_bp, debt_kind, reason, created_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, 'OTHER', 'Synthetic hold reason', $3 \
                  FROM e",
     },
     TenantTable {
@@ -1444,8 +1444,8 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0244 S7: a part of his salary held from March on a court order, and that payslip left out of its run with
         // the hold.
         "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
-         month_amount, reason, created_by_membership_id) SELECT $1, id, DATE '2026-03-01', 'COURT_ORDER', \
-         'SYN-COURT-1', 50000, 'Synthetic hold reason', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
+         month_amount, debt_kind, reason, created_by_membership_id) SELECT $1, id, DATE '2026-03-01', 'COURT_ORDER', \
+         'SYN-COURT-1', 50000, 'NAFAQA', 'Synthetic hold reason', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code, hold_id) \
          SELECT h.tenant_id, p.run_id, p.employee_id, 'SALARY_HELD', h.id FROM payroll_salary_holds h \
          JOIN payroll_payslips p ON p.tenant_id = h.tenant_id AND p.employee_id = h.employee_id \

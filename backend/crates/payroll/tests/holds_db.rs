@@ -16,7 +16,9 @@ use loans::loans::PayoutMethod;
 use payroll::Payroll;
 use payroll::deduction_limit::CourtDecisionInput;
 use payroll::exclusions::{self, PayrollExclusionReason};
-use payroll::holds::{self, SalaryHoldInput, SalaryHoldReasonCode, SalaryHoldReleaseInput};
+use payroll::holds::{
+    self, SalaryHoldDebtKind, SalaryHoldInput, SalaryHoldReasonCode, SalaryHoldReleaseInput,
+};
 use payroll::payments::{self, SalaryPaymentInput, SalaryPaymentTarget};
 use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
@@ -189,6 +191,7 @@ fn court_order(month: &str) -> SalaryHoldInput {
         from_month: month.into(),
         reason_code: SalaryHoldReasonCode::CourtOrder,
         document_reference: "SYN-COURT-1".into(),
+        debt_kind: SalaryHoldDebtKind::Nafaqa,
         share_bp: Some(2_500),
         month_amount: None,
         reason: "Synthetic court order reason".into(),
@@ -237,9 +240,21 @@ async fn hold_of(w: &World, input: &SalaryHoldInput) -> holds::SalaryHold {
         .unwrap()
 }
 
+/// A plain release: the hold stops, what it kept stays kept.
 fn release_input() -> SalaryHoldReleaseInput {
     SalaryHoldReleaseInput {
         reason: "Synthetic release reason".into(),
+        give_back: false,
+        cancel_reference: None,
+    }
+}
+
+/// The court order was cancelled: what the locked months kept is given back.
+fn cancelled() -> SalaryHoldReleaseInput {
+    SalaryHoldReleaseInput {
+        give_back: true,
+        cancel_reference: Some("SYN-COURT-CANCEL-1".into()),
+        ..release_input()
     }
 }
 
@@ -314,7 +329,8 @@ async fn the_calculation_stores_who_is_left_out_with_a_typed_reason_and_the_summ
 }
 
 #[tokio::test]
-async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_released() {
+async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_the_order_is_cancelled()
+ {
     let w = world(false).await;
     // Without a hold first: what he is paid.
     let october = draft(&w, "2026-10").await;
@@ -361,7 +377,7 @@ async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_r
         &meta(),
         w.paid,
         hold.id,
-        &release_input(),
+        &cancelled(),
     )
     .await;
     assert_eq!(
@@ -407,11 +423,15 @@ async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_r
         &meta(),
         w.paid,
         hold.id,
-        &release_input(),
+        &cancelled(),
     )
     .await
     .unwrap();
     assert!(released.hold.released_at.is_some());
+    assert_eq!(
+        released.hold.cancel_reference.as_deref(),
+        Some("SYN-COURT-CANCEL-1")
+    );
     let months = |list: &[holds::SalaryHoldMonth]| {
         list.iter()
             .map(|m| (m.month.clone(), m.amount.halalas()))
@@ -465,6 +485,68 @@ async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_r
 }
 
 #[tokio::test]
+async fn a_plain_release_only_stops_the_hold_and_what_it_kept_stays_kept() {
+    let w = world(false).await;
+    let hold = hold_of(&w, &court_order("2026-10")).await;
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    assert_eq!(slip(&w, october).await.held, 150_000);
+    send(&w, october).await;
+    // A reference without give_back, or give_back without one, is refused.
+    let mut stray = release_input();
+    stray.cancel_reference = Some("SYN-COURT-CANCEL-1".into());
+    let result = holds::release(&w.module, &caller(&w.hr), &meta(), w.paid, hold.id, &stray).await;
+    assert_eq!(
+        code_of(result),
+        (
+            ErrorCode::ValidationFailed,
+            "cancel_reference NOT_ALLOWED".into()
+        )
+    );
+    let mut bare = cancelled();
+    bare.cancel_reference = None;
+    let result = holds::release(&w.module, &caller(&w.hr), &meta(), w.paid, hold.id, &bare).await;
+    assert_eq!(
+        code_of(result),
+        (
+            ErrorCode::ValidationFailed,
+            "cancel_reference REQUIRED".into()
+        )
+    );
+    // October was sent: a plain release does not wait for its lock, and October keeps what it kept.
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &release_input(),
+    )
+    .await
+    .unwrap();
+    assert!(released.given_back.is_empty());
+    assert!(released.recalculate.is_empty());
+    assert!(released.hold.cancel_reference.is_none());
+    approve_and_lock(&w, october).await;
+    assert_eq!(slip(&w, october).await.held, 150_000);
+    // November holds nothing, and nothing of October comes back.
+    let november = draft(&w, "2026-11").await;
+    calculate(&w, november).await;
+    let after = slip(&w, november).await;
+    assert_eq!((after.held, after.corrected), (0, 0));
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let corrections: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_payslip_corrections WHERE employee_id = $1",
+    )
+    .bind(w.paid)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(corrections, 0);
+}
+
+#[tokio::test]
 async fn an_amount_stays_within_the_half_and_only_a_court_decision_lets_a_hold_take_the_whole_net()
 {
     let w = world(false).await;
@@ -490,7 +572,7 @@ async fn an_amount_stays_within_the_half_and_only_a_court_decision_lets_a_hold_t
         &meta(),
         w.paid,
         hold.id,
-        &release_input(),
+        &cancelled(),
     )
     .await
     .unwrap();
@@ -498,10 +580,44 @@ async fn an_amount_stays_within_the_half_and_only_a_court_decision_lets_a_hold_t
 }
 
 #[tokio::test]
+async fn the_debt_kind_caps_the_hold_at_half_for_maintenance_and_a_third_for_any_other_debt() {
+    let w = world(false).await;
+    // Half of the wage due for a debt that is not maintenance: only a third of 6 000.00 is kept.
+    let mut order = court_order("2026-10");
+    order.debt_kind = SalaryHoldDebtKind::Other;
+    order.share_bp = Some(5_000);
+    let hold = hold_of(&w, &order).await;
+    assert_eq!(hold.debt_kind, SalaryHoldDebtKind::Other);
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    let third = slip(&w, october).await;
+    assert_eq!(third.held, 200_000);
+    assert!(third.warnings.iter().any(|code| code == holds::LIMITED));
+    holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &release_input(),
+    )
+    .await
+    .unwrap();
+    // The same order for maintenance takes more than the third: up to what Art. 93 leaves after social insurance.
+    order.debt_kind = SalaryHoldDebtKind::Nafaqa;
+    let hold = hold_of(&w, &order).await;
+    assert_eq!(hold.debt_kind, SalaryHoldDebtKind::Nafaqa);
+    calculate(&w, october).await;
+    let half = slip(&w, october).await;
+    assert!(half.held > 200_000 && half.held <= 300_000);
+    assert_eq!(half.net, third.net + 200_000 - half.held);
+}
+
+#[tokio::test]
 async fn only_a_court_decision_lets_a_hold_take_the_whole_net_and_then_he_is_left_out() {
     let w = world(false).await;
-    // The whole wage due on a court order, with a court decision that allows all of it: nothing is left to pay, and
-    // the run lists him as held.
+    // A court decision that allows all of the wage, a deduction typed in the run, and a maintenance hold of the whole
+    // wage due: the hold takes what is left (within its half), nothing is left to pay, and the run lists him as held.
     let decision = CourtDecisionInput {
         reference: "SYN-JUDGMENT-1".into(),
         decided_on: CivilDate::from_ymd(2026, 9, 1).unwrap(),
@@ -521,10 +637,22 @@ async fn only_a_court_decision_lets_a_hold_take_the_whole_net_and_then_he_is_lef
     whole.share_bp = Some(10_000);
     let hold = hold_of(&w, &whole).await;
     let october = draft(&w, "2026-10").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount) \
+         VALUES ($1, $2, $3, 'DEDUCTION', 'OTHER_DEDUCTION', 300000)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(october)
+    .bind(w.paid)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     calculate(&w, october).await;
     let all = slip(&w, october).await;
     assert_eq!(all.net, 0);
-    assert!(all.held > 0);
+    assert!(all.held > 0 && all.held <= 300_000);
     let (groups, total) = left_out(&w, october).await;
     assert_eq!(groups, [(PayrollExclusionReason::SalaryHeld, vec![w.paid])]);
     assert_eq!(total, 1);

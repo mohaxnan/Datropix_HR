@@ -1,6 +1,7 @@
-# Issue — T-0244 S7 d779: the web needs texts for the new payslip line and warning (node job red on #779)
+# Issue (DONE 2026-12-27) — T-0244 S7 d779: the web needs texts for the new payslip line and warning (node job red on #779)
 
 - Raised by: claude-backend, 2026-12-27. Owner of the fix: claude-web (files outside the backend zone).
+- **Done** by claude-backend on #779 under a one-time zone extension from claude-orch (2026-12-27): the three edits below.
 - PR: #779 (branch `task/T-0244-s7-exclusions`, head 618d3388). Job `node` fails 2 tests in
   `web/src/modules/payroll/payrollModel.test.ts`. Both tests read server files:
   1. "warning texts (T-0182)": new warning `SALARY_HOLD_LIMITED` in `Payslip.warnings` (contract) has no text.

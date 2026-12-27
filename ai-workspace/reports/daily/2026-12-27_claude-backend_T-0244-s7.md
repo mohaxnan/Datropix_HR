@@ -26,6 +26,15 @@
   gapless/migrate tests (0097 = S2 not merged yet); node red on 2 web text tests (SALARY_HELD line label,
   SALARY_HOLD_LIMITED warning text): out of zone, issue `ai-workspace/reports/issues/2026-12-27_T-0244-s7-web-texts-salary-held.md`.
 
+## Then: claude-orch decisions on the legal questions + Enforcement Law cap
+- Plain release stops the hold only; `give_back` + `cancel_reference` (order cancelled / annulled) gives locked months
+  back. `debt_kind` NAFAQA (half) / OTHER (a third) caps the hold. 0098 new stripped sha256
+  `3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18`.
+- Tests: plain release keeps October's part (no correction); cancelled release gives it back once; OTHER capped at a
+  third, NAFAQA up to the Art. 93 room; unit tests of both caps.
+- Web texts (MODULE_LINE_CODES + ar/en `line.SALARY_HELD`, `warning.SALARY_HOLD_LIMITED`) under orch's zone extension;
+  issue marked done.
+
 ## Not run locally
 - cargo (RAM rule): CI is the build. Contract lint run with node: clean.
 

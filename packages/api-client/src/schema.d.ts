@@ -19294,8 +19294,14 @@ export interface components {
         SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
         /** @description A salary held by HR on a court order. */
         SalaryHold: {
+            /**
+             * @description The reference of the court document that cancelled or annulled the order, when the release gave back what was
+             *     kept; null otherwise. For payroll staff only: in no notice and no audit row.
+             */
+            cancel_reference: string | null;
             created_at: components["schemas"]["Timestamp"];
             created_by: components["schemas"]["EmployeeRef"] | null;
+            debt_kind: components["schemas"]["SalaryHoldDebtKind"];
             /** @description The number of the court document. For payroll staff only: in no notice and no audit row. */
             document_reference: string;
             /** Format: uuid */
@@ -19318,8 +19324,15 @@ export interface components {
              */
             share_bp: number | null;
         };
+        /**
+         * @description What the debt behind the order is: it sets the most the hold may take (Enforcement Law 1447 H, Art. 26(3); read strictly while claude-research verifies it, claude-orch 2026-12-27). NAFAQA: Maintenance (nafaqa): at most half of the wage. OTHER: Any other debt: at most a third of the wage.
+         * @enum {string}
+         */
+        SalaryHoldDebtKind: "NAFAQA" | "OTHER";
         /** @description Hold a part of the salary of one employee from a month on, as a court document orders. */
         SalaryHoldInput: {
+            /** @description NAFAQA (maintenance: the hold takes at most half of the wage) or OTHER (at most a third). */
+            debt_kind: components["schemas"]["SalaryHoldDebtKind"];
             /** @description The number of the court document, 1–120 characters (REQUIRED, TOO_LONG). */
             document_reference: string;
             /**
@@ -19359,8 +19372,8 @@ export interface components {
         /** @description What the release did with every month the hold kept back. */
         SalaryHoldRelease: {
             /**
-             * @description Locked months: what they kept back is now a payslip correction of that month, paid by the next run that covers
-             *     him (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`).
+             * @description With `give_back` only (else empty): locked months whose kept part is now a payslip correction of that month,
+             *     paid by the next run that covers him (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`).
              */
             given_back: components["schemas"]["SalaryHoldMonth"][];
             hold: components["schemas"]["SalaryHold"];
@@ -19368,6 +19381,16 @@ export interface components {
             recalculate: components["schemas"]["SalaryHoldMonth"][];
         };
         SalaryHoldReleaseInput: {
+            /**
+             * @description With `give_back` only (`cancel_reference` REQUIRED / NOT_ALLOWED): the reference of the court document that
+             *     cancelled or annulled the order, 1–120 characters (TOO_LONG).
+             */
+            cancel_reference?: string | null;
+            /**
+             * @description True only when the court order was cancelled or annulled: what the locked months kept is given back to him.
+             *     False (the default): the hold only stops; what it kept stays for the court or the creditor.
+             */
+            give_back?: boolean;
             /** @description 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back. */
             reason: string;
         };
@@ -30931,7 +30954,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice), with what the document orders: `share_bp` of the wage due or `month_amount` a month, exactly one. From `from_month` on, every run that is calculated keeps back only that part, as a SALARY_HELD deduction line within the half of the wage due (Art. 93; more only with a court decision), and pays the rest; SALARY_HOLD_LIMITED on the payslip when less than ordered fits. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp` OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason. */
+            /** @description The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice), with what the document orders: `share_bp` of the wage due or `month_amount` a month, exactly one. From `from_month` on, every run that is calculated keeps back only that part, as a SALARY_HELD deduction line within the half of the wage due (Art. 93; more only with a court decision) and within the cap of `debt_kind` (NAFAQA half, OTHER a third of the wage), and pays the rest; SALARY_HOLD_LIMITED on the payslip when less than ordered fits. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp` OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -30967,7 +30990,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Releases the hold for good. What it kept back of each LOCKED month becomes a payslip correction of that month that the next run covering him pays, once (`given_back`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet), TOO_MANY_CORRECTIONS. Audited without the reason. */
+            /** @description Releases the hold for good: open runs of held months are marked for a new calculation (`recalculate`). What sent or locked months kept stays for the court or the creditor. Only with `give_back` (the court order was cancelled or annulled; `cancel_reference` of that document) does what each LOCKED month kept become a payslip correction of that month that the next run covering him pays, once (`given_back`, empty otherwise). Needs payroll.run.manage. 400 `reason` LENGTH, `cancel_reference` REQUIRED / NOT_ALLOWED / TOO_LONG; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, with `give_back` also HELD_RUN_SENT (a held month was sent for approval and is not locked yet) and TOO_MANY_CORRECTIONS. Audited without the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;

@@ -1942,7 +1942,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/employees/{employee}/salary-holds"),
             Some(json!({
                 "from_month": "2030-01", "reason_code": "COURT_ORDER",
-                "document_reference": "SYN-COURT-2", "share_bp": 2500, "reason": "Synthetic hold reason"
+                "document_reference": "SYN-COURT-2", "debt_kind": "OTHER", "share_bp": 2500, "reason": "Synthetic hold reason"
             })),
             ADMINS,
         ),
@@ -2584,6 +2584,7 @@ async fn payroll_ids(
         from_month: "2030-01".into(),
         reason_code: payroll::holds::SalaryHoldReasonCode::CourtOrder,
         document_reference: "SYN-COURT-1".into(),
+        debt_kind: payroll::holds::SalaryHoldDebtKind::Other,
         share_bp: Some(2_500),
         month_amount: None,
         reason: "Synthetic hold reason".into(),
