@@ -40,6 +40,7 @@ struct World {
     tenant: TenantContext,
     module: Payroll,
     hr: Principal,
+    owner: Principal,
     entity: Uuid,
     /// PAID (a contract); with `strays` also NO_CONTRACT (none ever) and ENDED (his contract ended in 2025: that one
     /// stops the sending, T-0229).
@@ -99,7 +100,7 @@ async fn world(strays: bool) -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
     let role = async |role| member_with_role(db.migrator(), db.app_user(), tenant, role).await;
-    role(DefaultRole::Owner).await;
+    let owner = role(DefaultRole::Owner).await;
     let hr = role(DefaultRole::HrAdmin).await;
     let t = *tenant.tenant_id.as_uuid();
     let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
@@ -140,6 +141,7 @@ async fn world(strays: bool) -> World {
         tenant,
         module,
         hr,
+        owner,
         entity,
         paid,
         no_contract,
@@ -825,4 +827,30 @@ async fn another_company_never_finds_the_employee_the_hold_or_the_run() {
         .await
         .unwrap();
     assert!(list.items[0].released_at.is_none());
+}
+
+#[tokio::test]
+async fn a_locked_month_that_a_court_hold_kept_part_of_is_not_reopened() {
+    let w = world(false).await;
+    hold_of(&w, &court_order("2026-10")).await;
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    assert_eq!(slip(&w, october).await.held, 150_000);
+    send(&w, october).await;
+    approve_and_lock(&w, october).await;
+    let input = payroll::reopen::PayrollRunReopenInput {
+        reason: "Synthetic reopen reason".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: false,
+    };
+    let result =
+        payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), october, &input).await;
+    assert_eq!(
+        code_of(result),
+        (ErrorCode::Conflict, "run RUN_SETTLED_DEDUCTIONS".into())
+    );
+    let run = payroll::runs::get(&w.module, &caller(&w.hr), october)
+        .await
+        .unwrap();
+    assert_eq!(run.status, RunStatus::Locked);
 }

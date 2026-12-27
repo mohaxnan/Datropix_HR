@@ -775,6 +775,9 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: at,
+            reopen_count: 0,
+            reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

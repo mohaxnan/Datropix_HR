@@ -74,6 +74,28 @@ function missing(data: EmployeeDraftData) {
   ];
 }
 
+/**
+ * Finishes a draft with `data`: the checks of finishing, the employee and his contract, the draft gone. The finish call
+ * uses the draft's own data; publishing a pre-hire file (T-0264 S2) the draft with the accepted values.
+ */
+export function finishWith<T extends { id: string }>(
+  db: PeopleDb,
+  draftId: string,
+  data: EmployeeDraftData,
+  add: (employee: EmployeeInput, contract: ContractInput | null) => Response | T,
+): Response | T {
+  const problems = missing(data);
+  if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
+  const { contract, ...employee } = data;
+  const made = add(
+    employee as EmployeeInput,
+    contract ? ({ ...contract, housing_allowance: contract.housing_allowance ?? 0, other_allowances: contract.other_allowances ?? 0 } as ContractInput) : null,
+  );
+  if (made instanceof Response) return made;
+  db.drafts.drafts = db.drafts.drafts.filter((draft) => draft.id !== draftId);
+  return made;
+}
+
 /** `add` makes the employee and his contract like the calls for entering him at once. */
 export function createDraftHandlers(
   db: PeopleDb,
@@ -131,16 +153,8 @@ export function createDraftHandlers(
       const draft = find(params.id);
       if (!draft) return errorBody(404, 'NOT_FOUND');
       if (((await request.json()) as { version: number }).version !== draft.version) return changed();
-      const problems = missing(draft.data);
-      if (problems.length > 0) return errorBody(400, 'VALIDATION_FAILED', problems);
-      const { contract, ...employee } = draft.data;
-      const made = add(
-        employee as EmployeeInput,
-        contract ? ({ ...contract, housing_allowance: contract.housing_allowance ?? 0, other_allowances: contract.other_allowances ?? 0 } as ContractInput) : null,
-      );
-      if (made instanceof Response) return made;
-      remove(draft.id);
-      return HttpResponse.json(made, { status: 201 });
+      const made = finishWith(db, draft.id, draft.data, add);
+      return made instanceof Response ? made : HttpResponse.json(made, { status: 201 });
     }),
     http.post('*/v1/people/employees/:id/summary/pdf', async ({ params, request }) => {
       const employee = db.employees.find((one) => one.id === params.id);

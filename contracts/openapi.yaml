@@ -12989,6 +12989,86 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/reopen:
+    post:
+      tags:
+        - payroll
+      operationId: reopenPayrollRun
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunReopenInput"
+        required: true
+      responses:
+        "200":
+          description: "The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/reopened-payslips:
+    get:
+      tags:
+        - payroll
+      operationId: listReopenedPayslips
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: reopen_count
+          in: query
+          description: "Which reopening: the run's `reopen_count` after it, 1–1000 (1 = the version locked first)."
+          required: true
+          schema:
+            type: integer
+            format: int32
+            maximum: 1000
+            minimum: 1
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: "A page of the payslips of a locked version of the run as they were when it was reopened (T-0244 S2), by employee code; empty when that reopening did not happen. Needs `payroll.run.read`. 404 unknown run; 400 `reopen_count` OUT_OF_RANGE."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReopenedPayslipPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/runs/{run_id}/review:
     post:
       tags:
@@ -19877,6 +19957,72 @@ components:
           description: Of them, whose address is suppressed (in-app only).
         last_24h:
           $ref: "#/components/schemas/EmailDayCounts"
+    ReopenedPayslip:
+      type: object
+      description: "One payslip of a locked version of a run, as it was when the run was reopened (d776-2)."
+      required:
+        - run_id
+        - reopen_count
+        - employee_id
+        - employee_code
+        - gross_amount
+        - deduction_amount
+        - net_amount
+        - employer_contribution
+        - lines
+        - approval_request_id
+        - locked_at
+        - copied_at
+      properties:
+        approval_request_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The approval request of that version.
+        copied_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: When it was copied (the reopening).
+        deduction_amount:
+          $ref: "#/components/schemas/Money"
+        employee_code:
+          type: string
+        employee_id:
+          type: string
+          format: uuid
+        employer_contribution:
+          $ref: "#/components/schemas/Money"
+        gross_amount:
+          $ref: "#/components/schemas/Money"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayLine"
+        locked_at:
+          $ref: "#/components/schemas/Timestamp"
+          description: When that version was locked.
+        net_amount:
+          $ref: "#/components/schemas/Money"
+        reopen_count:
+          type: integer
+          format: int32
+          description: "The run's `reopen_count` after that reopening: 1 = the version locked first."
+        run_id:
+          type: string
+          format: uuid
+    ReopenedPayslipPage:
+      type: object
+      required:
+        - items
+        - page
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ReopenedPayslip"
+          description: By employee code.
+        page:
+          $ref: "#/components/schemas/PageInfo"
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -22975,6 +23121,9 @@ components:
           $ref: "#/components/schemas/ReviewDecision"
         due_date:
           $ref: "#/components/schemas/CivilDate"
+        early_end:
+          type: boolean
+          description: "NOT_RENEW: the last working day is before the contract's end date, so the contract ends early and compensation may be owed (Art. 77). Always sent."
         employee_id:
           type: string
           format: uuid
@@ -23035,7 +23184,7 @@ components:
         last_working_day:
           oneOf:
             - $ref: "#/components/schemas/CivilDate"
-              description: "END / NOT_RENEW only; not before today. END: within the probation (default today); NOT_RENEW: default the contract's end date (today when that passed)."
+              description: "END / NOT_RENEW only; not before today. END: within the probation (default today); NOT_RENEW: default the contract's end date (today when that passed); while that date has not passed, not after it (LAST_DAY_AFTER_END)."
             - type: "null"
         reason:
           type: string
@@ -35501,6 +35650,17 @@ components:
           $ref: "#/components/schemas/CivilDate"
         period_start:
           $ref: "#/components/schemas/CivilDate"
+        reopen_count:
+          type: integer
+          format: int32
+          description: |-
+            How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
+            Always sent.
+        reopened_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent.
         reviewed_at:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
@@ -35511,6 +35671,13 @@ components:
           type: integer
           format: int32
           description: Payslips with at least one warning.
+        wps_exported_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: |-
+            The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
+            `acknowledge_bank_file` (T-0244 S2). Always sent.
     PayrollRunDeletion:
       type: object
       description: What deleting a run takes away and sets free.
@@ -35639,6 +35806,28 @@ components:
             $ref: "#/components/schemas/PayrollRun"
         page:
           $ref: "#/components/schemas/PageInfo"
+    PayrollRunReopenInput:
+      type: object
+      description: Reopening a locked run.
+      required:
+        - reason
+        - expected_reopen_count
+      properties:
+        acknowledge_bank_file:
+          type: boolean
+          description: |-
+            True = the person knows that the bank (WPS) file of this version was exported (`wps_exported_at`) and may have
+            reached the bank. Without it such a run is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false.
+        expected_reopen_count:
+          type: integer
+          format: int32
+          description: "The `reopen_count` of the run as it was read: another one is 409 `expected_reopen_count` STALE_VERSION."
+        reason:
+          type: string
+          description: |-
+            Why, 10–500 characters (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the reopening,
+            never on the run, in a notice or a log.
+      additionalProperties: false
     Payslip:
       type: object
       description: One employee's payslip in a run.

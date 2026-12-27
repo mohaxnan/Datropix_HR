@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-26 (PR #769 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (spec 19, T-0264 S3 new-hire steps)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -49,6 +49,16 @@
   Lesson: check every narrowing of the read (here the search `q`) against the server scope, not only the ones the PR names;
   and walk the "add + publish now" path, it reuses the view scope.
 
+- 2026-12-27: UX review PR #781 (T-0264 S2 web, HR review / send back / publish of a new hire's own file) @ fe755116 → APPROVE.
+  Copy fixes u781-1..4 to the builder (LINK / DROP texts say what the person lives through; «قيمة المسودة الآن:»; whom to ask
+  for the personal right). u781-5..12 → T-0116. Record `reports/reviews/2026-12-27_claude-ux_PR781_T-0264-s2-web.md` on
+  `records/ux-pr781`. Lesson: a choice that changes someone's access must say what the person can still do (sign in? see?),
+  not only what the record becomes; read the access-side function (`prehire_to_member` / `end_prehire_access`) to know.
+- 2026-12-27: spec `specs/ux/19-prehire-steps.md` v1.0 (T-0264 S3, the new hire's `/prehire` as steps, phone first) on branch
+  `ux/t0264-s3-prehire-steps`, PR open, not merged. Core ideas: required checked only at send; only "save and continue" /
+  "save and finish later" save; Back / step links never save or block; step in `?step=`; review lists missing items as links
+  (send never disabled); the return reason has no section, so it points at the review. Next: review the claude-web build.
+  Tip: `prehire/own.rs` save replaces the whole submission and bumps `version`; uploads do not.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
@@ -348,3 +358,10 @@
   company days only).
   Lessons: (1) a hint that promises a legal effect must be checked against what the server does today ("stored only" fields).
   (2) a "do it from X" pointer must name a path that exists, not a backlog card.
+- 2026-12-26 PR #771 (T-0211 S1 web, contract and probation decisions) @ 0f958a0a → CHANGES REQUESTED, one round, no re-review
+  (comment 8094096498). Fix before merge: u771-1 NOT_RENEW last working day unbounded while the text says "ends on its end date"
+  (cap + Art. 77 warning, 2 keys); u771-2 «النظام» used for both the law and the software in one sentence; u771-3 done.CONFIRM past
+  tense for a future date; u771-4 Art. 88 one week / two weeks; u771-5 opinion button label-in-name (2.5.3); u771-6 «لكم شهرًا».
+  T-0116 ux771-1..7. Stopped early (Owner shutdown): refusal mapping not re-checked key by key (left to QA).
+  Lessons: (1) check every free input against the legal sentence above it: a correct sentence plus an unbounded field is a wrong
+  legal effect. (2) in Arabic copy, «النظام» means the law to a Saudi HR reader; never use it for the software in the same sentence.

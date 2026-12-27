@@ -13,6 +13,7 @@ import { type JobDb, createJobDb } from './jobChangeHandlers';
 import { type ListMockDb, createListMockDb } from './employeeListMock';
 import type { StructureMock } from './structureHandlers';
 import { syntheticIban } from './synthetic';
+import type { ReviewMockDb } from './contractReviewHandlers';
 
 /**
  * SYNTHETIC people data in the T-0117 contract shapes, for the MSW mock (tests + `vite --mode mock`).
@@ -103,6 +104,8 @@ export interface PeopleDb {
   catalogues: CatalogueDb;
   /** The new hire's own space and the company's form (T-0264 S1); made by `createPeopleHandlers` on first use. */
   prehire?: PrehireDb;
+  /** Contract and probation decisions (T-0211 S1); made by `createPeopleHandlers` on first use. */
+  reviews?: ReviewMockDb;
   today: string;
 }
 

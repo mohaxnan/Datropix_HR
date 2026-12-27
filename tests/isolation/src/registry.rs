@@ -1031,6 +1031,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              p.membership_id FROM s, p"
         ),
     },
+    // T-0244 S2: the copy of a payslip of a reopened run; its run is created in the same statement.
+    TenantTable {
+        name: "public.payroll_reopened_payslips",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, \
+             gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts, locked_at) \
+             SELECT r.tenant_id, r.id, 1, e.id, 'QA1', 100, 0, 100, 0, '[]', '{}', now() FROM r, e"
+        ),
+    },
     TenantTable {
         name: "public.payroll_run_entries",
         insert: with_params!(
@@ -2714,6 +2726,15 @@ pub const FK_PROBES: &[FkProbe] = &[
                     INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, \
                     right_lines, net_difference, employer_difference, reason, created_by_membership_id) \
                     SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $1::uuid FROM s",
+    },
+    // T-0244 S2: the copy of a payslip points at its run.
+    FkProbe {
+        constraint: "public.payroll_reopened_payslips.payroll_reopened_payslips_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, \
+                    gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts, locked_at) \
+                    SELECT $2, $1::uuid, 1, e.id, 'P1', 0, 0, 0, 0, '[]', '{}', now() FROM employees e \
+                    WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
     },
     // T-0200: the employee file.
     FkProbe {

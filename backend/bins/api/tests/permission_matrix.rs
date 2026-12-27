@@ -762,6 +762,9 @@ struct PayrollIds {
     /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
     salary_hold: Uuid,
     salary_holder: Uuid,
+    /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
+    /// no later run of that entity, so it can be reopened.
+    reopenable: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -1810,6 +1813,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         court_decision,
         salary_hold,
         salary_holder,
+        reopenable,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -2245,6 +2249,22 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0244 S2: its own right, held by no default role (the owner holds every right).
+        case(
+            "POST",
+            "/v1/payroll/runs/{run_id}/reopen",
+            format!("/v1/payroll/runs/{reopenable}/reopen"),
+            Some(json!({ "reason": "Synthetic reason to reopen", "expected_reopen_count": 0 })),
+            OWNER,
+        ),
+        // d776-2: the payslips of the locked version, kept at the reopening (read right, as every run read).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/reopened-payslips",
+            format!("/v1/payroll/runs/{reopenable}/reopened-payslips?reopen_count=1"),
+            None,
+            HR,
+        ),
         // T-0203: corrections of locked payslips.
         case(
             "GET",
@@ -2610,6 +2630,7 @@ async fn payroll_ids(
     )
     .await
     .unwrap();
+    let reopenable = locked_elsewhere(db, &module, &as_owner, tenant).await;
     PayrollIds {
         draft: draft.id,
         entry: added[0].id,
@@ -2630,7 +2651,47 @@ async fn payroll_ids(
         court_decision,
         salary_hold,
         salary_holder: other,
+        reopenable,
     }
+}
+
+/// T-0244 S2: a run of January 2026 for a second legal entity with no employee, moved to LOCKED as the services and
+/// the decision job would move it (the state machine of migration 0037 checks every step).
+async fn locked_elsewhere(
+    db: &TestDb,
+    module: &payroll::Payroll,
+    as_owner: &access::Caller<'_>,
+    tenant: TenantContext,
+) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+         VALUES ($1, 'منشأة ثانية', 'Synthetic Second') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let input = payroll::runs::PayrollRunInput {
+        legal_entity_id: entity,
+        month: "2026-01".to_owned(),
+    };
+    let run = payroll::runs::create(module, as_owner, &audit::RequestMeta::default(), &input)
+        .await
+        .unwrap()
+        .id;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    for step in [
+        "UPDATE payroll_runs SET status = 'CALCULATED', calculated_at = now() WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1",
+        "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() WHERE id = $1",
+    ] {
+        sqlx::query(step).bind(run).execute(&mut *tx).await.unwrap();
+    }
+    tx.commit().await.unwrap();
+    run
 }
 
 /// T-0122: `/v1/loans/*` + `/v1/eos/*`. Loans: the company list and the fixture employee's loan
@@ -5852,6 +5913,7 @@ fn the_matrix_lists_every_documented_operation() {
             court_decision: Uuid::nil(),
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
+            reopenable: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

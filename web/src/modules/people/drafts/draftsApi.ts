@@ -25,5 +25,7 @@ export const draftsApi = {
 const has = (failure: ApiFailure, code: string) => failure.details.some((detail) => detail.code === code);
 /** Somebody saved the same person meanwhile. */
 export const isChanged = (failure: ApiFailure) => has(failure, 'DRAFT_CHANGED');
+/** A new hire joined the draft's pre-hire space (T-0264 S2): his file is published from HR's review, not finished here. */
+export const isJoined = (failure: ApiFailure) => failure.details.some((detail) => detail.field === 'space' && detail.code === 'JOINED');
 /** The company has 100 unfinished people. */
 export const isFull = (failure: ApiFailure) => has(failure, 'LIMIT_REACHED');

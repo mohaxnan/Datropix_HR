@@ -1051,3 +1051,26 @@
   paper move, QUARANTINED and left-behind papers, tests.
 - Lesson: when a new screen shows data that already has a split read right (T-0200 personal), check the new path against that
   right and its view audit, not only against the right of the screen's owner (drafts = employee.write).
+
+## 7i. 2026-12-27 — PR #795 CI throughput (orch request, only reviewer)
+- APPROVE @ 15e1e511 (comment 8108843334). Rows h795-1..7 in T-0116 (records PR records/security-pr795).
+- Lessons (general): a "last green run" base is sound only when the diff is TREE to TREE (then any green tree works,
+  even after a force-push). Workflow runs whose jobs are all skipped by `if` conclude `skipped`, not `success`. A scope
+  classifier must return "run everything" when its own docs filter leaves nothing, so it does not depend on a hand-kept
+  copy of another filter. Scan BOTH read directions between roots.
+## 7i. 2026-12-27 — PR #776 T-0244 S2 reopen a locked payroll run (migration 0097)
+- CHANGES @ c758cac0 (comment 8107873290). Blocker s776-1: `reopen()` checks LATER_RUN_SENT (service + trigger) before
+  `lock_later_open`. A concurrent send of the later run commits in between, so Jan is reopened while Feb was sent.
+  Fix: take the later runs' row locks before the checks.
+- Passes:
+  - right held by OWNER only;
+  - reason bounded, kept in the audit only;
+  - the decision job is keyed on `approval_request_id`;
+  - own payslips are LOCKED-only;
+  - isolation 404;
+  - the trigger accepts only the exact reopen shape.
+- Backlog s776-2..5: WPS file exported then reopen (double pay), demo officer holds reopen, residual create-and-send
+  window, tests.
+- Lesson (general): when a guard reads rows that another transaction changes under its own row lock, take that row lock
+  BEFORE the guard. A check-then-lock order loses to a commit in between, and a trigger EXISTS check sees the same snapshot
+  gap.
