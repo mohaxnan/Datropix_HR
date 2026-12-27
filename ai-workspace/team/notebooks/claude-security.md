@@ -1096,3 +1096,12 @@
 - APPROVE @ 0af9a3c2 (comment 8122050095). Masking at the one reader (`employees::find`) + list + drafts + pre-hire view + documents; reveal = #818 pattern; echo keep via `unmask` before validate.
 - Backlog T-0116: s845-1 (search by 10-digit q hits the blind index -> mask recoverable in ~10^4 searches), s845-2..6.
 - Lesson: masking a number that is also an exact-match search key is only half a gate; the search (and unique-violation 409) is an oracle once the last 4 and the check digit are shown. Check search/dup paths whenever a searchable field gets masked.
+## 7j. 2026-12-27 — PR #833 T-0244 S4 follow-ups (queued reopen + payslip files, migration 0107)
+- APPROVE @ 15ccc8dc (comment 8113035414), no blocker. Records PR on `records/security-pr833`.
+- Holds: every files-service path goes through the owner check (Open only, else 403; unknown/other -> 404); the list
+  needs `RUN_READ` scope ALL; idempotency keyed (tenant, kind, key) + requester compared -> 422; worker reopen = the same
+  `reopen_with` with the requester re-resolved; trial runs can never be LOCKED (0104 trigger in #821), so s4f-1 is depth only.
+- Backlog s833-1..9 (reader sees a final-looking file after reopen; expiry single path; rows kept forever + FK to
+  employees; app_user INSERT; doc 404 vs 409; per-batch right re-check; retry attribution; tests; `store_generated` pub).
+- Lesson (general): for a "current version" stamp, list every state change that alters meaning without touching the
+  stamp (reopen kept `calculated_at`). And a delayed one-shot cleanup job needs a periodic backstop sweep.

@@ -658,6 +658,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::list_reopened_payslips))
         // T-0244 S4: the queued form of calculate / review / lock is read here.
         .routes(routes!(operations::get_async_operation))
+        .routes(routes!(operations::list_async_operation_files))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(

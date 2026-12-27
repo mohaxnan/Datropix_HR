@@ -1724,3 +1724,11 @@
   running at stop. Resume: read ci-gate of #826 first. Merge conflict helper: resolve with a line-anchored regex; my notebook
   itself contains a literal `<<<<<<<` (line ~1198), so a plain "no marker left" check gives a false alarm.
 
+
+- 2026-12-27 T-0244 S4 follow-ups (branch task/T-0244-s4-followups, migration 0107): runtime roles may never write an `id`
+  column (catalog test), so a row the worker must point a file at gets its own `owner_ref uuid` chosen by the worker
+  (`Uuid::now_v7()`; the crate has no v4). `files::FileOwner` authorizes per `(owner_type, owner_id)`, so per-employee
+  visibility of generated files needs one owner row per file, not the operation id. A free-text reason in a queued request
+  goes to the audit (once, on `operations::start_new().created`), never to the operation request. Stripped migration hash =
+  sha256 of the LF text without lines whose trimmed start is `--`. The harness can remove an agent worktree mid-task:
+  recreate it with `git worktree add` from the same branch; never fall back to the main checkout (other agents' edits).

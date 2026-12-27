@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 146] = [
+pub const TENANT_TABLES: [TenantTable; 147] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -657,6 +657,22 @@ pub const TENANT_TABLES: [TenantTable; 146] = [
                  SELECT tenant_id, run_id, employee_id, 1, '[]', '[]', 100, 0, 'Synthetic reason', $3 FROM p",
     },
     // T-0244 S2: the copy of a payslip of a reopened run; its run is created in the same statement.
+    // T-0244 S4 follow-ups (0107): a payslip file needs its operation (with its job), an employee and a file of the
+    // same tenant (composite FKs): the fixture creates the operation and the file first.
+    TenantTable {
+        name: "payroll_payslip_files",
+        insert: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($1, 'fixture.operation') RETURNING tenant_id, id), \
+                 o AS (INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                 requested_by_membership_id, job_id) SELECT tenant_id, 'fixture.operation', gen_random_uuid(), \
+                 gen_random_uuid(), $3, id FROM j RETURNING tenant_id, id), \
+                 f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                 uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', \
+                 10, sha256('fixture'::bytea), $3) RETURNING tenant_id, id) \
+                 INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, file_id, \
+                 owner_ref, run_calculated_at, made_while_locked) \
+                 SELECT o.tenant_id, o.id, gen_random_uuid(), e.id, e.employee_code, f.id, gen_random_uuid(), now(), false \
+                 FROM o, f, employees e LIMIT 1",
+    },
     TenantTable {
         name: "payroll_reopened_payslips",
         insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
@@ -1555,6 +1571,12 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO file_links (tenant_id, file_id, membership_id, token_hash, expires_at) \
          SELECT tenant_id, id, $3, sha256(convert_to($1::text, 'UTF8')), now() + interval '1 minute' \
          FROM files WHERE tenant_id = $1 LIMIT 1",
+        // T-0244 S4 follow-ups (0107): that file as an employee's payslip PDF made by the queued operation.
+        "INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, file_id, \
+         owner_ref, run_calculated_at, made_while_locked) \
+         SELECT f.tenant_id, o.id, gen_random_uuid(), e.id, e.employee_code, f.id, f.owner_id, now(), false \
+         FROM files f, async_operations o, employees e WHERE f.tenant_id = $1 AND o.tenant_id = $1 \
+         AND e.tenant_id = $1 LIMIT 1",
         // T-0123 letters: a template and an ISSUED letter (written the way the decision job does;
         // the verification hash derives from the tenant id, so it is unique across tenants).
         "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \

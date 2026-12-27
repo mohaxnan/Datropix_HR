@@ -322,6 +322,29 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   to main (out of the diff, no regeneration needed). CI @9a6ba270 (run 52069054885): ci-gate green, node green
   (trial.test 19/19, web 3140 tests), e2e green; `contract` not triggered (no contract change left).
 
+- S4 follow-ups server (claude-backend, branch task/T-0244-s4-followups, migration 0107 given by claude-orch; 0103-0106 open PRs,
+  gapless check red until they merge): (1) queued reopen: `POST …/reopen` with `Prefer: respond-async` + uuid `Idempotency-Key`
+  → 202 `AsyncOperation` (`payroll.run.reopen`); 403 / 400 `reason` LENGTH / 404 before anything is queued; the written reason
+  goes to the audit entry `payroll.run.reopen_requested` (once, `jobs::operations::start_new` says `created`), the operation keeps
+  `expected_reopen_count` + `acknowledge_bank_file` only; the worker runs the same `reopen` (`reopen_queued`) as the member who
+  asked, every guard unchanged (STALE_VERSION, RUN_NOT_LOCKED, payments, corrections, later sent, settled deductions incl.
+  SALARY_HELD, bank file); its audit entry names the operation (`reason_asked_with_operation`); `already_done` reads
+  `reopened_at`. 0107 (1): `UPDATE (reopen_count, reopened_at) ON payroll_runs TO app_worker`. Without `Prefer`: unchanged.
+  (2) queued payslip files: `POST …/payslips/pdf` with `Prefer` (no `employee_ids`, 400 NOT_ALLOWED) → 202
+  (`payroll.run.payslip_files`, `payroll.run.read`, 409 NOT_CALCULATED at once); worker `PayslipFilesHandler`: one PDF per
+  payslip (same layout as the single download) kept by the new `files::store_generated` (existing files store: tenant-key
+  encryption, object storage, CLEAN with scanner `generated`, owner type `payroll_payslip_file`), recorded in the new tenant
+  table `payroll_payslip_files` (0107 (2), RLS + FORCE, operation / employee / file FKs, `run_calculated_at`,
+  `made_while_locked`, `owner_ref`); resumes on retry; RECALCULATED when the run is calculated again meanwhile; audited once
+  `payroll.payslip.files_made`. `GET /v1/operations/{id}/files` (`listAsyncOperationFiles`, `payroll.run.read`, else 404);
+  files open through the existing 10-minute per-membership link with the owner `PayslipFiles`: payroll reader → current file;
+  employee → only his own current file of a LOCKED run made while locked, never a trial run; anyone else 404; any change
+  403; recalculated → 409 RECALCULATED. `ExpireHandler` removes the files 7 days (`KEPT_DAYS`) after the operation was asked.
+  Tests: `crates/payroll/tests/payslip_files_db.rs` (3), `crates/payroll/tests/reopen_db.rs` (+2 queued), unit tests in
+  `run_operations.rs`, `payslip_files.rs`; db `TENANT_TABLES` (144) + platform seed; `tests/isolation` registry + 3 FK probes
+  (new target AsyncOperation); restore-drill seed; worker wiring test. Local compile / test: not run (no local cargo, machine
+  limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
+
 ## Log
 - 2026-12-27 claude-web: S7 web follow-ups on branch task/T-0244-s7-web-2 from main ca27fdee, PR #838 (T-0116 u811-16, u811-17).
   `ReleaseHoldDialog` reads `previewSalaryHoldRelease` per mode (old pay history + 36 payslip read removed): STOP `to_month` /
@@ -469,3 +492,6 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   merge main (0097/0098). Reopen queued form not done: it needs worker grants and a decision on storing the reason.
 - 2026-12-27 claude-backend (claude-qa review of #821, claude-orch decisions): B1 test fix (`&'static str`); merged main with S5 (#799). q821-1: `month_order::refuse_unclosed` ignores trial runs (`AND NOT is_trial` in the EARLIER_THAN_LATEST and PREVIOUS_UNCLOSED queries) and a trial run is never skipped (409 `status` TRIAL_RUN; the 0101 skip trigger still counts a later trial run as a later run, so a skip waits for its deletion). q821-2: no run is locked while a trial run of its legal entity exists, 409 `run` TRIAL_RUN_EXISTS (detail `trial_month:<YYYY-MM>`), in the service and in the 0104 trigger. q821-3: trial payslip PDFs and the Excel table say TRIAL. q821-6: Guards + Rollback in the AREA row. 0104 edited in place (not merged): stripped sha256 `e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448` (was 2475329a...).
 - 2026-12-27 claude-backend (#829 B1, question from the S9 web review): entries (`payroll_run_entries.run_id`) belong to the run and `run_delete` removes them with a trial run, so typed entries would be lost; everything a calculation holds (installments, penalties, custody charges, corrections) is released and paid by the next run. Guard added to #821: `runs::insert_entry` refuses entries on a trial run, 409 `status` TRIAL_RUN (one entry, bulk, Excel import), test in `trial_db`. No move endpoint targets an open run; carries come from LOCKED runs only, and no lock is possible while a trial run exists. 0104 unchanged (stripped sha256 e4bca8ee6b88266954244acbb6517b57148b90a5daaab7faeb95a33bfb5ba448).
+- 2026-12-27 claude-backend: S4 follow-ups (queued reopen, queued payslip files) built on task/T-0244-s4-followups, migration 0107
+  (orch). Touched outside the slice list, flagged: `backend/crates/files/**` (`store_generated`, owner of the generated file
+  rows), `tests/isolation/**`, db `tests/common/mod.rs`, restore-drill seed. Trial-run guard added after 0104 merged (s4f-1 done).

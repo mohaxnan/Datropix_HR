@@ -116,6 +116,8 @@ pub struct Tenant {
     pub employment_event: Uuid,
     /// T-0244 S7: an open salary hold (court order) of the tenant's employee.
     pub salary_hold: Uuid,
+    /// T-0244 S4 follow-ups: a queued operation of the owner (on a job of its own).
+    pub async_operation: Uuid,
     /// T-0250 S1: a pay group (not the default) of the tenant's legal entity.
     pub pay_group: Uuid,
     /// A user who is a member of this tenant only.
@@ -590,6 +592,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         contract: Uuid::nil(),
         employment_event: Uuid::nil(),
         salary_hold: Uuid::nil(),
+        async_operation: Uuid::nil(),
         pay_group: Uuid::nil(),
         only_user: Uuid::nil(),
     };
@@ -1119,6 +1122,19 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("salary hold");
+    // T-0244 S4 follow-ups: a queued operation (the payslip file FK probes point at it).
+    tenant.async_operation = sqlx::query_scalar(
+        "WITH j AS (INSERT INTO jobs (tenant_id, kind, payload, max_attempts) \
+         VALUES ($1, 'demo.echo', jsonb_build_object('marker', $2::text), 1) RETURNING tenant_id, id) \
+         INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, requested_by_membership_id, job_id) \
+         SELECT tenant_id, 'demo.echo', gen_random_uuid(), gen_random_uuid(), $3, id FROM j RETURNING id",
+    )
+    .bind(id)
+    .bind(&tenant.marker)
+    .bind(tenant.owner_membership)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("async operation");
     // T-0250 S1: a second pay group of the legal entity.
     tenant.pay_group = sqlx::query_scalar(
         "INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar, name_en) \

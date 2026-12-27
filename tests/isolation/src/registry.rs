@@ -1076,6 +1076,27 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         ),
     },
     // T-0244 S2: the copy of a payslip of a reopened run; its run is created in the same statement.
+    // T-0244 S4 follow-ups (0107): a payslip file needs an operation (with its job), an employee and a file of the
+    // same tenant (composite FKs): the fixture creates them first. The run is not a foreign key.
+    TenantTable {
+        name: "public.payroll_payslip_files",
+        insert: with_params!(
+            employee_cte!(),
+            ", j AS (INSERT INTO jobs (tenant_id, kind, payload) \
+                    SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p RETURNING tenant_id, id), \
+             o AS (INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    SELECT j.tenant_id, 'demo.echo', gen_random_uuid(), gen_random_uuid(), p.membership_id, j.id \
+                    FROM j, p RETURNING tenant_id, id), \
+             f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
+                    uploaded_by_membership_id) SELECT p.tenant_id, 'qa_record', gen_random_uuid(), p.marker, \
+                    'application/pdf', 10, sha256('synthetic'::bytea), p.membership_id FROM p RETURNING tenant_id, id) \
+             INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, file_id, \
+                    owner_ref, run_calculated_at, made_while_locked) \
+             SELECT o.tenant_id, o.id, gen_random_uuid(), e.id, 'QA1', f.id, gen_random_uuid(), now(), false \
+             FROM o, e, f"
+        ),
+    },
     TenantTable {
         name: "public.payroll_reopened_payslips",
         insert: with_params!(
@@ -1716,6 +1737,8 @@ pub enum FkTarget {
     EmploymentEvent,
     /// T-0244 S7: B's open salary hold.
     SalaryHold,
+    /// T-0244 S4 follow-ups: a queued operation of B.
+    AsyncOperation,
     /// T-0250 S1: a pay group of B.
     PayGroup,
 }
@@ -3911,6 +3934,39 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "UPDATE files SET status = 'REMOVED', removed_at = now(), removed_by_membership_id = $1::uuid \
                     WHERE tenant_id = $2 AND status <> 'REMOVED' \
                     AND id = (SELECT id FROM files WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    // T-0244 S4 follow-ups (0107): a payslip file's operation, employee and file.
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_operation_fk",
+        target: FkTarget::AsyncOperation,
+        // A new file for each attempt: the file is unique per row, so only the foreign key can refuse.
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, $1::uuid, gen_random_uuid(), e.id, 'P1', f.id, gen_random_uuid(), now(), false \
+                    FROM employees e, f WHERE e.tenant_id = $2 ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_employee_fk",
+        target: FkTarget::Employee,
+        statement: "WITH f AS (INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, \
+                    sha256, uploaded_by_membership_id) VALUES ($2, 'qa_record', gen_random_uuid(), 'probe.pdf', \
+                    'application/pdf', 10, sha256('probe'::bytea), $3) RETURNING id) \
+                    INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, o.id, gen_random_uuid(), $1::uuid, 'P1', f.id, gen_random_uuid(), now(), false \
+                    FROM async_operations o, f WHERE o.tenant_id = $2 ORDER BY o.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_payslip_files.payroll_payslip_files_file_fk",
+        target: FkTarget::File,
+        statement: "INSERT INTO payroll_payslip_files (tenant_id, operation_id, run_id, employee_id, employee_code, \
+                    file_id, owner_ref, run_calculated_at, made_while_locked) \
+                    SELECT $2, o.id, gen_random_uuid(), e.id, 'P1', $1::uuid, gen_random_uuid(), now(), false \
+                    FROM async_operations o, employees e WHERE o.tenant_id = $2 AND e.tenant_id = $2 \
+                    ORDER BY o.id, e.id LIMIT 1",
     },
     FkProbe {
         constraint: "public.file_links.file_links_file_fk",

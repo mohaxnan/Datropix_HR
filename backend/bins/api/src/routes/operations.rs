@@ -8,7 +8,8 @@ use axum::extract::State;
 use axum::http::header::{LOCATION, RETRY_AFTER};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
-use kernel::{AppError, ErrorCode, FieldError, Timestamp};
+use kernel::{AppError, ErrorCode, FieldError, PageRequest, Timestamp};
+use payroll::payslip_files::PayslipFilePage;
 use payroll::run_operations::{
     IDEMPOTENCY_KEY_FIELD, IDEMPOTENCY_KEY_REUSED, Operation, OperationStatus,
 };
@@ -18,7 +19,7 @@ use uuid::Uuid;
 
 use crate::auth::Authenticated;
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiPath};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::me_punch::IDEMPOTENCY_KEY_HEADER;
 
@@ -44,7 +45,8 @@ pub enum AsyncOperationStatus {
 #[derive(Debug, Serialize, ToSchema)]
 pub struct AsyncOperation {
     pub operation_id: Uuid,
-    /// The action: `payroll.run.calculate`, `payroll.run.review` or `payroll.run.lock`.
+    /// The action: `payroll.run.calculate`, `payroll.run.review`, `payroll.run.lock`, `payroll.run.reopen` or
+    /// `payroll.run.payslip_files` (its files: listAsyncOperationFiles).
     pub kind: String,
     pub status: AsyncOperationStatus,
     /// The record acted on (the payroll run).
@@ -189,6 +191,45 @@ pub async fn get_async_operation(
             .insert(RETRY_AFTER, HeaderValue::from_static(RETRY_AFTER_SECONDS));
     }
     Ok(response)
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct OperationFilesQuery {
+    /// Page size, 1–200 (default 50).
+    #[param(minimum = 1, maximum = 200)]
+    pub limit: Option<u32>,
+    /// `page.next_cursor` of the previous page; omit for the first page.
+    pub cursor: Option<String>,
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/operations/{operation_id}/files",
+    tag = "operations",
+    operation_id = "listAsyncOperationFiles",
+    params(OperationPath, OperationFilesQuery),
+    responses(
+        (status = 200, description = "The files an operation made, by employee code (T-0244 S4: the payslip PDFs of a run, `payroll.run.payslip_files`), also while it is still RUNNING (the files made so far). Open one with createFileLink: a link for the caller only, valid a few minutes, checked again when it is opened. A file whose run was calculated again since (`current` false) no longer opens (409 `status` RECALCULATED); every file is removed at `expires_at` (7 days after the operation was asked for). Needs `payroll.run.read` company-wide, as one payslip's PDF; 404 otherwise, also for an unknown id, another kind of operation or another company's. 400 `cursor` INVALID_VALUE.", body = PayslipFilePage),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn list_async_operation_files(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<OperationPath>,
+    ApiQuery(query): ApiQuery<OperationFilesQuery>,
+) -> Result<ApiJson<PayslipFilePage>, ApiError> {
+    let page = PageRequest::new(query.limit, query.cursor)?;
+    let caller = Caller {
+        principal,
+        access: state.access.as_ref(),
+    };
+    let module = crate::routes::payroll::module(&state);
+    Ok(ApiJson(
+        payroll::payslip_files::list(&module, &caller, path.operation_id, &page).await?,
+    ))
 }
 
 #[cfg(test)]

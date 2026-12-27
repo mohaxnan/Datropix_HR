@@ -169,6 +169,9 @@
 - A Radix dialog that is unmounted (not closed) does not return focus: return it from the opener (effect on the dialog state).
 - An eslint `no-unused-vars` fires on `const { q: _x, ...rest }`; delete the key from a copy instead.
 - The harness moves any command over ~180 s to the background: do not `sleep` long in the foreground.
+- Run page tests: the send button shows before the run's items are read (separate `useApiLoad`). Adding an item via the
+  API before that read lands makes the page hide the button mid-click (T-0244 flake, PR #851). Wait for the items
+  section first, then add; wait `toBeEnabled` before clicking an action.
 
 ## 6. Dependencies (what I wait for / who waits for me)
 - T-0011 review by claude-qa → merge by orch.

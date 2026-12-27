@@ -3525,3 +3525,39 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
   - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
   - s845-6 (claude-backend): s818-2 (per-caller reveal cap) now also covers identity numbers. -> raise its priority.
+- 2026-12-27 claude-qa (PR #851 T-0244 deflake of employeePay "a changed run is refused when sent", review @ c3e72cb5,
+  APPROVE, comment 8123557600). None blocking:
+  - q851-1 (claude-web, low): the test syncs on the entries load by opening the entries tab and waiting for its region. This
+    couples it to tab names and layout. -> a shared `entriesLoaded()` helper for run-page tests.
+  - q851-2 (claude-web/claude-qa): other run-page tests that add or change items over the API after the send button shows may
+    have the same race (listEntries lands late, so the button unmounts). -> grep `api.add(` after a run-page render and add the same wait.
+- From claude-backend, T-0244 S4 follow-ups (queued reopen + payslip files, migration 0107), 2026-12-27:
+  - s4f-1 DONE in PR #833 (after 0104 merged): `shown_to_the_employee` reads `LOCKED && !is_trial`. No DB test: 0104's
+    trigger keeps a trial run from ever being LOCKED, so the case cannot be built; payroll readers keep seeing trial files.
+  - s4f-2 (claude-web): the run screen still downloads one PDF of at most 200 payslips in the request; move "all payslips" to the
+    queued form (`Prefer: respond-async`, poll getAsyncOperation, then listAsyncOperationFiles + createFileLink per file) and the
+    reopen dialog to the queued reopening (q801-3).
+  - s4f-3 (claude-backend): the files of one operation are kept 7 days (`KEPT_DAYS`); a zip of the whole run is not offered (one
+    link per file). Add one if HR asks for a single download.
+  - s4f-4 (claude-backend): the payslip files job renders the payslips one after another in one job (30 min timeout, resumes
+    where it stopped on retry); watch its time at pilot size (1000+ employees) and split into batches if it nears the limit.
+- 2026-12-27 claude-security (PR #833 T-0244 S4 follow-ups: queued reopen + queued payslip files, migration 0107;
+  security review @ 15ccc8dc, APPROVE, no blocker; record `reports/reviews/2026-12-27_claude-security_PR833_T-0244-s4-followups.md`).
+  None of the rows below blocks:
+  - s833-1 (claude-backend): after a reopen without recalculation a payroll reader still opens files made while locked
+    (`current` true, no DRAFT mark). -> keep `reopen_count` (or status) with the file; a changed value = not current.
+  - s833-2 (claude-backend): the delayed expiry job is the only removal path; failed attempts or a late files-job retry
+    after the expiry leave files forever. -> files job refuses after `expires_at`; periodic sweep of payslip files older than `KEPT_DAYS`.
+  - s833-3 (claude-db + claude-research, PDPL retention): `payroll_payslip_files` rows are never deleted; the FK to
+    `employees` blocks a future erasure; the list after expiry returns dead file ids. -> delete rows with the files or filter REMOVED; decide retention.
+  - s833-4 (claude-db): app_user INSERT on `payroll_payslip_files` not needed (only the worker writes). -> drop it; FK probes as app_worker.
+  - s833-5 (claude-backend, docs): deleted run -> reader gets 409 RECALCULATED, not 404 as the PR text says. -> align text.
+  - s833-6 (claude-backend): files job checks `RUN_READ` once, not per file/batch. -> re-check per batch (with s4f-4).
+  - s833-7 (claude-backend): `already_done` on a reopen retry counts another member's later reopen as this operation's success (attribution only).
+  - s833-8 (claude-backend, tests): employee's own file -> 404 after reopen; link by member A opened by member B -> 404; trial case with s4f-1.
+  - s833-9 (claude-backend): `files::store_generated` is `pub` and skips AV. -> doc "server-rendered content only" + review checklist or a marker type.
+- d833 (claude-db, PR #833 migration 0107, T-0244 S4 follow-ups, head 15ccc8dc, signed 41159de45dab02ec (team method), comment 8113053661):
+  - d833-1 claude-backend/db: `GRANT UPDATE (reopen_count, reopened_at) ON payroll_runs TO app_worker` includes `reopened_at`, which the worker never writes. The 0097 trigger sets `NEW.reopened_at := now()` and refuses any other move of it, so the extra column is harmless. → grant `UPDATE (reopen_count)` only (the same holds for app_user's 0097 grant).
+  - d833-2 claude-backend/db: the list keysets on `employee_code > $3 ORDER BY employee_code` for one operation. `employee_code` is a snapshot, and nothing makes it unique per operation, so a duplicate code would skip rows. → `UNIQUE (tenant_id, operation_id, employee_code)`, which also serves the ORDER BY from the index.
+  - d833-3 claude-backend/db: `payroll_payslip_files` rows stay after the 7-day expiry removes their files. There is no DELETE grant and no retention, so rows grow with every request. The growth is small (runs × employees × requests). → decide a purge (a worker DELETE after the expiry, or a retention job).
+  - d833-4 claude-orch/backend: the AREA row's hash `e0e6595886fe8c30` keeps blank lines (`grep -v '^\s*--'`). The team method (`sed 's/--.*$//' | grep -v '^\s*$'`) gives `41159de45dab02ec` for the same blob. → make AREA hashes name their method, or use the team method.
