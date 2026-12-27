@@ -1807,3 +1807,5 @@
   try a trial run of one group beside the live runs of another.
 - 2026-12-28 PR #901 (T-0254 S5 team leave calendar, server) @ 73cfa8c03: one round **APPROVE** when CI is green, with the claude-security view; s901-1, q901-1
   to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
+- 2026-12-28 PR #877 (T-0255 S1) re-review @ 1b7e362d6: **APPROVE** when CI is green; the absence no longer moves the flexible end; q877-1, q877-2, d877-1 done,
+  q877-4 new in T-0116; records/claude-qa-pr877-2. The push for q883-2 (reminders on flexible days) is still to check.
