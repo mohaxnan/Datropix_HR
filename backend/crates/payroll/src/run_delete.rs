@@ -100,7 +100,8 @@ pub async fn preview(
 }
 
 /// Needs `payroll.run.manage`. 404 for an unknown run, so also for one that was deleted a moment ago;
-/// 409 `status` RUN_NOT_OPEN (sent, approved or locked) or [`WAS_SENT`]. A calculation, a change of an
+/// 409 `status` RUN_NOT_OPEN (sent, approved or locked) or [`WAS_SENT`]; 409 `run` SKIP_ITEMS_CLOSED (q828-6). A
+/// calculation, a change of an
 /// entry or a second deletion at the same moment waits for the row lock and then finds no run.
 /// Audited.
 pub async fn delete(
@@ -172,6 +173,15 @@ async fn deletable(
             "This payroll run was sent for approval before, so it is kept.",
             "status",
             WAS_SENT,
+        ));
+    }
+    // T-0244 S5 (q828-6): what HR settled or gave up when this month was skipped points at this run, and its next
+    // calculation leaves it out; deleting the run would lose both.
+    if crate::skip_items::has_closed(&mut tx, run.id).await? {
+        return Err(conflict(
+            "Items of an earlier skip of this month were settled outside or given up, so this run is kept.",
+            "run",
+            crate::skip_items::SKIP_ITEMS_CLOSED,
         ));
     }
     Ok((tx, run))

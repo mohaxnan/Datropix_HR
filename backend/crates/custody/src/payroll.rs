@@ -106,13 +106,15 @@ pub async fn deciders_of_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid
 
 /// Holds for `run_id` (month starting `month_start`) the due charges of the employees in `limits`. Nothing
 /// of a charge he was not told of, or may still object to on `today`, is held, unless his objection was
-/// already answered.
+/// already answered. The charges in `settled_outside` are left out: their share of this month was taken outside this
+/// system when the month was skipped before (T-0244 S5, q828-5).
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
     month_start: NaiveDate,
     today: NaiveDate,
     limits: &HashMap<Uuid, DamageLimits>,
+    settled_outside: &[Uuid],
 ) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     release_run(tx, run_id).await?;
@@ -124,7 +126,7 @@ pub async fn hold_for_run(
                 CASE WHEN told_on IS NOT NULL THEN objection_deadline END \
          FROM custody_damage_cases \
          WHERE tenant_id = $1 AND status = 'CHARGED' AND recovery = 'PAYROLL' AND payroll_run_id IS NULL \
-           AND due_amount > deducted_total AND employee_id = ANY($3) \
+           AND due_amount > deducted_total AND employee_id = ANY($3) AND NOT (id = ANY($5)) \
            AND CASE WHEN told_on IS NULL THEN date_trunc('month', decided_at AT TIME ZONE 'Asia/Riyadh')::date \
                     ELSE deduct_month END <= $2 \
          ORDER BY employee_id, deduct_month, created_at, id FOR UPDATE",
@@ -133,6 +135,7 @@ pub async fn hold_for_run(
     .bind(month_start)
     .bind(&employees)
     .bind(today)
+    .bind(settled_outside)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read due custody charges"))?;

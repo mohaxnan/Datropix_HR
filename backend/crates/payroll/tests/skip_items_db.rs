@@ -496,10 +496,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     assert_eq!(sorted(kinds(&released)), EXPECTED.to_vec());
     for shown in &released.items {
         assert!(shown.id.is_some());
-        assert_eq!(
-            shown.closable,
-            shown.kind != PayrollSkipItemKind::LoanInstallment
-        );
+        assert!(shown.closable);
         assert_eq!(shown.employee.employee_code, "EMP01");
     }
     // The audit row keeps the confirmation and the counts, no amount.
@@ -515,7 +512,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     assert_eq!(stored.status, RunStatus::Skipped);
     assert_eq!(sorted(kinds(&stored)), EXPECTED.to_vec());
 
-    // A loan installment moved; it is not closed here. A reason has 10-300 characters.
+    // A moved loan installment is only settled outside, never cancelled here. A reason has 10-300 characters.
     let loan = item(&stored, PayrollSkipItemKind::LoanInstallment, 30_000)
         .id
         .unwrap();
@@ -529,7 +526,7 @@ async fn a_month_with_wages_due_is_skipped_only_when_paid_outside_and_its_items_
     )
     .await
     .unwrap_err();
-    assert_conflict(&error, "kind", "NO_ACTION");
+    assert_conflict(&error, "outcome", "SETTLE_ONLY");
     let penalty = item(&stored, PayrollSkipItemKind::Penalty, 10_000);
     let error = close(
         &w,

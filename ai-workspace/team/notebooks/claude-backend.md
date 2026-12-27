@@ -1081,6 +1081,12 @@
   when the month has gross > 0 (409 WAGES_DUE_CONFIRM); `payroll_skip_items` records what the skip gave back; close action
   SETTLED_OUTSIDE / CANCELLED for penalties and custody; `previous_month_skipped` on the next run. Code in
   `crates/payroll/src/skip_items.rs`; module helpers in discipline/custody/loans `payroll.rs`.
+- 2026-12-27 T-0244 S5 follow-ups (branch task/T-0244-s5-followups, migration 0109, draft PR, STOPPED for shutdown before
+  tests and before any CI run): the skip calculates in a savepoint (`skip_items::month_now`); a failed calculation means
+  the count is unknown; settled-outside items are left out of the recalculation (`settled_outside` argument of the
+  discipline / custody `hold_for_run`); delete refuses SKIP_ITEMS_CLOSED; a loan installment is settled outside through
+  `loans::lifecycle::settle_after_skip` (a reschedule of the free rows, since the 0036 trigger lets rows move later
+  only). The tests and the web part are left: see the daily report 2026-12-27_claude-backend_T-0244-s5-followups.md.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 

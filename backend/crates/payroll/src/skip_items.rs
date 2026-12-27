@@ -12,10 +12,17 @@
 //!
 //! In a month paid outside, the same money may already have been taken there. Before the next run HR closes each
 //! penalty, suspension or custody charge once ([`close`]): SETTLED_OUTSIDE adds the month's share to what was
-//! deducted (as a locked run does), CANCELLED gives up the rest (the penalty is waived, the charge WAIVED). An
-//! attendance difference is settled outside on its own sheet (`/v1/time/sheet-differences/{id}/move`, which knows
-//! which salary holds it); a moved installment is rescheduled on its loan. [`preview`] lists the same before the
-//! skip (a calculation that rolls back) and after it (the stored rows).
+//! deducted (as a locked run does; the rest stays open), CANCELLED gives up the rest (the penalty is waived, the
+//! charge WAIVED). A moved loan installment is only SETTLED_OUTSIDE: that one installment is settled and the loan's
+//! later ones come back to their months, so the loan ends as planned (q828-9). An attendance difference is settled
+//! outside on its own sheet (`/v1/time/sheet-differences/{id}/move`, which knows which salary holds it). [`preview`]
+//! lists the same before the skip (a calculation that rolls back) and after it (the stored rows).
+//!
+//! The calculation a skip makes is undone inside the skip ([`month_now`], a savepoint): it never stays, and nothing it
+//! would tell an employee is sent (q828-1). A month that cannot be calculated (before go-live, imported, or the
+//! calculation fails) is skipped only with `wages_paid_outside`: who has a wage due is not known (q828-4). When the
+//! skip is taken back, what HR settled outside stays settled: the month's new calculation never takes it again
+//! ([`settled_outside_of`], q828-5), and a run with closed items is never deleted.
 //!
 //! Everything needs `payroll.run.manage`. Amounts and reasons stay under RLS; the audit rows keep counts and codes.
 
@@ -41,8 +48,13 @@ pub const ITEM_CLOSED: Action = Action::new("payroll.skip_item.close");
 /// 409 detail code (field `wages_paid_outside`): people have a wage due in the month; confirm that it was paid
 /// outside this system. Detail `wages_due_count:<n>`.
 pub const WAGES_DUE_CONFIRM: &str = "WAGES_DUE_CONFIRM";
-/// 409 detail code (field `kind`): a loan installment moved, an attendance difference is settled on its sheet.
+/// 409 detail code (field `kind`): an attendance difference is settled on its sheet.
 pub const NO_ACTION: &str = "NO_ACTION";
+/// 409 detail code (field `outcome`): a loan installment is only SETTLED_OUTSIDE; the loan itself is changed on the
+/// loan.
+pub const SETTLE_ONLY: &str = "SETTLE_ONLY";
+/// 409 detail code (field `run`, deleting a run): HR closed items a skip of this month gave back, so the run is kept.
+pub const SKIP_ITEMS_CLOSED: &str = "SKIP_ITEMS_CLOSED";
 /// 409 detail code (field `outcome`): the item is closed already.
 pub const CLOSED_ALREADY: &str = "CLOSED_ALREADY";
 /// 409 detail code (field `item`): the item changed since the skip (a run deducted of it, it was waived, paid
@@ -73,7 +85,7 @@ pub enum PayrollSkipItemKind {
     CustodyCharge,
     /// Changed attendance days added to the month's salary.
     AttendanceDifference,
-    /// A loan or advance installment due in the month; it moved one month on.
+    /// A loan or advance installment due in the month; it moved one month on (only SETTLED_OUTSIDE).
     LoanInstallment,
 }
 
@@ -101,12 +113,7 @@ impl PayrollSkipItemKind {
 
     /// HR closes it here.
     const fn closable(self) -> bool {
-        matches!(
-            self,
-            PayrollSkipItemKind::Penalty
-                | PayrollSkipItemKind::Suspension
-                | PayrollSkipItemKind::CustodyCharge
-        )
+        !matches!(self, PayrollSkipItemKind::AttendanceDifference)
     }
 }
 
@@ -115,7 +122,8 @@ impl PayrollSkipItemKind {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PayrollSkipItemOutcome {
-    /// The month's share was taken outside this system: it counts as deducted and is never taken again.
+    /// The month's share was taken outside this system: it counts as deducted and is never taken again; what is left
+    /// of a penalty or a charge stays open for the next runs. For a loan installment: that one installment.
     SettledOutside,
     /// The company gives up what is left: a penalty is waived, a custody charge WAIVED (the employee is told).
     Cancelled,
@@ -163,8 +171,8 @@ pub struct PayrollSkipItem {
     pub outcome_reason: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
-    /// HR may close it with `.../close` now: a stored PENALTY, SUSPENSION or CUSTODY_CHARGE of the skip in force,
-    /// not closed yet. Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+    /// HR may close it with `.../close` now: a stored item of the skip in force that is not an ATTENDANCE_DIFFERENCE,
+    /// not closed yet (a LOAN_INSTALLMENT only SETTLED_OUTSIDE). Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
     pub closable: bool,
 }
 
@@ -186,7 +194,8 @@ pub struct PayrollSkipItems {
     pub month: String,
     pub status: RunStatus,
     /// People whose month has a wage due (gross above zero) in the calculation. Above zero, the skip needs
-    /// `wages_paid_outside: true`. Null for a SKIPPED run (its payslips are gone; the audit row of the skip keeps it).
+    /// `wages_paid_outside: true`. Null when not known: the month cannot be calculated (the skip needs the
+    /// confirmation then too), or the run is SKIPPED (its payslips are gone; the audit row of the skip keeps it).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub wages_due_count: Option<i64>,
     /// By kind, employee code and item.
@@ -229,7 +238,8 @@ pub(crate) struct Held {
 /// What the calculation of a month says before it is skipped.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(crate) struct Found {
-    pub wages_due: i64,
+    /// None: the month cannot be calculated, so nobody knows.
+    pub wages_due: Option<i64>,
     items: Vec<Held>,
 }
 
@@ -311,7 +321,84 @@ pub(crate) async fn found_in(
             difference_ids: Vec::new(),
         });
     }
-    Ok(Found { wages_due, items })
+    Ok(Found {
+        wages_due: Some(wages_due),
+        items,
+    })
+}
+
+/// The open `run`'s month as it would be paid now, and its people: calculated inside a savepoint that is rolled back,
+/// so the calculation never stays and nothing it would tell an employee is sent (q828-1). When the month cannot be
+/// calculated (before go-live, imported, or any failure of the calculation), what the run holds now is read
+/// instead and `wages_due` is None (q828-4). The caller holds the run.
+pub(crate) async fn month_now(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+) -> Result<(Found, Vec<Uuid>), AppError> {
+    sqlx::query("SAVEPOINT payroll_skip")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("open the skip calculation"))?;
+    // Boxed: the calculation is a large future.
+    let calculated = Box::pin(calculate_in(module, tx, run.id)).await;
+    let found = match calculated {
+        Ok(calculated) => {
+            let people = people_of(tx, &calculated).await?;
+            let found = found_in(tx, &calculated, &people).await?;
+            Some((found, people))
+        }
+        Err(error) => {
+            tracing::info!(code = ?error.code, "a month to skip could not be calculated");
+            None
+        }
+    };
+    sqlx::query("ROLLBACK TO SAVEPOINT payroll_skip")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("undo the skip calculation"))?;
+    sqlx::query("RELEASE SAVEPOINT payroll_skip")
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("close the skip calculation"))?;
+    match found {
+        Some(found) => Ok(found),
+        None => {
+            let people = people_of(tx, run).await?;
+            let mut found = found_in(tx, run, &people).await?;
+            found.wages_due = None;
+            Ok((found, people))
+        }
+    }
+}
+
+/// The items HR settled outside when the month of `run` was skipped before (any skip of it): its calculation leaves
+/// them out (q828-5).
+pub(crate) async fn settled_outside_of(
+    tx: &mut TenantTx,
+    run: Uuid,
+) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "SELECT item_id FROM payroll_skip_items WHERE tenant_id = $1 AND run_id = $2 AND outcome = 'SETTLED_OUTSIDE' \
+           AND kind IN ('PENALTY', 'SUSPENSION', 'CUSTODY_CHARGE')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the items settled outside of a month"))
+}
+
+/// Whether HR closed an item a skip of `run`'s month gave back (any skip of it): the run is then never deleted.
+pub(crate) async fn has_closed(tx: &mut TenantTx, run: Uuid) -> Result<bool, AppError> {
+    sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM payroll_skip_items WHERE tenant_id = $1 AND run_id = $2 AND outcome IS NOT NULL)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read the closed items of a skipped month"))
 }
 
 /// Stores what the skip of `run` gave back, under the run's `skipped_at` (set by the database in this transaction).
@@ -548,7 +635,7 @@ async fn of_found(
             closable: false,
         })
         .collect();
-    shown(module, tx, run, Some(found.wages_due), items).await
+    shown(module, tx, run, found.wages_due, items).await
 }
 
 /// The people of the run's month (their installments due in it move).
@@ -587,10 +674,7 @@ pub async fn preview(
     if !run.status.is_open() {
         return Err(not_open());
     }
-    // Boxed: the calculation is a large future. Rolled back below.
-    let calculated = Box::pin(calculate_in(module, &mut tx, run.id)).await?;
-    let people = people_of(&mut tx, &calculated).await?;
-    let found = found_in(&mut tx, &calculated, &people).await?;
+    let (found, _) = month_now(module, &mut tx, &run).await?;
     let list = of_found(module, &mut tx, &run, found).await?;
     tx.rollback().await?;
     Ok(list)
@@ -638,100 +722,28 @@ pub async fn close(
     }
     if !row.kind.closable() {
         return Err(conflict(
-            "A moved loan installment is rescheduled on its loan; an attendance difference is settled on its sheet.",
+            "An attendance difference is settled on its attendance sheet.",
             "kind",
             NO_ACTION,
+        ));
+    }
+    let loan = row.kind == PayrollSkipItemKind::LoanInstallment;
+    if loan && input.outcome == PayrollSkipItemOutcome::Cancelled {
+        return Err(conflict(
+            "A loan installment is only settled outside here; change the loan itself on the loan.",
+            "outcome",
+            SETTLE_ONLY,
         ));
     }
     if !row.current {
         return Err(not_waiting());
     }
-    let penalty = row.kind != PayrollSkipItemKind::CustodyCharge;
-    // The run that holds it now first, then the item: a calculation locks in that order too.
-    let holder = if penalty {
-        discipline::payroll::holder_of(&mut tx, row.item_id).await?
-    } else {
-        custody::payroll::holder_of(&mut tx, row.item_id).await?
-    };
-    let holder_run = match holder {
-        Some(holder) => Some(lock_status(&mut tx, holder).await?),
-        None => None,
-    };
-    let state = if penalty {
-        discipline::payroll::lock_for_outside(&mut tx, row.item_id)
-            .await?
-            .map(|s| {
-                (
-                    s.held_by,
-                    s.deducted_total,
-                    s.remaining,
-                    s.open,
-                    s.objection_open,
-                )
-            })
-    } else {
-        custody::payroll::lock_for_outside(&mut tx, row.item_id)
-            .await?
-            .map(|s| {
-                (
-                    s.held_by,
-                    s.deducted_total,
-                    s.remaining,
-                    s.open,
-                    s.objection_open,
-                )
-            })
-    };
-    let (held_by, deducted_total, remaining, open, objection_open) =
-        state.ok_or_else(AppError::internal)?;
-    if !open || remaining <= 0 || deducted_total != row.deducted_before {
-        return Err(not_waiting());
-    }
-    if held_by != holder {
-        return Err(conflict(
-            "A payroll run took or gave back this item just now. Try again.",
-            "item",
-            PAYROLL_BUSY,
-        ));
-    }
-    if let Some(holding) = holder_run.as_ref().filter(|run| !run.status.is_open()) {
-        let mut error = conflict(
-            "A payroll run that was sent for approval holds this item.",
-            "item",
-            IN_RUN,
-        );
-        error.details.push(field_error(
-            format!("run_month:{}", holding.month),
-            holding.status.db_value(),
-        ));
-        return Err(error);
-    }
-    if input.outcome == PayrollSkipItemOutcome::SettledOutside && objection_open {
-        return Err(conflict(
-            "The employee's objection waits for a decision; the item can only be cancelled now.",
-            "item",
-            OBJECTION_OPEN,
-        ));
-    }
     let by = caller.principal.membership_id;
-    match (penalty, input.outcome) {
-        (true, PayrollSkipItemOutcome::SettledOutside) => {
-            discipline::payroll::settle_outside(&mut tx, row.item_id, row.amount, run.id).await?;
-        }
-        (true, PayrollSkipItemOutcome::Cancelled) => {
-            discipline::payroll::waive(&mut tx, row.item_id, reason).await?;
-        }
-        (false, PayrollSkipItemOutcome::SettledOutside) => {
-            custody::payroll::settle_outside(&mut tx, row.item_id, row.amount, by, module.today())
-                .await?;
-        }
-        (false, PayrollSkipItemOutcome::Cancelled) => {
-            custody::payroll::waive(&mut tx, row.item_id, reason, by, module.today()).await?;
-        }
-    }
-    if let Some(holding) = holder_run.as_ref() {
-        mark_stale(&mut tx, holding).await?;
-    }
+    let given_up = if loan {
+        close_installment(&mut tx, &run, &row, reason, by).await?
+    } else {
+        close_charge(module, &mut tx, run.id, &row, input.outcome, reason, by).await?
+    };
     sqlx::query(
         "UPDATE payroll_skip_items SET outcome = $3, outcome_reason = $4, decided_at = now(), \
          decided_by_membership_id = $5 WHERE tenant_id = $1 AND id = $2",
@@ -757,7 +769,7 @@ pub async fn close(
                 "employee_id": row.employee, "outcome": null,
             })),
             after: Some(json!({
-                "outcome": input.outcome, "run_given_up": holder_run.as_ref().map(|run| run.id),
+                "outcome": input.outcome, "run_given_up": given_up,
             })),
         },
     )
@@ -774,6 +786,183 @@ pub async fn close(
     tx.commit().await?;
     let [closed] = closed;
     Ok(closed)
+}
+
+/// The run that holds the item now, locked, and refused when it was sent (409 `item` [`IN_RUN`]).
+async fn holder_locked(
+    tx: &mut TenantTx,
+    holder: Option<Uuid>,
+) -> Result<Option<PayrollRun>, AppError> {
+    let Some(holder) = holder else {
+        return Ok(None);
+    };
+    let holding = lock_status(tx, holder).await?;
+    if !holding.status.is_open() {
+        let mut error = conflict(
+            "A payroll run that was sent for approval holds this item.",
+            "item",
+            IN_RUN,
+        );
+        error.details.push(field_error(
+            format!("run_month:{}", holding.month),
+            holding.status.db_value(),
+        ));
+        return Err(error);
+    }
+    Ok(Some(holding))
+}
+
+fn busy() -> AppError {
+    conflict(
+        "A payroll run took or gave back this item just now. Try again.",
+        "item",
+        PAYROLL_BUSY,
+    )
+}
+
+/// A penalty, a suspension or a custody charge: settled outside or given up in its own module. Returns the run that
+/// held it and let it go.
+async fn close_charge(
+    module: &Payroll,
+    tx: &mut TenantTx,
+    skipped: Uuid,
+    row: &Row,
+    outcome: PayrollSkipItemOutcome,
+    reason: &str,
+    by: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let penalty = row.kind != PayrollSkipItemKind::CustodyCharge;
+    // The run that holds it now first, then the item: a calculation locks in that order too.
+    let holder = if penalty {
+        discipline::payroll::holder_of(tx, row.item_id).await?
+    } else {
+        custody::payroll::holder_of(tx, row.item_id).await?
+    };
+    let holder_run = match holder {
+        Some(holder) => Some(lock_status(tx, holder).await?),
+        None => None,
+    };
+    let state = if penalty {
+        discipline::payroll::lock_for_outside(tx, row.item_id)
+            .await?
+            .map(|s| {
+                (
+                    s.held_by,
+                    s.deducted_total,
+                    s.remaining,
+                    s.open,
+                    s.objection_open,
+                )
+            })
+    } else {
+        custody::payroll::lock_for_outside(tx, row.item_id)
+            .await?
+            .map(|s| {
+                (
+                    s.held_by,
+                    s.deducted_total,
+                    s.remaining,
+                    s.open,
+                    s.objection_open,
+                )
+            })
+    };
+    let (held_by, deducted_total, remaining, open, objection_open) =
+        state.ok_or_else(AppError::internal)?;
+    if !open || remaining <= 0 || deducted_total != row.deducted_before {
+        return Err(not_waiting());
+    }
+    if held_by != holder {
+        return Err(busy());
+    }
+    if let Some(holding) = holder_run.as_ref().filter(|run| !run.status.is_open()) {
+        let mut error = conflict(
+            "A payroll run that was sent for approval holds this item.",
+            "item",
+            IN_RUN,
+        );
+        error.details.push(field_error(
+            format!("run_month:{}", holding.month),
+            holding.status.db_value(),
+        ));
+        return Err(error);
+    }
+    if outcome == PayrollSkipItemOutcome::SettledOutside && objection_open {
+        return Err(conflict(
+            "The employee's objection waits for a decision; the item can only be cancelled now.",
+            "item",
+            OBJECTION_OPEN,
+        ));
+    }
+    match (penalty, outcome) {
+        (true, PayrollSkipItemOutcome::SettledOutside) => {
+            discipline::payroll::settle_outside(tx, row.item_id, row.amount, skipped).await?;
+        }
+        (true, PayrollSkipItemOutcome::Cancelled) => {
+            discipline::payroll::waive(tx, row.item_id, reason).await?;
+        }
+        (false, PayrollSkipItemOutcome::SettledOutside) => {
+            custody::payroll::settle_outside(tx, row.item_id, row.amount, by, module.today())
+                .await?;
+        }
+        (false, PayrollSkipItemOutcome::Cancelled) => {
+            custody::payroll::waive(tx, row.item_id, reason, by, module.today()).await?;
+        }
+    }
+    if let Some(holding) = holder_run.as_ref() {
+        mark_stale(tx, holding).await?;
+    }
+    Ok(holder_run.map(|run| run.id))
+}
+
+/// A moved loan installment taken outside (q828-9): only that installment is settled, and the loan's later free
+/// installments come back to their months. The run that holds it lets it go; every open run of a later month of the
+/// legal entity asks for a new calculation (an installment may now be due in it). Runs are locked before the loan,
+/// by id. Returns the run that held it.
+async fn close_installment(
+    tx: &mut TenantTx,
+    skipped: &PayrollRun,
+    row: &Row,
+    reason: &str,
+    by: Uuid,
+) -> Result<Option<Uuid>, AppError> {
+    let holder = loans::payroll::holder_of(tx, row.item_id).await?;
+    let mut later: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+           AND status = 'CALCULATED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(skipped.legal_entity_id)
+    .bind(skipped.period_start.as_naive())
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the later runs of a skipped month"))?;
+    later.retain(|id| Some(*id) != holder);
+    // By id, the holder among them: two closings never wait for each other.
+    let mut order: Vec<(Uuid, bool)> = later.iter().map(|id| (*id, false)).collect();
+    if let Some(holder) = holder {
+        order.push((holder, true));
+    }
+    order.sort_unstable();
+    let mut runs = Vec::new();
+    let mut holder_run = None;
+    for (id, holds) in order {
+        if holds {
+            holder_run = holder_locked(tx, Some(id)).await?;
+        } else {
+            runs.push(lock_status(tx, id).await?);
+        }
+    }
+    let month = skipped.period_start.as_naive();
+    match loans::lifecycle::settle_after_skip(tx, row.item_id, month, holder, reason, by).await? {
+        loans::lifecycle::SkipSettlement::Settled => {}
+        loans::lifecycle::SkipSettlement::NotWaiting => return Err(not_waiting()),
+        loans::lifecycle::SkipSettlement::Busy => return Err(busy()),
+    }
+    for run in runs.iter().chain(holder_run.as_ref()) {
+        mark_stale(tx, run).await?;
+    }
+    Ok(holder_run.map(|run| run.id))
 }
 
 fn not_waiting() -> AppError {
@@ -849,11 +1038,11 @@ mod tests {
     }
 
     #[test]
-    fn only_penalties_suspensions_and_custody_charges_are_closed_here() {
+    fn every_kind_but_attendance_differences_is_closed_here() {
         assert!(PayrollSkipItemKind::Penalty.closable());
         assert!(PayrollSkipItemKind::Suspension.closable());
         assert!(PayrollSkipItemKind::CustodyCharge.closable());
+        assert!(PayrollSkipItemKind::LoanInstallment.closable());
         assert!(!PayrollSkipItemKind::AttendanceDifference.closable());
-        assert!(!PayrollSkipItemKind::LoanInstallment.closable());
     }
 }
