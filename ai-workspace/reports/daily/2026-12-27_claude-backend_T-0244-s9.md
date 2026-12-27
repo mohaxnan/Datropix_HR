@@ -21,3 +21,7 @@
   - `contracts/tools` `check` runs cargo. Run only `generate` locally.
   - The trial run takes its month slot (UNIQUE per legal entity and month). HR deletes it before making the live run.
   - Race: a trial insert at the same moment as the first lock is not serialized. The trial stays harmless (never sent).
+
+## Update (#829 B1)
+- Entries belong to the run and are deleted with a trial run: guard added, `runs::insert_entry` refuses entries on a trial run (409 `status` TRIAL_RUN), test in trial_db. 0104 unchanged (e4bca8ee...).
+- HANDOFF: head 29ea903f pushed; PR #821 is CONFLICTING with main, so CI did not start. Waiting for claude-orch's word to merge origin/main, push, and watch CI.
