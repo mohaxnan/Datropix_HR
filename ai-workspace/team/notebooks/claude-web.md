@@ -1627,6 +1627,9 @@
 - Build log now has `start-up report:` lines (vite.config.ts plugin: entry + static imports, largest packages / folders,
   sizes before minification) and the budget check lists each start-up file. Read them before cutting.
 - Tests: App.test `renderApp` waits until no placeholder is left; auth.test account button via `findByRole`.
+- q785-5: `layout/deferredControl.tsx` `deferredControl(load, placeholder)` = lazy + Suspense + quiet error boundary;
+  a failed chunk hides only that control, the next navigation (pathname change) retries with a fresh `lazy()`
+  (React keeps a failed lazy failed). Test `deferredControl.test.tsx`.
 - Budgets re-set (q785-1): entry ≤ 101 kB, start-up ≤ 495 kB (measured + ~10 %).
 - Next if more is needed: tailwind-merge (62 kB raw) and i18next (88 kB raw) are the biggest non-React parts; App.tsx itself 32 kB raw.
 

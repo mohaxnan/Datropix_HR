@@ -1,17 +1,9 @@
-import { Suspense, lazy } from 'react';
 import { cn } from '@/lib/utils';
+import { deferredControl } from './deferredControl';
 
 // The top-bar menus and the mobile drawer bring the Radix overlays (menu, dialog, focus trap, scroll lock) and
 // floating-ui: ~60 kB that the first screen does not need to paint. They load right after the start-up JS, in
 // parallel with the page's own chunk, instead of inside it (start-up budget: scripts/check-bundle-budget.js).
-const LazyMobileNav = lazy(() => import('./MobileNav').then((module) => ({ default: module.MobileNav })));
-const LazyNotificationBell = lazy(() =>
-  import('@/modules/notifications/NotificationBell').then((module) => ({ default: module.NotificationBell })),
-);
-const LazyLanguageSwitcher = lazy(() =>
-  import('@/components/common/LanguageSwitcher').then((module) => ({ default: module.LanguageSwitcher })),
-);
-const LazyAccountMenu = lazy(() => import('@/modules/auth/AccountMenu').then((module) => ({ default: module.AccountMenu })));
 
 /** Holds a control's place (one icon button) while its code loads: nothing to read or press yet. */
 export function ControlPlaceholder({ className }: { className?: string }) {
@@ -24,34 +16,22 @@ export function ControlPlaceholder({ className }: { className?: string }) {
   );
 }
 
-export function MobileNav({ currentPath }: { currentPath: string }) {
-  return (
-    <Suspense fallback={<ControlPlaceholder className="md:hidden" />}>
-      <LazyMobileNav currentPath={currentPath} />
-    </Suspense>
-  );
-}
+export const MobileNav = deferredControl(
+  () => import('./MobileNav').then((module) => module.MobileNav),
+  <ControlPlaceholder className="md:hidden" />,
+);
 
-export function NotificationBell() {
-  return (
-    <Suspense fallback={<ControlPlaceholder />}>
-      <LazyNotificationBell />
-    </Suspense>
-  );
-}
+export const NotificationBell = deferredControl(
+  () => import('@/modules/notifications/NotificationBell').then((module) => module.NotificationBell),
+  <ControlPlaceholder />,
+);
 
-export function LanguageSwitcher() {
-  return (
-    <Suspense fallback={<ControlPlaceholder />}>
-      <LazyLanguageSwitcher />
-    </Suspense>
-  );
-}
+export const LanguageSwitcher = deferredControl(
+  () => import('@/components/common/LanguageSwitcher').then((module) => module.LanguageSwitcher),
+  <ControlPlaceholder />,
+);
 
-export function AccountMenu() {
-  return (
-    <Suspense fallback={<ControlPlaceholder />}>
-      <LazyAccountMenu />
-    </Suspense>
-  );
-}
+export const AccountMenu = deferredControl(
+  () => import('@/modules/auth/AccountMenu').then((module) => module.AccountMenu),
+  <ControlPlaceholder />,
+);

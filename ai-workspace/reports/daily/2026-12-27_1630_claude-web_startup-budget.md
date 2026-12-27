@@ -15,6 +15,9 @@ Short Title: start-up JS 544.1 kB → 447.9 kB (budget 545 kB unchanged)
   lazy chunks right after the shell, each with an icon-sized aria-hidden placeholder. TopBar and AuthLayout use it.
 - Result from CI (`node` → Build): start-up 544.1 kB → 447.9 kB (−96.2 kB), entry 166.9 kB → 91.6 kB; preloaded files 5 → 25.
 
+- q785-5 (orch, after claude-qa APPROVE @ 904cab00): each deferred control has a quiet error boundary — a failed
+  chunk load hides only that control and retries on the next navigation (`deferredControl.tsx` + test).
+
 ## Files Changed
 - `web/src/app/layout/{deferredControls.tsx (new),TopBar.tsx}`, `web/src/modules/auth/AuthLayout.tsx`
 - `web/src/app/App.test.tsx`, `web/src/modules/auth/auth.test.tsx` (wait for the deferred controls)
