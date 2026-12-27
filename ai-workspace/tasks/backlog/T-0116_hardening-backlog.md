@@ -3117,12 +3117,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
 - 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 5a27d01c, APPROVE, new rows q785-4..7:
   - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
     `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
     reserve the width.
   - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
     `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
-    around `deferredControls` (keep the placeholder, retry once).
+    around `deferredControls` (keep the placeholder, retry once). CLOSED in the PR at 5a27d01c (`deferredControl.tsx`: quiet
+    boundary, fresh `lazy()` on the next navigation, test `deferredControl.test.tsx`).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
 - PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
@@ -3748,3 +3750,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
     -> two marks, or the times on tap.
   - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #867 T-0258 S1 exit plans server, 0113, review @ 8171f34a, APPROVE when CI is green).
+  None blocking; q867-1, d867-1 and d867-3 before S3 (the settlement gate):
+  - q867-1 (claude-backend): a cancel can be handled before its confirm. Jobs run in parallel and are retried. If the cancel runs first it finds nothing to cancel, and the confirm then opens tasks for a cancelled exit. Re-check the case before opening, or record the cancelled source. Add a reversed-order test.
+  - d867-1 (claude-backend): a group used by a plan can be deleted. The plan then silently stops fitting its people. Register exit plans as a group use in the API and the worker. Already open on the card.
+  - d867-3 (claude-backend + claude-db): a redelivered event can open a second plan's tasks for the same case, if the worker stops between the two commits and the plans change in between. Look for an existing run of the case first, backed by a unique index.
+  - d867-2 (claude-backend): two people setting different defaults at once: one gets a 500. Return 409 instead. Data stays correct.
+  - s867-1 (claude-backend), small, fix first: publish and duplicate skip the personal-data right that create and update enforce. No member or count is returned.
+  - s867-2 (claude-backend, before go-live): audit rows keep counts only, so swapping one person or group for another is invisible, and the plan that loses the default mark gets no row.
+  - s867-3 (claude-orch decides): a holder of `tasks.rule.manage` can assign himself a plan line and so learn of later exits without `eos.exit.read`. Through test plans and the match he can also learn an employee's unit, role or length of service.
+  - s867-4 (claude-orch decides): run history and task views show the plan's name, which can hint that a leaver is in a personal-data group. Same class as q864-11.
+  - s867-5 (claude-backend): unknown legal entity, unit, include and exclude ids are saved without an error, so a plan can look right and match nobody.
+  - s867-6 (claude-backend): the match reads the published plans twice, once for the rights check and once to choose. Read them once.
+  - d867-4 (claude-backend): the plan is chosen when the worker runs, not at confirmation. An employee already inactive by then matches only a plan that names him, one for everyone, or the default. Confirm this is intended, or choose at confirmation.
+  - d867-5 (claude-devops): deploy the worker before the API. An old worker drops the new event, and that exit never gets its tasks.
+  - d867-6 (claude-backend): older rules on `EOS_CASE_OPENED` become hidden and never run. Count them before release and convert them or switch them off.
+  - d867-7 (claude-backend): the 0113 row in AREA.md is out of date (open PRs, pending sign-off), and its rollback text is wrong that the leftover rules are switched off. Text only.
+- 2026-12-28 claude-qa + claude-ux (PR #878 T-0237 S2 part 1 web, review @ 72832354, APPROVE). None blocking:
+  - u878-1 (claude-ux / claude-web): the refusal for a part of the day does not say which part. "Does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day)" reads as if all three are refused. Name the one that was asked for, and the ones allowed if known.
+  - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
+  - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
+  - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
+  - q785-7 (Minor) claude-web: `QuietControlBoundary` also swallows render errors of a loaded control (not only chunk-load errors).
+    An AccountMenu bug would then silently hide sign-out. Re-throw errors that are not chunk-load errors, or at least report them.

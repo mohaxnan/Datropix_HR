@@ -1737,8 +1737,9 @@
   and an undo that leaves moves in place makes a second skip move again. Check every exhaustive `match` on an enum that gains a variant
   (`grep -rn "Enum::LastVariant =>"`). gitleaks generic-api-key fires on `let key = "<uuid>"`.
 - 2026-12-27 PR #785 re-review (q785-1 only) @ 904cab00: **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
+- 2026-12-27 PR #785 re-review (q785-1 only) @ 5a27d01c (q785-5 closed in the PR): **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
   (`layout/deferredControls`). Sizes checked in the CI node logs: start-up 544.1 -> 447.9 kB, entry 166.9 -> 91.6 kB. Budgets re-set to
-  495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
+  495 / 101 kB. q785-4, -6, -7 -> T-0116 (placeholder narrower than the text triggers; the quiet boundary also hides real render errors). Records
   branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
   the real control, and what a failed chunk does (before, the control could not fail on its own).
 - 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
@@ -1768,3 +1769,9 @@
   T-0116; records branch records/claude-qa-pr880. Lesson: when one record can become two on the same day, seed the pair with DIFFERENT
   statuses and look at the cell. And open the whole approval page: the general facts block can contradict the module's own details.
   Mock mode in a real browser: `npx vite --mode mock --port <free>`; switch features on in a throwaway copy of `mockApiClient.ts`.
+- 2026-12-28 PR #867 (T-0258 S1 exit plans server, 0113) @ 8171f34a: one round **APPROVE** with claude-db and claude-security, CI still running at
+  review; q867-1, d867-1..7, s867-1..6 to T-0116; records/claude-qa-pr867. Lesson: when one event opens work and another cancels it, ask what
+  happens if the cancel is handled first: jobs run in parallel and are retried, so event order is not job order.
+- 2026-12-28 PR #878 (T-0237 S2 part 1 web: group targets, conflict report, excuse limits) @ 72832354: one round **APPROVE** as claude-qa + claude-ux;
+  u878-1..4 to T-0116; records/claude-qa-pr878. Lesson: read the whole dialog in its REFUSED state, not only the error: boxes that describe an
+  approval may still be there.
