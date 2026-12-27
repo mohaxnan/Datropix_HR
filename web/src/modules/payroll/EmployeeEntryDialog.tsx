@@ -246,7 +246,7 @@ function CreateMonth({
           {error}
         </p>
       ) : null}
-      {failure ? <SaveFailureMessage failure={failure} /> : null}
+      {failure ? <SaveFailureMessage failure={failure} denied={t('amountsRight.denied')} /> : null}
     </div>
   );
 }

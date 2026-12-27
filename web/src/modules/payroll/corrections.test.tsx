@@ -17,7 +17,7 @@ import { PayslipPage } from './PayslipPage';
 
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.employeeRead]);
+const HR = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts, PERMISSION.employeeRead]);
 const READER = grantedPermissions([PERMISSION.payrollRunRead, PERMISSION.employeeRead]);
 const REASON = 'بدل الاتصال لم يُصرف في هذا الشهر';
 

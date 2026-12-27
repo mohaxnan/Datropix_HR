@@ -25,15 +25,19 @@ export function ApiFailureState({
 
 /**
  * The inline alert for a failed SAVE (values stay in the form). Field errors are shown under their
- * fields by the form; this says what happened overall.
+ * fields by the form; this says what happened overall. `denied` = the sentence that names the
+ * missing right (the server's 403 does not say which one).
  */
-export function SaveFailureMessage({ failure }: { failure: ApiFailure }) {
+export function SaveFailureMessage({ failure, denied }: { failure: ApiFailure; denied?: string }) {
   const { t } = useTranslation();
   const text =
     failure.kind === 'unauthenticated'
       ? t('save.sessionEnded')
       : failure.kind === 'denied'
-        ? t('save.notAllowed')
+        ? // A plain 403 says which right is missing when the caller knows it; one with a reason keeps the general text.
+          denied && failure.details.length === 0
+          ? denied
+          : t('save.notAllowed')
         : failure.code === 'VALIDATION_FAILED'
           ? t('save.failed')
           : t(`error.codes.${failure.code}`, { defaultValue: t('save.failed') });

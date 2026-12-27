@@ -17,7 +17,7 @@ import { uncalculatedChanges } from './runEntries';
 // The run's table as the place to work (T-0197): add from a row, see it at once, one bar to recalculate.
 vi.setConfig({ testTimeout: 30_000 });
 
-const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage]);
+const HR = grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollRunRead, PERMISSION.payrollRunManage, PERMISSION.payrollRunEditAmounts]);
 const TABLE = { name: 'رواتب الموظفين في هذا المسير (ر.س)' };
 
 function setup(extra: RequestHandler[] = []) {

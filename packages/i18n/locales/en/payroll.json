@@ -456,7 +456,7 @@
     "ATTENDANCE_DIFFERENCE_NOT_PAID": "An attendance difference was added to this salary, but its month was not paid from the attendance sheet, so nothing was paid or taken for it. Settle it by hand.",
     "ATTENDANCE_DIFFERENCE_NEEDS_CONSENT": "An attendance difference against this employee is not taken: the date of his written consent is not recorded. It waits and is not lost. Record the date, then calculate again.",
     "NET_NEGATIVE": "Deductions are larger than the salary, so the net is below zero. Review the deductions before approval.",
-    "SALARY_HOLD_LIMITED": "The court hold asks for more than the half of the wage due leaves this month after the other deductions, so only what fits was held. To hold more than half, record the court decision that allows it."
+    "SALARY_HOLD_LIMITED": "The court hold asks for more than fits this month, so only what fits was held: with the other deductions it never goes past half of the wage due (Art. 93), and never past the limit of the debt kind (half for maintenance, a third for another debt). To hold more than half, record the court decision that allows it."
   },
   "payments": {
     "open": "Pay salaries",
@@ -1141,6 +1141,12 @@
     "differences_other": "{{count}} attendance differences wait again",
     "differencesHelp": "This run had them. No other run takes those added to the salary of {{month}}: create the run again, or they stay in the list of open differences."
   },
+  "amountsRight": {
+    "noRight": "You don't have the right to change the amounts in the run table, so here you can't add, change or delete additions and deductions, or change their files.",
+    "noRightBoth": "This needs two rights: managing payroll runs, and changing the amounts in the run table.",
+    "denied": "Not saved: you don't have the right to change the amounts in the run table. Ask the account owner.",
+    "deniedBoth": "Not saved: this needs the rights to manage payroll runs and to change the amounts in the run table. Ask the account owner."
+  },
   "fix": {
     "title": "Correct {{name}}'s payslip",
     "subtitle": "The {{month}} payslip is locked",
@@ -1252,7 +1258,7 @@
       "AMOUNT": "Enter the amount as a number with at most two decimals."
     },
     "refused": {
-      "OWN_PAYSLIP": "This is your own payslip. Somebody else who may manage payroll runs corrects it.",
+      "OWN_PAYSLIP": "This is your own payslip. Somebody else who may both manage payroll runs and change the amounts in the run table corrects it.",
       "NOT_LOCKED": "The run isn't locked yet. Change its items and calculate it again instead.",
       "NOT_IN_RUN": "The employee no longer belongs to the legal entity of this run in that month, so the month can't be calculated again. Start from the payslip.",
       "NO_CONTRACT": "No contract covers that month today. Correct the contract, or start from the payslip.",
@@ -1517,6 +1523,8 @@
     "removed_other": "{{count}} deleted items",
     "stale": "The net and the totals don't include what changed. Recalculate before sending the run for approval.",
     "draft": "They enter the salaries when the run is calculated.",
+    "staleOther": "Net and totals do not include what changed. Somebody who may manage payroll runs recalculates it before it goes for approval.",
+    "draftOther": "The salaries change when somebody who may manage payroll runs calculates the run.",
     "about": "(not calculated yet)"
   },
   "closed": {
@@ -1525,7 +1533,7 @@
     "sentBack": "The approver sent it back, but it isn't open yet. Follow the step at the top of the page to open it.",
     "APPROVED": "The run is approved and there is no way to open it again. Enter the correction in next month's run.",
     "LOCKED": "The run is locked: its figures and payslips do not change. If you find a mistake, open the employee's payslip and press “Correct this payslip”. Only someone with the right to reopen runs can reopen it, with a written reason.",
-    "noRight": "The run is open, but you don't have permission to change it. People who may manage payroll runs can."
+    "noRight": "The run is open, but you don't have permission to change it. People who may change the amounts in the run table change its amounts. People who may manage payroll runs calculate and send it."
   },
   "pick": {
     "all": "Select all employees shown ({{n}})",
@@ -1971,7 +1979,7 @@
     "left": "If he has left: record his last working day.",
     "endService": "Open end of service",
     "article37": "This employee is not a Saudi, and Art. 37 has rules of its own for his contract. Check them before you renew it; the decision is yours.",
-    "who": "Somebody who manages payroll runs repairs these.",
+    "who": "Somebody who may change the amounts in the run table repairs these.",
     "entryGone": "This entry was changed or deleted a moment ago. Read the list again."
   },
   "move": {
@@ -2201,6 +2209,148 @@
       "save": "Yes, end it",
       "done": "The decision has ended."
     }
+  },
+  "holds": {
+    "section": "Court-order salary holds",
+    "sectionHint": "A part of the salary is held only on a court order, never by the company's own choice. What is held goes to the court or the creditor.",
+    "loading": "Loading the salary holds…",
+    "none": "No salary hold is recorded.",
+    "add": "Hold salary by court order",
+    "title": "Court-order hold on the salary of {{name}}",
+    "lead": "Copy what the court document orders, as it is written. The system does not check or interpret it.",
+    "reference": "Number of the court document",
+    "referenceHint": "Only payroll staff see it; it is in no notice and no audit record.",
+    "debtKind": "Kind of debt",
+    "debt": {
+      "NAFAQA": "Maintenance (nafaqa)",
+      "OTHER": "Another debt"
+    },
+    "debtCap": {
+      "NAFAQA": "Maintenance: the hold takes at most half of the wage.",
+      "OTHER": "Any other debt: the hold takes at most a third of the wage."
+    },
+    "fromMonth": "First month held",
+    "fromMonthHint": "Its run and every later run of his company may not be sent for approval yet.",
+    "order": "What the document orders to hold each month",
+    "unit": {
+      "SHARE": "A share of the wage due (%)",
+      "AMOUNT": "An amount in SAR"
+    },
+    "share": "Share of the wage due (%)",
+    "shareHint": "Above 0 and up to 100, for example 25 or 33.33.",
+    "amount": "Amount a month (SAR)",
+    "amountHint": "What the document orders a month. Less is held when the law's limit leaves less room.",
+    "reason": "Reason",
+    "reasonHint": "{{min}} to {{max}} characters. Only payroll staff see it.",
+    "effect": {
+      "part": "Each run of these months holds only this part, as a deduction line, and pays him the rest as usual.",
+      "limit": "Together with everything else deducted, the hold never goes past half of the wage due (Art. 93), nor past the limit of the debt kind. When less fits, the payslip says so.",
+      "release": "The hold stays until you end it."
+    },
+    "save": "Hold the salary",
+    "saved": "The salary hold is recorded. Calculate the open runs again.",
+    "aMonth": "a month",
+    "shareOf": "{{share}}% of the wage due",
+    "state": {
+      "held": "Held from {{month}}",
+      "cancelled": "Ended on {{date}}: the order was cancelled (document {{reference}}). What locked months held became corrections that his next run pays.",
+      "stopped": "Stopped on {{date}}. Held from {{from}} to {{to}}; what those months held stays held for the court.",
+      "stoppedBefore": "Stopped on {{date}}, before any month was sent."
+    },
+    "number": "Court document {{reference}}",
+    "why": "Reason: {{reason}}",
+    "recorded": "Recorded on {{date}}",
+    "recordedBy": "Recorded by {{name}} on {{date}}",
+    "error": {
+      "reasonLength": "Write between {{min}} and {{max}} characters.",
+      "debtKind": "Choose the kind of debt.",
+      "month": "Choose a valid month.",
+      "share": "Write a share above 0 and up to 100, with at most two decimals.",
+      "oneOfTwo": "Write either a share or an amount, not both.",
+      "amountRange": "Write an amount above zero.",
+      "employeeNotFound": "This employee was not found. He may have been deleted; go back to the list of employees.",
+      "own": "This is your own salary. Somebody else records a hold on it.",
+      "alreadyHeld": "This employee's salary is held already. End that hold first, then record the new one.",
+      "monthSent": "The run of this month, or of a later month, was sent for approval already. Hold the salary from a later month.",
+      "holdNotFound": "This hold was not found. Load the page again.",
+      "ownRelease": "This is your own salary. Somebody else ends the hold.",
+      "alreadyReleased": "This hold has ended already. Load the page again to see how.",
+      "heldRunSent": "A held month was sent for approval and is not locked yet, so it cannot be given back. Lock that run first (or have it returned and calculated again), then end the hold.",
+      "tooManyCorrections": "A held month has the most corrections a payslip may have, so it cannot be given back. Settle the corrections of that payslip first.",
+      "cancelNotAllowed": "The reference of a cancelling document is sent only when the order was cancelled.",
+      "referenceTooLong": "Write at most {{max_reference}} characters."
+    },
+    "release": {
+      "open": "End the hold",
+      "title": "End the salary hold",
+      "lead": "Court document {{reference}}. Choose what happened.",
+      "how": "How should the hold end?",
+      "mode": {
+        "STOP": "Stop the hold from the next unsent month",
+        "GIVE_BACK": "The order was cancelled: give back what was held"
+      },
+      "modeHint": {
+        "STOP": "Months not sent yet are calculated again without the hold. What sent or locked months held stays held for the court or the creditor, and nothing of it is given back.",
+        "GIVE_BACK": "Only when the court cancelled or annulled the order. What each locked month held becomes a correction of that month, which his next run pays once."
+      },
+      "cancelReference": "Number of the cancelling court document",
+      "cancelReferenceHint": "The document that cancelled or annulled the order. Only payroll staff see it.",
+      "reason": "Reason for ending the hold",
+      "saveStop": "Stop the hold",
+      "saveGiveBack": "End and give back",
+      "reading": "Reading the held months…",
+      "unread": "The held months could not be read here. The answer after ending the hold says what was done with each one.",
+      "nothingHeld": "No payslip has held anything yet.",
+      "asNow": "From his payslips as they are now (the answer after ending the hold is what counts):",
+      "blocked": "The run of {{month}} was sent for approval and is not locked: ending the hold will be refused until it is locked.",
+      "willGiveBack": "Will be given back",
+      "noneToGiveBack": "No locked month held anything: nothing will be given back.",
+      "staysHeld": "Stays held for the court",
+      "willRecalculate": "Calculated again without the hold",
+      "total": "Total",
+      "doneStop": "The hold is stopped. What sent months held stays for the court or the creditor, and nothing of it is given back.",
+      "doneGiveBack": "The hold has ended. What locked months held is now a correction that his next run pays.",
+      "givenBack": "To be paid in his next run",
+      "givenBackHint": "Each amount is a correction of its month; his next run pays it once.",
+      "noneGivenBack": "No locked month had held anything, so there is nothing to pay back.",
+      "recalculate": "Runs to calculate again",
+      "recalculateHint": "Calculate these runs again: then they hold nothing.",
+      "close": "Done",
+      "reasonHintGiveBack": "{{min}} to {{max}} characters. It is also the reason of each correction that pays a held month back.",
+      "doneNoticeStop": "The hold has ended. What sent months held stays for the court.",
+      "doneNoticeGiveBack": "The hold has ended. His next run pays back what locked months held."
+    }
+  },
+  "exclusions": {
+    "loading": "Loading the employees this run does not pay…",
+    "failed": "The list of employees this run does not pay could not be loaded.",
+    "retry": "Try again",
+    "outdated": "This list is from the last calculation. Calculate again to update it.",
+    "titleBare": "Employees this run does not pay",
+    "title_one": "One employee this run does not pay",
+    "title_other": "{{count}} employees this run does not pay",
+    "lead": "Each still has a payslip; it pays nothing. Put the reason right, then calculate again.",
+    "reason": {
+      "SALARY_HELD": "Salary held by court order",
+      "NO_CONTRACT": "No contract for the month",
+      "CONTRACT_ENDED": "Contract ended before the month",
+      "NET_ZERO": "Deductions take the whole pay",
+      "NET_NEGATIVE": "Deductions above the pay"
+    },
+    "explain": {
+      "SALARY_HELD": "A court-order hold kept back his whole net. The hold is in his file, Pay tab.",
+      "NO_CONTRACT": "No contract covers this month. Add or correct his contract.",
+      "CONTRACT_ENDED": "His last contract ended before this month. Renew the contract, or settle his end of service.",
+      "NET_ZERO": "Nothing is left to pay after the deductions. Check the deductions on his payslip.",
+      "NET_NEGATIVE": "The deductions are more than his pay. Check the deductions on his payslip before sending."
+    },
+    "net": "Net:",
+    "fix": {
+      "hold": "Open the hold",
+      "contract": "Open the contracts",
+      "payslip": "Open the payslip"
+    },
+    "noWayIn": "You cannot open the place to fix it."
   },
   "allowed": {
     "title": "More than half of the wage due is deducted from these employees, by a recorded court decision",

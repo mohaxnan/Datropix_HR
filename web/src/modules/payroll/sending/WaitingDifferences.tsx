@@ -120,7 +120,7 @@ export function ConsentDate({
           {t('consent.takeBack')}
         </button>
       ) : null}
-      {why ? <span role="alert" className="block text-danger-fg">{t(why)}</span> : failure ? <SaveFailureMessage failure={failure} /> : null}
+      {why ? <span role="alert" className="block text-danger-fg">{t(why)}</span> : failure ? <SaveFailureMessage failure={failure} denied={t('amountsRight.deniedBoth')} /> : null}
     </span>
   );
 }
