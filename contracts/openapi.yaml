@@ -11472,6 +11472,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trial-runs:
+    post:
+      tags:
+        - payroll
+      operationId: createTrialPayrollRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunInput"
+        required: true
+      responses:
+        "201":
+          description: "A new DRAFT trial run (T-0244 S9, `is_trial` true): calculated and exported like any run (run table, payslip PDFs, summary PDF), never sent for approval (409 `status` TRIAL_RUN), so never locked or paid; deletable; employees never see its payslips. Only while no run of the legal entity was ever locked: 409 `legal_entity_id` LIVE_RUN_LOCKED (also for calculating it afterwards). It takes the month: 409 `month` DUPLICATE when the legal entity has a run of that month. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/underpaid-sick-leave:
     get:
       tags:
@@ -13262,6 +13286,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RunSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/summary/pdf:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollRunSummaryPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`)."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -35796,6 +35855,11 @@ components:
         id:
           type: string
           format: uuid
+        is_trial:
+          type: boolean
+          description: |-
+            A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
+            never the employees'. Always sent.
         legal_entity_id:
           type: string
           format: uuid
