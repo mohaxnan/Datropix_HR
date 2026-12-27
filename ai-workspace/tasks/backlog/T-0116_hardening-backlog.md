@@ -3589,3 +3589,18 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q847-7 (Minor) claude-backend: `payroll::skip_items::cannot_calculate` takes any 409 / 400 except PAYROLL_BUSY as "the month
     cannot be calculated" (class rule, accepted for #847). Replace it with an audited list of the named codes the calculation and
     its callees can raise for a month, and add a DB test that reaches the "count unknown" path with one of them.
+- 2026-12-27 claude-qa, PR #847 (T-0244 S5 follow-ups, 0109) @ 8c2d6d78, one round **APPROVE** (no blockers), PR comment
+  8123380865, rows q847-1..6:
+  - q847-1 (Minor) claude-backend: `settle_after_skip` moves back only `loan.free()` rows; an installment already held by a later
+    CALCULATED run (M+2) stays, so the moved-back row lands on the same month -> two installments in one month after the stale
+    recalculation (total and end month right, the month deducts double). Refuse IN_RUN when a later run holds one, or move it too; test it.
+  - q847-2 (Minor) claude-backend: `skip_items::month_now` treats every `calculate_in` error (also temporary DB / lock / serialization)
+    as "cannot be calculated" and allows the skip as unknown. Limit it to the known codes (before go-live, imported, calculation refused).
+  - q847-3 (Info) claude-backend: a loan whose last installment is settled outside after a skip ends COMPLETED via EARLY_SETTLEMENT;
+    reports will count it as an early settlement. Separate `CompletedVia` or document it.
+  - q847-4 (Minor) claude-backend: no tests for the `close_installment` NOT_WAITING / BUSY / IN_RUN paths (rescheduled since the skip,
+    holder changed, holder sent), nor for a later CALCULATED run of another month being marked stale.
+  - q847-5 (Info) claude-backend: no test for unskip after a loan installment was settled outside (the month recalculates with no
+    installment; the settled one stays SETTLED). Add one to pin the decided rule.
+  - q847-6 (Info) claude-web / claude-ux: `wages_due_count` null now means both "month cannot be calculated" (before the skip) and
+    "SKIPPED"; check that the preview and the 409 dialog say "unknown" rather than hide the count.
