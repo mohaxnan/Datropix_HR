@@ -41,7 +41,7 @@ export function seedSkipItems(db: PayrollDb, runId: string, items: SeedItem[]): 
 }
 
 const KINDS: readonly PayrollSkipItemKind[] = ['PENALTY', 'SUSPENSION', 'CUSTODY_CHARGE', 'ATTENDANCE_DIFFERENCE', 'LOAN_INSTALLMENT'];
-const CLOSABLE: ReadonlySet<PayrollSkipItemKind> = new Set(['PENALTY', 'SUSPENSION', 'CUSTODY_CHARGE']);
+const CLOSABLE: ReadonlySet<PayrollSkipItemKind> = new Set(['PENALTY', 'SUSPENSION', 'CUSTODY_CHARGE', 'LOAN_INSTALLMENT']);
 
 function error(status: number, code: string, details: Array<{ field: string; code: string }> = []) {
   return HttpResponse.json({ error: { code, message: 'mock', request_id: 'mock-request', details } }, { status });
@@ -151,6 +151,8 @@ export function createSkipHandlers(db: PayrollDb): RequestHandler[] {
       const item = (mock().stored.get(run.id) ?? []).find(({ id }) => id === params.itemId);
       if (!item) return error(404, 'NOT_FOUND');
       if (!CLOSABLE.has(item.kind)) return conflict('kind', 'NO_ACTION');
+      // A loan installment is only settled outside: that one installment (q828-9).
+      if (item.kind === 'LOAN_INSTALLMENT' && body.outcome === 'CANCELLED') return conflict('outcome', 'SETTLE_ONLY');
       if (item.outcome) return conflict('outcome', 'CLOSED_ALREADY');
       mock().closed.push(body);
       Object.assign(item, { outcome: body.outcome, outcome_reason: body.reason.trim(), decided_at: new Date().toISOString(), closable: false });

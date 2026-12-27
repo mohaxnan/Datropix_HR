@@ -3581,3 +3581,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
   Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
   `give_back_held`; only `next_seq` is shared), q827-3.
+- 2026-12-27 claude-backend (PR #847 T-0244 S5 follow-ups, row added at claude-orch's request after the qa #854 / db #853 approvals):
+  - q847-7 (Minor) claude-backend: `payroll::skip_items::cannot_calculate` takes any 409 / 400 except PAYROLL_BUSY as "the month
+    cannot be calculated" (class rule, accepted for #847). Replace it with an audited list of the named codes the calculation and
+    its callees can raise for a month, and add a DB test that reaches the "count unknown" path with one of them.
