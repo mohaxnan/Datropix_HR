@@ -141,7 +141,7 @@ pub async fn place_pay_group_member(
     params(PayGroupPath),
     request_body = PayGroupRunInput,
     responses(
-        (status = 201, description = "A new DRAFT run (or trial run with `is_trial`) of the group for the month, paying the people the group holds in that month. The rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` hold for the runs of this group only: 409 `month` DUPLICATE, EARLIER_THAN_LATEST, PREVIOUS_UNCLOSED; 409 `legal_entity_id` LIVE_RUN_LOCKED for a trial run. 404 unknown group; 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited.", body = PayrollRun),
+        (status = 201, description = "A new DRAFT run (or trial run with `is_trial`) of the group for the month, paying the people the group holds in that month. The rules of `POST /v1/payroll/runs` and `/v1/payroll/trial-runs` hold for the runs of this group only: 409 `month` DUPLICATE, EARLIER_THAN_LATEST, PREVIOUS_UNCLOSED; a live run also 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in the group from an earlier month it has no run for (detail `unrun_month:<YYYY-MM>` = the oldest: run or skip it first); 409 `legal_entity_id` LIVE_RUN_LOCKED for a trial run. 404 unknown group; 409 `pay_group_id` GROUP_OFF. Needs payroll.run.manage. Audited.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
