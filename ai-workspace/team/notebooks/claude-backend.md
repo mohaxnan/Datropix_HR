@@ -1576,3 +1576,14 @@
   the view's filters through the view's own `RosterFilter` (`RosterScopeInput::filter()` -> `select_employees`), never a copy.
   A filter that narrows to some employees must also drop org-unit drafts (`some_employees()`), else a location publish still
   publishes a whole unit. Adding a field to a `deny_unknown_fields` input breaks every struct literal in tests: grep them first.
+- 2026-12-27 T-0244 S2 (PR #776, migration 0097): reopening a LOCKED run must undo what the lock did in other modules, and
+  loans / discipline / custody `confirm_run` keep no per-run record (custody and partial penalties clear `payroll_run_id`),
+  so a run whose payslips carry those line codes stays locked (RUN_SETTLED_DEDUCTIONS); the trigger lists the same codes and
+  a unit test reads the migration with `include_str!` to keep the lists equal. `payments_tracked` (CHECK = LOCKED, no
+  runtime grant) is reset inside the status trigger. A matrix row for a "reopenable" run needs its own legal entity: every
+  fixture month of the main entity has later sent runs. OWNER implicitly holds every new right ("no default role" = roles: &[]).
+  Another agent once committed and switched branches in my worktree: run `git branch --show-current` before every commit.
+- 2026-12-27 #776 review round: a check that reads other rows ("a later run was sent") races with their writers unless the
+  rows are locked FOR UPDATE first, in a fixed order; test it with a second connection holding the write and pg_stat_activity
+  showing the wait. A copy-before-change table is the cheap answer to "reopen loses data". Node generator: some worktrees'
+  contracts/tools/node_modules are broken links; check `ls` of the target before the junction.

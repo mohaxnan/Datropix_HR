@@ -761,6 +761,7 @@ mod tests {
             created_at: at,
             reopen_count: 0,
             reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

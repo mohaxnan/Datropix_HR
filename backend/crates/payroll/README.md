@@ -223,7 +223,9 @@ whose they are first, so these people count as freed too.
 CALCULATED with `needs_recalculation`: calculate, send (a new approval request; the approved one stays), lock again. Own payslips read
 LOCKED runs only, so the employee does not see it meanwhile. 409 `run` RUN_HAS_PAYMENTS / RUN_HAS_CORRECTIONS / LATER_RUN_SENT /
 RUN_SETTLED_DEDUCTIONS (a loan, penalty, refund or custody line: the lock settled it for good and keeps no per-run record to give it
-back). Later open runs get `needs_recalculation`. The status trigger of 0097 refuses the same move in SQL.
+back). It holds every later run of the legal entity (in month order) before it looks, so a sending cannot slip past (s776-1). Later open runs get `needs_recalculation`. The status trigger of 0097 refuses the same move in SQL and sets `reopened_at`.
+- **Bank file**: a WPS export stamps `wps_exported_at`. Exported since the last reopening: 409 `acknowledge_bank_file` BANK_FILE_EXPORTED unless the request sends `acknowledge_bank_file: true` (audited; the reason should say what happens to the file sent to the bank).
+- **Copies** (d776-2): before anything changes, each locked payslip is copied to `payroll_reopened_payslips` with the new `reopen_count`; never changed or deleted. `GET /v1/payroll/runs/{id}/reopened-payslips?reopen_count=n` (`payroll.run.read`) lists them by employee code.
 
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.manage`. No table and no file kept: the same file is sent for each step.

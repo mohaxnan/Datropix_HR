@@ -2219,6 +2219,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({ "reason": "Synthetic reason to reopen", "expected_reopen_count": 0 })),
             OWNER,
         ),
+        // d776-2: the payslips of the locked version, kept at the reopening (read right, as every run read).
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/reopened-payslips",
+            format!("/v1/payroll/runs/{reopenable}/reopened-payslips?reopen_count=1"),
+            None,
+            HR,
+        ),
         // T-0203: corrections of locked payslips.
         case(
             "GET",
@@ -5849,6 +5857,7 @@ fn the_matrix_lists_every_documented_operation() {
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
             court_decision: Uuid::nil(),
+            reopenable: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

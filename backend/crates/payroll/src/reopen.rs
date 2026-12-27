@@ -9,7 +9,11 @@
 //! later run of the legal entity was sent ([`LATER_RUN_SENT`]), or the lock settled a loan installment, a penalty or
 //! refund, or a custody charge ([`SETTLED_DEDUCTIONS`]): the lock marks those as deducted for good and keeps no record
 //! of which amount came from which run, so they could not be given back exactly. Migration 0097 refuses the same
-//! move in the database.
+//! move in the database. A run whose bank (WPS) file was exported after its last lock is reopened only when the request
+//! says it knows (`acknowledge_bank_file`, d776-5); the export is recorded on the run (`wps_exported_at`, [`crate::wps`]).
+//!
+//! Before anything changes, the payslips of the locked version are copied for good ([`ReopenedPayslip`], d776-2): what
+//! the approver approved and the employees saw stays readable by payroll readers after the run is calculated again.
 //!
 //! The reason is free text by HR: it is kept in the audit entry of the reopening only, never on the run, in a notice
 //! or a log. Every later open run asks for a new calculation: what this run paid of a correction, or of an attendance
@@ -19,15 +23,19 @@ use std::ops::RangeInclusive;
 
 use access::Caller;
 use audit::{Actor, AuditEvent, RequestMeta};
-use kernel::AppError;
-use serde::Deserialize;
+use chrono::{DateTime, Utc};
+use kernel::{AppError, Money, PageInfo, PageRequest, Timestamp};
+use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sqlx::Row;
 use uuid::Uuid;
+
+use crate::calc::PayLine;
 
 use crate::runs::{
     PayrollRun, RUN_REOPENED, RunStatus, load, lock_later_open, lock_status, mark_stale,
 };
-use crate::{Payroll, RUN_REOPEN, conflict, invalid, query_failed};
+use crate::{Payroll, RUN_READ, RUN_REOPEN, conflict, invalid, query_failed};
 
 /// Characters of the reason, after trimming.
 pub const REASON: RangeInclusive<usize> = 10..=500;
@@ -41,6 +49,8 @@ pub const HAS_CORRECTIONS: &str = "RUN_HAS_CORRECTIONS";
 pub const LATER_RUN_SENT: &str = "LATER_RUN_SENT";
 /// 409 `run`: the lock settled deductions of loans, penalties or custody charges.
 pub const SETTLED_DEDUCTIONS: &str = "RUN_SETTLED_DEDUCTIONS";
+/// 409 `acknowledge_bank_file`: the bank file of this version was exported and the request did not say it knows.
+pub const BANK_FILE_EXPORTED: &str = "BANK_FILE_EXPORTED";
 /// The `reason` code of the audit entry (the other reopenings are refused locks and returned approvals).
 const BY_HAND: &str = "REOPENED_BY_HAND";
 
@@ -49,11 +59,46 @@ const BY_HAND: &str = "REOPENED_BY_HAND";
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct PayrollRunReopenInput {
-    /// Why, 10–500 characters (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the reopening,
-    /// never on the run, in a notice or a log.
+    /// Why, 10–500 characters after trimming (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the
+    /// reopening, never on the run, in a notice or a log. After a bank file export, say in it what happens to that file.
     pub reason: String,
     /// The `reopen_count` of the run as it was read: another one is 409 `expected_reopen_count` STALE_VERSION.
     pub expected_reopen_count: i32,
+    /// True = the person knows that the bank (WPS) file of this version was exported (`wps_exported_at`) and may have
+    /// reached the bank. Without it such a run is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false.
+    #[serde(default)]
+    pub acknowledge_bank_file: bool,
+}
+
+/// One payslip of a locked version of a run, as it was when the run was reopened (d776-2).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReopenedPayslip {
+    pub run_id: Uuid,
+    /// The run's `reopen_count` after that reopening: 1 = the version locked first.
+    pub reopen_count: i32,
+    pub employee_id: Uuid,
+    pub employee_code: String,
+    pub gross_amount: Money,
+    pub deduction_amount: Money,
+    pub net_amount: Money,
+    pub employer_contribution: Money,
+    pub lines: Vec<PayLine>,
+    /// The approval request of that version.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub approval_request_id: Option<Uuid>,
+    /// When that version was locked.
+    pub locked_at: Timestamp,
+    /// When it was copied (the reopening).
+    pub copied_at: Timestamp,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ReopenedPayslipPage {
+    /// By employee code.
+    pub items: Vec<ReopenedPayslip>,
+    pub page: PageInfo,
 }
 
 /// The payslip line codes of deductions that the lock settles in another module for good.
@@ -72,7 +117,9 @@ fn settled_line_codes() -> [&'static str; 6] {
 
 /// Needs `payroll.run.reopen`. 400 `reason` LENGTH; 404 unknown run (also another company's); 409
 /// `expected_reopen_count` STALE_VERSION, `status` RUN_NOT_LOCKED, `run` RUN_HAS_PAYMENTS / RUN_HAS_CORRECTIONS /
-/// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS. Under the run's row lock; audited with before, after and the reason.
+/// LATER_RUN_SENT / RUN_SETTLED_DEDUCTIONS, `acknowledge_bank_file` BANK_FILE_EXPORTED. Under the row locks of the run and
+/// of every later run of its legal entity (s776-1: a later run sent meanwhile waits, or is seen as sent); the payslips
+/// are copied first ([`ReopenedPayslip`]); audited with before, after and the reason.
 pub async fn reopen(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -104,12 +151,22 @@ pub async fn reopen(
             NOT_LOCKED,
         ));
     }
-    if let Some((message, code)) = in_the_way(&mut tx, &run).await? {
+    lock_later_of_entity(&mut tx, &run).await?;
+    let found = in_the_way(&mut tx, &run).await?;
+    if let Some((message, code)) = found.blocker {
         return Err(conflict(message, "run", code));
     }
+    if found.bank_file_exported && !input.acknowledge_bank_file {
+        return Err(conflict(
+            "The bank file of this payroll run was exported and may be at the bank. Say so to reopen it.",
+            "acknowledge_bank_file",
+            BANK_FILE_EXPORTED,
+        ));
+    }
+    let copied = copy_payslips(&mut tx, run_id).await?;
     sqlx::query(
         "UPDATE payroll_runs SET status = 'CALCULATED', needs_recalculation = true, approved_at = NULL, \
-         locked_at = NULL, locked_by_membership_id = NULL, reopen_count = reopen_count + 1, reopened_at = now() \
+         locked_at = NULL, locked_by_membership_id = NULL, reopen_count = reopen_count + 1 \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -124,23 +181,68 @@ pub async fn reopen(
     let reopened = load(&mut tx, run_id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let done = Done {
+        reason,
+        later_runs: later.len(),
+        copied,
+        bank_file_acknowledged: found.bank_file_exported,
+    };
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
         meta,
-        audit_event(&run, &reopened, reason, later.len()),
+        audit_event(&run, &reopened, &done),
     )
     .await?;
     tx.commit().await?;
     Ok(reopened)
 }
 
-fn audit_event(
-    before: &PayrollRun,
-    after: &PayrollRun,
-    reason: &str,
+/// Every later run of the run's legal entity, row-locked in month order for the rest of the transaction (s776-1). A
+/// sending of one of them that started first is waited for; one that starts later waits for this reopening.
+async fn lock_later_of_entity(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT id FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+         ORDER BY period_start, id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .bind(run.period_start.as_naive())
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock later runs of the legal entity"))?;
+    Ok(())
+}
+
+/// The locked version's payslips, kept for good before the run is calculated again (d776-2). Returns how many.
+async fn copy_payslips(tx: &mut db::TenantTx, run_id: Uuid) -> Result<u64, AppError> {
+    let done = sqlx::query(
+        "INSERT INTO payroll_reopened_payslips (tenant_id, run_id, reopen_count, employee_id, employee_code, \
+         gross_amount, deduction_amount, net_amount, employer_contribution, lines, facts, warnings, \
+         approval_request_id, locked_at) \
+         SELECT p.tenant_id, p.run_id, r.reopen_count + 1, p.employee_id, p.employee_code, p.gross_amount, \
+         p.deduction_amount, p.net_amount, p.employer_contribution, p.lines, p.facts, p.warnings, \
+         r.approval_request_id, r.locked_at \
+         FROM payroll_payslips p JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         WHERE p.tenant_id = $1 AND p.run_id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("copy the payslips of a reopened run"))?;
+    Ok(done.rows_affected())
+}
+
+/// What a reopening did, for its audit entry.
+struct Done<'a> {
+    reason: &'a str,
     later_runs: usize,
-) -> AuditEvent {
+    copied: u64,
+    bank_file_acknowledged: bool,
+}
+
+fn audit_event(before: &PayrollRun, after: &PayrollRun, done: &Done<'_>) -> AuditEvent {
     AuditEvent {
         action: RUN_REOPENED,
         entity_type: "payroll_run",
@@ -148,24 +250,116 @@ fn audit_event(
         before: Some(json!({
             "status": before.status, "locked_at": before.locked_at,
             "approval_request_id": before.approval_request_id, "net_total": before.net_total,
-            "reopen_count": before.reopen_count,
+            "reopen_count": before.reopen_count, "wps_exported_at": before.wps_exported_at,
         })),
         after: Some(json!({
-            "status": after.status, "reason": BY_HAND, "written_reason": reason,
+            "status": after.status, "reason": BY_HAND, "written_reason": done.reason,
             "needs_recalculation": after.needs_recalculation, "reopen_count": after.reopen_count,
-            "later_runs_to_calculate": later_runs,
+            "later_runs_to_calculate": done.later_runs, "payslips_copied": done.copied,
+            "bank_file_acknowledged": done.bank_file_acknowledged,
         })),
     }
 }
 
-/// The first thing that keeps `run` locked, as (message, `run` detail code); None = it may be reopened.
-async fn in_the_way(
-    tx: &mut db::TenantTx,
-    run: &PayrollRun,
-) -> Result<Option<(&'static str, &'static str)>, AppError> {
+/// Needs `payroll.run.read`. The payslips of the version of `run_id` that the reopening number `reopen_count` (1–1000,
+/// else 400 `reopen_count` OUT_OF_RANGE) took apart, by employee code; empty when there is none. 404 unknown run.
+pub async fn reopened_payslips(
+    module: &Payroll,
+    caller: &Caller<'_>,
+    run_id: Uuid,
+    reopen_count: i32,
+    page: &PageRequest,
+) -> Result<ReopenedPayslipPage, AppError> {
+    if !(1..=1000).contains(&reopen_count) {
+        return Err(invalid("reopen_count", "OUT_OF_RANGE"));
+    }
+    let after = page.cursor.clone();
+    if after
+        .as_deref()
+        .is_some_and(|c| c.is_empty() || c.len() > 30)
+    {
+        return Err(invalid("cursor", "INVALID_VALUE"));
+    }
+    let mut tx = module
+        .database()
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, RUN_READ).await?;
+    load(&mut tx, run_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let rows = sqlx::query(
+        "SELECT run_id, reopen_count, employee_id, employee_code, gross_amount, deduction_amount, net_amount, \
+         employer_contribution, lines, approval_request_id, locked_at, copied_at \
+         FROM payroll_reopened_payslips WHERE tenant_id = $1 AND run_id = $2 AND reopen_count = $3 \
+         AND ($4::text IS NULL OR employee_code > $4) ORDER BY employee_code LIMIT $5",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .bind(reopen_count)
+    .bind(after)
+    .bind(i64::from(page.limit) + 1)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(query_failed("list reopened payslips"))?;
+    tx.commit().await?;
+    let mut items = rows
+        .iter()
+        .map(to_copy)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode reopened payslip"))?;
+    let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
+    let page = if items.len() > limit {
+        items.truncate(limit);
+        match items.last() {
+            Some(last) => {
+                PageInfo::more(last.employee_code.clone()).map_err(|_| AppError::internal())?
+            }
+            None => PageInfo::last(),
+        }
+    } else {
+        PageInfo::last()
+    };
+    Ok(ReopenedPayslipPage { items, page })
+}
+
+fn to_copy(row: &sqlx::postgres::PgRow) -> Result<ReopenedPayslip, sqlx::Error> {
+    let money = |column: &str| -> Result<Money, sqlx::Error> {
+        Ok(Money::from_halalas(row.try_get(column)?))
+    };
+    let at = |column: &str| -> Result<Timestamp, sqlx::Error> {
+        let value: DateTime<Utc> = row.try_get(column)?;
+        Ok(Timestamp::from_datetime(value))
+    };
+    let lines: serde_json::Value = row.try_get("lines")?;
+    Ok(ReopenedPayslip {
+        run_id: row.try_get("run_id")?,
+        reopen_count: row.try_get("reopen_count")?,
+        employee_id: row.try_get("employee_id")?,
+        employee_code: row.try_get("employee_code")?,
+        gross_amount: money("gross_amount")?,
+        deduction_amount: money("deduction_amount")?,
+        net_amount: money("net_amount")?,
+        employer_contribution: money("employer_contribution")?,
+        lines: serde_json::from_value(lines).map_err(|e| sqlx::Error::Decode(Box::new(e)))?,
+        approval_request_id: row.try_get("approval_request_id")?,
+        locked_at: at("locked_at")?,
+        copied_at: at("copied_at")?,
+    })
+}
+
+/// What [`in_the_way`] found.
+struct InTheWay {
+    /// The first thing that keeps the run locked, as (message, `run` detail code).
+    blocker: Option<(&'static str, &'static str)>,
+    /// The bank file of this locked version was exported.
+    bank_file_exported: bool,
+}
+
+async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let settled_codes = settled_line_codes();
-    let (paid, corrected, later_sent, settled): (bool, bool, bool, bool) = sqlx::query_as(
+    let (paid, corrected, later_sent, settled, exported): (bool, bool, bool, bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS (SELECT 1 FROM payroll_salary_places p WHERE p.tenant_id = $1 \
                    AND (p.run_id = $2 OR (p.home_run_id = $2 AND NOT (p.state = 'CARRIED' AND p.closed_at IS NULL)))), \
@@ -173,7 +367,9 @@ async fn in_the_way(
            EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $3 \
                    AND r.period_start > $4 AND r.reviewed_at IS NOT NULL), \
            EXISTS (SELECT 1 FROM payroll_payslips s CROSS JOIN LATERAL jsonb_array_elements(s.lines) AS l (line) \
-                   WHERE s.tenant_id = $1 AND s.run_id = $2 AND l.line->>'code' = ANY($5))",
+                   WHERE s.tenant_id = $1 AND s.run_id = $2 AND l.line->>'code' = ANY($5)), \
+           EXISTS (SELECT 1 FROM payroll_runs r WHERE r.tenant_id = $1 AND r.id = $2 AND r.wps_exported_at IS NOT NULL \
+                   AND (r.reopened_at IS NULL OR r.wps_exported_at > r.reopened_at))",
     )
     .bind(tenant)
     .bind(run.id)
@@ -183,7 +379,7 @@ async fn in_the_way(
     .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("check what keeps a run locked"))?;
-    Ok(if paid {
+    let blocker = if paid {
         Some((
             "A payment of this payroll run is recorded: it stays locked. Correct a payslip instead.",
             HAS_PAYMENTS,
@@ -205,6 +401,10 @@ async fn in_the_way(
         ))
     } else {
         None
+    };
+    Ok(InTheWay {
+        blocker,
+        bank_file_exported: exported,
     })
 }
 

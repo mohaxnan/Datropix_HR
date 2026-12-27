@@ -11,15 +11,24 @@
 --   * the lock settled nothing in another module: no payslip line of a loan or advance installment, a disciplinary
 --     penalty or refund, or a custody charge. The lock marks those as deducted for good, without keeping which amount
 --     came from which run (loans, discipline, custody), so a reopened run could not give them back exactly.
--- The service answers each case with its own 409 first (`payroll::runs::reopen`); this trigger is the second layer.
+-- The service answers each case with its own 409 first (`payroll::reopen::reopen`); this trigger is the second layer.
+-- A bank (WPS) file exported from the run does not block in the database: the service asks the person to say so
+-- (d776-5). `wps_exported_at` records the last export; it is the only column that changes while a run stays LOCKED.
 --
 -- The reopened row: status CALCULATED, needs_recalculation true (it is calculated again before it is sent), approved_at,
 -- locked_at and locked_by cleared (the 0020 CHECK locked_at <=> LOCKED stays true), payments_tracked false (the 0056
--- CHECK; the next lock sets it again), reopen_count + 1 and reopened_at set; every other column unchanged. reviewed_at
+-- CHECK; the next lock sets it again), reopen_count + 1, and reopened_at set by the trigger to the moment of the
+-- reopening (d776-1); every other column unchanged.
+--
+-- payroll_reopened_payslips (d776-2): before the run is calculated again, the payslips of the locked version that the
+-- approver approved and the employees saw are copied, in the transaction of the reopening: lines, totals and facts,
+-- with the run's reopen_count (the version), its approval request and lock moment. Insert-only (no UPDATE or DELETE
+-- for any runtime role), read by payroll readers. reviewed_at
 -- and approval_request_id stay: the run was sent, so it is never deleted (0058), and the next sending writes a new
 -- approval request while the approved one stays as it was.
 --
--- Works with the code of the release before it: two columns with a default (no table rewrite), no row changed, the old
+-- Works with the code of the release before it: three nullable / defaulted columns (no table rewrite) and one new table,
+-- no row changed, the old
 -- code never names them and never tries to change a LOCKED run. The table keeps RLS + FORCE and its tenant_isolation
 -- policy (0020).
 --
@@ -27,7 +36,8 @@
 
 ALTER TABLE payroll_runs
     ADD COLUMN reopen_count integer NOT NULL DEFAULT 0,
-    ADD COLUMN reopened_at timestamptz;
+    ADD COLUMN reopened_at timestamptz,
+    ADD COLUMN wps_exported_at timestamptz;
 ALTER TABLE payroll_runs
     ADD CONSTRAINT payroll_runs_reopen_count CHECK (reopen_count BETWEEN 0 AND 1000),
     ADD CONSTRAINT payroll_runs_reopened CHECK ((reopen_count = 0) = (reopened_at IS NULL));
@@ -36,8 +46,11 @@ COMMENT ON COLUMN payroll_runs.reopen_count IS
 COMMENT ON COLUMN payroll_runs.reopened_at IS
     'The last reopening of the locked run; NULL when it was never reopened (T-0244 S2).';
 
--- Only the api reopens a run; the worker never does.
-GRANT UPDATE (reopen_count, reopened_at) ON payroll_runs TO app_user;
+COMMENT ON COLUMN payroll_runs.wps_exported_at IS
+    'The last export of the bank (WPS) file of the locked run; a reopening after it must be acknowledged (T-0244 S2).';
+
+-- Only the api reopens a run and exports the bank file; the worker never does.
+GRANT UPDATE (reopen_count, reopened_at, wps_exported_at) ON payroll_runs TO app_user;
 
 -- The state machine of 0037, unchanged, with the one way out of LOCKED in front of it.
 CREATE OR REPLACE FUNCTION payroll_runs_check_status() RETURNS trigger
@@ -49,6 +62,15 @@ DECLARE
                                    'locked_by_membership_id', 'payments_tracked', 'reopen_count', 'reopened_at',
                                    'updated_at'];
 BEGIN
+    IF OLD.status = 'LOCKED' AND NEW.status = 'LOCKED' THEN
+        -- The export of the bank file is recorded; nothing else of a locked run changes.
+        IF NEW.wps_exported_at IS NULL
+           OR (to_jsonb(NEW) - ARRAY['wps_exported_at', 'updated_at'])
+              IS DISTINCT FROM (to_jsonb(OLD) - ARRAY['wps_exported_at', 'updated_at']) THEN
+            RAISE EXCEPTION 'a locked payroll run cannot change' USING ERRCODE = '23514';
+        END IF;
+        RETURN NEW;
+    END IF;
     IF OLD.status = 'LOCKED' THEN
         IF NEW.status IS DISTINCT FROM 'CALCULATED'
            OR NOT NEW.needs_recalculation
@@ -56,7 +78,6 @@ BEGIN
            OR NEW.locked_at IS NOT NULL
            OR NEW.locked_by_membership_id IS NOT NULL
            OR NEW.reopen_count IS DISTINCT FROM OLD.reopen_count + 1
-           OR NEW.reopened_at IS NULL
            OR (to_jsonb(NEW) - moved) IS DISTINCT FROM (to_jsonb(OLD) - moved) THEN
             RAISE EXCEPTION 'a locked payroll run cannot change' USING ERRCODE = '23514';
         END IF;
@@ -84,6 +105,7 @@ BEGIN
                 USING ERRCODE = '23514';
         END IF;
         NEW.payments_tracked := false;
+        NEW.reopened_at := now();
         RETURN NEW;
     END IF;
     IF NEW.status IS DISTINCT FROM OLD.status AND NOT (
@@ -107,14 +129,58 @@ BEGIN
         RAISE EXCEPTION 'a payroll run that needs a recalculation cannot become %', NEW.status
             USING ERRCODE = '23514';
     END IF;
-    -- The reopening columns move only with the reopening above.
-    IF (NEW.reopen_count, NEW.reopened_at) IS DISTINCT FROM (OLD.reopen_count, OLD.reopened_at) THEN
+    -- The reopening columns move only with the reopening above, the export only on a locked run.
+    IF (NEW.reopen_count, NEW.reopened_at, NEW.wps_exported_at)
+       IS DISTINCT FROM (OLD.reopen_count, OLD.reopened_at, OLD.wps_exported_at) THEN
         RAISE EXCEPTION 'only the reopening of a locked payroll run counts a reopening' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END
 $fn$;
 REVOKE ALL ON FUNCTION payroll_runs_check_status() FROM PUBLIC;
+
+-- payroll_reopened_payslips ------------------------------------------------------------------------------------------
+
+CREATE TABLE payroll_reopened_payslips (
+    id                     uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
+    tenant_id              uuid        NOT NULL REFERENCES tenants (id),
+    run_id                 uuid        NOT NULL,
+    -- The run's reopen_count after this reopening: 1 = the version locked first.
+    reopen_count           integer     NOT NULL CHECK (reopen_count BETWEEN 1 AND 1000),
+    -- As on the payslip (no foreign key: a copy keeps what was, whatever happens to the employee row).
+    employee_id            uuid        NOT NULL,
+    employee_code          text        NOT NULL CHECK (char_length(employee_code) BETWEEN 1 AND 30),
+    gross_amount           bigint      NOT NULL,
+    deduction_amount       bigint      NOT NULL,
+    net_amount             bigint      NOT NULL,
+    employer_contribution  bigint      NOT NULL,
+    lines                  jsonb       NOT NULL CHECK (jsonb_typeof(lines) = 'array')
+                                                CHECK (octet_length(lines::text) <= 65536),
+    facts                  jsonb       NOT NULL CHECK (jsonb_typeof(facts) = 'object')
+                                                CHECK (octet_length(facts::text) <= 65536),
+    warnings               text[]      NOT NULL DEFAULT '{}' CHECK (cardinality(warnings) <= 100),
+    -- The approval request and the lock of the copied version.
+    approval_request_id    uuid,
+    locked_at              timestamptz NOT NULL,
+    copied_at              timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (tenant_id, id),
+    UNIQUE (tenant_id, run_id, reopen_count, employee_id),
+    CONSTRAINT payroll_reopened_payslips_run_fk FOREIGN KEY (tenant_id, run_id) REFERENCES payroll_runs (tenant_id, id)
+);
+COMMENT ON TABLE payroll_reopened_payslips IS
+    'Tenant-owned. Insert-only copies of the payslips of a locked run, written when it is reopened (T-0244 S2, d776-2).';
+
+ALTER TABLE payroll_reopened_payslips ENABLE ROW LEVEL SECURITY;
+ALTER TABLE payroll_reopened_payslips FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON payroll_reopened_payslips
+    USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+    WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+
+-- No UPDATE, no DELETE. Both runtime roles, as the other payroll tables (the isolation suite probes the key as each).
+GRANT SELECT ON payroll_reopened_payslips TO app_user, app_worker;
+GRANT INSERT (tenant_id, run_id, reopen_count, employee_id, employee_code, gross_amount, deduction_amount, net_amount,
+              employer_contribution, lines, facts, warnings, approval_request_id, locked_at)
+    ON payroll_reopened_payslips TO app_user, app_worker;
 
 -- Permission catalog (global, no runtime grant).
 INSERT INTO permissions (code, module, description)

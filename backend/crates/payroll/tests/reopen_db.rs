@@ -8,8 +8,8 @@
 
 use std::sync::Arc;
 
-use access::testing::{member_with_role, tenant_with_roles};
-use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
+use access::testing::{member, member_with_role, tenant_with_roles};
+use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use approvals::requests::{Decision, DecisionInput, RequestStatus};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
@@ -18,7 +18,7 @@ use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
 use payroll::Payroll;
 use payroll::payments::{SalaryPaymentInput, SalaryPaymentTarget};
-use payroll::reopen::PayrollRunReopenInput;
+use payroll::reopen::{PayrollRunReopenInput, ReopenedPayslip};
 use payroll::runs::{PayrollRun, PayrollRunInput, RunStatus};
 use serde_json::Value;
 use uuid::Uuid;
@@ -238,6 +238,7 @@ async fn reopen(
     let input = PayrollRunReopenInput {
         reason: reason.to_owned(),
         expected_reopen_count: expected,
+        acknowledge_bank_file: false,
     };
     payroll::reopen::reopen(&w.module, &caller(who), &meta(), run, &input).await
 }
@@ -281,6 +282,22 @@ async fn assert_trigger_refuses(w: &World, run: Uuid) {
     tx.rollback().await.unwrap();
 }
 
+async fn copies(w: &World, run: Uuid, reopen_count: i32) -> Vec<ReopenedPayslip> {
+    let page = PageRequest::new(None, None).unwrap();
+    payroll::reopen::reopened_payslips(&w.module, &caller(&w.hr), run, reopen_count, &page)
+        .await
+        .unwrap()
+        .items
+}
+
+async fn slips(w: &World, run: Uuid) -> Vec<payroll::payslips::Payslip> {
+    let page = PageRequest::new(None, None).unwrap();
+    payroll::payslips::list(&w.module, &caller(&w.hr), run, &page)
+        .await
+        .unwrap()
+        .items
+}
+
 async fn own_payslips(w: &World) -> usize {
     let page = PageRequest::new(None, None).unwrap();
     payroll::payslips::list_own(&w.module, &caller(&w.employee), &page)
@@ -311,10 +328,17 @@ async fn a_locked_run_is_reopened_by_its_own_right_and_approved_again() {
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::ValidationFailed);
+    // s776-5: blanks are no reason.
+    let error = reopen(&w, &w.owner, run, &" ".repeat(12), 0)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
     let error = reopen(&w, &w.owner, run, REASON, 1).await.unwrap_err();
     assert_conflict(&error, "expected_reopen_count", "STALE_VERSION");
     assert_eq!(run_of(&w, run).await.status, RunStatus::Locked);
 
+    let locked_slips = slips(&w, run).await;
+    assert!(copies(&w, run, 1).await.is_empty());
     let reopened = reopen(&w, &w.owner, run, REASON, 0).await.unwrap();
     assert_eq!(reopened.status, RunStatus::Calculated);
     assert!(reopened.needs_recalculation);
@@ -325,6 +349,27 @@ async fn a_locked_run_is_reopened_by_its_own_right_and_approved_again() {
     assert_eq!(reopened.approval_request_id, Some(first_approval));
     // Its payslips are not the employee's while it is open.
     assert_eq!(own_payslips(&w).await, 0);
+    // d776-2: the approved version is kept, payslip by payslip.
+    let kept = copies(&w, run, 1).await;
+    assert_eq!(kept.len(), locked_slips.len());
+    for (copy, slip) in kept.iter().zip(&locked_slips) {
+        assert_eq!(
+            (
+                copy.employee_id,
+                copy.net_amount,
+                copy.gross_amount,
+                &copy.lines
+            ),
+            (
+                slip.employee_id,
+                slip.net_amount,
+                slip.gross_amount,
+                &slip.lines
+            )
+        );
+        assert_eq!(copy.approval_request_id, Some(first_approval));
+        assert_eq!(copy.reopen_count, 1);
+    }
     // Once only.
     let error = reopen(&w, &w.owner, run, REASON, 1).await.unwrap_err();
     assert_conflict(&error, "status", "RUN_NOT_LOCKED");
@@ -347,6 +392,7 @@ async fn a_locked_run_is_reopened_by_its_own_right_and_approved_again() {
     assert_eq!(after["reason"], "REOPENED_BY_HAND");
     assert_eq!(after["written_reason"], REASON);
     assert_eq!(after["reopen_count"], 1);
+    assert_eq!(after["payslips_copied"], 2);
 
     // Not sent as it is: calculated again first, then a new approval request; the approved one stays.
     let error = payroll::runs::review(&w.module, &caller(&w.hr), &meta(), run)
@@ -369,6 +415,11 @@ async fn a_locked_run_is_reopened_by_its_own_right_and_approved_again() {
     let locked = run_of(&w, run).await;
     assert_eq!((locked.status, locked.reopen_count), (RunStatus::Locked, 1));
     assert!(locked.payment.is_some(), "payments are tracked again");
+    assert_eq!(
+        copies(&w, run, 1).await,
+        kept,
+        "the copy outlives the new calculation"
+    );
     assert_eq!(own_payslips(&w).await, 1);
 
     w.db.drop_database().await;
@@ -555,5 +606,138 @@ async fn another_company_never_reopens_the_run_and_a_locked_run_changes_no_other
         );
         tx.rollback().await.unwrap();
     }
+    w.db.drop_database().await;
+}
+
+/// s776-1: a later month sent while the reopening waits for its row is seen as sent.
+#[tokio::test]
+async fn a_later_run_sent_meanwhile_keeps_the_run_locked() {
+    let w = world().await;
+    let december = calculated(&w, "2026-12").await;
+    lock(&w, december).await;
+    let january = calculated(&w, "2027-01").await;
+    // The sending of January, as its transaction holds the row until it commits.
+    let mut sending = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'REVIEWED', reviewed_at = now() WHERE id = $1")
+        .bind(january)
+        .execute(&mut *sending)
+        .await
+        .unwrap();
+    let (reopened, ()) = tokio::join!(reopen(&w, &w.owner, december, REASON, 0), async {
+        let admin = w.db.admin_pool().await;
+        for _ in 0..400 {
+            let waiting: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+            )
+            .bind(w.db.name())
+            .fetch_one(&admin)
+            .await
+            .unwrap();
+            if waiting >= 1 {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        admin.close().await;
+        sending.commit().await.unwrap();
+    });
+    assert_conflict(&reopened.unwrap_err(), "run", "LATER_RUN_SENT");
+    assert_eq!(run_of(&w, december).await.status, RunStatus::Locked);
+    w.db.drop_database().await;
+}
+
+/// d776-5: after the bank file was exported, only a request that says so reopens the run.
+#[tokio::test]
+async fn a_run_with_an_exported_bank_file_is_reopened_only_knowingly() {
+    let w = world().await;
+    let run = calculated(&w, "2027-01").await;
+    lock(&w, run).await;
+    // The export records itself on the locked run (the one change the trigger lets through).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET wps_exported_at = now() WHERE id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(run_of(&w, run).await.wps_exported_at.is_some());
+    let error = reopen(&w, &w.owner, run, REASON, 0).await.unwrap_err();
+    assert_conflict(&error, "acknowledge_bank_file", "BANK_FILE_EXPORTED");
+    assert_eq!(run_of(&w, run).await.status, RunStatus::Locked);
+    let knowingly = PayrollRunReopenInput {
+        reason: "Reopened; the exported bank file was not sent to the bank.".into(),
+        expected_reopen_count: 0,
+        acknowledge_bank_file: true,
+    };
+    let reopened = payroll::reopen::reopen(&w.module, &caller(&w.owner), &meta(), run, &knowingly)
+        .await
+        .unwrap();
+    assert_eq!(reopened.status, RunStatus::Calculated);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let after: Value = sqlx::query_scalar(
+        "SELECT after_data FROM audit_events WHERE entity_id = $1 AND action = 'payroll.run.reopen'",
+    )
+    .bind(run)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert_eq!(after["bank_file_acknowledged"], true);
+    // Only a locked run records an export.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let refused = sqlx::query("UPDATE payroll_runs SET wps_exported_at = now() WHERE id = $1")
+        .bind(run)
+        .execute(&mut *tx)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|e| e.code())
+            .as_deref(),
+        Some("23514")
+    );
+    tx.rollback().await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// s776-5: the right works without the owner role, given to a role of the company's own.
+#[tokio::test]
+async fn a_member_given_the_right_reopens_without_being_owner() {
+    let w = world().await;
+    let run = calculated(&w, "2027-01").await;
+    lock(&w, run).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let role_id: Uuid = sqlx::query_scalar(
+        "INSERT INTO roles (tenant_id, code, name_ar, name_en) VALUES ($1, 'run_reopener', 'دور', 'Custom') RETURNING id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for code in ["payroll.run.read", "payroll.run.reopen"] {
+        sqlx::query(
+            "INSERT INTO role_permissions (tenant_id, role_id, permission_code) VALUES ($1, $2, $3)",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(role_id)
+        .bind(code)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    tx.commit().await.unwrap();
+    let reopener = member(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        &[("run_reopener", DataScope::All)],
+    )
+    .await;
+    let reopened = reopen(&w, &reopener, run, REASON, 0).await.unwrap();
+    assert_eq!(
+        (reopened.status, reopened.reopen_count),
+        (RunStatus::Calculated, 1)
+    );
     w.db.drop_database().await;
 }

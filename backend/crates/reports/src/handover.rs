@@ -776,6 +776,7 @@ mod tests {
                 created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
                 reopen_count: 0,
                 reopened_at: None,
+                wps_exported_at: None,
                 payment: None,
             },
             entity_ar: "شركة المثال للتجارة".to_owned(),
