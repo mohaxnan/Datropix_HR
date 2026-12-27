@@ -3471,3 +3471,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q828-8 (Info) claude-backend: the preview test does not assert zero audit / notification rows after the rolled-back calculation.
   - q828-9 (Minor) claude-orch, Owner decision: a loan installment already deducted outside is moved and taken again at the loan's end
     unless HR edits the loan; offer "settled outside" for an installment.
+- d826 (claude-db, PR #826 migration 0106, T-0244 u822-21, head 40568d15, signed 7062f8df836f297f55bb2d4731916f50ff63e0bd166014e23b4beaed6c952635):
+  - d826-1 claude-db + claude-backend: a migration data fix leaves only a NOTICE count, with no audit or history entry, and the `contracts_updated_at` trigger bumps `updated_at`. Define a repo pattern for audited migration data fixes (e.g. a system audit row with the count per tenant).
+  - d826-2 claude-backend: `the_migration_gives_the_award_back_to_full_time_contracts` uses one tenant. Add a second tenant's void row to prove the cross-tenant fix works with FORCE lifted.
+  - d826-3 claude-db: for CHECKs added to large tables, use `ADD CONSTRAINT ... NOT VALID` and then `VALIDATE CONSTRAINT` in a later migration, so the full scan does not run under ACCESS EXCLUSIVE. `contracts` is small today, so this is a pattern note only.
