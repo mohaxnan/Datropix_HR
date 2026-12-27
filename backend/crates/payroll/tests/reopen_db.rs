@@ -814,6 +814,20 @@ fn action_worker(w: &World) -> Worker {
     .unwrap()
 }
 
+/// Runs every due job of the worker: the reopen job and the outbox dispatch that a lock or a reopening queues.
+async fn run_all(worker: &Worker) -> usize {
+    let mut ran = 0;
+    for _ in 0..10 {
+        let claimed = worker.run_once().await.unwrap();
+        if claimed == 0 {
+            assert!(ran > 0, "a job ran");
+            return ran;
+        }
+        ran += claimed;
+    }
+    panic!("the queue did not drain");
+}
+
 async fn queue_reopen(
     w: &World,
     who: &Principal,
@@ -906,7 +920,7 @@ async fn a_queued_reopening_runs_once_with_its_reason_in_the_audit_only() {
     );
 
     let worker = action_worker(&w);
-    assert_eq!(worker.run_once().await.unwrap(), 1);
+    run_all(&worker).await;
     let done = payroll::run_operations::read(&w.module, &caller(&w.owner), queued.id)
         .await
         .unwrap();
@@ -960,7 +974,7 @@ async fn a_queued_reopening_keeps_every_guard_of_the_reopening() {
     let open = queue_reopen(&w, &w.owner, run, Uuid::now_v7(), REASON, 0)
         .await
         .unwrap();
-    assert_eq!(worker.run_once().await.unwrap(), 1);
+    run_all(&worker).await;
     let failed = payroll::run_operations::read(&w.module, &caller(&w.owner), open.id)
         .await
         .unwrap();
@@ -978,7 +992,7 @@ async fn a_queued_reopening_keeps_every_guard_of_the_reopening() {
     let stale = queue_reopen(&w, &w.owner, run, Uuid::now_v7(), REASON, 3)
         .await
         .unwrap();
-    assert_eq!(worker.run_once().await.unwrap(), 1);
+    run_all(&worker).await;
     let failed = payroll::run_operations::read(&w.module, &caller(&w.owner), stale.id)
         .await
         .unwrap();
