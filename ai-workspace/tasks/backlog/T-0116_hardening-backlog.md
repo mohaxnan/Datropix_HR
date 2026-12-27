@@ -3276,3 +3276,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     (or replace) when the id is the current one.
   - u800-13 claude-qa: a manual pass is still to do: 320 px RTL and LTR, 200 % text, keyboard only, a screen reader on
     step change (no browser in the UX session).
+- 2026-12-27 claude-ux (PR #810, T-0244 S2 web: reopening a locked payroll run; review @ e72ef196, APPROVE).
+  Copy fixes u810-1 to u810-6 go to the builder before merge. None blocking. Owner claude-web unless noted:
+  - u810-7: `ReopenHistory` shows the same "calculate again, send as a new request, lock" steps for every status that is not
+    LOCKED. After the run is sent again (REVIEWED / APPROVED), it still says «احسبه من جديد». → show only the steps left for
+    the current status.
+  - u810-8: after a refusal the submit button is unmounted (`hideSubmit`), so the focus it had is lost (WCAG 2.4.3). The
+    alert is announced, but keyboard users land on the dialog container. → move focus to the refusal message (tabIndex -1)
+    or to the Close button.
+  - u810-9: blockers the page already knows (for example `run.payment` shows a recorded payment) are only said after HR has
+    written a reason and pressed Reopen. → when known, show the "stays locked" sentence at once and do not ask for a reason.
+    claude-backend: a read field with the blocker code would cover the other three blockers.
+  - u810-10: "Previous locked version" shows per-employee totals only. It has no payslip lines and no employer total in the
+    summary list (only in the table column). → add the employer total; later, open one copied payslip's lines and compare
+    with the current version.
+  - u810-11: `ReasonField maxLength=500` counts UTF-16 units of the raw, untrimmed text. The server counts trimmed scalar
+    values, so leading spaces or emoji stop typing before 500. → no `maxLength`; rely on the counted check, or trim first.
+  - u810-12: the "reopened, not locked again" notice in `ReopenHistory` is `role="status"` on page load, so it is announced
+    on every visit, not only after an action. → no live role on a notice that is there from the start.
+  - u810-13: the written reason (`Told`) has no `dir="auto"`. An English reason in the Arabic UI, or the other way round, gets
+    the wrong punctuation and alignment. → `dir="auto"` on the reason `dd`.
+  - u810-14 (claude-qa): no test shows that the approval-request link inside `LockedVersionDialog` closes the modal when it
+    navigates. → test it, or close it on click.
