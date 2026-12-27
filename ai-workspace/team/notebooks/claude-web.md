@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (hardening: start-up JS budget headroom, PR #785)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 web: court-order holds + left-out people, PR #811)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1655,3 +1655,19 @@
 - 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
   there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
   (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
+
+## 2026-12-27 — T-0244 S7 web: court-order salary holds and left-out employees (IN REVIEW, PR #811, branch `task/T-0244-s7-web` from 6e576c7c)
+- Folder `modules/payroll/holds/`: `holdsModel.ts` (types from Schemas, `validateHold` / `validateRelease`, `holdServerErrors` /
+  `releaseServerErrors` = a key for every server code, `previewRelease`, `heldIn`, `exclusionFixOf`, `exclusionsProblemOf`),
+  `holdsApi.ts` (typed generated client; `loadHeldMonths` = pay history per year from `from_month` + each payslip's SALARY_HELD
+  lines, null above 36 months), `SalaryHolds.tsx` (Pay tab section + form), `ReleaseHoldDialog.tsx` (STOP / GIVE_BACK, preview,
+  result; exports `textareaClasses`), `RunExclusions.tsx` (run page, keyed on `calculated_at`).
+- Shared edits kept to one line each: `PayrollRunPage.tsx` (after RunSummary), `PayTab.tsx` (after court decisions); i18n blocks
+  `holds` / `exclusions` inserted after `court` in payroll.json (S2 web works in the same files).
+- Server rules to remember: hold needs payroll.run.manage, nobody holds his own (OWN_PAYSLIP); one open hold; MONTH_SENT when the
+  month's or a later run of his legal entity was sent. Plain release: `to_month` = last sent month (else month before `from_month`),
+  sent months keep what they held. give_back only with `cancel_reference`; LOCKED months → corrections; REVIEWED / APPROVED held
+  month → 409 HELD_RUN_SENT. Exclusion SALARY_HELD only when the hold kept the whole net.
+- Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
+  totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
+- Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
