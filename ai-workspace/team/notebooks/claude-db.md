@@ -469,3 +469,6 @@
 - 2026-12-27: signed off 0111 (T-0237 slice 2: `time_policy_targets.group_id` + three-way CHECK + composite FK to employee_groups; `time_short_absences` + kind / reason_kind / policy_id / effect; PR #864, head f4b00ac3). APPROVE. sha256 ed183a64561a3c33 matches. d864-1..4 to T-0116. Comment 8126245044.
   Lesson: a rollback that DELETEs rows on a FORCE RLS table, run as the migration owner, sees zero rows. Every Rollback line with DML needs the NO FORCE / FORCE wrap, or it silently does nothing.
 - 2026-12-27: re-check of 0111 at #864 head 406b9d3d. APPROVE. New sha256 af6e05a037bc6947 matches AREA. d864-1 (effect fixed after decision, 0051 trigger body + one rule) and d864-2 (rollback NO FORCE/FORCE wrap) are closed in the PR.
+- 2026-12-27: signed off 0112 (half-day leave: `leave_types.half_day_allowed`, `leave_requests.day_part` + minute window, generated STORED `days_x100`, partial unique `leave_requests_one_half`; PR #865, head d822d7bb). APPROVE. sha f2420cb8... matches. d865-1..4 to T-0116. Comment 8127209785.
+  Lesson: before a CHECK pins a column that another writer updates (here `days = 1` against the 0093 holiday recount), trace that writer's paths. The recount never stores 0, so the CHECK is safe.
+  Lesson: check each seed `JOIN leave_types` against new unique indexes. A seed tenant with more than one type would create duplicate halves.

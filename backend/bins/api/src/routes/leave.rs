@@ -16,6 +16,7 @@ use leave::entitlements::{
     EmployeeEntitlementInput, EmployeeEntitlementList, LeaveEntitlement, LeaveEntitlementInput,
     LeaveEntitlementList, LeaveEntitlementRecalculation, LeaveEntitlementRecalculationInput,
 };
+use leave::half_day::DayPart;
 use leave::holidays::{Holiday, HolidayEdit, HolidayInput, HolidayList};
 use leave::requests::{
     DayCountResult, LeaveRequest, LeaveRequestInput, LeaveRequestPage, LeaveStatus, MyLeave,
@@ -122,6 +123,10 @@ pub struct DayCountQuery {
     pub event_date: Option<CivilDate>,
     /// Whose balance to give with an ACCRUAL type (`leave.read` on him); omit for your own (T-0252).
     pub employee_id: Option<Uuid>,
+    /// Ask as a half-day request of the one day `start_date` = `end_date` (T-0253): `days_x100` 50 and `half_day`
+    /// with the clock times from the employee's shift, or the 400 on `day_part` a submit would give.
+    #[param(inline)]
+    pub day_part: Option<DayPart>,
 }
 
 // --- types ----------------------------------------------------------------------------------------
@@ -617,7 +622,7 @@ pub async fn count_leave_days(
 ) -> Result<ApiJson<DayCountResult>, ApiError> {
     let caller = caller(&state, principal);
     Ok(ApiJson(
-        leave::requests::day_count_for(
+        leave::requests::day_count_of(
             &module(&state),
             &caller,
             &query.leave_type_code,
@@ -625,6 +630,7 @@ pub async fn count_leave_days(
             query.end_date,
             query.event_date,
             query.employee_id,
+            query.day_part,
         )
         .await?,
     ))
