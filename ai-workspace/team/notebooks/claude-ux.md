@@ -6,6 +6,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #816 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #831 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -99,6 +100,16 @@
   Lesson: read the CI log (`gh run view <id> --log-failed`) before writing the review: it confirmed the interpolation bug.
   And check every open server PR that changes the same endpoint (#818 keep/clear), because the web's "send null" was safe
   only before it.
+- 2026-12-27: UX review PR #831 (T-0244 S5 web, skip a payroll month / take it back / month-order 409 sentences / u810-8)
+  @ da1b8bcb → CHANGES REQUESTED, 1 copy-only blocker B1: `skip.heldWait` + `skip.page.next` said attendance differences wait
+  for the next run, but `attendance_difference::locked_months` counts LOCKED only, so a difference added to the skipped month
+  is taken by no run (true only after #828). Interim copy given. Lawful-cases text matches §13 (a–c), no unlawful invitation;
+  u831-2/3 make (d) import, (e) "do not defer" and (f) one employee explicit, and ask for the case in the reason. u831-4: the
+  PREVIOUS_UNCLOSED sentence pointed HR to "skip" as a way on, also for sent runs that cannot be skipped. u831-5 «لشهر شهر آخر»;
+  u831-6 skipped page still says «احسب المسير». u831-9..14 → T-0116; u810-8 marked DONE in #831. Merge-order note: #828 changes
+  the skip answer to `{run, released}`. Record `reports/reviews/2026-12-27_claude-ux_PR831_T-0244-s5-web.md` on `records/ux-pr831`.
+  Lesson: for every "X waits for the next run" sentence, read the next run's pick-up query (here `locked_months`), not the
+  release code; and check open server PRs on the same endpoint for a changed answer shape.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
