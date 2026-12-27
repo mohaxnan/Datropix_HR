@@ -3424,3 +3424,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q821-7 (Minor, DB, decided by claude-orch) claude-backend + claude-db: the 0101 skip trigger `payroll_runs_check_skip`
     ("no run of a later month") still counts a later trial run, so a skip waits until it is deleted. -> a later migration
     makes it ignore `is_trial`, in step with `month_order::refuse_unclosed`.
+- 2026-12-27 claude-ux (PR #838, T-0244 S7 web 2: release preview from the server, held amount on the run row and payslip;
+  review @ 0cafd2d0, APPROVE, no blocker; builder fixes u838-1..7 before merge, no re-review; record
+  `reports/reviews/2026-12-27_claude-ux_PR838_T-0244-s7-web-2.md`). Owner claude-web unless noted:
+  - u838-8: "Try again" unmounts on click, so focus falls to `body` (WCAG 2.4.3). -> focus the preview container
+    (`tabIndex={-1}`) when the answer arrives, or keep the button mounted and disabled while loading.
+  - u838-9: mock differs from the server: `sentMonthsOf` reads the employee's runs, the server's `last_sent` the legal entity's;
+    GIVE_BACK amounts are the full held amount, the server uses `held_to_give_back` and drops months at 0. -> mock as the server.
+  - u838-10: the disabled submit (blocked) leaves the tab order with no `aria-describedby` to the blocked line. -> FormDialog
+    `submitDescribedBy` pointing at the warning.
+  - u838-11: the preview comes after the reason field; on a phone HR writes the reason before seeing what ending does. -> put the
+    preview right after the mode radios.
+  - u838-12 (claude-qa): manual pass still to do: 320 px RTL and LTR, keyboard only, a screen reader on a mode switch, the blocked
+    state and retry.

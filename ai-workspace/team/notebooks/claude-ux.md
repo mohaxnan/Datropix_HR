@@ -7,6 +7,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #816 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #831 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #838 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -110,6 +111,14 @@
   the skip answer to `{run, released}`. Record `reports/reviews/2026-12-27_claude-ux_PR831_T-0244-s5-web.md` on `records/ux-pr831`.
   Lesson: for every "X waits for the next run" sentence, read the next run's pick-up query (here `locked_months`), not the
   release code; and check open server PRs on the same endpoint for a changed answer shape.
+- 2026-12-27: UX review PR #838 (T-0244 S7 web 2: release preview from the server `previewSalaryHoldRelease`, held amount on the
+  run row and the payslip; u811-16/17) @ 0cafd2d0 → APPROVE, no blocker. Every preview field checked against `holds.rs`
+  (`release_preview`, `fate`, `next_open_run`). Builder fixes u838-1..7: u838-1 (High) the blocked line tells HR not to switch to
+  STOP on a cancelled order (a stopped hold cannot be ended again); `paidIn` "when that run is calculated"; one wording for the
+  held amount; `unread` no longer invites ending blind; disable submit on a refused preview. u838-8..12 → T-0116. Record
+  `reports/reviews/2026-12-27_claude-ux_PR838_T-0244-s7-web-2.md` on `records/ux-pr838`.
+  Lesson: when a PR disables the action the user came for, check which other action is now one click away and what it
+  does that cannot be undone.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
