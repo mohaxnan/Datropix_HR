@@ -263,6 +263,9 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         ))
         // T-0116 s788-1: one whole account number, audited.
         .routes(routes!(people::reveal_employee_payroll_number))
+        // T-0116 q818-1: one whole identity number, audited.
+        .routes(routes!(people::reveal_employee_identity_number))
+        .routes(routes!(people::reveal_identity_document_number))
         // T-0211 S1: contract end and probation end, decided by a person.
         .routes(routes!(
             people_reviews::get_contract_end_terms,
