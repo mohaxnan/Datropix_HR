@@ -393,6 +393,7 @@ mod tests {
             warnings: Vec::new(),
             component_names: Vec::new(),
             payment: None,
+            held_amount: None,
         }
     }
 

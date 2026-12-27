@@ -290,6 +290,14 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   limit); rustfmt run on every changed Rust file; contract lint + client generation run (node). CI: see the PR.
 
 ## Log
+- 2026-12-27 claude-backend: S7 follow-ups on branch task/T-0244-s7-preview, PR #827, no migration (T-0116 u811-16, u811-17).
+  `GET /v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview?mode=STOP|GIVE_BACK` (read only, right
+  payroll.run.manage, 404 / 403 OWN_PAYSLIP / 409 ALREADY_RELEASED as the release). The release loop and the preview share
+  one rule `holds::fate` + `held_months` + `last_sent` (legal entity's last sent run). STOP: `to_month`, `stops_from`, `kept`,
+  `recalculate`; GIVE_BACK: `given_back` (+ `given_back_total`, `paid_in` = first open run after them), `recalculate`,
+  `blocked_by` (HELD_RUN_SENT month). `held_amount` (nullable) on `PayrollExcludedPerson` (always sent) and on `Payslip`
+  (left out without a hold). Tests: holds_db.rs (both modes = what the release does, read-only checks, cross-tenant 404,
+  held_amount), fate unit test, matrix row. Web (claude-web) can now replace the 36-payslip read in `ReleaseHoldDialog`.
 - 2026-12-27 claude-web: S7 web on branch task/T-0244-s7-web from main 6e576c7c, PR #811 (CI: see PR). `web/src/modules/payroll/holds/`:
   run page `RunExclusions` (exclusions by reason in the server's order, count, ar + en explanation, link per person: SALARY_HELD →
   Pay tab, NO_CONTRACT / CONTRACT_ENDED → contracts, NET_ZERO / NET_NEGATIVE → payslip; hidden on 403 / 404 / NOT_CALCULATED / none);
