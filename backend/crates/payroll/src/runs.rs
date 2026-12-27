@@ -100,7 +100,8 @@ macro_rules! run_columns {
         "id, legal_entity_id, period_start, period_end, status, skipped_at, skip_reason, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
-         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id"
+         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial, pay_group_id, \
+         day_basis, proration"
     };
 }
 
@@ -229,6 +230,11 @@ pub struct PayrollRun {
     /// payment step; it is sent and locked like any run, so the next month of its group can open. Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub nobody_to_pay: bool,
+    /// What the wage of a day is divided by and how a month worked in part is paid in this run (T-0251 S1): taken
+    /// from the payroll calculation settings (`/v1/payroll/calculation-settings`) when the run was opened, and kept:
+    /// a later change of the settings reaches the runs opened after it. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub day_rules: crate::calc::DayRules,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -416,7 +422,8 @@ pub async fn create(
 }
 
 /// [`create`] for the default group of a legal entity or for a chosen pay group (T-0250 S1): the month order holds
-/// per group, DUPLICATE = the group has a run of that month.
+/// per group, DUPLICATE = the group has a run of that month; 409 `month` MEMBER_MONTH_UNRUN while somebody is placed in
+/// the group from an earlier month it has no live run for (u866-14, [`crate::pay_groups::refuse_after_unrun_month`]).
 pub(crate) async fn create_for(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -447,6 +454,8 @@ pub(crate) async fn create_for(
     };
     // After the insert, so a duplicate month answers DUPLICATE; the transaction rolls back on a refusal.
     crate::month_order::refuse_unclosed(&mut tx, legal_entity_id, group, from).await?;
+    // u866-14: never past a month somebody is placed in the group for and the group has not run.
+    crate::pay_groups::refuse_after_unrun_month(&mut tx, group, from).await?;
     let mut after = json!({ "legal_entity_id": legal_entity_id, "month": month });
     if matches!(target, crate::pay_groups::RunTarget::Group(_)) {
         after["pay_group_id"] = json!(group);
@@ -717,6 +726,8 @@ pub(crate) fn not_open() -> AppError {
 
 fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
     let status: String = row.try_get("status")?;
+    let day_basis: String = row.try_get("day_basis")?;
+    let proration: String = row.try_get("proration")?;
     let start: NaiveDate = row.try_get("period_start")?;
     let end: NaiveDate = row.try_get("period_end")?;
     let at = |column: &str| -> Result<Option<Timestamp>, sqlx::Error> {
@@ -759,6 +770,12 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         pay_group_id: row.try_get("pay_group_id")?,
         pay_group: None,
         nobody_to_pay: false,
+        day_rules: crate::calc::DayRules {
+            day_basis: crate::calc::DayBasis::from_db(&day_basis)
+                .ok_or_else(|| sqlx::Error::Decode("unknown day basis".into()))?,
+            proration: crate::calc::Proration::from_db(&proration)
+                .ok_or_else(|| sqlx::Error::Decode("unknown proration".into()))?,
+        },
     })
 }
 
@@ -1962,6 +1979,7 @@ pub(crate) async fn months_of(
                 .get(&employee.id)
                 .copied()
                 .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP),
+            rules: run.day_rules,
         });
         facts.employment = Some(Employment {
             first_day: CivilDate::from_naive(first),

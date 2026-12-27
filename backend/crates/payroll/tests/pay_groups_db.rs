@@ -646,3 +646,36 @@ async fn a_group_with_an_unrun_past_month_is_not_turned_off() {
         .unwrap();
     assert!(!turned.active);
 }
+
+/// u866-14: a group's run never passes a month somebody is placed in it for and it has not run: the group could
+/// never add that month later (EARLIER_THAN_LATEST), so its people would be paid by nobody. A group without
+/// placements, like the default group of a company that never opens the setting, starts with any month.
+#[tokio::test]
+async fn a_group_runs_the_oldest_month_of_its_members_first() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.people[1], "2027-01").await.unwrap();
+    let unrun = |error: &AppError, month: &str| {
+        refused(error, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
+        assert_eq!(
+            (
+                error.details[1].field.as_str(),
+                error.details[1].code.as_str()
+            ),
+            (format!("unrun_month:{month}").as_str(), "NO_RUN")
+        );
+    };
+    let early = group_run(&w, branch, "2027-03", false).await.unwrap_err();
+    unrun(&early, "2027-01");
+    // Nothing was made: January itself opens.
+    let january = group_run(&w, branch, "2027-01", false).await.unwrap();
+    close(&w, january.id).await;
+    // No gap after it either: February before March.
+    let gap = group_run(&w, branch, "2027-03", false).await.unwrap_err();
+    unrun(&gap, "2027-02");
+    let february = group_run(&w, branch, "2027-02", false).await.unwrap();
+    close(&w, february.id).await;
+    group_run(&w, branch, "2027-03", false).await.unwrap();
+    // The default group has no placement: its first run may be March.
+    default_run(&w, "2027-03").await.unwrap();
+}

@@ -1,3 +1,5 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
@@ -29,6 +31,35 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
+  beyond the merge: db `TENANT_TABLES` 148 -> 149.
+  LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
+  with NO conflict and a wrong length: after every merge count the entries of every `[T; N]` registry (a 40-line script
+  does it). `-p payroll` alone does not compile two test files (`entry_files_db`, `payslip_files_db` need
+  `files/test-util`): run them with `-p payroll -p files --features files/test-util --test entry_files_db --test
+  payslip_files_db`, the others by `--test` name. A script that runs cargo steps in sequence keeps its flags once
+  started: to change limits, stop it and restart (the build cache keeps the work).
+- 2026-12-27 IN REVIEW (draft) T-0251 S1 server PR #868 (branch task/T-0251-s1-server from main acc0f16f, worktree
+  .claude/worktrees/t0251-s1-server, migration 0114 given by orch incl. the claude-db part; 0111-0113 open, gapless red until
+  they merge; stripped sha256 `e2ce5ba5b139fcd6...`). `payroll::calculation_settings` (company default = `pay_group_id` NULL
+  or one pay group, value not stated = inherited group -> company -> built in; `get` / `set`, read payroll.run.read, change
+  payroll.component.manage, audit `payroll.calculation_setting.update` in NO_INPUT_ACTIONS), routes
+  `/v1/payroll/calculation-settings` and `/v1/payroll/pay-groups/{pay_group_id}/calculation-settings` (GET / PUT),
+  `calc::DayRules { day_basis, proration }` on `EmployeeMonth.rules` and `PayrollRun.day_rules`. A run takes the values
+  when it is INSERTed (trigger `payroll_runs_take_settings`, after `_attach_group` by name) and keeps them (`_keep_settings`,
+  no column grant). ONLY the built-in values are offered (`OFFERED_*` consts, 400 NOT_OFFERED): the card's law check of the day
+  basis is not written. Not built: the readers outside `calculate` (corrections `days_line`, sick_review, attendance_difference,
+  work_days.day_divisor), WORKING_DAYS, the screen, q852 per-entity readers.
+  Same PR, extra item from orch (u866-14): `pay_groups::refuse_after_unrun_month` in `runs::create_for` = 409 `month`
+  MEMBER_MONTH_UNRUN (detail `unrun_month:YYYY-MM`) for a live run later than a member month the group has not run;
+  `oldest_unrun_month` is shared with the turn-off check.
+  LESSONS: "versioned by month" for a calculation choice = snapshot columns on the run filled by a BEFORE INSERT trigger from
+  the settings table: every writer of runs (service, DB functions, raw test fixtures) is covered and no reader needs a date
+  lookup. A new field on `EmployeeMonth` = 5 literals in the payroll crate (calc tests use `..month()`); on `PayrollRun` = 6
+  literals incl. `reports/src/handover.rs`. A company row and group rows in one table = `UNIQUE NULLS NOT DISTINCT` +
+  `ON CONFLICT ON CONSTRAINT`; the registry INSERT then uses a NEW group each time, the platform seed the company row.
+  rustfmt sorts `pub mod` lines: put a new module in order. An enum variant named like another type (`Proration::DayBasis`)
+  compiles but reads badly in docs: link the type with a full path if it ever confuses rustdoc.
 - 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
   open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
   An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
