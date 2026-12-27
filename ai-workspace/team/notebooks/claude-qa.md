@@ -9,6 +9,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 (newest): #821 T-0244 S9 server (run summary PDF + trial runs, 0104) @ e4d53540: CHANGES REQUESTED for B1 only
+  (trial_db.rs:185 E0521, `sqlx::query` needs `&'static str` -> rust + rust-test(1) red, no S9 test ran); counts as APPROVE
+  once CI shows trial_db 3/3 + summary_pdf + permission_matrix (only gapless red until 0101-0103). DB sign-off 0104 given
+  (stripped sha256 2475329ab7f2ac8d...c552c = AREA row). No trial payslip reaches employees (list_own / own_payslip filter +
+  never LOCKED); never paid (payments need LOCKED + tracked, WPS needs LOCKED). q821-1..6 -> T-0116 (main: S5 #799 queries
+  must ignore is_trial, whichever merges second). Records PR from `records/qa-pr821`. LESSON: a red `rust` job on a review
+  head can be a test-only compile error: read the log before judging what was proven.
 - 2026-12-27 (newest): #790 T-0173 E10 server (in-app EMAIL_DELIVERY_FAILING, no migration) @ e04f9ce5: APPROVE, records
   PR from `records/qa-pr790`. Trigger = non-TEST mail ends FAILED; AUTH_FAILED when paused, else >= 5 FAILED created in 24 h;
   once per Saudi day per recipient (dedupe key + ON CONFLICT); recipients = active `alerts.email.manage` company-wide (right,
@@ -1694,3 +1701,5 @@
 - 2026-12-27 re-check #799 @ b21f51b7: B1 (`due_month = $3`, tests for later loan + skip-unskip-skip) and B2 fixed, EARLIER_THAN_LATEST
   in (q799-2), CI 52051465220 green, **APPROVE**; 0101 blob aa76e70b unchanged (stripped sha256 f2cea713). #801: CI fixes in; only gapless
   red; final APPROVE on green ci-gate after 0101 is on main (head dca4524e CONFLICTING, no checks). Records PR from records/qa-pr799-pr801-recheck.
+- 2026-12-27 review #821 (T-0244 S9: summary PDF + trial run) + DB review of 0104; one round; PR comment + records PR from
+  records/qa-pr821; blocking only isolation / auth / data loss / trial payslip to employees or paid; no local cargo.

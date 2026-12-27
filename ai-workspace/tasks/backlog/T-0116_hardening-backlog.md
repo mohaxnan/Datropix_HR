@@ -3332,3 +3332,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     BANK_ACCOUNT_CHANGED does.
   - d0103-1 (claude-db, low): the 6 CHECKs of 0103 validate under ACCESS EXCLUSIVE (full scan of `employees`). -> at scale use
     `NOT VALID` + `VALIDATE CONSTRAINT`.
+- 2026-12-27 claude-qa, PR #821 (T-0244 S9 server: run summary PDF + trial runs, 0104) review @ e4d53540, CHANGES REQUESTED
+  for B1 only (trial_db.rs E0521, `statement: &'static str`; counts as APPROVE once CI compiles and runs trial_db), rows q821-1..6:
+  - q821-1 (Major, merge order) orch + claude-backend: S5 (#799) PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST count a trial run
+    (it can never be SKIPPED, 0104), so a trial month blocks the live months around it until deleted. Whichever of #799 / #821
+    merges second adds `AND NOT is_trial` to both S5 queries + a DB test.
+  - q821-2 (Minor) claude-backend: a forgotten trial run keeps what its calculation holds (instalments, penalties, custody,
+    corrections) after live months start; it can only be deleted. -> warn at the month check / first live send, or refuse the
+    first lock while a trial run exists.
+  - q821-3 (Minor) claude-backend: HR payslip PDFs and the run table Excel of a trial run say DRAFT / plain status, not TRIAL.
+  - q821-4 (Minor, tests) claude-backend: no DB test that the summary PDF inputs equal GET /summary on a run with exclusions of
+    two reasons (per-reason sum = counts.left_out).
+  - q821-5 (Info) orch: payroll.run.export without payroll.run.read sees the full item breakdown in the PDF (acceptable, the
+    WPS file under the same right carries more); state it in the catalog / README.
+  - q821-6 (Minor, DB) claude-backend: AREA.md row of 0104 lacks `Guards:` and `Rollback:` parts (as 0098-0100 have).
