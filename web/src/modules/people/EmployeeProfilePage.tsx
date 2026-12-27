@@ -34,7 +34,7 @@ import { nationalityName } from './nationalities';
 import { peopleApi } from './peopleApi';
 import { PEOPLE_PATHS } from './paths';
 import type { Contract, Employee, IdentityDocument } from './peopleTypes';
-import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, tdClasses, thClasses, useBilingual } from './peopleUi';
+import { DetailList, EmployeeStatusBadge, ExpiryBadge, Ltr, NotSet, masked, tdClasses, thClasses, useBilingual } from './peopleUi';
 import { usePeopleTranslation } from './usePeopleTranslation';
 
 const tabTriggerClasses =
@@ -44,6 +44,10 @@ const TABS = ['overview', 'personal', 'job', 'attendance', 'leave', 'fields', 'q
 
 // The pay / custody / discipline tabs are other modules' screens: their own chunks, loaded when the tab opens.
 const PayTab = lazy(() => import('@/modules/payroll/PayTab').then((module) => ({ default: module.PayTab })));
+// Where his salary goes and his GOSI facts (T-0244 S8): read when the Pay tab opens, its own chunk.
+const PayrollDetailsSection = lazy(() =>
+  import('./payrollDetails/PayrollDetailsSection').then((module) => ({ default: module.PayrollDetailsSection })),
+);
 const CustodyTab = lazy(() =>
   import('@/modules/custody/EmployeeCustody').then((module) => ({ default: module.EmployeeCustodyTab })),
 );
@@ -67,11 +71,6 @@ export function initialTab(search: string): Tab {
 }
 
 const linkClasses = 'rounded-input text-primary outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring';
-
-/** Shows only the last 4 characters of a sensitive number (the full value stays in the edit form). */
-function masked(value: string | null) {
-  return value ? <Ltr>{`••••••${value.slice(-4)}`}</Ltr> : null;
-}
 
 /** `/people/employees/<id>` — one employee's record in tabs; each tab loads on its own. */
 export function EmployeeProfilePage({ id }: { id: string }) {
@@ -250,7 +249,10 @@ export function EmployeeProfilePage({ id }: { id: string }) {
         </Tabs.Content>
         <Tabs.Content value="pay" className={cn('rounded-card', focusRingClasses)}>
           <Suspense fallback={<LoadingState lines={4} />}>
-            <PayTab employee={{ id: employee.id, legal_entity_id: employee.legal_entity_id, name, code: employee.employee_code }} />
+            <div className="flex flex-col gap-6">
+              <PayrollDetailsSection employeeId={employee.id} />
+              <PayTab employee={{ id: employee.id, legal_entity_id: employee.legal_entity_id, name, code: employee.employee_code }} />
+            </div>
           </Suspense>
         </Tabs.Content>
         <Tabs.Content value="custody" className={cn('rounded-card', focusRingClasses)}>
@@ -674,13 +676,24 @@ function ContractTab({ employee, mayWrite, mayChangePapers }: { employee: Employ
                 label: t('profile.contract.probationEnd'),
                 value: contract.probation_end_date ? dates.civil(contract.probation_end_date) : null,
               },
+              { label: t('profile.contract.employmentKind'), value: t(`employmentKind.${contract.employment_kind ?? 'FULL_TIME'}`) },
               { label: t('profile.contract.weeklyHours'), value: contract.weekly_hours },
+              { label: t('profile.contract.workDays'), value: contract.work_days_per_week ?? null },
+              { label: t('profile.contract.eos'), value: t(contract.eos_applies === false ? 'profile.contract.eosNo' : 'profile.contract.eosYes') },
               { label: t('profile.contract.basic'), value: money(contract.basic_salary) },
               { label: t('profile.contract.housing'), value: money(contract.housing_allowance) },
               { label: t('profile.contract.other'), value: money(contract.other_allowances) },
               { label: t('profile.contract.total'), value: <strong>{money(contract.total_salary)}</strong> },
             ]}
           />
+          {/* Until the EOS calculation reads eos_applies (q788-5, T-0116 u822-21): say so under every contract. */}
+          <p className="text-sm text-muted-foreground">{t('profile.contract.eosNotUsed')}</p>
+          {/* The server's comparison with the legal entity's usual day (T-0244 S8): a warning, never a refusal. */}
+          {contract.hours_warning ? (
+            <InlineMessage tone="warning" role="status">
+              {t(`contractForm.warning.${contract.hours_warning}`)}
+            </InlineMessage>
+          ) : null}
           <EndTermsBlock employeeId={employeeId} contract={contract} mayWrite={mayChangePapers} />
         </section>
       ))}

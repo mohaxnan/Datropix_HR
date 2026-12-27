@@ -250,6 +250,21 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   send still offered, amounts-only = add without send, 403 → missing-right sentence, court decision with both / either
   alone, `mayCorrect`, roles reach `notYet`). Local: `tsc -p web` 0 errors, `eslint src` 0, vitest payroll + roles +
   settings + components 46 files / 888 tests green after one text fix (sending.test `stops.who`), `packages/i18n` 32/32.
+- S4 server (claude-backend, branch task/T-0244-s4-operations, migration 0102): table `async_operations` (jobs crate,
+  `jobs::operations`: start / find / begin_attempt / succeed / fail / requeue), `payroll::run_operations` (start, read,
+  `RunActionHandler` registered in `bins/worker` for `payroll.run.calculate|review|lock`, 5 attempts, backoff 10 s..2 min,
+  15 min timeout). `POST …/calculate|review|lock` with `Prefer: respond-async` + uuid `Idempotency-Key` → 202 `AsyncOperation`
+  + `Retry-After: 2`, `Location`, `Preference-Applied`; same key → same operation; another run / `accept_repeats` / person →
+  422 `idempotency_key` IDEMPOTENCY_KEY_REUSED; `Prefer` without key → 400 `idempotency_key` REQUIRED, key without `Prefer` →
+  400 `prefer` REQUIRED. `GET /v1/operations/{operation_id}` (own, or `payroll.run.read`; else 404). The job runs the same
+  functions as the synchronous endpoints as the member who asked (rights re-checked; suspended → FAILED FORBIDDEN);
+  PAYROLL_BUSY / 5xx → job retry; other refusals → FAILED with code + details; a lost worker after the commit → the next
+  attempt reports the move made since the operation was asked (no second result). Synchronous form kept (web not moved).
+  NOT in this PR: reopen (PR #776 not merged), payslips/pdf (open question: where the PDF bytes live), web polling.
+  Tests: `crates/payroll/tests/run_operations_db.rs` (7), unit tests in `jobs/src/operations.rs`, `payroll/src/run_operations.rs`,
+  `api/src/routes/operations.rs`, worker wiring test; db `TENANT_TABLES` (140) + platform seed; restore-drill seed.
+  Local compile / test: not run (no local cargo, machine limit); rustfmt run on every changed Rust file; contract lint +
+  client generation run (node). CI: see the PR.
 
 - S9 web (claude-web, branch task/T-0244-s9-web from main 00ec4225, contract + client taken from #821 @0c2685fa):
   `web/src/modules/payroll/trial/` — `trialModel.ts` (refusal of each code read from its own field, `trial_month:` detail,
@@ -345,6 +360,7 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: built S8 + S9a server side (PR #788, migration 0100). Decisions taken in the build: the foreign account has its own sealed column (the IBAN stays Saudi-only); the destination is edited through its own `payroll-details` sub-resource; `[FILE-REF]` is derived (no new table); `[57-BANK]` empty for Saudi IBANs and `[BANK-ACC]` reported as a header gap; `eos_applies` is stored but the EOS crate does not read it yet. Open questions with a recommendation in the PR report to claude-orch.
 - 2026-12-27 claude-backend: review adds on PR #788 (security #791, db #792 approved): s788-2 `Cache-Control: no-store` on payroll-details GET/PUT, WPS export and Mudad pre-check; s788-5 bank-name field documented as clear text (no numbers); d788-4 PART_TIME + INDEFINITE answers 400 `contract_type` PART_TIME_FIXED_ONLY on create, update and renewal (`renewal.contract_type`), with tests; d788-3 CASH without the recorded exemption = Mudad finding CASH_NOT_EXEMPT (ERROR) and month-check stop CASH_NOT_EXEMPT. 0100 SQL unchanged.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.
+- 2026-12-27 claude-web: built S8 + S9a web (branch task/T-0244-s8-web): payroll details form in the Pay tab (destination fields, GOSI wage, CASH_NOT_EXEMPT), contract employment kind / work days / EOS flag + hours warning + PART_TIME_FIXED_ONLY, legal entity `usual_daily_hours` + `bank_establishment_id`, bank file (WPS) dialog with options, header gaps and skipped people, Mudad pre-check by level, run summary by destination and kind; `WpsSkipReason` now the generated type; MSW mocks mirror the server rules. Nothing run locally (CI only).
 - 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
   PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).
 - 2026-12-27 claude-backend: #799 QA round (comment 8109373033): B1 `postpone_month` moves only loans with a free installment due IN
@@ -373,3 +389,10 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `amountsRight.noRight`, `closed.noRight`, `fix.refused.OWN_PAYSLIP`, roles label `payroll_run_edit_amounts` (orch: in
   #816), `UncalculatedBar` without manage → `bar.staleOther` / `bar.draftOther` (test in editAmounts.test.tsx, 10/10).
   u816-6..8 → T-0116 (orch).
+- 2026-12-27 claude-backend: S4 server built (branch task/T-0244-s4-operations, migration 0102 given by claude-orch; 0097-0101
+  open PRs, gapless check red until they merge). Reopen and payslips/pdf left for a follow-up (see Evidence). Touched outside
+  the slice list, flagged: `web/src/modules/payroll/payrollApi.ts` (review typed as the 200 form so the web compiles with
+  the 202 in the contract), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, db `tests/common/mod.rs`.
+- 2026-12-27 claude-backend: S4 CI rounds on #801: secret-scan (a uuid string literal in a test, now built at runtime;
+  history squashed), E0521, contract required fields, isolation registry b801-1, payroll_db worker-grant assertion,
+  merge main (0097/0098). Reopen queued form not done: it needs worker grants and a decision on storing the reason.

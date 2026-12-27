@@ -15,6 +15,7 @@ export const OPTIONAL_FIELDS = [
   'gosi_registration_no',
   'muqeem_establishment_no',
   'payroll_bank_sarie_id',
+  'bank_establishment_id',
   'address_building_no',
   'address_street',
   'address_district',
@@ -25,7 +26,10 @@ export const OPTIONAL_FIELDS = [
 ] as const;
 
 export type OptionalField = (typeof OPTIONAL_FIELDS)[number];
-export type FormField = 'name_ar' | 'name_en' | 'status' | OptionalField;
+export type FormField = 'name_ar' | 'name_en' | 'status' | 'usual_daily_hours' | OptionalField;
+
+/** The usual working day of the establishment (Art. 98: at most 8 hours); part time is judged against it (T-0244 S8). */
+export const DEFAULT_DAILY_HOURS = 8;
 export type FormValues = Record<FormField, string>;
 
 /** Field groups shown as sections of the drawer. */
@@ -42,7 +46,7 @@ export const SECTIONS: ReadonlyArray<{ key: string; fields: readonly OptionalFie
       'muqeem_establishment_no',
     ],
   },
-  { key: 'bank', fields: ['payroll_bank_sarie_id'] },
+  { key: 'bank', fields: ['payroll_bank_sarie_id', 'bank_establishment_id'] },
   {
     key: 'address',
     fields: [
@@ -67,6 +71,8 @@ export const LTR_FIELDS: ReadonlySet<FormField> = new Set<FormField>([
   'gosi_registration_no',
   'muqeem_establishment_no',
   'payroll_bank_sarie_id',
+  'bank_establishment_id',
+  'usual_daily_hours',
   'address_building_no',
   'address_postal_code',
   'address_additional_no',
@@ -82,6 +88,7 @@ const PATTERNS: Partial<Record<OptionalField, { pattern: RegExp; message: string
   gosi_registration_no: { pattern: /^[0-9A-Za-z-]{1,30}$/, message: 'code' },
   muqeem_establishment_no: { pattern: /^[0-9A-Za-z-]{1,30}$/, message: 'code' },
   payroll_bank_sarie_id: { pattern: /^[0-9A-Z]{1,12}$/, message: 'sarie' },
+  bank_establishment_id: { pattern: /^[0-9A-Za-z]{1,24}$/, message: 'bank_establishment_id' },
   address_building_no: { pattern: /^[0-9]{4}$/, message: 'building' },
   address_postal_code: { pattern: /^[0-9]{5}$/, message: 'postal' },
   address_additional_no: { pattern: /^[0-9]{4}$/, message: 'building' },
@@ -100,13 +107,18 @@ export const MAX_LENGTH: Partial<Record<FormField, number>> = {
 const CIVIL_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 export function emptyValues(): FormValues {
-  const values = { name_ar: '', name_en: '', status: 'ACTIVE' } as FormValues;
+  const values = { name_ar: '', name_en: '', status: 'ACTIVE', usual_daily_hours: String(DEFAULT_DAILY_HOURS) } as FormValues;
   for (const field of OPTIONAL_FIELDS) values[field] = '';
   return values;
 }
 
 export function valuesFromEntity(entity: LegalEntity): FormValues {
-  const values = { name_ar: entity.name_ar, name_en: entity.name_en, status: entity.status } as FormValues;
+  const values = {
+    name_ar: entity.name_ar,
+    name_en: entity.name_en,
+    status: entity.status,
+    usual_daily_hours: String(entity.usual_daily_hours ?? DEFAULT_DAILY_HOURS),
+  } as FormValues;
   for (const field of OPTIONAL_FIELDS) values[field] = entity[field] ?? '';
   return values;
 }
@@ -123,6 +135,7 @@ export function toInput(values: FormValues): LegalEntityInput {
     name_ar: values.name_ar.trim(),
     name_en: values.name_en.trim(),
     status: values.status as LegalEntityStatus,
+    usual_daily_hours: Number(normalized('usual_daily_hours', values.usual_daily_hours)),
   };
   for (const field of OPTIONAL_FIELDS) {
     const value = normalized(field, values[field]);
@@ -151,6 +164,8 @@ export function validate(values: FormValues): Partial<Record<FormField, string>>
     if (max && value.length > max) errors[field] = 'admin:common.tooLong';
     if (field === 'cr_confirmed_on' && !CIVIL_DATE.test(value)) errors[field] = 'admin:common.invalidFormat';
   }
+  const hours = normalized('usual_daily_hours', values.usual_daily_hours);
+  if (!/^[1-8]$/.test(hours)) errors.usual_daily_hours = 'admin:entities.error.daily_hours';
   const hasOffice = values.mhrsd_office_code.trim() !== '';
   const hasSequence = values.mhrsd_sequence.trim() !== '';
   if (hasOffice !== hasSequence && !errors.mhrsd_sequence && !errors.mhrsd_office_code) {
@@ -159,7 +174,7 @@ export function validate(values: FormValues): Partial<Record<FormField, string>>
   return errors;
 }
 
-const FORM_FIELDS: ReadonlySet<string> = new Set<string>(['name_ar', 'name_en', 'status', ...OPTIONAL_FIELDS]);
+const FORM_FIELDS: ReadonlySet<string> = new Set<string>(['name_ar', 'name_en', 'status', 'usual_daily_hours', ...OPTIONAL_FIELDS]);
 
 /** Server `details` (400 / 409) → field → i18n key. Unknown fields are left to the summary message. */
 export function serverFieldErrors(
@@ -175,7 +190,9 @@ export function serverFieldErrors(
           ? 'admin:entities.error.both_or_none'
           : code === 'EMPTY'
             ? 'admin:common.required'
-            : 'admin:common.invalidFormat';
+            : field === 'usual_daily_hours'
+              ? 'admin:entities.error.daily_hours'
+              : 'admin:common.invalidFormat';
   }
   return errors;
 }

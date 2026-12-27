@@ -581,6 +581,11 @@ const EMAIL_NEEDS_ROW: [(&str, &str); 3] = [
 /// `crates/alerts/tests/notifications_db.rs`.
 const SELF_OWNED: [(&str, &str); 1] = [("POST", "/v1/me/notifications/{notification_id}/read")];
 
+/// T-0244 S4: a queued operation is read by the member who asked or with the module's read right; an unknown id is a
+/// 404 for everyone. The own / read-right rule, the 404 for anyone else and for another company are tested in
+/// crates/payroll tests/run_operations_db.rs.
+const OPERATION_OWNED: [(&str, &str); 1] = [("GET", "/v1/operations/{operation_id}")];
+
 /// T-0129: `/v1/reports/*`. Headcount, attendance, leave, expiring documents and discipline:
 /// hr_admin, hr_officer, manager (`reports.X.read`; discipline also needs
 /// `discipline.violation.read`, which the manager holds); payroll, EOS liability and loans: HR only
@@ -6045,6 +6050,7 @@ fn the_matrix_lists_every_documented_operation() {
         .iter()
         .chain(SELF_LINKED.iter())
         .chain(SELF_OWNED.iter())
+        .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
         .chain(SHEET_ONCE.iter())

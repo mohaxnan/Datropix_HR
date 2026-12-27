@@ -17,7 +17,7 @@ import type { ApiClient } from '@datropix/api-client';
 import { Fragment, type ReactNode, Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Link, navigate } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
-import { ApiFailureState, EmptyState, LoadingState, SaveFailureMessage } from '@/components/states';
+import { ApiFailureState, EmptyState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
@@ -41,7 +41,6 @@ import { type EntryFileEnd, EntryFileSection } from './EntryFileDialog';
 import { EntryFilesButton, EntryFilesDialog, hasFiles } from './EntryFiles';
 import { LegalHint, LegalHintsNote, LegalHintsProvider } from './LegalHints';
 import { PAYROLL_PATHS } from './paths';
-import { BankFileResult, useBankFile } from './payments/paymentsUi';
 import { ReturnNotice, type RunRequest, type RunReturn, runReturnOf, useRunRequest } from './ReturnedRun';
 import { ApprovalProgress } from './ApprovalProgress';
 import { AddEntryButton, CalculateFailure, ClosedNote, PhoneEntries, UncalculatedBar, EntryMarks } from './RunTableEntries';
@@ -140,6 +139,9 @@ const ReopenRunDialog = lazy(() => import('./reopen/ReopenRunDialog').then((modu
 const ReopenHistory = lazy(() => import('./reopen/ReopenHistory').then((module) => ({ default: module.ReopenHistory })));
 /** Only for a calculated run and a holder of payroll.run.export (T-0244 S9): its own chunk. */
 const SummaryPdfButton = lazy(() => import('./trial/SummaryPdfButton').then((module) => ({ default: module.SummaryPdfButton })));
+/** The bank file (WPS) and the Mudad pre-check (T-0244 S9a): their own chunk, loaded when somebody asks. */
+const BankFileDialog = lazy(() => import('./bankFile/BankFileDialog').then((module) => ({ default: module.BankFileDialog })));
+const MudadCheckSection = lazy(() => import('./bankFile/MudadCheck').then((module) => ({ default: module.MudadCheckSection })));
 
 type Tab = 'employees' | 'entries';
 
@@ -380,6 +382,11 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           {t(actionsFor(run.status).includes('entries') ? 'run.openWarnings' : 'run.keptWarnings', { count: run.warning_count })}
         </InlineMessage>
       ) : null}
+      {run.calculated_at && permissions.can(PERMISSION.payrollRunRead) ? (
+        <Suspense fallback={null}>
+          <MudadCheckSection key={`mudad-${run.calculated_at}`} run={run} outdated={open && changed} />
+        </Suspense>
+      ) : null}
       <EntryFileSection
         run={run}
         editable={open && mayEditAmounts}
@@ -506,7 +513,7 @@ function RunActions({
   const actions: ReturnType<typeof actionsFor> = stuck ? ['calculate'] : actionsFor(run.status);
   const [waiting, setBusy] = useState<string | null>(null);
   const busy = calculating ? 'calculate' : waiting;
-  const bank = useBankFile(run);
+  const [makingBankFile, setMakingBankFile] = useState(false);
   const [confirmLock, setConfirmLock] = useState(false);
   const [lockFailure, setLockFailure] = useState<ApiFailure | null>(null);
   const [confirmSend, setConfirmSend] = useState(false);
@@ -682,9 +689,9 @@ function RunActions({
       </Button>
     ) : null,
     actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
-      <Button key="wps" type="button" variant="outline" disabled={!!busy || bank.busy} onClick={() => void bank.download()}>
+      <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => setMakingBankFile(true)}>
         <DownloadIcon aria-hidden="true" />
-        {bank.busy ? t('run.preparing') : t('run.wps')}
+        {t('run.wps')}
       </Button>
     ) : null,
     run.status === 'LOCKED' && permissions.can(PERMISSION.payrollRunReopen) ? (
@@ -747,8 +754,11 @@ function RunActions({
         </div>
       ) : null}
       <CalculateFailure failure={calculateFailure} />
-      {bank.failure ? <SaveFailureMessage failure={bank.failure} /> : null}
-      {bank.file ? <BankFileResult file={bank.file} /> : null}
+      {makingBankFile ? (
+        <Suspense fallback={null}>
+          <BankFileDialog run={run} onClose={() => setMakingBankFile(false)} />
+        </Suspense>
+      ) : null}
       {reopening ? (
         <Suspense fallback={null}>
           <ReopenRunDialog
