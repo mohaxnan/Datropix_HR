@@ -528,11 +528,12 @@ pub(crate) fn conflicts(
                 .filter(|policy| !policy.applies_to_all)
                 .map(|policy| policy.id)
                 .collect();
-            (!others.is_empty()).then(|| TimePolicyConflict {
+            let conflict = TimePolicyConflict {
                 employee_id: *employee,
                 winner_policy_id: winner.id,
                 other_policy_ids: others,
-            })
+            };
+            (!conflict.other_policy_ids.is_empty()).then_some(conflict)
         })
         .collect();
     found.sort_by_key(|conflict| conflict.employee_id);

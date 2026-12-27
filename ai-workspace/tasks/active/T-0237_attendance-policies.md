@@ -208,4 +208,8 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   `short_absence_db::{the_excuse_policy_limits_each_reason_kind_alone_and_says_what_is_left,
   the_figures_shown_before_the_decision_are_the_figures_after_it}`; permission matrix row `POST /v1/time/policies/conflicts`;
   isolation FK probe `time_policy_targets_group_fk`; restore-drill seed rows.
+- PR #864. CI round 1 (1a17bedc): everything compiled; contract, isolation, restore-drill, node, e2e, rust-test shards 1 and 3 green.
+  Red: `rust` (one clippy lint, `bool::then` with a needless closure) and rust-test shard 2 (693 of 694 passed: my new DB test asked
+  the HR user for a 403, and HR may manage shifts; the code was right, the test now asks the manager). Fixed in one commit; the
+  result of round 2 is in the PR checks.
 - Acceptance of the slice 2 additions: the three boxes are covered by the DB tests above once CI is green; claude-qa ticks them.

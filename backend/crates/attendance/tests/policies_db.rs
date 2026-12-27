@@ -631,7 +631,7 @@ async fn a_group_is_a_target_and_whoever_two_policies_name_is_reported_with_the_
         3,
         "nothing was stored"
     );
-    let error = manage::conflicts_preview(&w.module, &caller(&w.hr), None, &draft)
+    let error = manage::conflicts_preview(&w.module, &caller(&w.manager), None, &draft)
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden, "the right of a save");
