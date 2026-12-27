@@ -717,6 +717,9 @@ async fn a_non_saudi_contract_is_never_open_ended() {
         basic_salary: Money::from_halalas(500_000),
         housing_allowance: Money::from_halalas(0),
         other_allowances: Money::from_halalas(0),
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
     };
     let created = contracts::create(&ctx(&w.db, &caller), &meta(), worker, &open_ended)
         .await

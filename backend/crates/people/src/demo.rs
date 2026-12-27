@@ -273,6 +273,9 @@ async fn seed_count(
             basic_salary: Money::from_halalas(basic),
             housing_allowance: Money::from_halalas(basic / 4),
             other_allowances: Money::from_halalas(basic / 10),
+            employment_kind: None,
+            work_days_per_week: None,
+            eos_applies: None,
         };
         contracts::validate(&contract)?;
         contracts::insert(tx, employee.id, &contract).await?;

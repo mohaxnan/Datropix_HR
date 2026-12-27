@@ -25,6 +25,7 @@ use crate::payslips::PayslipEmployee;
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::wps::{SkipReason, skip_reasons};
 use crate::{Payroll, RUN_READ, conflict, query_failed};
+use people::payroll_details::SalaryDestination;
 
 /// Why a run does not pay a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
@@ -151,7 +152,7 @@ pub(crate) async fn store(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), App
         } else {
             let net = Money::from_halalas(net);
             // The bank file's rule; a missing IBAN or identity number does not leave him out.
-            skip_reasons(net, true, true)
+            skip_reasons(net, SalaryDestination::BankAccountKsa, true, true)
                 .contains(&SkipReason::NetNotPositive)
                 .then(|| net_code(net))
         };

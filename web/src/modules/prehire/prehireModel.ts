@@ -60,7 +60,8 @@ export const LIST_MAX = { emergency_contacts: 5, dependants: 20, qualifications:
 export type ListCode = keyof typeof LIST_MAX;
 export const LIST_CODES: readonly ListCode[] = ['emergency_contacts', 'dependants', 'qualifications'];
 
-const NAME_CODES = ['first_name_ar', 'second_name_ar', 'third_name_ar', 'family_name_ar', 'first_name_en', 'second_name_en', 'third_name_en', 'family_name_en'] as const;
+/** The names of the PERSONAL part (the `names` step of the new hire's form, T-0264 S3). */
+export const NAME_CODES = ['first_name_ar', 'second_name_ar', 'third_name_ar', 'family_name_ar', 'first_name_en', 'second_name_en', 'third_name_en', 'family_name_en'] as const;
 /** One typed value each (the birth date, the addresses and the lists have their own shape). */
 export const TEXT_CODES = [...NAME_CODES, 'nationality', 'gender', 'national_id', 'iqama_number', 'passport_number', 'mobile', 'personal_email', 'iban'] as const;
 export type TextCode = (typeof TEXT_CODES)[number];
@@ -333,7 +334,8 @@ export function validateSpace(values: SpaceValues, codes: readonly string[], tod
 /** The code a field path belongs to (`national_address.city` → `national_address`, `dependants[1].name` → `dependants`). */
 export const codeOfPath = (path: string) => path.split(/[.[]/)[0]!;
 
-function filled(values: SpaceValues, code: string): boolean {
+/** True when the field has a value he typed (the required check and the step states use it). */
+export function filled(values: SpaceValues, code: string): boolean {
   if ((TEXT_CODES as readonly string[]).includes(code)) return values.text[code as TextCode].trim() !== '';
   if (code === 'birth_date') return values.birth.value.trim() !== '';
   if (code === 'national_address') return toNationalAddress(values.national_address) !== null;

@@ -1280,6 +1280,9 @@ async fn the_paper_of_a_decision_follows_the_employee_file() {
         basic_salary: Money::from_halalas(basic),
         housing_allowance: Money::from_halalas(0),
         other_allowances: Money::from_halalas(0),
+        employment_kind: None,
+        work_days_per_week: None,
+        eos_applies: None,
     };
     let contract = contracts::create(&ctx, &meta, employee, &input(500_000))
         .await

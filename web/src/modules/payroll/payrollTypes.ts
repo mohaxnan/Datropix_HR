@@ -42,6 +42,12 @@ export interface PayrollRun {
   needs_recalculation: boolean;
   /** Who was paid and who is still due; only of a LOCKED run (T-0150). */
   payment?: Schemas['RunPaymentSummary'] | null;
+  /** How often it was reopened after its lock; sent back as `expected_reopen_count` (T-0244 S2). Optional in the generated client. */
+  reopen_count?: number;
+  /** The last reopening after a lock; null = never reopened. */
+  reopened_at?: string | null;
+  /** The last export of its bank (WPS) file; null = none. */
+  wps_exported_at?: string | null;
 }
 
 export interface PayrollRunPage {

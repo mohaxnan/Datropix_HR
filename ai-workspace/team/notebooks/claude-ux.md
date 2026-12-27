@@ -2,6 +2,9 @@
 
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (spec 19, T-0264 S3 new-hire steps)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #772 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #800 review, spec 19 v1.1)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -40,6 +43,9 @@
 - 2026-12-12: area sign-off PR #343 (T-0133, EOS custody / carried-forward / Art. 69) on c1689e46 → APPROVE (UX),
   6 lines → T-0116 ux343-1…6. Recurring: Arabic count agreement + tanween style — propose a copy-style card.
 
+- 2026-12-27: UX review PR #811 (T-0244 S7 web, court-order holds + left-out list) @ 148bd6f4 → APPROVE, no blocker;
+  copy u811-1..9 to builder (u811-1: run page "Held:" shows server net = 0, mock differs from server), T-0116 u811-10..17.
+  Lesson: check every amount the mock returns against the server field doc — mocks can make a wrong label pass tests.
 - 2026-12-26: UX review PR #753 (T-0262 S2 web, roster upload from Excel) @ a2d26650 → APPROVE, comment 8092228580.
   Copy fixes u753-1..4 (the date is Gregorian; warn that a row replaces a one-day draft of its day; `unsure` wording; en step1Text)
   go to the builder before merge, with no re-review. u753-5..10 → T-0116. Lesson: check the server's replace/match rules
@@ -65,6 +71,18 @@
   "save and finish later" save; Back / step links never save or block; step in `?step=`; review lists missing items as links
   (send never disabled); the return reason has no section, so it points at the review. Next: review the claude-web build.
   Tip: `prehire/own.rs` save replaces the whole submission and bumps `version`; uploads do not.
+- 2026-12-27: UX review PR #800 (T-0264 S3 web, `/prehire` step by step) @ 83c57279 → APPROVE, no blocker. Whole form on
+  each save and real papers on the review both verified (client `paperProblem` = server submit rule in `own.rs`).
+  Copy fixes u800-1..5 to the builder (start text, missing title, checking-paper line, papers-step line, en backToReview);
+  spec 19 → v1.1 with them. u800-6..13 → T-0116 (u800-6 High: sign-out in `PrehireShell` is an in-app navigate, so unsaved
+  entries go with no warning). Record `reports/reviews/2026-12-27_0505_claude-ux_PR800_T-0264-s3-web.md`, branch `records/ux-pr800`.
+  Lesson: check every exit from a form (sign-out, language, in-app links), not only `beforeunload`.
+- 2026-12-27: UX review PR #810 (T-0244 S2 web, reopening a locked payroll run) @ e72ef196 → APPROVE. Reason required
+  (counted as the server), bank-file tick never preselected (reset when the server asks), one sentence per refusal.
+  Copy fixes u810-1..6 to the builder (the old `closed.LOCKED` text still said «ولا أحد يستطيع فتحه»; the settled sentence
+  rewritten in the passive voice; «الأحرف: n من max»; the tick confirms the risk). u810-7..14 → T-0116. Record
+  `reports/reviews/2026-12-27_claude-ux_PR810_T-0244-s2-web.md` on `records/ux-pr810`. Lesson: when a feature makes something
+  possible that was impossible, grep main's locale for old sentences that promise the opposite («لا أحد يستطيع», «لا يوجد إجراء»).
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
@@ -371,3 +389,10 @@
   T-0116 ux771-1..7. Stopped early (Owner shutdown): refusal mapping not re-checked key by key (left to QA).
   Lessons: (1) check every free input against the legal sentence above it: a correct sentence plus an unbounded field is a wrong
   legal effect. (2) in Arabic copy, «النظام» means the law to a Saudi HR reader; never use it for the software in the same sentence.
+- 2026-12-27 one-round review of PR #813 (T-0173 E10 web, EMAIL_DELIVERY_FAILING notice + `?status=` on the mail log,
+  claude-web) -> **APPROVE (UX)**, comment 8110778400; records branch `records/ux-pr813`. Copy matches §5.7 word for word
+  and has no "now"; AUTH_FAILED names the e-mail settings; no link without `alerts.email.manage` (bell opens the list);
+  the log keeps only a contract status from the URL. No copy fixes. Spec 17 v1.1: route `/admin/email/log` (§3, §5.7),
+  `settings.kinds.EMAIL_DELIVERY_FAILING` marked not used. Recommended to orch: AUTH_FAILED links to `/admin/email`
+  (the sentence's action lives there, 2.4.4); FAILING keeps the log.
+  Lesson: when a notice's sentence names a place to act, the link should open that place, not a page one click away.
