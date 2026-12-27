@@ -170,3 +170,9 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
 - 2026-12-27 claude-backend: S5 server built (PR #799, migration 0101 given by claude-orch). Open questions with recommendations in the
   PR / daily report (skip right, sheet and leave reading of a SKIPPED month, unskip and moved loans, other carried deductions).
+- 2026-12-27 claude-backend: #799 QA round (comment 8109373033): B1 `postpone_month` moves only loans with a free installment due IN
+  the skipped month (that one and every later one), so a later loan is untouched and skip / undo / skip never moves twice (DB tests);
+  B2 reports `status_label` arm for SKIPPED; q799-2 409 `month` EARLIER_THAN_LATEST (detail `latest_month:<YYYY-MM>`) before the
+  latest run, first run any month (DB test); q799-1 unskip keeps installments moved, the screen must say so (web issue);
+  q799-3 not done: going through the service would need every older test to close its earlier months, which changes what they
+  test; the raw-insert fallback stays, only on the two order codes. 0101 unchanged (sha `0e7841f09f5c232d`).

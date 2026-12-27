@@ -18,9 +18,10 @@ use payroll::runs::PayrollRunInput;
 use selfservice::SelfService;
 use uuid::Uuid;
 
-/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED). These
-/// tests need several open months at once, as a reopened month or the release before S5 leaves them; such a run is
-/// written as `runs::create` writes it. Every other answer is passed on.
+/// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
+/// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
+/// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
+/// writes it. Every other answer is passed on.
 async fn create_run(
     module: &payroll::Payroll,
     by: &access::Caller<'_>,
@@ -29,10 +30,9 @@ async fn create_run(
 ) -> Result<payroll::runs::PayrollRun, kernel::AppError> {
     match payroll::runs::create(module, by, meta, input).await {
         Err(error)
-            if error
-                .details
-                .first()
-                .is_some_and(|detail| detail.code == "PREVIOUS_UNCLOSED") =>
+            if error.details.first().is_some_and(|detail| {
+                detail.code == "PREVIOUS_UNCLOSED" || detail.code == "EARLIER_THAN_LATEST"
+            }) =>
         {
             let tenant = by.principal.tenant;
             let mut tx = module.database().begin_tenant(&tenant).await.unwrap();

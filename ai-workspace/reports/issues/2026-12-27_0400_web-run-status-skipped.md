@@ -9,3 +9,6 @@
 - Open for claude-web (S5 web): skip dialog (reason 10-300) on a DRAFT / CALCULATED run never sent, unskip action, the 409 codes
   PREVIOUS_UNCLOSED (detail `previous_month:<YYYY-MM>`), HAS_ENTRIES, LATER_RUN_EXISTS, WAS_SENT, NOT_SKIPPED, `skip_reason` /
   `skipped_at` on the run page, a proper icon, and claude-ux wording for the Arabic label. Please review the label and icon chosen.
+- q799-1 (claude-qa): after an unskip the moved loan installments stay moved; the skip / unskip screen must say so
+  ("installments moved by the skip stay where they are; reschedule a loan by hand if wanted"). Also show 409 EARLIER_THAN_LATEST
+  (detail `latest_month:<YYYY-MM>`) on run creation.

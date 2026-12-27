@@ -1,14 +1,16 @@
 //! Months close in order (card T-0244 slice 5, migration 0101).
 //!
-//! - [`refuse_unclosed`] — a new run waits until every earlier run of its legal entity is LOCKED or
-//!   SKIPPED: 409 `month` PREVIOUS_UNCLOSED, with the oldest such month as the detail
-//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run is never blocked.
+//! - [`refuse_unclosed`] — a new run comes after the latest run of its legal entity (409 `month`
+//!   EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`, q799-2) and waits until every earlier run is LOCKED
+//!   or SKIPPED: 409 `month` PREVIOUS_UNCLOSED, with the oldest such month as the detail
+//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month.
 //! - [`skip`] — a month gets no salary run: a DRAFT or CALCULATED run that was never sent and has no
 //!   entry becomes SKIPPED with a reason, while the entity has no run of a later month. What a
 //!   calculation held for it (loan installments, penalties, refunds, custody charges) is free again and
-//!   its payslips go, as when a run is deleted ([`crate::run_delete`]). Every loan installment of its
-//!   people due in that month or later moves one month on ([`loans::postpone_month`], decided by
-//!   claude-orch 2026-12-21), so the next month deducts only its own installment.
+//!   its payslips go, as when a run is deleted ([`crate::run_delete`]). Each loan of its people with an
+//!   installment due in that month moves that one and every later one one month on
+//!   ([`loans::postpone_month`], decided by claude-orch 2026-12-21), so the next month deducts only its own
+//!   installment; a loan with nothing due that month is untouched, so a second skip never moves it twice.
 //! - [`unskip`] — the skip is taken back (SKIPPED -> DRAFT), again only while no later run exists. The
 //!   moved installments stay where they are: an installment never moves to an earlier month (migration
 //!   0036); HR reschedules a loan by hand if wanted.
@@ -38,6 +40,9 @@ pub const RUN_UNSKIPPED: Action = Action::new("payroll.run.unskip");
 pub const PREVIOUS_UNCLOSED: &str = "PREVIOUS_UNCLOSED";
 /// 409 detail code (field `run`): the run has entries; delete them first.
 pub const HAS_ENTRIES: &str = "HAS_ENTRIES";
+/// 409 detail code (field `month`): the legal entity has a run of a later month already (q799-2, decided by
+/// claude-orch); detail `latest_month:<YYYY-MM>` = that run's status.
+pub const EARLIER_THAN_LATEST: &str = "EARLIER_THAN_LATEST";
 /// 409 detail code (field `month`): the legal entity has a run of a later month.
 pub const LATER_RUN_EXISTS: &str = "LATER_RUN_EXISTS";
 /// 409 detail code (field `status`): the run is not SKIPPED.
@@ -71,8 +76,8 @@ fn month_of(start: NaiveDate) -> String {
     format!("{:04}-{:02}", start.year(), start.month())
 }
 
-/// 409 `month` PREVIOUS_UNCLOSED while a run of `legal_entity_id` before the month starting `month_start`
-/// is neither LOCKED nor SKIPPED. Called by [`crate::runs::create`] in its transaction; the lock it takes
+/// 409 `month` [`EARLIER_THAN_LATEST`] when `legal_entity_id` has a run after the month starting `month_start`,
+/// and 409 `month` PREVIOUS_UNCLOSED while a run of it before that month is neither LOCKED nor SKIPPED. Called by [`crate::runs::create`] in its transaction; the lock it takes
 /// keeps a skip being taken back at the same moment from passing it.
 pub(crate) async fn refuse_unclosed(
     tx: &mut TenantTx,
@@ -80,6 +85,29 @@ pub(crate) async fn refuse_unclosed(
     month_start: NaiveDate,
 ) -> Result<(), AppError> {
     hold_month_order(tx, legal_entity_id).await?;
+    let latest: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+         ORDER BY period_start DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity_id)
+    .bind(month_start)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the latest payroll month"))?;
+    if let Some((start, status)) = latest {
+        let mut error = conflict(
+            "This legal entity has a payroll run of a later month; a new run must come after it.",
+            "month",
+            EARLIER_THAN_LATEST,
+        );
+        error.details.push(field_error(
+            format!("latest_month:{}", month_of(start)),
+            &status,
+        ));
+        return Err(error);
+    }
     let open: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \

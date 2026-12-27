@@ -244,10 +244,12 @@ pub struct MonthPostponed {
     pub installments: u64,
 }
 
-/// A payroll month of `employees` is skipped (T-0244 S5, decided by claude-orch 2026-12-21): every free
-/// SCHEDULED installment of their PENDING or ACTIVE loans due in the month starting `month_start` or later
-/// moves one month on, so the next run deducts that month's installment and never two. Installments due
-/// before it (left over by the Art. 93 budget) stay where they are. Payroll calls this in its transaction,
+/// A payroll month of `employees` is skipped (T-0244 S5, decided by claude-orch 2026-12-21): a PENDING or
+/// ACTIVE loan of theirs with a free SCHEDULED installment due IN the month starting `month_start` moves that
+/// installment and every later free one one month on, so the next run deducts that month's installment and
+/// never two. A loan with nothing due in that month is untouched (one that starts later, or one moved by an
+/// earlier skip of the same month: so skip, undo and skip again never moves a schedule twice, q799 B1).
+/// Installments due before it (left over by the Art. 93 budget) stay where they are. Payroll calls this in its transaction,
 /// after freeing what the skipped run held and while no run of a later month exists, so no target month is
 /// closed. Not a postpone of the employee's: the yearly postpone limit and the consent check do not apply;
 /// an installment that now falls after the end of service is settled by the final settlement as before.
@@ -268,7 +270,7 @@ pub async fn postpone_month(
         "SELECT l.id, l.employee_id FROM loans l \
          WHERE l.tenant_id = $1 AND l.employee_id = ANY($2) AND l.status IN ('PENDING', 'ACTIVE') \
            AND EXISTS (SELECT 1 FROM loan_installments i WHERE i.tenant_id = l.tenant_id AND i.loan_id = l.id \
-                       AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month >= $3) \
+                       AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month = $3) \
          ORDER BY l.id FOR UPDATE OF l",
     )
     .bind(tenant)

@@ -335,7 +335,7 @@ pub async fn list_payroll_runs(
     operation_id = "createPayrollRun",
     request_body = PayrollRunInput,
     responses(
-        (status = 201, description = "The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first run is never refused for that.", body = PayrollRun),
+        (status = 201, description = "The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month` EARLIER_THAN_LATEST when it has a run of a later month (detail `latest_month:<YYYY-MM>`, code = its status); 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first run may be any month.", body = PayrollRun),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

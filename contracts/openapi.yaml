@@ -11751,9 +11751,10 @@ paths:
         "201":
           description: >-
             The new DRAFT run. 409 `month` DUPLICATE when the legal entity has a run of that month; 409 `month`
-            PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the
+            EARLIER_THAN_LATEST when it has a run of a later month (detail `latest_month:<YYYY-MM>`, code = its
+            status); 409 `month` PREVIOUS_UNCLOSED while an earlier run of the legal entity is neither LOCKED nor SKIPPED, with the
             oldest such month as the detail `previous_month:<YYYY-MM>` (code = its status). A legal entity's first
-            run is never refused for that (T-0244 S5).
+            run may be any month (T-0244 S5).
           content:
             application/json:
               schema:
@@ -11856,8 +11857,10 @@ paths:
         T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
         has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
         installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
-        installment of the legal entity's people due in this month or later moves one month on, so the next month
-        deducts only its own installment; each moved loan gets a new schedule version and its employee is told.
+        loan of the legal entity's people with an installment due in this month moves that one and every later one
+        one month on, so the next month deducts only its own installment; each moved loan gets a new schedule
+        version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
+        again never moves a schedule twice.
         The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
       parameters:
         - name: run_id

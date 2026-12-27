@@ -135,7 +135,7 @@ async fn world() -> World {
 
 /// An ACTIVE, paid-out loan of E1 with one installment of 500 SAR in each of `months` (written as the loans
 /// decision job and the payout record would).
-async fn loan(w: &World, months: &[NaiveDate]) -> Uuid {
+async fn loan_of(w: &World, months: &[NaiveDate]) -> Uuid {
     let t = *w.tenant.tenant_id.as_uuid();
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let count = i32::try_from(months.len()).unwrap();
@@ -203,6 +203,15 @@ async fn scalar_i64(w: &World, sql: &str, id: Uuid) -> i64 {
         .unwrap();
     tx.commit().await.unwrap();
     value
+}
+
+async fn version(w: &World, loan: Uuid) -> i64 {
+    scalar_i64(
+        w,
+        "SELECT schedule_version::bigint FROM loans WHERE id = $1",
+        loan,
+    )
+    .await
 }
 
 async fn audits(w: &World, action: &str, run: Uuid) -> i64 {
@@ -279,7 +288,9 @@ async fn assert_refused(w: &World, sql: &str, run: Uuid) {
 #[tokio::test]
 async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
     let w = world().await;
-    let loan = loan(&w, &[month(2027, 1), month(2027, 2), month(2027, 3)]).await;
+    let loan = loan_of(&w, &[month(2027, 1), month(2027, 2), month(2027, 3)]).await;
+    // q799 B1: a loan that starts after the skipped month is never moved.
+    let later_loan = loan_of(&w, &[month(2027, 4), month(2027, 5)]).await;
     // The first run of the legal entity is never refused.
     let january = calculated(&w, "2027-01").await;
     assert_eq!(
@@ -340,15 +351,10 @@ async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
             (month(2027, 4), None)
         ]
     );
-    assert_eq!(
-        scalar_i64(
-            &w,
-            "SELECT schedule_version::bigint FROM loans WHERE id = $1",
-            loan
-        )
-        .await,
-        2
-    );
+    assert_eq!(version(&w, loan).await, 2);
+    let untouched = vec![(month(2027, 4), None), (month(2027, 5), None)];
+    assert_eq!(installments(&w, later_loan).await, untouched);
+    assert_eq!(version(&w, later_loan).await, 1);
     assert_eq!(
         scalar_i64(
             &w,
@@ -410,6 +416,50 @@ async fn months_close_in_order_and_a_skipped_month_moves_the_loans_on() {
     assert_eq!(installments(&w, loan).await[0], (month(2027, 2), None));
     let error = create(&w, "2027-02").await.unwrap_err();
     assert_conflict(&error, "month", "PREVIOUS_UNCLOSED");
+
+    // q799 B1: skipping the same month again moves nothing twice: no loan has an installment in January any more.
+    skip(&w, &w.hr, january, REASON).await.unwrap();
+    assert_eq!(
+        installments(&w, loan).await,
+        vec![
+            (month(2027, 2), None),
+            (month(2027, 3), None),
+            (month(2027, 4), None)
+        ]
+    );
+    assert_eq!(installments(&w, later_loan).await, untouched);
+    assert_eq!(version(&w, loan).await, 2);
+    assert_eq!(audits(&w, "payroll.run.skip", january).await, 2);
+    create(&w, "2027-02").await.unwrap();
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_new_run_never_comes_before_the_latest_month() {
+    let w = world().await;
+    // The first run of a legal entity may be any month.
+    create(&w, "2027-03").await.unwrap();
+    let error = create(&w, "2027-02").await.unwrap_err();
+    assert_conflict(&error, "month", "EARLIER_THAN_LATEST");
+    assert_eq!(
+        (
+            error.details[1].field.as_str(),
+            error.details[1].code.as_str()
+        ),
+        ("latest_month:2027-03", "DRAFT")
+    );
+    let error = create(&w, "2027-03").await.unwrap_err();
+    assert_conflict(&error, "month", "DUPLICATE");
+    let error = create(&w, "2027-04").await.unwrap_err();
+    assert_conflict(&error, "month", "PREVIOUS_UNCLOSED");
+    // Nothing of the refused runs stays.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM payroll_runs")
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(runs, 1);
     w.db.drop_database().await;
 }
 
