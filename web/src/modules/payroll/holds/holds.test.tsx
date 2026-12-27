@@ -298,7 +298,7 @@ describe('releasing a hold', () => {
     const { user, dialog } = await openRelease(api);
     await user.click(within(dialog).getByRole('radio', { name: /^The order was cancelled/ }));
     expect(
-      await within(dialog).findByText(new RegExp(`^The payslip of ${monthLabel(MONTH)} has the most corrections a payslip may have.*outside the system, or contact support\\.`)),
+      await within(dialog).findByText(new RegExp(`^The payslip of ${monthLabel(MONTH)} has the most corrections a payslip may have and takes no more.*Contact support to resolve it, and do not pay the amount to the employee outside the system meanwhile, or it may be paid twice\\.`)),
     ).toBeVisible();
     // Not the sentence of a run that waits for its lock.
     expect(within(dialog).queryByText(/was sent for approval and is not locked yet/)).toBeNull();
@@ -323,7 +323,7 @@ describe('releasing a hold', () => {
     const { user, dialog } = await openRelease(api);
     await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The court lifted the order');
     await user.click(await within(dialog).findByRole('button', { name: 'Stop the hold' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/takes no more and what it held cannot be given back here\. Pay that amount to the employee outside the system, or contact support\./);
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/takes no more, so nothing that was held can be given back now\. Contact support to resolve it, and do not pay the amount outside the system meanwhile, or it may be paid twice\./);
   });
 
   it('names the run that pays the given-back months, when one is open', async () => {

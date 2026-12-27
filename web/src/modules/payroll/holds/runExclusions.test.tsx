@@ -99,7 +99,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     expect(await region('One employee this run does not pay')).toBeVisible();
   });
 
-  it('marks a held salary given back by a correction, and a held figure the server does not send reads "—" (#842)', async () => {
+  it('marks a held salary given back by a correction, and a held row with nothing kept says so (#842, u859-1)', async () => {
     let answer: Record<string, unknown> = {};
     const api = setup({ extra: [http.get(EXCLUSIONS, () => HttpResponse.json(answer))] });
     const facts = (person: typeof api.a) => ({
@@ -133,21 +133,21 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     const [back, unknown] = held.getAllByRole('listitem');
 
     // Given back: the badge and what it means, beside the figure the run kept.
-    expect(within(back!).getByText('Given back')).toBeVisible();
+    expect(within(back!).getByText('Given back by a correction')).toBeVisible();
     expect(within(back!).getByText(/^The court order was cancelled: what was kept back is now a correction of this month/)).toBeVisible();
     expect(within(back!).getByText(/^Kept back by a court order:/)).toHaveTextContent(formatSar(450_000));
 
-    // Not given back, and no held figure: "—" (read out as not set), no badge.
-    expect(within(unknown!).queryByText('Given back')).toBeNull();
+    // Not given back, and no held figure: "Nothing held", no badge.
+    expect(within(unknown!).queryByText('Given back by a correction')).toBeNull();
     const figure = unknown!.querySelector('[data-held-amount]')!;
-    expect(figure).toHaveTextContent(/^Kept back by a court order: —/);
+    expect(figure).toHaveTextContent(/^Kept back by a court order: Nothing held$/);
     expect(unknown!.querySelector('[data-given-back]')).toBeNull();
     view.unmount();
 
     // In Arabic.
     api.show(HR, 'ar');
     const arabic = within(await region('راتب محجوز بأمر قضائي (2)'));
-    expect(arabic.getByText('أُعيد صرفه')).toBeVisible();
+    expect(arabic.getByText('رُدّ بتصحيح')).toBeVisible();
   });
 
   it('without the employee file, says that there is no way in instead of a dead link', async () => {

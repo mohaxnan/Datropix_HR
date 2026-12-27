@@ -108,7 +108,8 @@ describe('the release (as holds.rs checks it)', () => {
       'holds.error.tooManyCorrections', 'holds.error.cancelNotAllowed', 'holds.error.referenceTooLong', 'warning.SALARY_HOLD_LIMITED',
       'holds.release.reading', 'holds.release.unread', 'holds.release.retry', 'holds.release.asNow', 'holds.release.toMonth',
       'holds.release.noneSent', 'holds.release.stopsFrom', 'holds.release.paidIn', 'holds.release.paidInNext', 'holds.release.blocked',
-      'holds.release.blockedCorrections', 'exclusions.givenBack', 'exclusions.givenBackHint',
+      'holds.release.blockedCorrections', 'holds.release.blockedOther', 'exclusions.givenBack', 'exclusions.givenBackHint',
+      'exclusions.heldNothing',
       'holds.release.staysHeld', 'holds.release.willGiveBack', 'holds.release.noneToGiveBack', 'holds.release.willRecalculate',
       'holds.release.nothingHeld', 'holds.onPayslip', 'exclusions.held',
       ...EXCLUSION_REASONS.flatMap((reason) => [`exclusions.reason.${reason}`, `exclusions.explain.${reason}`]),
@@ -126,6 +127,8 @@ describe('what a release would do', () => {
   it('says each reason the preview gives for a refused release in its own sentence (#842)', () => {
     expect(releaseBlockedKey('HELD_RUN_SENT')).toBe('holds.release.blocked');
     expect(releaseBlockedKey('TOO_MANY_CORRECTIONS')).toBe('holds.release.blockedCorrections');
+    // A code this screen does not know: a general sentence, not the advice of another code (u859-3).
+    expect(releaseBlockedKey('SOMETHING_NEW')).toBe('holds.release.blockedOther');
   });
 
   it('adds up the months of a list', () => {

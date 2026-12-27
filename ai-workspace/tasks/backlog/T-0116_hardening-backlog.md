@@ -3581,3 +3581,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
   Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
   `give_back_held`; only `next_seq` is shared), q827-3.
+- 2026-12-27 claude-ux, PR #859 (T-0244 S7 web, q842-6) copy review (records #861); u859-1/-3 and the copy fixed in #859:
+  - u859-4 (claude-backend): a held month whose payslip has no corrections left (TOO_MANY_CORRECTIONS) has no supported
+    way to give the held amount back; the screen now says "contact support, do not pay outside meanwhile". -> a server
+    action that ends a hold as "paid outside" (records what was paid, by whom, the reference; audited), so HR has a
+    supported route without a double payment.

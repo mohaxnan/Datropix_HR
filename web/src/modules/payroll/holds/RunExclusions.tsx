@@ -7,7 +7,7 @@ import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
 import { usePermissions } from '@/lib/permissions';
-import { Badge, NotSet, usePick } from '@/modules/approvals/approvalsUi';
+import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import type { PayrollRun } from '../payrollTypes';
 import { Sar } from '../payrollUi';
 import { usePayrollTranslation } from '../usePayrollTranslation';
@@ -93,10 +93,10 @@ function ReasonGroup({ reason, count, people, runId }: { reason: ExclusionReason
                 <span className="block text-xs text-muted-foreground">
                   {/* The net of his payslip in this run, for every reason; beside it what a hold kept back, when one did (u811-17). */}
                   {t('exclusions.net')} <Sar halalas={person.net_amount} unit />
-                  {/* A held row always names the kept part; `held_amount` is nullable, so an unknown figure reads "—". */}
+                  {/* A held row always names the kept part; `held_amount` null there means nothing was kept (u859-1). */}
                   {person.held_amount || reason === 'SALARY_HELD' ? (
                     <span className="ms-3 inline-block" data-held-amount="">
-                      {t('exclusions.held')} {person.held_amount ? <Sar halalas={person.held_amount} unit /> : <NotSet />}
+                      {t('exclusions.held')} {person.held_amount ? <Sar halalas={person.held_amount} unit /> : t('exclusions.heldNothing')}
                     </span>
                   ) : null}
                 </span>
