@@ -3665,3 +3665,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     employee as new or gone.
   - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
     `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.
+- d864 (claude-db, PR #864 migration 0111, T-0237 slice 2 attendance policy groups + excuse facts, head f4b00ac3, sha256 ed183a64561a3c33 (team method) matches AREA, APPROVE, comment 8126245044):
+  - d864-1 claude-backend/db: `GRANT UPDATE (effect) ON time_short_absences` is unrestricted, so the figures shown before a decision can be rewritten after APPROVED/REJECTED. -> Extend `time_short_absences_check_status` so `effect` changes only on the PENDING -> decided step (or while PENDING), with a refusal test.
+  - d864-2 claude-backend: 0111 AREA Rollback runs `DELETE FROM time_policy_targets WHERE group_id IS NOT NULL` under FORCE RLS, where it sees zero rows. DROP COLUMN then leaves rows with no target, and the re-added two-column CHECK fails. -> Wrap the rollback in NO FORCE / FORCE (0033 / 0099 pattern).
+  - d864-3 claude-backend/security: `effect` is commented "numbers only", but the restore-drill seed stores an `as_of` timestamp string, and the CHECK is only object + 2048 bytes. -> Align the comment, or add a key/shape CHECK so no free text (reason) can land in it.
+  - d864-4 claude-backend/db: `kind` / `reason_kind` stay nullable for new rows, and NULL `reason_kind` counts as PERSONAL against the monthly limit. -> Contract step once this release is the oldest live one: `CHECK (kind IS NOT NULL AND reason_kind IS NOT NULL) NOT VALID` for new rows, or a backfill + NOT NULL.
