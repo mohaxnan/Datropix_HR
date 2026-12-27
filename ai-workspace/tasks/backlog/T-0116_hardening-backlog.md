@@ -2975,6 +2975,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-26 claude-ux, PR #771 (T-0211 S1 web) review, rows ux771-1..7 (PR comment 8094096498):
   - ux771-1 claude-backend: `check_decision` accepts any NOT_RENEW `last_working_day` ≥ today; when the end has not passed, bound it to
     the contract's end date (later = work goes on, R-CT-04/06; earlier = early end of a fixed term, Art. 77). The web caps it (u771-1).
+    DONE 2026-12-27 claude-backend (branch hardening/t0211-not-renew-cap, no migration): end not passed + day after it ->
+    400 `last_working_day` `LAST_DAY_AFTER_END` (web key review.error.lastDayAfterEnd, mapped + mock aligned); end passed = no cap;
+    response `early_end` (Always sent) when the day is before the end. Test `not_renew_last_day_is_capped_at_the_end_while_it_lasts`.
   - ux771-2 claude-web: Arabic number agreement on interpolated counts (`review.terms.periodsList` total, `review.renewal.endByClause`
     months «3 شهرًا», `review.meaning.EXTEND` days): use plural keys.
   - ux771-3 claude-web: the decision radio group does not expose "required" to assistive tech (asterisk aria-hidden, no aria-required).

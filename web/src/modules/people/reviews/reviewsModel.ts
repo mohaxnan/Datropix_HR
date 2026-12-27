@@ -292,7 +292,9 @@ export function decisionRefusal(failure: ApiFailure): Refusal {
           ? 'review.error.lastDayBeforeToday'
           : code === 'PROBATION_OVER'
             ? 'review.error.lastDayAfterProbation'
-            : 'review.error.lastDayRefused';
+            : code === 'LAST_DAY_AFTER_END'
+              ? 'review.error.lastDayAfterEnd'
+              : 'review.error.lastDayRefused';
     } else if (RENEWAL_DETAIL[field]) {
       const renewalField = RENEWAL_DETAIL[field]!;
       errors[renewalField] = renewalProblem(renewalField, code);
