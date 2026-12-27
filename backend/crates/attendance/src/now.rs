@@ -101,6 +101,10 @@ pub async fn of_employee(
     )
     .await?;
     let corrections = approved_corrections(&mut tx, &ids, today, today).await?;
+    // T-0255: an approved short absence moves the check-in and check-out windows of the day, so the punch
+    // he comes back with is read as his check-in here as it is on the sheet.
+    let mut absences = crate::short_absence::approved(&mut tx, &ids, today, today).await?;
+    let away = absences.remove(&(employee_id, today)).unwrap_or_default();
     tx.commit().await?;
 
     let chain = units.remove(&employee_id).unwrap_or_default();
@@ -119,7 +123,7 @@ pub async fn of_employee(
         plan: plan.as_ref(),
         punches,
         correction: corrections.get(&(employee_id, today)).copied(),
-        away: &[],
+        away: &away,
         accepted: &of_day.accepted,
     });
     let shift = plan

@@ -539,31 +539,74 @@ async fn an_approved_absence_moves_the_windows_for_the_day_and_for_the_list() {
             (true, 0, 0, 0),
         ]
     );
+
+    // The running day reads the same windows. Sunday the 1st at 13:30: back from the approved absence at 13:00,
+    // after the check-in cut-off of the clock (10:00): 13:00 is his check-in.
+    w.clock.set(instant(1, 13, 30));
+    let now = attendance::now::of_employee(&w.module, &caller(&w.hr), employee)
+        .await
+        .unwrap();
+    assert_eq!(
+        now.check_in.map(|at| at.as_datetime()),
+        Some(instant(1, 13, 0))
+    );
+    // Tuesday the 3rd at 13:30, no absence: the 13:00 punch is between the windows and is not his check-in.
+    w.clock.set(instant(3, 13, 30));
+    let now = attendance::now::of_employee(&w.module, &caller(&w.hr), employee)
+        .await
+        .unwrap();
+    assert_eq!(now.check_in, None);
     w.db.drop_database().await;
 }
 
-/// d877-1: two take-backs at the same moment: one deletes the row, the other finds nothing and writes no audit entry.
+/// d877-1: a take-back whose DELETE finds no row answers 404 and writes no audit entry. Made certain: another
+/// transaction deletes the acceptance and stays open, so the take-back reads the row, waits on it, and after the
+/// other commit deletes nothing.
 #[tokio::test]
-async fn two_take_backs_at_once_are_one() {
+async fn a_take_back_that_deletes_nothing_is_not_found_and_not_audited() {
     let w = world().await;
     let late_out = instant(4, 2, 30);
     manual_punch(&w, w.staff_employee, PunchDirection::Out, late_out).await;
     let punch = punch_id(&w, w.staff_employee, late_out).await;
     accept(&w, &w.hr, punch, Some(3)).await.unwrap();
-    let (one, two) = tokio::join!(take_back(&w, &w.hr, punch), take_back(&w, &w.owner, punch));
-    let refused = match (one, two) {
-        (Ok(()), Err(error)) | (Err(error), Ok(())) => error,
-        other => panic!("exactly one take-back succeeds: {other:?}"),
-    };
-    assert_eq!(refused.code, ErrorCode::NotFound);
+
+    let tenant = w.tenant.tenant_id.as_uuid();
+    let mut first = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(tenant.to_string())
+        .execute(&mut *first)
+        .await
+        .unwrap();
+    let gone =
+        sqlx::query("DELETE FROM time_punch_acceptances WHERE tenant_id = $1 AND punch_id = $2")
+            .bind(tenant)
+            .bind(punch)
+            .execute(&mut *first)
+            .await
+            .unwrap();
+    assert_eq!(gone.rows_affected(), 1);
+
+    let mut second = Box::pin(take_back(&w, &w.hr, punch));
+    let early = tokio::time::timeout(std::time::Duration::from_millis(700), &mut second).await;
+    assert!(
+        early.is_err(),
+        "it read the acceptance and waits for the row"
+    );
+    first.commit().await.unwrap();
+    let error = second.await.unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
     assert_eq!(count(&w, ACCEPTANCES).await, 0);
-    assert_eq!(count(&w, TAKEN_BACK_AUDITS).await, 1);
+    assert_eq!(
+        count(&w, TAKEN_BACK_AUDITS).await,
+        0,
+        "nothing was taken back by this call"
+    );
     w.db.drop_database().await;
 }
 
 /// q877-1 through the stored pattern: a night shift 22:00-06:00 (check-in until 00:00, check-out from 04:00).
 /// A check-out at 02:00 of Friday belongs to Thursday's shift and is between its windows: it is listed for
-/// Thursday and accepted for it, whatever Friday (the weekly rest day) is.
+/// Thursday and accepted for it, although Friday is a rest day whose calendar-day window has it (the review's case).
 #[tokio::test]
 async fn a_night_shift_punch_between_the_windows_is_accepted_for_the_day_of_its_shift() {
     let w = world().await;
@@ -600,6 +643,16 @@ async fn a_night_shift_punch_between_the_windows_is_accepted_for_the_day_of_its_
     .await;
     tx.commit().await.unwrap();
     let out = punch_id(&w, employee, instant(6, 2, 0)).await;
+    // Friday the 6th is a published rest day of the roster: such a day has no pattern, so its punch window is
+    // its calendar day, and 02:00 is inside it. The shift's day still asks for the punch.
+    raw(
+        &w,
+        "INSERT INTO time_shift_assignments (tenant_id, employee_id, effective_from, effective_to, kind, status, \
+         rest_day) SELECT tenant_id, id, DATE '2026-11-06', DATE '2026-11-06', 'TEMPORARY', 'PUBLISHED', true \
+         FROM employees WHERE tenant_id = $1 AND employee_code = 'NIGHT1'",
+    )
+    .await
+    .unwrap();
 
     let found = listed(&w, &w.hr, Some(employee), (1, 30), None)
         .await
