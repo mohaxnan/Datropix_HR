@@ -1091,3 +1091,8 @@
 - Reveal: company-scope right checked before any read, audited {field, recorded} in the same tx, no-store on GET/PUT/reveal.
 - Backlog T-0116: s818-1 (employee GET still full IBAN, s788-1 not closed for IBAN), s818-2..4, d0103-1.
 - Lesson: when a field gets masked + reveal, grep every response struct that carries it (`pub iban:`); one unmasked view voids the gate.
+
+## 7j. 2026-12-27 — PR #845 T-0116 q818-1 identity-number masking
+- APPROVE @ 0af9a3c2 (comment 8122050095). Masking at the one reader (`employees::find`) + list + drafts + pre-hire view + documents; reveal = #818 pattern; echo keep via `unmask` before validate.
+- Backlog T-0116: s845-1 (search by 10-digit q hits the blind index -> mask recoverable in ~10^4 searches), s845-2..6.
+- Lesson: masking a number that is also an exact-match search key is only half a gate; the search (and unique-violation 409) is an oracle once the last 4 and the check digit are shown. Check search/dup paths whenever a searchable field gets masked.
