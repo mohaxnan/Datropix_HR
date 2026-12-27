@@ -136,7 +136,7 @@ describe('contract and probation decisions: deciding', () => {
 
     expect(await screen.findByText(/^Recorded: Lina Almithali is confirmed\./)).toBeInTheDocument();
     expect(screen.getByText(/Do you have the paper of this decision\?/)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Add the paper of the decision' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Add the paper of the decision/ })).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: /^Lina Almithali/ })).not.toBeInTheDocument());
     expect(reviews.decisions).toMatchObject([{ decision: 'CONFIRM', reason: 'Meets the job requirements.', exit_case_id: null }]);
   });
@@ -216,6 +216,25 @@ describe('contract and probation decisions: deciding', () => {
     expect(within(dialog).getByText(/Empty: .+\. Not before today\./)).toBeInTheDocument();
   });
 
+  it('u771-1: not renewing before the end keeps the last working day on or before the end date', async () => {
+    const { client, reviews } = mockApi();
+    const { user } = renderScreen(<ContractReviewsPage />, { client, locale: 'en', permissions: HR });
+    await user.click(await screen.findByRole('button', { name: 'Decide on Majed Altajribi' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Decision on Majed Altajribi' });
+    await user.click(within(dialog).getByRole('radio', { name: /Do not renew/ }));
+    const lastDay = within(dialog).getByLabelText(/^Last working day/);
+    expect(lastDay).toHaveAttribute('max', '2027-02-04');
+    expect(within(dialog).queryByText(/Ending a fixed-term contract before its end is not a non-renewal/)).not.toBeInTheDocument();
+    fireEvent.change(lastDay, { target: { value: '2027-01-15' } });
+    expect(within(dialog).getByText(/Ending a fixed-term contract before its end is not a non-renewal and may owe compensation \(Art\. 77\)/)).toBeInTheDocument();
+    fireEvent.change(lastDay, { target: { value: '2027-02-10' } });
+    expect(within(dialog).queryByText(/Ending a fixed-term contract before its end is not a non-renewal/)).not.toBeInTheDocument();
+    await user.type(within(dialog).getByLabelText(/^Reason/), 'The project ends.');
+    await user.click(within(dialog).getByRole('button', { name: 'Record the decision' }));
+    expect(await within(dialog).findByText(/^Not renewing ends the contract on its end date, .+\. A later last working day means work goes on after the end/)).toBeInTheDocument();
+    expect(reviews.decisions).toHaveLength(0);
+  });
+
   it('says in words that somebody decided first, and reads the list again', async () => {
     let lists = 0;
     const count = http.get('*/v1/people/contract-reviews', () => {
@@ -251,7 +270,7 @@ describe('contract and probation decisions: deciding', () => {
     const khalid = card(/^Khalid Almithali/);
     expect(within(khalid).getByText('Do not renew')).toBeInTheDocument();
     expect(within(khalid).getByText('The project ends.')).toBeInTheDocument();
-    expect(within(khalid).getByRole('button', { name: 'Record an opinion on Khalid Almithali' })).toHaveTextContent('Change the opinion');
+    expect(within(khalid).getByRole('button', { name: 'Change the opinion on Khalid Almithali' })).toHaveTextContent('Change the opinion');
     expect(reviews.decisions).toHaveLength(0);
   });
 });
@@ -300,7 +319,7 @@ describe('end terms on the contract tab', () => {
     await user.click(changes[0]!);
     const dialog = await screen.findByRole('dialog', { name: 'End terms of the contract' });
     await user.click(within(dialog).getByRole('checkbox', { name: 'The contract renews itself' }));
-    await user.type(within(dialog).getByLabelText(/^For how many months/), '24');
+    await user.type(within(dialog).getByLabelText(/^Renewal length in months/), '24');
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     expect(await screen.findByText('The end terms are saved.')).toBeInTheDocument();
     expect(reviews.terms.get('0f800000-0000-4000-8000-000000000009')).toEqual({ probation_periods: null, renewal_clause_months: 24 });

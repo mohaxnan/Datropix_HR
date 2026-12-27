@@ -22,6 +22,8 @@ import {
   decisionRefusal,
   decisionsFor,
   defaultLastDay,
+  lastDayCap,
+  notRenewEarly,
   defaultRenewalEnd,
   emptyDecision,
   nextPeriodPreview,
@@ -169,7 +171,7 @@ function DecideForm({
         ) : null}
         {choices.length < row.offered.length ? <p className="text-xs text-muted-foreground">{t('review.endingNeedsExitRight')}</p> : null}
       </fieldset>
-      {decision ? <Meaning row={row} decision={decision} today={today} contract={contract} terms={terms} /> : null}
+      {decision ? <Meaning row={row} decision={decision} today={today} contract={contract} terms={terms} lastDay={values.last_working_day} /> : null}
       {decision && OPENS_EXIT_CASE.has(decision) ? (
         <Field
           label={t('review.dialog.lastDay')}
@@ -183,7 +185,7 @@ function DecideForm({
               type="date"
               dir="ltr"
               min={today}
-              max={decision === 'END' ? row.due_date : undefined}
+              max={lastDayCap(row, decision, today) ?? undefined}
               value={values.last_working_day}
               onChange={(event) => setValues((prev) => ({ ...prev, last_working_day: event.target.value }))}
             />
@@ -222,17 +224,21 @@ function Meaning({
   today,
   contract,
   terms,
+  lastDay,
 }: {
   row: ReviewRow;
   decision: ReviewDecision;
   today: string;
   contract: Contract | null;
   terms: ContractEndTerms | null;
+  /** The last working day typed so far (END / NOT_RENEW). */
+  lastDay: string;
 }) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
   const date = dates.civil(row.due_date);
   const lines: string[] = [];
+  const early = decision === 'NOT_RENEW' && notRenewEarly(row, lastDay, today);
   switch (decision) {
     case 'CONFIRM':
       lines.push(t(row.late ? 'review.meaning.CONFIRM_late' : 'review.meaning.CONFIRM', { date }));
@@ -257,11 +263,12 @@ function Meaning({
       lines.push(t('review.meaning.NOT_RENEW', { date }));
       if (terms?.renewal_clause_months) lines.push(t('review.meaning.NOT_RENEW_clause'));
       if (row.due_date < today) lines.push(t('review.meaning.NOT_RENEW_late'));
+      if (early) lines.push(t('review.meaning.NOT_RENEW_early'));
       break;
   }
   if (OPENS_EXIT_CASE.has(decision)) lines.push(t('review.meaning.exitCase'));
   return (
-    <InlineMessage tone={decision === 'NOT_RENEW' && row.due_date < today ? 'warning' : 'info'} className="flex flex-col gap-1.5">
+    <InlineMessage tone={decision === 'NOT_RENEW' && (row.due_date < today || early) ? 'warning' : 'info'} className="flex flex-col gap-1.5">
       <p className="font-medium">{t('review.meaning.title')}</p>
       {lines.map((line) => (
         <p key={line}>{line}</p>

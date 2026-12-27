@@ -139,6 +139,22 @@ export function defaultLastDay(row: Pick<ReviewRow, 'due_date'>, decision: Revie
   return null;
 }
 
+/**
+ * The latest last working day a decision allows: END the end of probation; NOT_RENEW the end date while it has not
+ * passed (a later day means work goes on after the end, Art. 55). None once the end passed.
+ */
+export function lastDayCap(row: Pick<ReviewRow, 'due_date'>, decision: ReviewDecision, today: string): string | null {
+  if (decision === 'END') return row.due_date;
+  if (decision === 'NOT_RENEW' && row.due_date >= today) return row.due_date;
+  return null;
+}
+
+/** NOT_RENEW with a last working day before an end that has not passed: ending a fixed term early (Art. 77). */
+export function notRenewEarly(row: Pick<ReviewRow, 'due_date'>, lastDay: string, today: string): boolean {
+  const day = lastDay.trim();
+  return row.due_date >= today && isCivilDate(day) && day >= today && day < row.due_date;
+}
+
 export function emptyRenewal(contract: Contract | null): RenewalValues {
   return {
     contract_type: 'FIXED',
@@ -191,6 +207,9 @@ export function validateDecision(
     if (!isCivilDate(lastDay)) errors.last_working_day = 'form.error.date';
     else if (lastDay < today) errors.last_working_day = 'review.error.lastDayBeforeToday';
     else if (values.decision === 'END' && lastDay > row.due_date) errors.last_working_day = 'review.error.lastDayAfterProbation';
+    else if (values.decision === 'NOT_RENEW' && row.due_date >= today && lastDay > row.due_date) {
+      errors.last_working_day = 'review.error.lastDayAfterEnd';
+    }
   }
   if (values.decision === 'RENEW') Object.assign(errors, validateRenewal(values.renewal, renewalStart(row), row.saudi));
   return errors;

@@ -15,7 +15,9 @@ import {
   filterCounts,
   filterRows,
   firstPeriodOf,
+  lastDayCap,
   nextPeriodPreview,
+  notRenewEarly,
   toDecisionInput,
   toEndTerms,
   validateDecision,
@@ -138,6 +140,22 @@ describe('decision form', () => {
     expect(validateDecision(end, endRow, { today: TODAY })).toEqual({ last_working_day: 'review.error.lastDayBeforeToday' });
     expect(validateDecision({ ...end, last_working_day: '2027-01-11' }, endRow, { today: TODAY })).toEqual({ last_working_day: 'review.error.lastDayAfterProbation' });
     expect(validateDecision({ ...end, last_working_day: '2027-01-10' }, endRow, { today: TODAY })).toEqual({});
+  });
+
+  it('u771-1: NOT_RENEW before the end refuses a later last day and flags an earlier one (Arts. 55, 77)', () => {
+    const contractRow = row({ subject: 'CONTRACT_END', due_date: '2027-02-04', offered: ['RENEW', 'NOT_RENEW'] });
+    const values = { ...emptyDecision(null, 'NOT_RENEW'), reason: 'x' };
+    expect(lastDayCap(contractRow, 'NOT_RENEW', TODAY)).toBe('2027-02-04');
+    expect(validateDecision({ ...values, last_working_day: '2027-02-05' }, contractRow, { today: TODAY })).toEqual({ last_working_day: 'review.error.lastDayAfterEnd' });
+    expect(validateDecision({ ...values, last_working_day: '2027-02-04' }, contractRow, { today: TODAY })).toEqual({});
+    expect(notRenewEarly(contractRow, '2027-01-15', TODAY)).toBe(true);
+    expect(notRenewEarly(contractRow, '2027-02-04', TODAY)).toBe(false);
+    expect(notRenewEarly(contractRow, '', TODAY)).toBe(false);
+    // Once the end passed there is no cap: the last day is today or later (R-CT-04/06 warning instead).
+    const late = row({ subject: 'CONTRACT_END', due_date: '2026-12-01', late: true, offered: ['RENEW', 'NOT_RENEW'] });
+    expect(lastDayCap(late, 'NOT_RENEW', TODAY)).toBeNull();
+    expect(validateDecision({ ...values, last_working_day: '2027-03-01' }, late, { today: TODAY })).toEqual({});
+    expect(notRenewEarly(late, '2027-01-15', TODAY)).toBe(false);
   });
 
   it('R-CT-05: a non-Saudi renewal is fixed term only; an end before the next start is refused', () => {

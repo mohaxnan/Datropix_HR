@@ -2202,6 +2202,7 @@
       "record": "Record an opinion",
       "change": "Change the opinion",
       "recordFor": "Record an opinion on {{name}}",
+      "changeFor": "Change the opinion on {{name}}",
       "saved": "The opinion is saved. It decides nothing; the decision is recorded separately.",
       "titleFor": "Opinion on {{name}}",
       "description": "{{what}}: {{date}}. Who is asked is up to your company, for example the person's manager. The opinion is kept with this date, replaces an earlier one, and decides nothing.",
@@ -2215,7 +2216,7 @@
       "PROBATION_OVER": "Probation ended on {{date}}. By law the person is no longer in probation: ending the contract now follows the usual rules, with notice, compensation and end-of-service award (Arts. 53, 54, 80). Only a confirmation can be recorded.",
       "OPEN_ENDED_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract is now open-ended (Labor Law Art. 55).",
       "RENEWED_BY_CLAUSE_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract renewed itself for the period of its renewal clause (Labor Law Art. 55).",
-      "RENEWED_SAME_PERIOD_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract counts as renewed; a non-Saudi's contract never becomes open-ended (Arts. 37, 55). The law does not say for how long; the system reads it as the same period.",
+      "RENEWED_SAME_PERIOD_IF_WORK_GOES_ON": "The contract ended on {{date}}. If the person went on working after it, the contract counts as renewed; a non-Saudi's contract never becomes open-ended (Arts. 37, 55). The Labor Law does not say for how long; this screen counts the same period.",
       "nothingRecorded": "The system recorded nothing; a person decides."
     },
     "ownRow": "This is your own contract. A colleague records the opinion and the decision.",
@@ -2255,7 +2256,7 @@
       "NOT_RENEW": "The contract ends on its end date."
     },
     "done": {
-      "CONFIRM": "Recorded: {{name}} is confirmed. Probation ended on {{date}}.",
+      "CONFIRM": "Recorded: {{name}} is confirmed. The end of probation is {{date}}.",
       "EXTEND": "Recorded: the probation of {{name}} now ends on {{date}}. The contract shows this date.",
       "END": "Recorded: the contract of {{name}} ends in probation. Last working day: {{date}}.",
       "RENEW": "Recorded: the next contract of {{name}} runs from {{start}} to {{end}}.",
@@ -2285,7 +2286,7 @@
       "EXTEND": "Probation goes on into the next period the contract named at signing ({{days}} days). It then ends on {{date}} at the earliest: Eid al-Fitr, Eid al-Adha, National Day, Founding Day and sick leave inside it move the date later. The contract's probation end changes to the new date.",
       "EXTEND_unknown": "Probation goes on into the next period the contract named at signing. The new end is shown once it is recorded; the contract's probation end changes to it.",
       "EXTEND_rule": "All periods together stay within 180 days, and only periods written in the contract at signing count (Art. 53).",
-      "END": "The contract ends during probation: no notice period, no compensation and no end-of-service award, for either side (Arts. 53, 54). Wages for the days worked and leave still due are paid within one week (Art. 88).",
+      "END": "The contract ends during probation: no notice period, no compensation and no end-of-service award, for either side (Arts. 53, 54). Wages for the days worked and leave still due are paid within one week when the company ends the contract, or two weeks when the employee does (Art. 88).",
       "END_platform": "Ending in probation is done through the ministry's platform. The system does not do it and does not tell the employee.",
       "RENEW": "A next contract is made from {{date}}, the day after this one ends, with the terms below. Service keeps counting from the first contract (Art. 56). There is no new probation (Art. 54).",
       "RENEW_platform": "The renewal is documented on the ministry's platform there; the system does not do it.",
@@ -2293,6 +2294,7 @@
       "NOT_RENEW": "The contract ends on its end date, {{date}}, and is not renewed (Art. 74).",
       "NOT_RENEW_clause": "This contract has a renewal clause: the other side must be told through the platform at least the days the contract names before the end, or it renews itself. The system sends nothing.",
       "NOT_RENEW_late": "The end date has passed. If the person went on working, the contract may already be renewed or open-ended (see above); ending it now may not be the end of a fixed term and may need notice and compensation. Check before you record it.",
+      "NOT_RENEW_early": "This last working day is before the contract's end date. Ending a fixed-term contract before its end is not a non-renewal and may owe compensation (Art. 77). Check before you record it.",
       "exitCase": "An exit case is opened as a draft with the last working day below."
     },
     "renewal": {
@@ -2313,6 +2315,7 @@
       "reasonTooLong": "Up to {{max}} characters.",
       "lastDayBeforeToday": "The last working day cannot be before today.",
       "lastDayAfterProbation": "Ending in probation needs a last working day on or before the end of probation, {{date}}.",
+      "lastDayAfterEnd": "Not renewing ends the contract on its end date, {{date}}. A later last working day means work goes on after the end, and the contract may renew or become open-ended (Art. 55).",
       "lastDayRefused": "This last working day was refused. Check the date.",
       "ALREADY_DECIDED": "Somebody decided this date a moment ago.",
       "NOT_DUE": "Nothing is waiting for a decision here any more: it was decided, or the contract changed.",
@@ -2349,7 +2352,7 @@
       "total_other": "Together: {{count}} days of at most {{max}}.",
       "clearedOnChange": "Changing the contract's start or its probation end clears these periods; name them again after such a change.",
       "renews": "The contract renews itself",
-      "months": "For how many months",
+      "months": "Renewal length in months",
       "monthsHint": "1 to {{max}} months.",
       "clauseMeaning": "With a renewal clause, the contract renews for this period unless one side says otherwise in time. Three renewals or four years can make a Saudi's contract open-ended (Art. 55).",
       "error": {

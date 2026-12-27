@@ -304,7 +304,7 @@ function ReviewCard({
                 {t('review.decide')}
               </Button>
             ) : null}
-            <Button variant="outline" onClick={onOpinion} aria-label={t('review.opinion.recordFor', { name })}>
+            <Button variant="outline" onClick={onOpinion} aria-label={t(row.opinion ? 'review.opinion.changeFor' : 'review.opinion.recordFor', { name })}>
               <MessageSquareIcon aria-hidden="true" />
               {t(row.opinion ? 'review.opinion.change' : 'review.opinion.record')}
             </Button>
