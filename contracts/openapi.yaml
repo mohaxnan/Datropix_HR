@@ -21919,6 +21919,31 @@ components:
           type:
             - string
             - "null"
+    PayGroupUnrunMonth:
+      type: object
+      description: "A pay group that has somebody placed in it for a month it never ran (q852-6)."
+      required:
+        - pay_group_id
+        - name_ar
+        - name_en
+        - is_default
+        - month
+      properties:
+        pay_group_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        is_default:
+          type: boolean
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`."
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -38048,6 +38073,12 @@ components:
           $ref: "#/components/schemas/OpenDifferenceSum"
           description: >-
             The sums of `open_differences`.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
     PayrollMonthState:
       type: object
       description: >-
@@ -38089,6 +38120,12 @@ components:
             $ref: "#/components/schemas/PayrollMonthStep"
           description: >-
             All six, in order.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people.
     PayrollMonthStep:
       type: object
       description: >-
@@ -41868,7 +41905,7 @@ components:
           type: [string, "null"]
           description: >-
             CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the
-            next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+            next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet.
         since:
           $ref: "#/components/schemas/Timestamp"
           description: >-
@@ -42116,7 +42153,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: "The later run; null while the legal entity has no open one."
+          description: "The later run; null while the employee's pay group has no open one."
         month:
           type:
             - string
