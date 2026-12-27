@@ -1768,3 +1768,6 @@
   T-0116; records branch records/claude-qa-pr880. Lesson: when one record can become two on the same day, seed the pair with DIFFERENT
   statuses and look at the cell. And open the whole approval page: the general facts block can contradict the module's own details.
   Mock mode in a real browser: `npx vite --mode mock --port <free>`; switch features on in a throwaway copy of `mockApiClient.ts`.
+- 2026-12-28 PR #867 (T-0258 S1 exit plans server, 0113) @ 8171f34a: one round **APPROVE** with claude-db and claude-security, CI still running at
+  review; q867-1, d867-1..7, s867-1..6 to T-0116; records/claude-qa-pr867. Lesson: when one event opens work and another cancels it, ask what
+  happens if the cancel is handled first: jobs run in parallel and are retried, so event order is not job order.
