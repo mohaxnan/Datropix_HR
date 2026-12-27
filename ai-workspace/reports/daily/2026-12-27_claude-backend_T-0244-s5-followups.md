@@ -40,3 +40,21 @@
   covers only that month's installment. Then regenerate the client (`Violation` gained two fields).
 - Not done: q828-3 (SKIP_ITEMS_OPEN at send), q828-7 (claude-db), q828-8 beyond (a).
 - 0109 needs a claude-db sign-off; the gapless test stays red until 0106-0108 merge.
+
+## Resumed (same day, after the Owner's word)
+- The CI round at 1b924901 was clean except `contract` (client stale) and the gapless pair; so the server compiled.
+- Merged main (#846 skip copy, 0106). Client regenerated (`Violation.waived_at` / `waive_reason`; web discipline mock
+  follows).
+- Tests added to `payroll/tests/skip_items_db.rs` (3): skip tells nobody + loan settled outside alone (loan ends as
+  planned, a one-installment loan COMPLETED, February marked for recalculation); calculation fails → count unknown;
+  unskip keeps settled items (no second deduction, no second listing, delete 409 SKIP_ITEMS_CLOSED, February takes the
+  rest).
+- Web: `SkipItems.tsx` gives a loan row one option ("this month's installment was deducted outside", with a hint that
+  it covers that installment only); state `settledLoan`; refusal `settleOnly`; mock + `skip.test.tsx` +
+  `skipModel.test.ts`; ar/en strings (#846 wording kept, loan sentences changed: state.loan, noAction, closeLater).
+- PR #847 marked ready. 0109 stripped sha unchanged (e101586c…0201a61).
+
+## HANDOFF (updated)
+- Watch the CI of #847: only the gapless pair should be red until 0107 / 0108 merge.
+- Not done: q828-3, q828-8 (beyond the LoanCarried count), a discipline API test for `waived_at`; q828-7 is claude-db's.
+- Needs: claude-db sign-off of 0109; an independent review; claude-ux may look at the new loan strings.

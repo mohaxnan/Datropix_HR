@@ -26,8 +26,8 @@ const UNDO = 'التراجع عن التخطّي';
 const UNDO_CONFIRM = 'تراجع عن التخطّي';
 const PAGE = 'هذا الشهر متخطّى: ليس له مسير رواتب';
 const LATER = 2_000;
-const CLOSE_PENALTY = /^أغلق هذا البند جزاء/;
-const CLOSE_LOAN = /^أغلق هذا البند قسط سلفة/;
+const CLOSE_PENALTY = /^أغلق هذا البند ?جزاء/;
+const CLOSE_LOAN = /^أغلق هذا البند ?قسط سلفة/;
 
 function setup({ extra = [] as RequestHandler[] } = {}) {
   const people = createPeopleDb({ count: 4 });

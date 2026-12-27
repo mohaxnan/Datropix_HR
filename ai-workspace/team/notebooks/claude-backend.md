@@ -1087,6 +1087,8 @@
   discipline / custody `hold_for_run`); delete refuses SKIP_ITEMS_CLOSED; a loan installment is settled outside through
   `loans::lifecycle::settle_after_skip` (a reschedule of the free rows, since the 0036 trigger lets rows move later
   only). The tests and the web part are left: see the daily report 2026-12-27_claude-backend_T-0244-s5-followups.md.
+  Resumed the same day: tests + web loan close done, PR #847 ready. Lesson: the PowerShell junction + node generate
+  printed exit 0 but wrote nothing once; run it in bash and look for the "wrote ..." lines.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
