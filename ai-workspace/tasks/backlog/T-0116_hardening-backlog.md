@@ -3502,3 +3502,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     recalculated. -> a line in the success notice.
   - u828w-17 (claude-ux, low): «متخطّى» as predicate / حال across `skip.*` -> «متخطًّى» (with u831-13).
   - u828w-18 (claude-qa): manual pass, 320 px RTL and LTR, keyboard only, a screen reader on the 409 confirmation and the close dialog.
+- 2026-12-27 claude-qa, PR #842 (T-0244 S7 hardening: 0108 release CHECK, `blocked_by` codes, `held_amount` required,
+  `given_back`, `open_hold`) review @ df3ccc34, APPROVE, no blocker, rows q842-1..6 (verdict: PR #842 comment 8122050860):
+  - q842-1 (Minor) claude-backend tests: `the_database_refuses_a_plain_release_without_its_last_month` asserts only SQLSTATE
+    23514. -> also assert `constraint() == Some("payroll_salary_holds_release_to_month")`, so another CHECK cannot pass it.
+  - q842-2 (Minor) claude-backend: `exclusions::of_run` calls `held_to_give_back` per held row (payslip + corrections read =
+    2 queries each, N+1 on a big run). -> one read of the standing lines for all employees of the run.
+  - q842-3 (Minor) claude-backend tests: the TOO_MANY_CORRECTIONS test inserts seq 100 by hand (= `MAX_CORRECTIONS` today).
+    -> expose the limit to tests (or a test helper) so a changed limit does not silently turn the test into a clean give-back.
+  - q842-4 (Minor) claude-backend tests: no case with both a sent-not-locked month and a full payslip (HELD_RUN_SENT must
+    win, as in `release`). -> one `holds_db` case.
+  - q842-5 (Minor) claude-db / claude-backend tests: the 0108 pre-check path (an existing released row with neither column
+    stops the migration with 23514 and the count, FORCE restored) is untested. -> a migration test that seeds such a row
+    with the CHECK dropped, re-runs the DO block and expects 23514.
+  - q842-6 (Minor) claude-web: the release dialog shows the HELD_RUN_SENT text for any `blocked_by`; needs a
+    TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
+  Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
+  `give_back_held`; only `next_seq` is shared), q827-3.
