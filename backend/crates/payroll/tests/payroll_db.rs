@@ -742,9 +742,20 @@ async fn a_month_runs_from_draft_to_locked_with_exact_amounts() {
     .fetch_all(&mut *tx)
     .await
     .unwrap();
+    // November is written behind October, which stays open for the comparison (T-0244 S5); October was created by
+    // the service, so the create audit is checked there.
+    let october_actions: Vec<String> =
+        sqlx::query_scalar("SELECT action FROM audit_events WHERE entity_id = $1")
+            .bind(october.id)
+            .fetch_all(&mut *tx)
+            .await
+            .unwrap();
     tx.rollback().await.unwrap();
+    assert!(
+        october_actions.iter().any(|a| a == "payroll.run.create"),
+        "missing audit payroll.run.create: {october_actions:?}"
+    );
     for action in [
-        "payroll.run.create",
         "payroll.run.calculate",
         "payroll.run.review",
         "payroll.run.export_wps",
