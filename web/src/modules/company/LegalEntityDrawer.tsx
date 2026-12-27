@@ -2,7 +2,7 @@ import { type FormEvent, useRef, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogDescription, DialogTitle, DrawerContent } from '@/components/ui/dialog';
-import { Field, Input, Select } from '@/components/ui/field';
+import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import {
@@ -13,7 +13,9 @@ import {
   MAX_LENGTH,
   type OptionalField,
   SECTIONS,
+  compactIban,
   emptyValues,
+  payrollIbanError,
   serverFieldErrors,
   toInput,
   validate,
@@ -64,6 +66,14 @@ export function LegalEntityDrawer({
   const [errors, setErrors] = useState<Partial<Record<FormField, string>>>({});
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  // The payroll IBAN goes by its own write (`PUT …/payroll-iban`, sealed, never read back whole): typed here, sent after
+  // the entity is saved. `saved` keeps an entity whose IBAN failed, so the next save edits it instead of adding again.
+  const [iban, setIban] = useState('');
+  const [removeIban, setRemoveIban] = useState(false);
+  const [ibanError, setIbanError] = useState<string | null>(null);
+  const [saved, setSaved] = useState<LegalEntity | null>(null);
+  const current = saved ?? entity;
+  const last4 = current?.payroll_iban_last4 ?? null;
   const formRef = useRef<HTMLFormElement>(null);
 
   function focusFirstError() {
@@ -74,27 +84,48 @@ export function LegalEntityDrawer({
   async function submit(event: FormEvent) {
     event.preventDefault();
     const local = validate(values);
+    const localIban = payrollIbanError(iban);
     setErrors(local);
+    setIbanError(localIban);
     setFailure(null);
-    if (Object.keys(local).length > 0) {
+    if (Object.keys(local).length > 0 || localIban) {
       focusFirstError();
       return;
     }
     setSaving(true);
     const body = toInput(values);
     const outcome = await callApi(() =>
-      entity
+      current
         ? client.PUT('/v1/tenancy/legal-entities/{legal_entity_id}', {
-            params: { path: { legal_entity_id: entity.id } },
+            params: { path: { legal_entity_id: current.id } },
             body,
           })
         : client.POST('/v1/tenancy/legal-entities', { body }),
     );
-    setSaving(false);
     if (outcome.ok) {
-      onSaved(outcome.data, !entity);
+      const typed = compactIban(iban);
+      if (!typed && !(removeIban && last4)) {
+        setSaving(false);
+        onSaved(outcome.data, !entity);
+        return;
+      }
+      const ibanOutcome = await callApi(() =>
+        client.PUT('/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban', {
+          params: { path: { legal_entity_id: outcome.data.id } },
+          body: { payroll_iban: typed || null },
+        }),
+      );
+      setSaving(false);
+      if (ibanOutcome.ok) {
+        onSaved(ibanOutcome.data, !entity);
+        return;
+      }
+      setSaved(outcome.data);
+      setIbanError(ibanOutcome.failure.details.some((one) => one.field === 'payroll_iban') ? 'admin:entities.error.payroll_iban' : null);
+      setFailure(ibanOutcome.failure);
       return;
     }
+    setSaving(false);
     const fieldErrors = serverFieldErrors(outcome.failure.details);
     setErrors(fieldErrors);
     setFailure(outcome.failure);
@@ -143,6 +174,7 @@ export function LegalEntityDrawer({
             <DialogDescription className="sr-only">{t('entities.status_hint')}</DialogDescription>
           </div>
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto p-6">
+            {saved ? <InlineMessage tone="warning">{t('entities.ibanNotSaved')}</InlineMessage> : null}
             {failure ? <SaveFailureMessage failure={failure} /> : null}
 
             <fieldset className="flex flex-col gap-4">
@@ -168,11 +200,43 @@ export function LegalEntityDrawer({
               <fieldset key={section.key} className="flex flex-col gap-4">
                 <legend className="mb-2 text-base font-semibold">{t(`entities.section.${section.key}`)}</legend>
                 {section.fields.map((field: OptionalField) => textField(field))}
-                {section.key === 'bank' && entity?.payroll_iban_last4 ? (
-                  <p className="text-sm text-muted-foreground">
-                    <span className="font-medium text-foreground">{t('entities.field.payroll_iban_last4')}: </span>
-                    {t('entities.hint.iban_readonly', { last4: entity.payroll_iban_last4 })}
-                  </p>
+                {section.key === 'bank' ? (
+                  <>
+                    <Field
+                      label={t('entities.field.payroll_iban')}
+                      hint={last4 ? `${t('entities.hint.payroll_iban')} ${t('entities.hint.payroll_iban_kept', { last4 })}` : t('entities.hint.payroll_iban')}
+                      error={ibanError ? t(ibanError) : undefined}
+                    >
+                      {(control) => (
+                        <Input
+                          {...control}
+                          name="payroll_iban"
+                          dir="ltr"
+                          autoComplete="off"
+                          spellCheck={false}
+                          className="font-mono"
+                          value={iban}
+                          onChange={(event) => {
+                            setIban(event.target.value);
+                            setIbanError(null);
+                          }}
+                        />
+                      )}
+                    </Field>
+                    {last4 ? (
+                      <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          name="payroll_iban_remove"
+                          className="size-4 accent-primary"
+                          checked={removeIban && !iban.trim()}
+                          disabled={Boolean(iban.trim())}
+                          onChange={(event) => setRemoveIban(event.target.checked)}
+                        />
+                        {t('entities.field.payroll_iban_remove', { last4 })}
+                      </label>
+                    ) : null}
+                  </>
                 ) : null}
               </fieldset>
             ))}

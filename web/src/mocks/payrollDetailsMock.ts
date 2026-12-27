@@ -161,6 +161,18 @@ export function createPayrollDetailsHandlers(db: PeopleDb): RequestHandler[] {
       const id = String(params.id);
       return known(id) ? HttpResponse.json(view(db, id), noStore) : errorBody(404, 'NOT_FOUND');
     }),
+    // One whole number (#818): the mock does not check `people.payroll_details.reveal` (the screen hides the button).
+    http.post('*/v1/people/employees/:id/payroll-details/reveal', async ({ params, request }) => {
+      const id = String(params.id);
+      if (!known(id)) return errorBody(404, 'NOT_FOUND');
+      const { field } = (await request.json()) as Schemas['PayrollNumberRevealInput'];
+      const stored = storedDetails(db, id);
+      const employee = db.employees.find((one) => one.id === id);
+      const value =
+        field === 'IBAN' ? (employee?.iban ?? null) : field === 'PAYROLL_CARD_NUMBER' ? stored.payroll_card_number : stored.foreign_account;
+      const body: Schemas['PayrollNumberRevealed'] = { employee_id: id, field, value };
+      return HttpResponse.json(body, noStore);
+    }),
     http.put('*/v1/people/employees/:id/payroll-details', async ({ params, request }) => {
       const id = String(params.id);
       if (!known(id)) return errorBody(404, 'NOT_FOUND');

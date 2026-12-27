@@ -196,3 +196,21 @@ export function serverFieldErrors(
   }
   return errors;
 }
+
+/** The payroll IBAN as the server reads it: spaces out, Arabic-Indic digits to 0–9, upper case. */
+export const compactIban = (value: string) => toLatinDigits(value).replace(/\s+/g, '').toUpperCase();
+
+/**
+ * A Saudi IBAN (`SA` + 22 digits) with valid ISO 13616 check digits, as `PUT …/payroll-iban` checks it
+ * (400 `payroll_iban` INVALID_FORMAT). Empty is valid: it means "keep the one on file".
+ */
+export function payrollIbanError(value: string): string | null {
+  const iban = compactIban(value);
+  if (iban === '') return null;
+  if (!/^SA[0-9]{22}$/.test(iban)) return 'admin:entities.error.payroll_iban';
+  const moved = iban.slice(4) + iban.slice(0, 4);
+  const digits = moved.replace(/[A-Z]/g, (letter) => String(letter.charCodeAt(0) - 55));
+  let remainder = 0;
+  for (const digit of digits) remainder = (remainder * 10 + Number(digit)) % 97;
+  return remainder === 1 ? null : 'admin:entities.error.payroll_iban';
+}

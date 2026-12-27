@@ -299,3 +299,68 @@ describe('links into the legal entities (T-0244 S9a: the bank file header)', () 
     window.history.replaceState(null, '', '/');
   });
 });
+
+describe('the payroll IBAN of a legal entity (#818, the bank file header [BANK-ACC])', () => {
+  const ID = '11111111-1111-4111-8111-111111111111';
+  // A synthetic Saudi IBAN with correct check digits.
+  const IBAN = 'SA03 8000 0000 6080 1016 7519';
+
+  async function openEdit(client: ReturnType<typeof api>['client']) {
+    const rendered = renderScreen(<CompanyPage />, { client, locale: 'en' });
+    await openEntitiesTab(rendered.user);
+    await rendered.user.click(await screen.findByRole('button', { name: 'Edit Demo Trading Co.' }));
+    return { ...rendered, drawer: within(await screen.findByRole('dialog', { name: 'Edit legal entity' })) };
+  }
+
+  it('saves the entity, then the IBAN by its own write; never shown whole again', async () => {
+    const { client, requests } = api({
+      [`PUT /v1/tenancy/legal-entities/${ID}`]: () => jsonResponse(200, legalEntity()),
+      [`PUT /v1/tenancy/legal-entities/${ID}/payroll-iban`]: () => jsonResponse(200, legalEntity({ payroll_iban_last4: '7519' })),
+    });
+    const { user, drawer } = await openEdit(client);
+    const field = drawer.getByLabelText(/^Payroll account IBAN/);
+    expect(field).toHaveValue('');
+    await user.type(field, IBAN);
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    const order = requests.filter((r) => r.method === 'PUT').map((r) => r.path);
+    expect(order).toEqual([`/v1/tenancy/legal-entities/${ID}`, `/v1/tenancy/legal-entities/${ID}/payroll-iban`]);
+    expect(requests.find((r) => r.path.endsWith('/payroll-iban'))?.body).toEqual({ payroll_iban: 'SA0380000000608010167519' });
+  });
+
+  it('refuses a wrong IBAN before sending anything', async () => {
+    const { client, requests } = api();
+    const { user, drawer } = await openEdit(client);
+    await user.type(drawer.getByLabelText(/^Payroll account IBAN/), 'SA03 8000 0000 6080 1016 7518');
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/Enter a valid Saudi IBAN/);
+    expect(requests.some((r) => r.method === 'PUT')).toBe(false);
+  });
+
+  it('keeps the IBAN on file when left empty, and removes it only when asked', async () => {
+    const onFile = legalEntity({ payroll_iban_last4: '7519' });
+    const { client, requests } = api({
+      'GET /v1/tenancy/legal-entities': () => jsonResponse(200, page([onFile])),
+      [`PUT /v1/tenancy/legal-entities/${ID}`]: () => jsonResponse(200, onFile),
+      [`PUT /v1/tenancy/legal-entities/${ID}/payroll-iban`]: () => jsonResponse(200, legalEntity({ payroll_iban_last4: null })),
+    });
+    const { user, drawer } = await openEdit(client);
+    expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/ends in 7519/);
+    await user.click(drawer.getByRole('checkbox', { name: 'Remove the IBAN on file (ends in 7519) when saving' }));
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(requests.find((r) => r.path.endsWith('/payroll-iban'))?.body).toEqual({ payroll_iban: null });
+  });
+
+  it('says when the entity was saved but the server refused the IBAN', async () => {
+    const { client } = api({
+      [`PUT /v1/tenancy/legal-entities/${ID}`]: () => jsonResponse(200, legalEntity()),
+      [`PUT /v1/tenancy/legal-entities/${ID}/payroll-iban`]: () => errorResponse(400, 'VALIDATION_FAILED', [{ field: 'payroll_iban', code: 'INVALID_FORMAT' }]),
+    });
+    const { user, drawer } = await openEdit(client);
+    await user.type(drawer.getByLabelText(/^Payroll account IBAN/), IBAN);
+    await user.click(drawer.getByRole('button', { name: 'Save' }));
+    expect(await drawer.findByText('The legal entity was saved, but the IBAN was not. Correct it and save again.')).toBeInTheDocument();
+    expect(drawer.getByLabelText(/^Payroll account IBAN/)).toHaveAccessibleDescription(/Enter a valid Saudi IBAN/);
+  });
+});

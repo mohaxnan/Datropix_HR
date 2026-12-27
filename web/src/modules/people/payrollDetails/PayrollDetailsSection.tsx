@@ -16,17 +16,19 @@ import { usePeopleTranslation } from '../usePeopleTranslation';
 import {
   DESTINATION_FIELDS,
   type DetailsErrors,
-  type DetailsField,
+  type ValueField,
   type DetailsValues,
   type PayrollDetails,
   type PayrollDetailsInput,
   type PriorPeriods,
+  type RevealField,
   SALARY_DESTINATIONS,
   type SalaryDestination,
   accountGap,
   detailsServerErrors,
   detailsValues,
   droppedNumber,
+  gosiParts,
   lastFour,
   toDetailsInput,
   validateDetails,
@@ -49,14 +51,17 @@ export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   const details = useApiLoad(() => load(client, employeeId), [client, employeeId]);
   const [editing, setEditing] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  // A new read drops every number shown whole (the view remounts).
+  const [revision, setRevision] = useState(0);
   const mayWrite = can(PERMISSION.employeeWrite);
+  const mayReveal = can(PERMISSION.payrollDetailsReveal);
 
   let body: ReactNode;
   if (details.state.status === 'loading') body = <LoadingState lines={3} label={t('payrollDetails.loading')} />;
   else if (details.state.status === 'failed') {
     body = <ApiFailureState failure={details.state.failure} onRetry={details.reload} headingLevel={3} />;
   } else {
-    body = <DetailsView details={details.state.data} employeeId={employeeId} mayWrite={mayWrite} />;
+    body = <DetailsView key={revision} details={details.state.data} employeeId={employeeId} mayWrite={mayWrite} mayReveal={mayReveal} />;
   }
 
   return (
@@ -95,6 +100,7 @@ export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
           onClose={() => setEditing(false)}
           onSaved={(saved) => {
             details.setData(saved);
+            setRevision((value) => value + 1);
             setEditing(false);
             setNotice(t('payrollDetails.saved'));
           }}
@@ -104,12 +110,72 @@ export function PayrollDetailsSection({ employeeId }: { employeeId: string }) {
   );
 }
 
-function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetails; employeeId: string; mayWrite: boolean }) {
+/**
+ * A masked number with «اعرض الرقم» for a reader with `people.payroll_details.reveal`: the whole number is asked for
+ * (each call is audited), shown in place and dropped on «أخفِ الرقم» or when the view goes away. Never stored.
+ */
+function RevealNumber({ employeeId, field, value, mayReveal }: { employeeId: string; field: RevealField; value: string | null; mayReveal: boolean }) {
+  const { t } = usePeopleTranslation();
+  const client = useApiClient();
+  const [whole, setWhole] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ApiFailure | null>(null);
+  if (!value) return null;
+
+  async function reveal() {
+    setBusy(true);
+    setFailure(null);
+    const outcome = await callApi(() =>
+      client.POST('/v1/people/employees/{employee_id}/payroll-details/reveal', { params: { path: { employee_id: employeeId } }, body: { field } }),
+    );
+    setBusy(false);
+    if (outcome.ok) setWhole(outcome.data.value);
+    else setFailure(outcome.failure);
+  }
+
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2" data-reveal={field}>
+      {whole ? <Ltr>{whole}</Ltr> : masked(value)}
+      {mayReveal ? (
+        <Button type="button" variant="link" size="sm" className="h-auto p-0" disabled={busy} onClick={() => (whole ? setWhole(null) : void reveal())}>
+          {whole ? t('payrollDetails.hideNumber') : t('payrollDetails.showNumber')}
+        </Button>
+      ) : null}
+      {failure ? (
+        <span className="text-xs font-medium text-danger-fg" role="alert">
+          {t(failure.kind === 'denied' ? 'payrollDetails.revealDenied' : 'payrollDetails.revealFailed')}
+        </span>
+      ) : null}
+    </span>
+  );
+}
+
+function DetailsView({
+  details,
+  employeeId,
+  mayWrite,
+  mayReveal,
+}: {
+  details: PayrollDetails;
+  employeeId: string;
+  mayWrite: boolean;
+  mayReveal: boolean;
+}) {
   const { t } = usePeopleTranslation();
   const dates = useDateFormatters();
   const money = useMoney();
   const destination = details.salary_destination;
   const gap = accountGap(details);
+  const amount = (value: number | null) => (value === null ? null : money(value));
+  const gosiRows: Array<{ label: string; value: ReactNode }> =
+    details.gosi_registered_basic !== null
+      ? [
+          { label: t('payrollDetails.field.gosi_registered_basic'), value: amount(details.gosi_registered_basic) },
+          { label: t('payrollDetails.field.gosi_registered_housing'), value: amount(details.gosi_registered_housing) },
+          { label: t('payrollDetails.field.gosi_registered_commission'), value: amount(details.gosi_registered_commission) },
+          { label: t('payrollDetails.field.gosi_registered_wage'), value: amount(details.gosi_registered_wage) },
+        ]
+      : [{ label: t('payrollDetails.field.gosi_registered_wage'), value: amount(details.gosi_registered_wage) }];
   const account: Array<{ label: string; value: ReactNode }> =
     destination === 'BANK_ACCOUNT_KSA'
       ? [
@@ -117,7 +183,11 @@ function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetail
             label: t('payrollDetails.field.iban'),
             value: details.has_iban ? (
               <span className="inline-flex flex-wrap items-center gap-2">
-                {t('payrollDetails.ibanOnFile')}
+                {details.iban_masked ? (
+                  <RevealNumber employeeId={employeeId} field="IBAN" value={details.iban_masked} mayReveal={mayReveal} />
+                ) : (
+                  t('payrollDetails.ibanOnFile')
+                )}
                 {mayWrite ? (
                   <Link href={PEOPLE_PATHS.editEmployee(employeeId, 'iban')} className="font-medium text-primary underline underline-offset-4">
                     {t('payrollDetails.changeIban')}
@@ -128,10 +198,20 @@ function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetail
           },
         ]
       : destination === 'PAYROLL_CARD'
-        ? [{ label: t('payrollDetails.field.payroll_card_number'), value: masked(details.payroll_card_number_masked) }]
+        ? [
+            {
+              label: t('payrollDetails.field.payroll_card_number'),
+              value: (
+                <RevealNumber employeeId={employeeId} field="PAYROLL_CARD_NUMBER" value={details.payroll_card_number_masked} mayReveal={mayReveal} />
+              ),
+            },
+          ]
         : destination === 'FOREIGN_BANK_ACCOUNT'
           ? [
-              { label: t('payrollDetails.field.foreign_account'), value: masked(details.foreign_account_masked) },
+              {
+                label: t('payrollDetails.field.foreign_account'),
+                value: <RevealNumber employeeId={employeeId} field="FOREIGN_ACCOUNT" value={details.foreign_account_masked} mayReveal={mayReveal} />,
+              },
               { label: t('payrollDetails.field.foreign_bank_bic'), value: details.foreign_bank_bic ? <Ltr>{details.foreign_bank_bic}</Ltr> : null },
               { label: t('payrollDetails.field.foreign_bank_name'), value: details.foreign_bank_name },
             ]
@@ -143,10 +223,7 @@ function DetailsView({ details, employeeId, mayWrite }: { details: PayrollDetail
           { label: t('payrollDetails.field.salary_destination'), value: t(`payrollDetails.destination.${destination}`) },
           ...account,
           { label: t('payrollDetails.field.gosi_prior_periods'), value: t(`payrollDetails.prior.${priorChoice(details.gosi_prior_periods)}`) },
-          {
-            label: t('payrollDetails.field.gosi_registered_wage'),
-            value: details.gosi_registered_wage === null ? null : money(details.gosi_registered_wage),
-          },
+          ...gosiRows,
           {
             label: t('payrollDetails.field.gosi_registered_wage_on'),
             value: details.gosi_registered_wage_on ? dates.civil(details.gosi_registered_wage_on) : null,
@@ -188,11 +265,15 @@ function DetailsDialog({
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const destination = values.salary_destination;
   const shown = DESTINATION_FIELDS[destination];
+  const money = useMoney();
   const dropped = droppedNumber(details, destination);
-  const cardLast4 = lastFour(details, 'payroll_card_number');
-  const foreignLast4 = lastFour(details, 'foreign_account');
+  // The sealed number of the chosen destination still on file (same destination as saved): keep it, or remove it.
+  const sealedHere = destination === 'PAYROLL_CARD' ? 'payroll_card_number' : destination === 'FOREIGN_BANK_ACCOUNT' ? 'foreign_account' : null;
+  const onFile = sealedHere && details.salary_destination === destination ? lastFour(details, sealedHere) : null;
+  const parts = gosiParts(values);
+  const anyPart = Boolean(values.gosi_registered_basic.trim() || values.gosi_registered_housing.trim() || values.gosi_registered_commission.trim());
 
-  function set(field: DetailsField, value: string) {
+  function set(field: ValueField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
   }
@@ -203,7 +284,7 @@ function DetailsDialog({
     setErrors(found);
     if (Object.keys(found).length > 0) return true;
     setSaving(true);
-    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values, details)));
+    const outcome = await callApi(() => save(client, employeeId, toDetailsInput(values)));
     setSaving(false);
     if (outcome.ok) {
       onSaved(outcome.data);
@@ -215,10 +296,10 @@ function DetailsDialog({
     return Object.keys(fieldErrors).length > 0;
   }
 
-  const withKeep = (hint: string, last4: string | null) => (last4 ? `${hint} ${t('payrollDetails.hint.keepNumber', { last4 })}` : hint);
+  const withKeep = (hint: string) => (onFile ? `${hint} ${t('payrollDetails.hint.keepNumber', { last4: onFile })}` : hint);
 
   const text = (
-    field: DetailsField,
+    field: ValueField,
     { hint, type = 'text', ltr = true, inputMode }: { hint?: string; type?: string; ltr?: boolean; inputMode?: 'decimal' | 'numeric' } = {},
   ) => (
     <Field key={field} label={t(`payrollDetails.field.${field}`)} hint={hint} error={errors[field] ? t(errors[field]!) : undefined}>
@@ -276,10 +357,24 @@ function DetailsDialog({
           {t(details.has_iban ? 'payrollDetails.ibanKept' : 'payrollDetails.ibanMissing')} {t('payrollDetails.ibanWhere')}
         </p>
       ) : null}
-      {shown.includes('payroll_card_number')
-        ? text('payroll_card_number', { hint: withKeep(t('payrollDetails.hint.card'), cardLast4), inputMode: 'numeric' })
-        : null}
-      {shown.includes('foreign_account') ? text('foreign_account', { hint: withKeep(t('payrollDetails.hint.foreignAccount'), foreignLast4) }) : null}
+      {shown.includes('payroll_card_number') ? text('payroll_card_number', { hint: withKeep(t('payrollDetails.hint.card')), inputMode: 'numeric' }) : null}
+      {shown.includes('foreign_account') ? text('foreign_account', { hint: withKeep(t('payrollDetails.hint.foreignAccount')) }) : null}
+      {onFile && sealedHere ? (
+        <label className="flex min-h-(--control-height) items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            name="clear_number"
+            className="size-4 accent-primary"
+            checked={values.clear_number && !values[sealedHere].trim()}
+            disabled={Boolean(values[sealedHere].trim())}
+            onChange={(event) => {
+              const checked = event.target.checked;
+              setValues((prev) => ({ ...prev, clear_number: checked }));
+            }}
+          />
+          {t('payrollDetails.clearNumber', { last4: onFile })}
+        </label>
+      ) : null}
       {shown.includes('foreign_bank_bic') ? text('foreign_bank_bic', { hint: t('payrollDetails.hint.bic') }) : null}
       {shown.includes('foreign_bank_name') ? text('foreign_bank_name', { hint: t('payrollDetails.hint.bankName'), ltr: false }) : null}
       <fieldset className="flex flex-col gap-4">
@@ -300,10 +395,19 @@ function DetailsDialog({
             </Select>
           )}
         </Field>
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          {text('gosi_registered_wage', { hint: t('payrollDetails.hint.wage'), inputMode: 'decimal' })}
-          {text('gosi_registered_wage_on', { type: 'date' })}
+        <p className="text-sm text-muted-foreground">{t('payrollDetails.hint.wage')}</p>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          {text('gosi_registered_basic', { inputMode: 'decimal' })}
+          {text('gosi_registered_housing', { inputMode: 'decimal' })}
+          {text('gosi_registered_commission', { hint: t('payrollDetails.hint.commission'), inputMode: 'decimal' })}
         </div>
+        <p className="text-sm" aria-live="polite" data-gosi-total>
+          {parts.total !== null ? t('payrollDetails.total', { total: money(parts.total) }) : null}
+        </p>
+        {values.legacy_total !== null && !anyPart ? (
+          <InlineMessage tone="info">{t('payrollDetails.legacyTotal', { total: money(values.legacy_total) })}</InlineMessage>
+        ) : null}
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">{text('gosi_registered_wage_on', { type: 'date' })}</div>
       </fieldset>
     </FormDialog>
   );

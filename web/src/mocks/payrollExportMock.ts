@@ -17,6 +17,8 @@ export interface BankHeader {
   payroll_bank_sarie_id: string | null;
   bank_establishment_id: string | null;
   mhrsd_establishment_no: string | null;
+  /** Last 4 of the entity's payroll IBAN (`PUT …/payroll-iban`, #818); none = the ESTABLISHMENT_ACCOUNT gap. */
+  payroll_iban_last4?: string | null;
 }
 
 /** What the export mock keeps beside the payroll db (T-0244 S9a). */
@@ -173,8 +175,7 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       const gaps: Schemas['WpsHeaderGap'][] = [];
       if (!header.payroll_bank_sarie_id) gaps.push('PAYROLL_BANK');
       if (!header.bank_establishment_id) gaps.push('BANK_ESTABLISHMENT_ID');
-      // The establishment's payroll account is not writable yet: always a gap (as the server).
-      gaps.push('ESTABLISHMENT_ACCOUNT');
+      if (!header.payroll_iban_last4) gaps.push('ESTABLISHMENT_ACCOUNT');
       if (!header.mhrsd_establishment_no) gaps.push('MHRSD_ESTABLISHMENT_NUMBER');
       const reference = `MOCK${run.month.replace('-', '')}${String(included.length).padStart(4, '0')}`.slice(0, 16);
       const rows = included.map((slip) => [slip.employee_code, sarInputValue(splitOf(slip, wageType).net)].join('\t'));
