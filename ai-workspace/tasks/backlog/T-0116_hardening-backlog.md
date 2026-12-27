@@ -2692,7 +2692,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     apply the same owner-type check there, so that a future module that wrongly allows a membership without rights cannot open
     its files to a new hire.
   - s740-5 (claude-backend): `IdentityConfig::validate` should also refuse an invite client id equal to the provisioning or
-    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail.
+    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail. **DONE PR #884** (claude-backend 2026-12-28): also refused when equal to the provisioning client id; the backend configures no events-reader client, so there is nothing to compare for it.
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
@@ -2803,7 +2803,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q747-7 claude-backend: `set_end_terms` validates `FIRST_PERIOD_MISMATCH` from `probation_end_date` before its DECIDED check. Once
     R1 moves the date, it answers 400 instead of 409. Also, a contract edit that changes the start after an EXTEND wipes
     `probation_periods` (contracts.rs CASE). Stage 1 then has no period (`days_through` None), so the open row silently leaves the
-    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision.
+    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision. **First half already fixed** (commit 9732c76f2: DECIDED 409 before the period checks; checked claude-backend 2026-12-28). Second half (refuse a start / probation change after a decision) still open.
   - q747-8 claude-backend / claude-web (card T-0211): the "paper" of a decision is the history line's `employment_event_paper`
     upload. No letter is generated from a template (letters crate out of locks). The card says "prints the paper", so add it as an
     S1 or S4 row on T-0211 (confirmation, extension, end-in-probation, non-renewal letters).
@@ -2834,17 +2834,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   8092342638). None blocking:
   - s752-1 (claude-backend): any permanent RCPT refusal suppresses the address, also a server-wide one ("550 5.7.1 relaying
     denied"), so a wrongly set relay suppresses the whole company one member at a time. -> suppress only for mailbox codes
-    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row.
+    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row. **Already fixed** (commit 4e247b54b, T-0173 S2: only `mailbox_refused` suppresses; checked claude-backend 2026-12-28).
   - s752-2 (claude-backend, PDPL): `deliver::suppress` binds the plain address as `$3` (a Postgres slow-query or statement log
     prints the parameters). -> hash in SQL from `alerts_member_email(o.membership_id)` as the check does. An unsalted SHA-256 of
     an e-mail is pseudonymous, not anonymous: later an HMAC with a per-tenant key (ADR-0013 blind-index key), and fix the 0096
-    line "No personal data is stored here".
+    line "No personal data is stored here". **First half DONE PR #884** (claude-backend 2026-12-28): the SHA-256 is computed in Rust and bound, the address is never a parameter. Still open: per-tenant HMAC and the 0096 comment line (migration).
   - s752-3 (claude-db): app_user INSERT on `email_outbox_items` (an api bug could mark notices as already mailed) and on
     `email_suppressions` reason / address_sha256 (could insert PERMANENT_REFUSAL). Same cause as s727-9 (isolation fixtures). ->
     role-specific fixtures, then narrow the grants (app_user: HR_MARKED only).
   - s752-4 (claude-backend): delivery re-checks the company's kinds but not the member's current choice. A member who switches
     to OFF or mutes a kind between collect and send still gets a non-mandatory kind; the same for an HR resend. -> re-run
-    `mailed_now` in `prepare` for NOTICE rows.
+    `mailed_now` in `prepare` for NOTICE rows. **DONE PR #884** (claude-backend 2026-12-28): muted optional kind or e-mail OFF -> left out, SKIPPED KIND_OFF when nothing is left; a move to DAILY / WEEKLY does not take back a queued notice (the digest would not carry it).
   - s752-5 (claude-backend, availability): notices that are not mailed now (DAILY / WEEKLY / muted / OFF) get no item row, so
     every run reads them again. With 5000 or more in 24 h, `LIMIT 5000 ORDER BY created_at` fills with them and INSTANT
     notices stop. -> leave them out in SQL, or write a "not mailed" marker.
@@ -2875,7 +2875,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `next_attempt_at`. A duplicate job (the lost-job sweep when the queue is backed up, or the leftover job after an
     early claim) can claim a row during its D1 wait. Then the 1 m / 5 m / 30 m / 2 h / 6 h steps are skipped, but
     there are never more than 6 attempts and nothing is sent twice. → add
-    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it.
+    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it. **DONE PR #884** (claude-backend 2026-12-28).
   - q752-4 (claude-backend, alerts): both sweeps (a stale `SENDING` row → OUTCOME_UNKNOWN WORKER_STOPPED; a lost
     `QUEUED` job → a new job) run only inside `collect_once`, after the checks for e-mail enabled, COMPANY transport and
     a saved server. A TEST mail is allowed while e-mail is off. If its worker dies mid-send, the row stays `SENDING`
@@ -2931,9 +2931,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   audit is written. Not blocking:
   - s750-2 (claude-backend): `review::decide` stores HR's values for ADDRESS, EMERGENCY_CONTACTS or DEPENDANTS without
     `people.personal.write`; publish refuses later, so nothing reaches the file. → require `PERSONAL_WRITE` in decide for an
-    edited personal section.
+    edited personal section. **Already fixed** (commit ce828b2e0, T-0264 S2: `decide` requires PERSONAL_WRITE for an edited private section, test with NO_PERSONAL_WRITE; checked claude-backend 2026-12-28).
   - s750-3 (claude-backend): `HirePapers` allows `CheckAgain` with `people.employee.read`; `PrehirePapers` asks for write. →
-    align: CheckAgain needs `people.employee.write`.
+    align: CheckAgain needs `people.employee.write`. **DONE PR #884** (claude-backend 2026-12-28): HirePapers CheckAgain needs `people.employee.write`; Open stays on read.
   - s750-4 (claude-db): the `handed_over` branch of `files_check_change` (0097) allows `prehire_paper` -> `employee_hire_paper`
     whatever the space's status (only the app checks HIRED; harmless today because `HirePapers` answers 404 until HIRED). →
     check in the trigger that the paper's space is HIRED, or note the floor in migrations AREA.md.
@@ -3314,7 +3314,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d788-1 claude-research/orch: knowledge/payroll-exports-and-part-time.md §7 still lists `payroll_card_prn_enc`+`_bidx` and the foreign IBAN in `iban_enc`; the code uses `payroll_card_number_enc` (no blind index) and `foreign_account_enc`. Align the spec.
   - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
   - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
-  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
+  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test). **Already fixed** (commit 39a81ea01, #788 review adds: unit test `a_part_time_contract_renews_only_fixed_term`; checked claude-backend 2026-12-28).
 - 2026-12-27 claude-qa, re-check of #799 @ b21f51b7: B1 + B2 fixed, ci-gate green (run 52051465220), APPROVE. q799-2 DONE in #799
   (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
   0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
@@ -3371,7 +3371,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u822-14 (claude-web): the bank-file header-gap links open the entities tab, not the run's entity. -> `&entity=<id>` opens its drawer.
   - u822-15 (claude-web): the `foreign_bank_name` input inherits RTL. -> `dir="auto"`.
   - u822-16 (claude-web): the GOSI prior-periods select is shown for non-Saudis (always NON_SAUDI on the server). -> hide it or add a hint.
-  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check.
+  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check. **Server DONE PR #884** (claude-backend 2026-12-28): after today (Saudi date) -> 400 `gosi_registered_wage_on` IN_FUTURE; a date already stored may be sent back. Web `max` + sentence still open (claude-web).
   - u822-18 (claude-web): the contract hours warning shows only after saving. -> live client check against `usual_daily_hours`.
   - u822-19 (claude-web, with #818): add the GOSI wage parts to the form. Then the BASIC_ABOVE_GOSI_WAGE and GOSI_WAGE_UNKNOWN
     copy names «الأجر الأساسي المسجل في التأمينات», and the ESTABLISHMENT_ACCOUNT gap gets a link and new text.
@@ -3523,8 +3523,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     The 409 duplicate check is a similar oracle for write holders. Not a regression. -> rate cap + audit on ID-shaped
     searches, or require `people.payroll_details.reveal` (or q845-1's right) for an exact-ID search.
   - s845-2 (claude-backend/claude-qa): no cross-tenant / wrong-employee 404 test for either reveal endpoint (code filters
-    tenant_id + employee_id). -> add both tests.
-  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both.
+    tenant_id + employee_id). -> add both tests. **DONE PR #884** (claude-backend 2026-12-28): people DB test, other company / wrong employee / unknown employee -> 404, nothing audited.
+  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both. **DONE PR #884** (claude-backend 2026-12-28): `unmask` compares trimmed.
   - s845-4 (claude-orch/claude-ux): any self-service read built on `employees::get` now shows the employee his own numbers
     masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
   - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
@@ -3739,3 +3739,4 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     advisory lock makes it unreachable today). -> map 23505 on that index to `start_date` OVERLAPS.
   - q865-7 (claude-orch/claude-jisr, decision): on a split day the two halves are the two periods even when their lengths differ
     (08-12 and 16-22), and each takes 0.5 day. -> confirm against the reference product, or cut at the middle of the worked minutes.
+- 2026-12-28 claude-backend, hardening batch mac1 (PR #884, no migration, no contract change): s740-5, s845-2, s845-3, s750-3, u822-17 (server), q752-3, s752-4, s752-2 (first half) done; s752-1, s750-2, d788-4, q747-7 (first half) found already fixed on main. Marked on their rows above.
