@@ -1,7 +1,6 @@
 # NOTEBOOK — claude-ux
 
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (spec 19, T-0264 S3 new-hire steps)
-> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #772 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -65,6 +64,12 @@
   "save and finish later" save; Back / step links never save or block; step in `?step=`; review lists missing items as links
   (send never disabled); the return reason has no section, so it points at the review. Next: review the claude-web build.
   Tip: `prehire/own.rs` save replaces the whole submission and bumps `version`; uploads do not.
+- 2026-12-27: UX review PR #810 (T-0244 S2 web, reopening a locked payroll run) @ e72ef196 → APPROVE. Reason required
+  (counted as the server), bank-file tick never preselected (reset when the server asks), one sentence per refusal.
+  Copy fixes u810-1..6 to the builder (the old `closed.LOCKED` text still said «ولا أحد يستطيع فتحه»; the settled sentence
+  rewritten in the passive voice; «الأحرف: n من max»; the tick confirms the risk). u810-7..14 → T-0116. Record
+  `reports/reviews/2026-12-27_claude-ux_PR810_T-0244-s2-web.md` on `records/ux-pr810`. Lesson: when a feature makes something
+  possible that was impossible, grep main's locale for old sentences that promise the opposite («لا أحد يستطيع», «لا يوجد إجراء»).
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.
