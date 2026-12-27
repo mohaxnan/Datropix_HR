@@ -800,6 +800,11 @@
   filters). Records branch records/qa-pr756. Lesson: for a new filter on an act-on-scope call, find where the rights filter
   sits in the selection pipeline. If it runs first, the filter cannot widen the scope. Then ask for one scoped-caller test.
 
+- 2026-12-27 PR #847 (T-0244 S5 follow-ups, 0109) @ 8c2d6d78: one round **APPROVE**, PR comment 8123380865, rows
+  q847-1..6 in T-0116, records branch records/claude-qa-pr847. Loan settle-outside is safe on total and end month. Held later
+  installments do not move (q847-1). Lesson: when a schedule moves rows back, check which rows the move skips (held ones) and
+  whether they collide with the moved rows.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1735,3 +1740,5 @@
 - 2026-12-27 review #842 (T-0244 S7 hardening, 0108) @ df3ccc34: **APPROVE**, no blocker; PR comment 8122050860;
   q842-1..6 to T-0116; records PR from records/claude-qa-pr842. #842 CONFLICTING (AREA.md after 0106) -> rebase + CI;
   0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.
+- 2026-12-27 review #847 (T-0244 S5 follow-ups); one round; block only on isolation / auth / data loss / wrong pay; PR comment +
+  records PR records/claude-qa-pr847; no local cargo / npm.

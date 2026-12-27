@@ -120,6 +120,9 @@ function record(db: DisciplineDb, input: ViolationInput): Violation {
     deduction_status: money ? 'PENDING' : 'NONE',
     deduct_month: money ? input.occurred_on.slice(0, 7) : null,
     deducted_at: null,
+    // T-0244 S5: given up when a skipped payroll month was closed.
+    waived_at: null,
+    waive_reason: null,
     payroll_run_id: null,
     warnings: proposal.warnings,
     status: 'PENDING_APPROVAL',
@@ -263,7 +266,7 @@ export function createDisciplineDb({
 /** One violation as the employee sees it (T-0131 / T-0142): no investigation notes, warnings or HR links. */
 export function toMyViolation(v: Violation): MyViolation {
   const mine: Record<string, unknown> = { ...v };
-  for (const hrOnly of ['investigation_notes', 'warnings', 'approval_request_id', 'payroll_run_id', 'decision_due_on']) delete mine[hrOnly];
+  for (const hrOnly of ['investigation_notes', 'warnings', 'approval_request_id', 'payroll_run_id', 'decision_due_on', 'waived_at', 'waive_reason']) delete mine[hrOnly];
   return mine as unknown as MyViolation;
 }
 

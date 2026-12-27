@@ -2076,14 +2076,24 @@ pub(crate) async fn calculate_up_to(
             (*employee, limits)
         })
         .collect();
-    let mut penalty_held = discipline::payroll::hold_for_run(tx, run_id, from, &limits).await?;
+    // T-0244 S5 (q828-5): what HR settled outside when this month was skipped before is never taken again by it.
+    let settled_outside = crate::skip_items::settled_outside_of(tx, run_id).await?;
+    let mut penalty_held =
+        discipline::payroll::hold_for_run(tx, run_id, from, &limits, &settled_outside).await?;
     // Charges for damaged or lost custody items (T-0154), within what the penalties left.
     let damage_limits = crate::custody_damage::limits(&limits, &penalty_held);
     // Only those whose last day to object has passed, also when the run is of a later month: a run that is
     // calculated and locked early never deducts inside the window (s530-B1).
     let objections_on = basis.objections_on.unwrap_or_else(|| module.today());
-    let mut damage_held =
-        custody::payroll::hold_for_run(tx, run_id, from, objections_on, &damage_limits).await?;
+    let mut damage_held = custody::payroll::hold_for_run(
+        tx,
+        run_id,
+        from,
+        objections_on,
+        &damage_limits,
+        &settled_outside,
+    )
+    .await?;
     // Corrections of earlier locked payslips (T-0203): what is owed is paid in full, what is taken back
     // gets what the loans, the penalties and the custody charges left of the budget.
     let mut corrections =

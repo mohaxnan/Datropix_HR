@@ -42,7 +42,8 @@ macro_rules! violation_columns {
          v.penalty_kind, v.deduction_bp, v.suspension_days, v.daily_wage, v.deduction_amount, v.investigation_notes, \
          v.warnings, v.status, v.approval_request_id, v.decided_at, v.notified_at, v.deduct_month, v.payroll_run_id, v.deducted_at, \
          v.deducted_total, v.created_at, t.name_ar, t.name_en, v.statement_due_on, r.statement, r.statement_at, \
-         r.acknowledged_at, o.id AS objection_id, o.status AS objection_status, o.outcome_amount"
+         r.acknowledged_at, o.id AS objection_id, o.status AS objection_status, o.outcome_amount, v.waived_at, \
+         v.waive_reason"
     };
 }
 
@@ -99,7 +100,8 @@ pub enum DeductionStatus {
     /// Held by a calculated payroll run (deducted when the run is locked).
     InPayroll,
     Deducted,
-    /// Rejected or cancelled: nothing is deducted.
+    /// Rejected or cancelled: nothing is deducted. Also an approved penalty the company gave up (`waived_at`, T-0244
+    /// S5): nothing more is deducted.
     Cancelled,
     /// Approved, but the employee's objection is open: no new payroll run deducts it (T-0142).
     OnHold,
@@ -173,6 +175,13 @@ pub struct Violation {
     pub payroll_run_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub deducted_at: Option<Timestamp>,
+    /// The company gave up what was left of the approved money penalty when a skipped payroll month was closed
+    /// (T-0244 S5): nothing more is deducted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub waived_at: Option<Timestamp>,
+    /// Why it was given up; stays under RLS, never logged.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub waive_reason: Option<String>,
     pub created_at: Timestamp,
     /// The last day of the employee's statement window (company setting
     /// `discipline.statement_window_days`). While it is open and no statement came, the penalty
@@ -877,6 +886,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
     let amount: i64 = row.try_get("deduction_amount")?;
     let payroll_run_id: Option<Uuid> = row.try_get("payroll_run_id")?;
     let deducted_at = at("deducted_at")?;
+    let waived_at = at("waived_at")?;
     // A row deducted before migration 0024 took its whole amount at once.
     // (A row deducted after T-0142 at an AMENDED amount has deducted_at with a smaller total.)
     let total: i64 = row.try_get("deducted_total")?;
@@ -897,6 +907,7 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         ViolationStatus::PendingApproval => DeductionStatus::Pending,
         ViolationStatus::Rejected | ViolationStatus::Cancelled => DeductionStatus::Cancelled,
         ViolationStatus::Approved if deducted_at.is_some() => DeductionStatus::Deducted,
+        ViolationStatus::Approved if waived_at.is_some() => DeductionStatus::Cancelled,
         ViolationStatus::Approved if payroll_run_id.is_some() => DeductionStatus::InPayroll,
         ViolationStatus::Approved if objection_status == Some(ObjectionStatus::Submitted) => {
             DeductionStatus::OnHold
@@ -941,6 +952,8 @@ fn to_violation(row: &sqlx::postgres::PgRow) -> Result<Violation, sqlx::Error> {
         deduct_month: deduct_month.map(|m| format!("{:04}-{:02}", m.year(), m.month())),
         payroll_run_id,
         deducted_at,
+        waived_at,
+        waive_reason: row.try_get("waive_reason")?,
         created_at: Timestamp::from_datetime(created),
         statement_due_on: statement_due_on.map(CivilDate::from_naive),
         statement: row.try_get("statement")?,

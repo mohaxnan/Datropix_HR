@@ -1250,6 +1250,147 @@ async fn insert_row(
     Ok(())
 }
 
+// --- a skipped payroll month settled outside --------------------------------------------------
+
+/// What [`settle_after_skip`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipSettlement {
+    /// The installment is SETTLED; the later free ones are back in their months.
+    Settled,
+    /// The installment or its loan changed since the skip: deducted, settled, cancelled, rescheduled or postponed,
+    /// or the loan is no longer ACTIVE.
+    NotWaiting,
+    /// A payroll run took or gave back the installment while the caller waited.
+    Busy,
+    /// This run holds a LATER installment of the loan (d847-3): it stays in its month while the next free one would
+    /// come back into the same month, so that month would deduct two. The run must let it go first.
+    LaterRunHolds(Uuid),
+}
+
+/// The installment that the skip of the payroll month starting `skipped_month` moved one month on was taken outside
+/// this system (T-0244 S5, q828-9): only that installment, never the rest of the loan. It becomes SETTLED (no payment
+/// record), and the free installments the skip moved come back one month earlier, so the loan ends when it was
+/// planned to. Done as a reschedule of the free rows (the database lets a row move later only): they are cancelled
+/// (RESCHEDULED) and appended again as the next schedule version, with one RESCHEDULED event that keeps HR's reason.
+/// `holder` = the run that holds the installment now, as the caller locked it (payroll locks runs first); the
+/// installment is let go by it. Only while the skip's own move is the loan's last schedule change. The loan is
+/// COMPLETED (EARLY_SETTLEMENT) when nothing is left.
+pub async fn settle_after_skip(
+    tx: &mut TenantTx,
+    installment_id: Uuid,
+    skipped_month: NaiveDate,
+    holder: Option<Uuid>,
+    reason: &str,
+    actor: Uuid,
+) -> Result<SkipSettlement, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let loan_id: Option<Uuid> = sqlx::query_scalar(
+        "SELECT loan_id FROM loan_installments WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(installment_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the loan of an installment"))?;
+    let Some(loan_id) = loan_id else {
+        return Ok(SkipSettlement::NotWaiting);
+    };
+    // The loan first, then its open installments, as every schedule change locks them.
+    let loan = lock_with_schedule(tx, loan_id).await?;
+    let (status, held_by, due): (String, Option<Uuid>, NaiveDate) = sqlx::query_as(
+        "SELECT status, payroll_run_id, due_month FROM loan_installments WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(installment_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read an installment"))?;
+    let next = add_months(skipped_month, 1);
+    if status != "SCHEDULED" || loan.status != LoanStatus::Active || due != next {
+        return Ok(SkipSettlement::NotWaiting);
+    }
+    if held_by != holder {
+        return Ok(SkipSettlement::Busy);
+    }
+    // A held row never moves (0036): with one held after the skipped month, a month would deduct two (d847-3).
+    let later_held: Option<Uuid> = sqlx::query_scalar(
+        "SELECT payroll_run_id FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND id <> $3 \
+           AND status = 'SCHEDULED' AND payroll_run_id IS NOT NULL AND due_month > $4 ORDER BY due_month, seq LIMIT 1",
+    )
+    .bind(tenant)
+    .bind(loan_id)
+    .bind(installment_id)
+    .bind(skipped_month)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find a later held installment"))?;
+    if let Some(run) = later_held {
+        return Ok(SkipSettlement::LaterRunHolds(run));
+    }
+    let last: Option<(String, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT kind, month FROM loan_events WHERE tenant_id = $1 AND loan_id = $2 \
+           AND kind IN ('SHIFTED', 'POSTPONED', 'RESCHEDULED', 'SETTLED_EARLY') ORDER BY at DESC, id DESC LIMIT 1",
+    )
+    .bind(tenant)
+    .bind(loan_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read the last schedule change of a loan"))?;
+    if last != Some(("SHIFTED".to_owned(), Some(skipped_month))) {
+        return Ok(SkipSettlement::NotWaiting);
+    }
+    sqlx::query(
+        "UPDATE loan_installments SET status = 'SETTLED', closed_at = now(), payroll_run_id = NULL \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tenant)
+    .bind(installment_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("settle an installment paid outside"))?;
+    let loan = load(tx, loan_id).await?.ok_or_else(AppError::internal)?;
+    let mut planned = Vec::new();
+    let mut moved = false;
+    for row in loan.free() {
+        let month = month_of(row)?;
+        let due_month = if month > skipped_month {
+            moved = true;
+            month
+                .checked_sub_months(chrono::Months::new(1))
+                .ok_or_else(AppError::internal)?
+        } else {
+            month
+        };
+        planned.push(Planned {
+            seq: row.seq,
+            due_month,
+            amount: row.amount.halalas(),
+        });
+    }
+    if moved {
+        replace_free(tx, &loan, &planned, None).await?;
+    } else {
+        bump_version(tx, loan_id).await?;
+    }
+    record_event(
+        tx,
+        loan_id,
+        Event {
+            kind: "RESCHEDULED",
+            month: Some(next),
+            to_month: planned.first().map(|p| p.due_month),
+            amount: Some(planned.iter().map(|p| p.amount).sum()),
+            count: i32::try_from(planned.len()).ok(),
+            reason: Some(reason),
+            change_request_id: None,
+            actor: Some(actor),
+        },
+    )
+    .await?;
+    complete_if_done(tx, &[loan_id], CompletedVia::EarlySettlement).await?;
+    Ok(SkipSettlement::Settled)
+}
+
 // --- early settlement ---------------------------------------------------------------------------
 
 /// Early settlement (spec 13 §6.3). Needs `loans.loan.manage` on the employee, never one's own

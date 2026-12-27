@@ -44446,6 +44446,8 @@ components:
         - deduct_month
         - payroll_run_id
         - deducted_at
+        - waived_at
+        - waive_reason
         - created_at
         - statement_due_on
         - statement
@@ -44594,6 +44596,18 @@ components:
           type:
             - string
             - "null"
+        waive_reason:
+          type:
+            - string
+            - "null"
+          description: Why it was given up; stays under RLS, never logged.
+        waived_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+          description: |-
+            The company gave up what was left of the approved money penalty when a skipped payroll month was closed
+            (T-0244 S5): nothing more is deducted.
         warnings:
           type: array
           items:

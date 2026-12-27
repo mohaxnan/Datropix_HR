@@ -26,6 +26,8 @@ const UNDO = 'التراجع عن التخطّي';
 const UNDO_CONFIRM = 'تراجع عن التخطّي';
 const PAGE = 'هذا الشهر متخطّى: ليس له مسير رواتب';
 const LATER = 2_000;
+const CLOSE_PENALTY = /^أغلق هذا البند ?جزاء/;
+const CLOSE_LOAN = /^أغلق هذا البند ?قسط سلفة/;
 
 function setup({ extra = [] as RequestHandler[] } = {}) {
   const people = createPeopleDb({ count: 4 });
@@ -265,7 +267,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const list = within(await dialog.findByRole('region', { name: 'ما يعود إلى الانتظار عند تخطّي الشهر' }, { timeout: LATER }));
     expect(list.getByText(/جزاء: بند واحد/)).toBeInTheDocument();
     expect(list.getByText(/إن صُرف أو خُصم خارج هذا النظام، فافتح الفروقات المفتوحة/)).toBeInTheDocument();
-    expect(list.getByText(/فعدّل جدول السلفة يدويًا، وإلا خُصم مرة ثانية/)).toBeInTheDocument();
+    expect(list.getByText(/إن خُصم قسط هذا الشهر خارج هذا النظام، فأغلقه هنا حتى لا يُخصم مرة ثانية/)).toBeInTheDocument();
     expect(list.getByText(/بعد التخطّي، وقبل إرسال المسير التالي/)).toBeInTheDocument();
     expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
     // The next run takes the differences again (0105 counts a skipped month).
@@ -317,9 +319,9 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     const { user } = await openPage(api);
     const list = within(await screen.findByRole('region', { name: 'ما أعاده التخطّي إلى الانتظار' }, { timeout: LATER }));
     expect(list.getByRole('link', { name: 'الفروقات المفتوحة لهذا الموظف' })).toBeInTheDocument();
-    expect(list.getAllByRole('button', { name: /^أغلق هذا البند/ })).toHaveLength(1);
+    expect(list.getAllByRole('button', { name: /^أغلق هذا البند/ })).toHaveLength(2);
 
-    await user.click(list.getByRole('button', { name: /^أغلق هذا البند/ }));
+    await user.click(list.getByRole('button', { name: CLOSE_PENALTY }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
     expect(dialog.getByText('اختر كيف يُغلق البند.')).toBeInTheDocument();
@@ -332,8 +334,30 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'حُسم في النظام السابق' }]);
     expect(list.getByText('حُسم في النظام السابق')).toBeInTheDocument();
     expect(list.getByText('خُصم مبلغ هذا الشهر خارج هذا النظام. ما بقي منه، إن بقي، يخصمه المسير التالي.')).toBeInTheDocument();
-    expect(list.queryByRole('button', { name: /^أغلق هذا البند/ })).toBeNull();
+    expect(list.queryByRole('button', { name: CLOSE_PENALTY })).toBeNull();
+    expect(list.getByRole('button', { name: CLOSE_LOAN })).toBeInTheDocument();
     expect(first.id).toBeTruthy();
+  });
+
+  it('a moved loan installment is only settled outside: that month\'s installment, never waived', async () => {
+    const api = setup();
+    seed(api);
+    skipRun(api.payroll, api.draft, WHY);
+    const { user } = await openPage(api);
+    const list = within(await screen.findByRole('region', { name: 'ما أعاده التخطّي إلى الانتظار' }, { timeout: LATER }));
+    await user.click(list.getByRole('button', { name: CLOSE_LOAN }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getAllByRole('radio')).toHaveLength(1);
+    expect(dialog.queryByRole('radio', { name: /^إسقاط كل ما بقي منه/ })).toBeNull();
+    expect(dialog.getByText(/يُعدّ هذا القسط وحده مدفوعًا، لا باقي السلفة/)).toBeInTheDocument();
+    await user.click(dialog.getByRole('radio', { name: /^خُصم قسط هذا الشهر خارج هذا النظام/ }));
+    await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'خُصم القسط في النظام السابق');
+    await user.click(dialog.getByRole('button', { name: 'أغلق البند' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'خُصم القسط في النظام السابق' }]);
+    expect(list.getByText(/خُصم قسط هذا الشهر خارج هذا النظام\. عادت أقساط السلفة التالية إلى أشهرها/)).toBeInTheDocument();
+    expect(list.queryByRole('button', { name: CLOSE_LOAN })).toBeNull();
   });
 
   it.each([
@@ -341,6 +365,8 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     [[{ field: 'item', code: 'NOT_WAITING' }], /خصمه مسير بعد ذلك، أو أغلقه شخص آخر/],
     [[{ field: 'item', code: 'OBJECTION_OPEN' }], /اعتراض الموظف عليه ما زال مفتوحًا/],
     [[{ field: 'outcome', code: 'CLOSED_ALREADY' }], /أُغلق هذا البند من قبل/],
+    [[{ field: 'outcome', code: 'SETTLE_ONLY' }], /قسط السلفة يُعلَّم فقط بأنه خُصم خارج هذا النظام/],
+    [[{ field: 'item', code: 'SKIP_LATER_RUN_HOLDS_INSTALLMENT' }], /قسطًا لاحقًا من هذه السلفة، فإغلاق هذا القسط الآن يجعل شهرًا واحدًا يخصم قسطين/],
   ])('closing refused %j: a sentence that takes the focus', async (details, sentence) => {
     const api = setup({
       extra: [
@@ -352,7 +378,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     seed(api);
     skipRun(api.payroll, api.draft, WHY);
     const { user } = await openPage(api);
-    await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
+    await user.click(await screen.findByRole('button', { name: CLOSE_PENALTY }, { timeout: LATER }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('radio', { name: /^إسقاط كل ما بقي منه/ }));
     await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');
@@ -373,7 +399,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
     seed(api);
     skipRun(api.payroll, api.draft, WHY);
     const { user } = await openPage(api);
-    await user.click(await screen.findByRole('button', { name: /^أغلق هذا البند/ }, { timeout: LATER }));
+    await user.click(await screen.findByRole('button', { name: CLOSE_PENALTY }, { timeout: LATER }));
     const dialog = within(await screen.findByRole('dialog'));
     await user.click(dialog.getByRole('radio', { name: /^إسقاط كل ما بقي منه/ }));
     await user.type(dialog.getByRole('textbox', { name: /السبب/ }), 'تنازلت الشركة عن الجزاء');

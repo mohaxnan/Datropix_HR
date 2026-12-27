@@ -38,7 +38,7 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::run_delete::WAS_SENT;
-use crate::runs::{PayrollRun, RunStatus, calculate_in, load, lock_status, not_open};
+use crate::runs::{PayrollRun, RunStatus, load, lock_status, not_open};
 use crate::skip_items::{self, PayrollRunSkipResult, WAGES_DUE_CONFIRM};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
 
@@ -205,7 +205,9 @@ pub(crate) async fn held(
 /// Skips the run's month. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run (also another
 /// company's); 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or [`WAS_SENT`];
 /// 409 `run` [`HAS_ENTRIES`]; 409 `month` [`LATER_RUN_EXISTS`]; 409 `wages_paid_outside` [`WAGES_DUE_CONFIRM`]
-/// (detail `wages_due_count:<n>`). Audited with the reason, the confirmation, the count and what moved (no amount).
+/// (detail `wages_due_count:<n>`, or `wages_due_count:unknown` when the calculation refuses the month; a server error
+/// or PAYROLL_BUSY of the calculation is answered as it is). The month's calculation is undone inside the skip
+/// (q828-1). Audited with the reason, the confirmation, the count (`"unknown"` when not known) and what moved (no amount).
 pub async fn skip(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -253,20 +255,23 @@ pub async fn skip(
         ));
     }
     refuse_later(&mut tx, &run).await?;
-    // The month as it would be paid now: who has a wage due, and what the calculation holds. Boxed: a large future.
-    let calculated = Box::pin(calculate_in(module, &mut tx, run.id)).await?;
-    let people = skip_items::people_of(&mut tx, &calculated).await?;
-    let found = skip_items::found_in(&mut tx, &calculated, &people).await?;
-    if found.wages_due > 0 && !input.wages_paid_outside {
+    // The month as it would be paid now: who has a wage due, and what the calculation holds (undone again).
+    let (found, people) = skip_items::month_now(module, &mut tx, &run).await?;
+    let wages_due = found
+        .wages_due
+        .map_or_else(|| json!("unknown"), |count| json!(count));
+    if found.wages_due != Some(0) && !input.wages_paid_outside {
         let mut error = conflict(
-            "People have a wage due in this month. Skip it only when their wages were paid outside this system.",
+            "People may have a wage due in this month. Skip it only when their wages were paid outside this system.",
             "wages_paid_outside",
             WAGES_DUE_CONFIRM,
         );
-        error.details.push(field_error(
-            format!("wages_due_count:{}", found.wages_due),
-            "WAGES_DUE",
-        ));
+        let count = found
+            .wages_due
+            .map_or_else(|| "unknown".to_owned(), |count| count.to_string());
+        error
+            .details
+            .push(field_error(format!("wages_due_count:{count}"), "WAGES_DUE"));
         return Err(error);
     }
     // What a calculation held is free again, and its payslips go (as a deletion does).
@@ -313,7 +318,7 @@ pub async fn skip(
                 "disciplinary_penalties_released": penalties.penalties.len(),
                 "refunds_released": penalties.refunds.len(), "custody_charges_released": charges.len(),
                 "loans_moved": moved.loans, "loan_installments_moved": moved.installments,
-                "wages_due_count": found.wages_due, "wages_paid_outside": input.wages_paid_outside,
+                "wages_due_count": wages_due, "wages_paid_outside": input.wages_paid_outside,
                 "items_given_back": found.counts(),
             })),
         },
@@ -322,7 +327,7 @@ pub async fn skip(
     let after = load(&mut tx, run.id)
         .await?
         .ok_or_else(AppError::internal)?;
-    let released = skip_items::of_skipped(module, &mut tx, &after, Some(found.wages_due)).await?;
+    let released = skip_items::of_skipped(module, &mut tx, &after, found.wages_due).await?;
     tx.commit().await?;
     Ok(PayrollRunSkipResult {
         run: after,
@@ -331,8 +336,9 @@ pub async fn skip(
 }
 
 /// Takes the skip back: the run is DRAFT again. Needs `payroll.run.manage`. 404 unknown run; 409 `status`
-/// [`NOT_SKIPPED`]; 409 `month` [`LATER_RUN_EXISTS`]. Moved loan installments stay moved. Audited with the
-/// reason the skip had.
+/// [`NOT_SKIPPED`]; 409 `month` [`LATER_RUN_EXISTS`]. Moved loan installments stay moved. What HR closed of the skip
+/// stays closed: a penalty or a charge settled outside is never taken again by this month's new calculation, and a
+/// re-skip never lists it again (q828-5). Audited with the reason the skip had.
 pub async fn unskip(
     module: &Payroll,
     caller: &Caller<'_>,

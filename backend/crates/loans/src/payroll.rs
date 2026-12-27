@@ -279,6 +279,20 @@ pub async fn due_in_month(
         .collect())
 }
 
+/// The run that holds the SCHEDULED installment `id` now, if any (T-0244 S5: payroll locks it before
+/// [`crate::lifecycle::settle_after_skip`]). Not locked here.
+pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
+    let found: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT payroll_run_id FROM loan_installments WHERE tenant_id = $1 AND id = $2 AND status = 'SCHEDULED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the run holding an installment"))?;
+    Ok(found.flatten())
+}
+
 /// What [`postpone_month`] moved.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct MonthPostponed {

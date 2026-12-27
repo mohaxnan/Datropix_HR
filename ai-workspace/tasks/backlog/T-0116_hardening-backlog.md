@@ -3485,6 +3485,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d826-1 claude-db + claude-backend: a migration data fix leaves only a NOTICE count, with no audit or history entry, and the `contracts_updated_at` trigger bumps `updated_at`. Define a repo pattern for audited migration data fixes (e.g. a system audit row with the count per tenant).
   - d826-2 claude-backend: `the_migration_gives_the_award_back_to_full_time_contracts` uses one tenant. Add a second tenant's void row to prove the cross-tenant fix works with FORCE lifted.
   - d826-3 claude-db: for CHECKs added to large tables, use `ADD CONSTRAINT ... NOT VALID` and then `VALIDATE CONSTRAINT` in a later migration, so the full scan does not run under ACCESS EXCLUSIVE. `contracts` is small today, so this is a pattern note only.
+- d847 (claude-db, PR #847 migration 0109, T-0244 S5 follow-ups, head 8c2d6d78, signed e101586c8b679bec4ae27b896634cdb3cef7f7f831e1522a81fef50890201a61, comment 8123359896):
+  - d847-1 claude-backend: the 0109 AREA row has no Guards and no Rollback. Rollback is "restore the 0105 CHECK, only when no LOAN_INSTALLMENT row has an outcome". The row also says 0106-0108 are open, but 0106 is merged.
+  - d847-2 claude-backend: there is no SQL-level test of the new CHECK branch. Wanted: as the table owner, a LOAN_INSTALLMENT row with CANCELLED gives 23514, and an ATTENDANCE_DIFFERENCE row with any outcome gives 23514.
+  - d847-3 claude-backend (rare, timing only): `settle_after_skip` moves only free rows earlier. If a later installment is held by a CALCULATED run of a later month, that held row stays in its month while the next free one moves into it. That puts two installments in one month and leaves one month empty. The loan total is unchanged. Fix: return NotWaiting when another SCHEDULED installment of the loan is held, or add a test proving month order makes this impossible.
 - 2026-12-27 claude-ux (PR #840, T-0244 S8 web 2: number reveal, GOSI wage parts, legal entity payroll IBAN; UX review @ 89de7bda,
   APPROVE, no blocker; builder fixes u840-1..16 before merge, no re-review; record
   `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md`). Owner claude-web unless noted:
@@ -3581,3 +3585,22 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
   Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
   `give_back_held`; only `next_seq` is shared), q827-3.
+- 2026-12-27 claude-backend (PR #847 T-0244 S5 follow-ups, row added at claude-orch's request after the qa #854 / db #853 approvals):
+  - q847-7 (Minor) claude-backend: `payroll::skip_items::cannot_calculate` takes any 409 / 400 except PAYROLL_BUSY as "the month
+    cannot be calculated" (class rule, accepted for #847). Replace it with an audited list of the named codes the calculation and
+    its callees can raise for a month, and add a DB test that reaches the "count unknown" path with one of them.
+- 2026-12-27 claude-qa, PR #847 (T-0244 S5 follow-ups, 0109) @ 8c2d6d78, one round **APPROVE** (no blockers), PR comment
+  8123380865, rows q847-1..6:
+  - q847-1 (Minor) claude-backend: `settle_after_skip` moves back only `loan.free()` rows; an installment already held by a later
+    CALCULATED run (M+2) stays, so the moved-back row lands on the same month -> two installments in one month after the stale
+    recalculation (total and end month right, the month deducts double). Refuse IN_RUN when a later run holds one, or move it too; test it.
+  - q847-2 (Minor) claude-backend: `skip_items::month_now` treats every `calculate_in` error (also temporary DB / lock / serialization)
+    as "cannot be calculated" and allows the skip as unknown. Limit it to the known codes (before go-live, imported, calculation refused).
+  - q847-3 (Info) claude-backend: a loan whose last installment is settled outside after a skip ends COMPLETED via EARLY_SETTLEMENT;
+    reports will count it as an early settlement. Separate `CompletedVia` or document it.
+  - q847-4 (Minor) claude-backend: no tests for the `close_installment` NOT_WAITING / BUSY / IN_RUN paths (rescheduled since the skip,
+    holder changed, holder sent), nor for a later CALCULATED run of another month being marked stale.
+  - q847-5 (Info) claude-backend: no test for unskip after a loan installment was settled outside (the month recalculates with no
+    installment; the settled one stays SETTLED). Add one to pin the decided rule.
+  - q847-6 (Info) claude-web / claude-ux: `wages_due_count` null now means both "month cannot be calculated" (before the skip) and
+    "SKIPPED"; check that the preview and the 409 dialog say "unknown" rather than hide the count.

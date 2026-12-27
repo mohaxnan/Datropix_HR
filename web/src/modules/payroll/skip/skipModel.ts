@@ -92,16 +92,16 @@ export function wagesDueAsked(failure: ApiFailure | null): { count: number | nul
 }
 
 /** How one item stands, for its sentence. */
-export type SkipItemState = 'settled' | 'cancelled' | 'attendance' | 'loan' | 'waiting';
+export type SkipItemState = 'settled' | 'settledLoan' | 'cancelled' | 'attendance' | 'loan' | 'waiting';
 
 export function skipItemState(item: Pick<PayrollSkipItem, 'kind' | 'outcome'>): SkipItemState {
-  if (item.outcome === 'SETTLED_OUTSIDE') return 'settled';
+  if (item.outcome === 'SETTLED_OUTSIDE') return item.kind === 'LOAN_INSTALLMENT' ? 'settledLoan' : 'settled';
   if (item.outcome === 'CANCELLED') return 'cancelled';
   if (item.kind === 'ATTENDANCE_DIFFERENCE') return 'attendance';
   return item.kind === 'LOAN_INSTALLMENT' ? 'loan' : 'waiting';
 }
 
-/** Why the server refuses to close an item; `month` = the sent run that holds it (IN_RUN). */
+/** Why the server refuses to close an item; `month` = the run that holds it (IN_RUN) or a later installment of the loan. */
 export type CloseRefusal =
   | 'notWaiting'
   | 'inRun'
@@ -109,6 +109,8 @@ export type CloseRefusal =
   | 'payrollBusy'
   | 'closedAlready'
   | 'noAction'
+  | 'settleOnly'
+  | 'laterRunHolds'
   | 'notSkipped'
   | 'gone'
   | 'denied';
@@ -120,6 +122,8 @@ const CLOSE_CODES: ReadonlyArray<[field: string, code: string, refusal: CloseRef
   ['item', 'PAYROLL_BUSY', 'payrollBusy'],
   ['outcome', 'CLOSED_ALREADY', 'closedAlready'],
   ['kind', 'NO_ACTION', 'noAction'],
+  ['outcome', 'SETTLE_ONLY', 'settleOnly'],
+  ['item', 'SKIP_LATER_RUN_HOLDS_INSTALLMENT', 'laterRunHolds'],
   ['status', 'NOT_SKIPPED', 'notSkipped'],
 ];
 
