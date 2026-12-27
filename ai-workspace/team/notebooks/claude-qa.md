@@ -10,6 +10,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #911 T-0116 o-tt-1 (TENANT_TABLES and SETTINGS are slices) @ eb52378ea: APPROVED when CI is green, as claude-db +
+  claude-qa (comment 8133420334), records records/claude-qa-pr911. No rows. The old trap "fix the array length at a merge" is gone for these two
+  lists once it merges; #876, #877 and #879 keep the slice line and both sides' entries.
 - 2026-12-28 (newest): #908 T-0254 S5 web 2 (team calendar on `GET /v1/leave/calendar`) @ e3fd28203: APPROVED for this head
   (comment 8133270925), records records/claude-qa-pr908. Stacked on #901: re-check only the delta of the final head, and CI. u908-1..3 -> T-0116.
   LESSON: the mock had no overlap, half day or incomplete month; add them in the throwaway worktree before judging the screen.
