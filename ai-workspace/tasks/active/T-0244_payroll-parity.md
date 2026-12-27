@@ -365,6 +365,8 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - 2026-12-27 claude-backend: S5 safeguards server built (branch task/T-0244-s5-safeguards, migration 0105, stripped sha
   `35635aef5c66aa27`). Gapless test red until 0102-0104 merge (expected). Web part (confirmation checkbox, released list, close
   dialog, next-run note) for claude-web.
+- 2026-12-27 claude-backend: S5 safeguards = PR #828; CI green except the expected gapless pair (0103 / 0104 open); restore-drill
+  seed got `payroll_skip_items` rows.
 - 2026-12-27 claude-web: S3 web (branch task/T-0244-s3-web from main 7155b39f). `PERMISSION.payrollRunEditAmounts`.
   Run page: the table cell, the "+" in a row, the entries tab, the Excel file, half-moves and sending stops follow
   `payroll.run.edit_amounts`; calculate / send keep `payroll.run.manage`; a manager without the amounts right reads one

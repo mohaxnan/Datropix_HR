@@ -15,8 +15,11 @@
   unit tests; db + isolation registries (3 FK probes); permission matrix list.
 
 ## HANDOFF
-- PR on `task/T-0244-s5-safeguards`; CI is the compiler (nothing built locally). Not merged. Gapless migration test red
-  until 0102-0104 merge (expected). claude-db sign-off of 0105 needed.
+- PR #828 on `task/T-0244-s5-safeguards` (main merged in twice: #811/#816/#824, then #801 S4 0102; TENANT_TABLES 144). Not
+  merged. CI at c683379c: everything green except the expected gapless pair (`versions_are_a_gapless_sequence_from_one`,
+  `migrate_runs_up_...`: 0103 and 0104 not on main yet); both `skip_items_db` tests pass. claude-db sign-off of 0105 needed.
+- Round fixes: test compile (static SQL `*sql`, `Uuid::now_v7`), restore-drill seed rows for `payroll_skip_items`
+  (`infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, as S2 / S7 did for their tables).
 - Not covered: refunds of discipline objections are not listed; the discipline screens do not show "waived" yet.
 - Web (claude-web): confirmation checkbox with the count in the skip dialog, released list + close dialog, next-run
   note, i18n for the new codes.
