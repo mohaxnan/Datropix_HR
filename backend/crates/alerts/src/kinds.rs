@@ -125,6 +125,9 @@ pub enum NotificationKind {
     ShortAbsenceWithdrawn,
     /// HR took back an approved overtime request of yours (`due_date` = its day, T-0207).
     OvertimeRequestWithdrawn,
+    /// A request of yours that waited was closed because the shift of its day was removed or replaced in the
+    /// roster (T-0262 S3; `request_type_code` = `overtime_request` / `short_absence`, `due_date` = its day).
+    RequestClosedShiftRemoved,
     /// Your salary of `period` was recorded as paid: say whether it arrived (T-0150).
     SalaryPaid,
     /// You have not said yet whether that salary arrived (daily scan, once, T-0150).
@@ -145,7 +148,7 @@ pub enum NotificationKind {
 }
 
 impl NotificationKind {
-    pub const ALL: [NotificationKind; 58] = [
+    pub const ALL: [NotificationKind; 59] = [
         NotificationKind::ApprovalWaiting,
         NotificationKind::RequestApproved,
         NotificationKind::RequestRejected,
@@ -197,6 +200,7 @@ impl NotificationKind {
         NotificationKind::CustodyRequestClosed,
         NotificationKind::ShortAbsenceWithdrawn,
         NotificationKind::OvertimeRequestWithdrawn,
+        NotificationKind::RequestClosedShiftRemoved,
         NotificationKind::SalaryPaid,
         NotificationKind::SalaryReceiptReminder,
         NotificationKind::SalaryNotReceived,
@@ -259,6 +263,7 @@ impl NotificationKind {
             NotificationKind::CustodyRequestClosed => "CUSTODY_REQUEST_CLOSED",
             NotificationKind::ShortAbsenceWithdrawn => "SHORT_ABSENCE_WITHDRAWN",
             NotificationKind::OvertimeRequestWithdrawn => "OVERTIME_REQUEST_WITHDRAWN",
+            NotificationKind::RequestClosedShiftRemoved => "REQUEST_CLOSED_SHIFT_REMOVED",
             NotificationKind::SalaryPaid => "SALARY_PAID",
             NotificationKind::SalaryReceiptReminder => "SALARY_RECEIPT_REMINDER",
             NotificationKind::SalaryNotReceived => "SALARY_NOT_RECEIVED",

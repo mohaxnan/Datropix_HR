@@ -972,6 +972,63 @@ pub async fn cancel(
     Ok(view)
 }
 
+/// The module that owns the record of a request ends it while it waits (IN_APPROVAL or RETURNED), inside its
+/// own transaction: the record it was asked for is gone or no longer stands (attendance: the shift of the day
+/// was removed, T-0262 S3). The caller's right is the module's own (the change that removed the record); no
+/// cancel guard is asked. `module` must be the module of the request. The CANCEL history row carries `reason`
+/// (a lowercase code) and `actor`; the usual `request.cancelled` event follows. Audited. False: the request no
+/// longer waits, nothing was changed.
+pub async fn cancel_by_module(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    (actor, meta): (&Actor, &RequestMeta),
+    module: &str,
+    id: Uuid,
+    reason: &'static str,
+) -> Result<bool, AppError> {
+    let request = engine::load(tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if request.module.as_deref() != Some(module) {
+        return Err(AppError::internal());
+    }
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Ok(false);
+    }
+    let by = match actor {
+        Actor::User { membership_id, .. } => *membership_id,
+        Actor::System | Actor::Platform => None,
+    };
+    let mut row = history(
+        id,
+        request.round,
+        request.current_step,
+        HistoryEvent::Cancel,
+        by,
+        None,
+    );
+    row.reason = Some(reason);
+    engine::insert_history(tx, row).await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    audit::record(
+        tx,
+        actor,
+        meta,
+        AuditEvent {
+            action: REQUEST_CANCELLED_ACTION,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({"round": request.round, "reason": reason, "by_module": module})),
+        },
+    )
+    .await?;
+    Ok(true)
+}
+
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
 /// (possibly edited) facts, a new steps snapshot. Earlier rounds' history stays (spec §12). 409
 /// `request_type_code: SENT_FROM_RECORD` for a type whose module sends a new request (payroll run).
