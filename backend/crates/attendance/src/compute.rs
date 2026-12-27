@@ -301,6 +301,13 @@ pub struct Tolerance {
     pub check_in_closes_after: Option<i64>,
     pub check_out_closes_after: i64,
     pub missing_out: MissingOutRule,
+    /// T-0255: the minutes the start may move later; the end moves with it (make-up time), so the
+    /// required hours stay the same. 0 = a fixed start. Read only on a day with ONE period
+    /// ([`DayPlan::flexible_minutes`]).
+    pub flexible_start_minutes: i64,
+    /// T-0255: minutes before a period end from which a punch can be its check-out. `None` = no
+    /// limit (every pattern before T-0255).
+    pub check_out_opens_before: Option<i64>,
 }
 
 impl Tolerance {
@@ -314,6 +321,8 @@ impl Tolerance {
             check_in_closes_after: None,
             check_out_closes_after: WINDOW_AFTER_HOURS * 60,
             missing_out: MissingOutRule::Incomplete,
+            flexible_start_minutes: 0,
+            check_out_opens_before: None,
         }
     }
 }
@@ -511,6 +520,49 @@ impl DayPlan {
         }
     }
 
+    /// T-0255: the minutes the start of this day may move later. Only a FIXED work day with one
+    /// period can move: several periods keep their clock times.
+    pub fn flexible_minutes(&self) -> i64 {
+        match &self.kind {
+            PlanKind::Fixed(periods) if periods.len() == 1 => {
+                self.tolerance.flexible_start_minutes.max(0)
+            }
+            _ => 0,
+        }
+    }
+
+    /// T-0255: how far the end of a flexible day moved: the minutes the check-in came after
+    /// `start`, at most the flexible minutes (0 on any other day).
+    fn moved_minutes(&self, start: DateTime<Utc>, check_in: Option<DateTime<Utc>>) -> i64 {
+        let flexible = self.flexible_minutes();
+        check_in.map_or(0, |at| (at - start).num_minutes().clamp(0, flexible))
+    }
+
+    /// T-0255: the hours of each period that are after its check-in window and before its
+    /// check-out window (both ends exclusive): a punch there belongs to neither. Empty unless the
+    /// pattern has both a check-in cut-off and a check-out opening, so every older pattern has none.
+    pub fn gaps(&self, date: NaiveDate) -> Vec<(DateTime<Utc>, DateTime<Utc>)> {
+        let (Some(closes), Some(opens)) = (
+            self.tolerance.check_in_closes_after,
+            self.tolerance.check_out_opens_before,
+        ) else {
+            return Vec::new();
+        };
+        let PlanKind::Fixed(periods) = &self.kind else {
+            return Vec::new();
+        };
+        let flexible = self.flexible_minutes();
+        periods
+            .iter()
+            .filter_map(|period| {
+                let (start, end) = period.bounds_at(date, self.offset);
+                let from = start + Duration::minutes(flexible + closes);
+                let to = end - Duration::minutes(opens);
+                (from < to).then_some((from, to))
+            })
+            .collect()
+    }
+
     /// Scheduled minutes net of breaks (FIXED) or the daily requirement (OPEN DAILY).
     pub fn target_minutes(&self) -> i64 {
         match &self.kind {
@@ -551,14 +603,52 @@ pub fn day_window_at(
         PlanKind::Fixed(_) => {
             let (start, end) = plan.bounds(date).unwrap_or((midnight, midnight));
             let tolerance = plan.tolerance;
-            let to = (end + Duration::minutes(tolerance.check_out_closes_after))
-                .min(start + Duration::hours(WINDOW_MAX_HOURS));
+            // A flexible day may end later by its flexible minutes (T-0255).
+            let closes = plan.flexible_minutes() + tolerance.check_out_closes_after;
+            let to =
+                (end + Duration::minutes(closes)).min(start + Duration::hours(WINDOW_MAX_HOURS));
             (
                 start - Duration::minutes(tolerance.check_in_opens_before),
                 to,
             )
         }
     }
+}
+
+/// T-0255: where an instant stands against the punch windows of one day.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WindowPlace {
+    /// In the day's window and in a check-in or check-out window of a period.
+    Inside,
+    /// In the day's window, after a check-in window closed and before the check-out window opens.
+    BetweenWindows,
+    /// Not in the day's window at all.
+    OutsideDay,
+}
+
+/// Where `at` stands against the day `date` with punch window `window` (the pair [`day_window_at`]
+/// gave for `plan`). Only a FIXED work day has windows inside the day.
+pub fn window_place(
+    plan: Option<&DayPlan>,
+    date: NaiveDate,
+    window: (DateTime<Utc>, DateTime<Utc>),
+    at: DateTime<Utc>,
+) -> WindowPlace {
+    if at < window.0 || at >= window.1 {
+        return WindowPlace::OutsideDay;
+    }
+    let between = plan
+        .filter(|plan| plan.work_day)
+        .is_some_and(|plan| in_a_gap(&plan.gaps(date), at));
+    if between {
+        WindowPlace::BetweenWindows
+    } else {
+        WindowPlace::Inside
+    }
+}
+
+fn in_a_gap(gaps: &[(DateTime<Utc>, DateTime<Utc>)], at: DateTime<Utc>) -> bool {
+    gaps.iter().any(|(from, to)| at > *from && at < *to)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -645,6 +735,9 @@ pub struct DayFacts<'a> {
     pub correction: Option<Correction>,
     /// The approved short absences of the day; none = the day as payroll reads it today.
     pub away: &'a [Away],
+    /// T-0255: the instants of the punches HR accepted for this day although they are outside
+    /// every window. They are in `punches` too; here they only pass the window rules.
+    pub accepted: &'a [DateTime<Utc>],
 }
 
 /// One computed day.
@@ -801,7 +894,10 @@ pub fn compute_day(facts: &DayFacts<'_>) -> DayResult {
             (PlanKind::Fixed(periods), OvertimeMode::AfterEnd) => periods
                 .last()
                 .and_then(|last| {
-                    let end = last.bounds_at(facts.date, plan.offset).1;
+                    let (start, end) = last.bounds_at(facts.date, plan.offset);
+                    // A flexible day ends later by the minutes it started later (T-0255).
+                    let moved = plan.moved_minutes(start, result.check_in);
+                    let end = end + Duration::minutes(moved);
                     result.check_out.map(|out| (out - end).num_minutes().max(0))
                 })
                 .unwrap_or(0),
@@ -882,9 +978,15 @@ fn fixed_day(
         .map(|pair| pair[0].1 + (pair[1].0 - pair[0].1) / 2)
         .collect();
     let last = periods.len().saturating_sub(1);
+    // T-0255: a flexible start (one period only), the hours between the windows, and the punches
+    // HR accepted, which pass both window rules.
+    let flexible = plan.flexible_minutes();
+    let gaps = plan.gaps(date);
+    let accepted = |at: DateTime<Utc>| facts.accepted.contains(&at);
     let mut outcomes = Vec::with_capacity(periods.len());
     for (index, period) in periods.iter().enumerate() {
         let (start, end) = bounds[index];
+        let latest_start = start + Duration::minutes(flexible);
         let lower = if index == 0 {
             None
         } else {
@@ -895,11 +997,13 @@ fn fixed_day(
             .punches
             .iter()
             .filter(|p| lower.is_none_or(|l| p.at >= l) && upper.is_none_or(|u| p.at < u))
+            .filter(|p| accepted(p.at) || !in_a_gap(&gaps, p.at))
             .copied()
             .collect();
         let mut picked = pick(&own);
         if let (Some(at), Some(limit)) = (picked.0, tolerance.check_in_closes_after)
-            && at > back_from(start, facts.away) + Duration::minutes(limit)
+            && at > back_from(start, facts.away) + Duration::minutes(flexible + limit)
+            && !accepted(at)
         {
             // Too late to be a check-in: the period is missed unless corrected.
             picked = (None, None);
@@ -923,6 +1027,8 @@ fn fixed_day(
             outcomes.push(outcome);
             continue;
         }
+        // The end he owes: the period end, later by the minutes he started later (flexible only).
+        let end = end + Duration::minutes(plan.moved_minutes(start, check_in));
         if check_out.is_none()
             && tolerance.missing_out == MissingOutRule::UntilEnd
             && check_in.is_some_and(|at| at < end)
@@ -936,8 +1042,9 @@ fn fixed_day(
                 LateCountsFrom::PeriodStart => late,
                 LateCountsFrom::AfterGrace => late - tolerance.late_grace_minutes,
             };
-            outcome.late = counted(uncovered(start, at, facts.away));
-            outcome.excused += counted(uncovered(start, at, &[])) - outcome.late;
+            // Late is counted from the latest start of a flexible day (the start itself otherwise).
+            outcome.late = counted(uncovered(latest_start, at, facts.away));
+            outcome.excused += counted(uncovered(latest_start, at, &[])) - outcome.late;
         }
         if let Some(at) = check_out {
             let counted = |early: i64| {
@@ -1087,6 +1194,7 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            accepted: &[],
         }
     }
 
@@ -1340,6 +1448,8 @@ mod tests {
             check_in_closes_after: Some(240),
             check_out_closes_after: 240,
             missing_out: MissingOutRule::Incomplete,
+            flexible_start_minutes: 0,
+            check_out_opens_before: None,
         }
     }
 
@@ -1771,5 +1881,239 @@ mod tests {
         assert_eq!((there.late_minutes, there.early_leave_minutes), (20, 0));
         let here = judged(&local);
         assert_eq!((here.late_minutes, here.early_leave_minutes), (0, 60));
+    }
+
+    // --- T-0255 S1: flexible start, check-out window, punches outside the windows ------------------
+
+    /// 07:00-15:00 (8 hours), the start may move up to 09:00; no grace on either side.
+    fn flexible_rule(late_grace: i64) -> ShiftRule {
+        fixed(
+            vec![period(7, 0, 15, 0)],
+            Tolerance {
+                late_grace_minutes: late_grace,
+                flexible_start_minutes: 120,
+                ..spec_tolerance()
+            },
+        )
+    }
+
+    /// The day judged with `accepted` punches passing the window rules.
+    fn run_accepting(rule: &ShiftRule, punches: &[Punch], accepted: &[DateTime<Utc>]) -> DayResult {
+        let d = sunday();
+        let plan = rule.plan(d, false);
+        compute_day(&DayFacts {
+            accepted,
+            ..facts(&plan, punches)
+        })
+    }
+
+    #[test]
+    fn a_flexible_start_moves_the_end_and_counts_late_after_the_latest_start() {
+        use PunchDirection::{In, Out};
+        let rule = flexible_rule(0);
+        let d = sunday();
+        // (in, out, late, early, worked): the card's cases first.
+        let cases = [
+            ((8, 30), (16, 30), 0, 0, 480),
+            ((8, 30), (16, 0), 0, 30, 450),
+            ((9, 10), (17, 0), 10, 0, 470),
+            // Before the earliest start nothing moves: the end stays 15:00.
+            ((6, 50), (15, 0), 0, 0, 490),
+            ((7, 0), (14, 40), 0, 20, 460),
+            // After the latest start the end moves by the flexible minutes only.
+            ((10, 0), (17, 0), 60, 0, 420),
+            ((10, 0), (16, 30), 60, 30, 390),
+        ];
+        for ((ih, im), (oh, om), late, early, worked) in cases {
+            let result = run(&rule, d, &[punch(d, ih, im, In), punch(d, oh, om, Out)]);
+            assert_eq!(
+                (
+                    result.late_minutes,
+                    result.early_leave_minutes,
+                    result.worked_minutes
+                ),
+                (late, early, worked),
+                "in {ih}:{im:02} out {oh}:{om:02}"
+            );
+            assert_eq!(
+                (result.status, result.short_minutes),
+                (DayStatus::Present, 0)
+            );
+        }
+    }
+
+    #[test]
+    fn the_late_grace_of_a_flexible_day_starts_at_the_latest_start() {
+        use PunchDirection::{In, Out};
+        let rule = flexible_rule(15);
+        let d = sunday();
+        let late = |h, m| run(&rule, d, &[punch(d, h, m, In), punch(d, 17, 0, Out)]).late_minutes;
+        assert_eq!(late(9, 10), 0);
+        assert_eq!(late(9, 15), 0);
+        // PERIOD_START: beyond the grace every minute after the latest start.
+        assert_eq!(late(9, 20), 20);
+    }
+
+    #[test]
+    fn a_flexible_day_keeps_its_window_overtime_and_missing_out_at_the_moved_end() {
+        use PunchDirection::{In, Out};
+        let rule = flexible_rule(0);
+        let d = sunday();
+        let plan = rule.plan(d, false);
+        assert_eq!(plan.flexible_minutes(), 120);
+        // 06:00 (one hour before) to 15:00 + 2 h flexible + 4 h.
+        assert_eq!(day_window(Some(&plan), d), (at(d, 6, 0), at(d, 21, 0)));
+        // A first punch at 12:50 is still a check-in (09:00 + 4 h), at 13:10 it is not.
+        let result = run(&rule, d, &[punch(d, 12, 50, In), punch(d, 17, 0, Out)]);
+        assert_eq!(
+            (result.status, result.late_minutes),
+            (DayStatus::Present, 230)
+        );
+        let result = run(&rule, d, &[punch(d, 13, 10, In), punch(d, 17, 0, Out)]);
+        assert_eq!(result.status, DayStatus::Absent);
+        // Overtime after the end is measured from the moved end: 16:30, not 15:00.
+        let result = run(&rule, d, &[punch(d, 8, 30, In), punch(d, 17, 30, Out)]);
+        assert_eq!(result.overtime_minutes, 60);
+        let result = run(&rule, d, &[punch(d, 8, 30, In), punch(d, 16, 50, Out)]);
+        assert_eq!(result.overtime_minutes, 0);
+        // UNTIL_END counts up to the moved end.
+        let until_end = fixed(
+            vec![period(7, 0, 15, 0)],
+            Tolerance {
+                missing_out: MissingOutRule::UntilEnd,
+                flexible_start_minutes: 120,
+                ..spec_tolerance()
+            },
+        );
+        let result = run(&until_end, d, &[punch(d, 8, 30, In)]);
+        assert_eq!(result.check_out, Some(at(d, 16, 30)));
+        assert_eq!(
+            (result.worked_minutes, result.early_leave_minutes),
+            (480, 0)
+        );
+    }
+
+    #[test]
+    fn several_periods_or_no_flexible_minutes_keep_the_clock_times() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        let split = fixed(
+            vec![period(9, 0, 13, 0), period(17, 0, 22, 0)],
+            Tolerance {
+                flexible_start_minutes: 120,
+                ..spec_tolerance()
+            },
+        );
+        assert_eq!(split.plan(d, false).flexible_minutes(), 0);
+        let punches = [
+            punch(d, 9, 30, In),
+            punch(d, 13, 0, Out),
+            punch(d, 17, 0, In),
+            punch(d, 22, 0, Out),
+        ];
+        assert_eq!(run(&split, d, &punches).late_minutes, 30);
+        // The same day on the pattern without the option: unchanged numbers.
+        let plain = fixed(
+            vec![period(9, 0, 13, 0), period(17, 0, 22, 0)],
+            spec_tolerance(),
+        );
+        assert_eq!(run(&split, d, &punches), run(&plain, d, &punches));
+    }
+
+    /// 08:00-17:00: check-in 07:00-12:00, check-out 16:00-21:00.
+    fn windowed_rule() -> ShiftRule {
+        fixed(
+            vec![period(8, 0, 17, 0)],
+            Tolerance {
+                check_out_opens_before: Some(60),
+                ..spec_tolerance()
+            },
+        )
+    }
+
+    #[test]
+    fn a_punch_between_the_windows_is_kept_out_until_it_is_accepted() {
+        use PunchDirection::{In, Out};
+        let rule = windowed_rule();
+        let d = sunday();
+        let plan = rule.plan(d, false);
+        let window = day_window(Some(&plan), d);
+        let place = |h, m| window_place(Some(&plan), d, window, at(d, h, m));
+        assert_eq!(place(6, 59), WindowPlace::OutsideDay);
+        assert_eq!(place(7, 0), WindowPlace::Inside);
+        assert_eq!(place(12, 0), WindowPlace::Inside);
+        assert_eq!(place(12, 1), WindowPlace::BetweenWindows);
+        assert_eq!(place(15, 59), WindowPlace::BetweenWindows);
+        assert_eq!(place(16, 0), WindowPlace::Inside);
+        assert_eq!(place(20, 59), WindowPlace::Inside);
+        assert_eq!(place(21, 0), WindowPlace::OutsideDay);
+
+        // He left at 14:00: the punch is between the windows, so the day waits for a check-out.
+        let left_early = [punch(d, 8, 0, In), punch(d, 14, 0, Out)];
+        let waiting = run_accepting(&rule, &left_early, &[]);
+        assert_eq!(
+            (waiting.status, waiting.check_out, waiting.missing_punch),
+            (DayStatus::Present, None, true)
+        );
+        assert_eq!(waiting.early_leave_minutes, 0);
+        // Accepted by HR: it is the check-out, three hours early.
+        let judged = run_accepting(&rule, &left_early, &[at(d, 14, 0)]);
+        assert_eq!(
+            (
+                judged.check_out,
+                judged.missing_punch,
+                judged.early_leave_minutes
+            ),
+            (Some(at(d, 14, 0)), false, 180)
+        );
+
+        // A first punch at 13:00 is no check-in; accepted, it is one, five hours late.
+        let came_late = [punch(d, 13, 0, In), punch(d, 17, 0, Out)];
+        let waiting = run_accepting(&rule, &came_late, &[]);
+        assert_eq!(
+            (waiting.check_in, waiting.check_out, waiting.missing_punch),
+            (None, Some(at(d, 17, 0)), true)
+        );
+        let judged = run_accepting(&rule, &came_late, &[at(d, 13, 0)]);
+        assert_eq!(
+            (judged.check_in, judged.late_minutes, judged.missing_punch),
+            (Some(at(d, 13, 0)), 300, false)
+        );
+    }
+
+    #[test]
+    fn a_pattern_without_a_check_out_opening_has_no_hours_between_its_windows() {
+        use PunchDirection::{In, Out};
+        let d = sunday();
+        // The pattern editor's defaults (cut-off, no opening) and the T-0120 shift (neither).
+        for rule in [
+            fixed(vec![period(8, 0, 17, 0)], spec_tolerance()),
+            day_shift(),
+        ] {
+            let plan = rule.plan(d, false);
+            assert!(plan.gaps(d).is_empty());
+            let window = day_window(Some(&plan), d);
+            assert_eq!(
+                window_place(Some(&plan), d, window, at(d, 14, 0)),
+                WindowPlace::Inside
+            );
+            let result = run(&rule, d, &[punch(d, 8, 0, In), punch(d, 14, 0, Out)]);
+            assert_eq!(
+                (result.check_out, result.early_leave_minutes),
+                (Some(at(d, 14, 0)), 180)
+            );
+        }
+        // A rest day and a day without a schedule have the day's window only.
+        let rest = DayPlan::rest();
+        let window = day_window(Some(&rest), d);
+        assert_eq!(
+            window_place(Some(&rest), d, window, at(d, 14, 0)),
+            WindowPlace::Inside
+        );
+        let window = day_window(None, d);
+        assert_eq!(
+            window_place(None, d, window, at(d, 14, 0)),
+            WindowPlace::Inside
+        );
     }
 }

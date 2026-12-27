@@ -53,6 +53,7 @@ pub mod decision;
 pub mod demo;
 pub mod devices;
 pub mod now;
+pub mod outside;
 pub mod overtime_request;
 pub mod patterns;
 pub mod policies;

@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Attendance (reference parity, capture 2026-12-24) |
 | Deliverable | A work pattern can be flexible, has a full punch window, and can accept overtime by rule |
 | Role | claude-backend → claude-web (claude-db for the migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE |
 | Priority | P1 |
 | Size | M (3 slices) |
 | Depends on | T-0149 (attendance month confirmed), T-0207 (overtime as a request), T-0237 (attendance policies; shares `backend/crates/attendance/**`, take turns) |
 | Reviewer | claude-qa (each slice) · claude-db signs the migration |
 | Branch | task/T-0255-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -65,9 +65,10 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; RLS on any new table.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: S1 server is WORK IN PROGRESS on branch `task/T-0255-s1-server` (draft PR). Nothing was compiled or run yet (CI only); see the daily report `2026-12-27_2359_claude-backend_T-0255-s1-server-wip.md`.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-10). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S3 (several shifts on a weekday, location per weekday, repeat rule) added from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-27 claude-backend: claimed; S1 server started (migration 0117, stripped sha256 `502b53441a04a2af69a45028686e7e8ea3a35da526af1b176d59f3a790e9ceaf`). Stopped early for the move to another computer: WIP pushed as a draft PR, HANDOFF in the daily report. Not compiled, no CI result yet.

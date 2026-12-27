@@ -1772,3 +1772,9 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+
+- 2026-12-27 T-0255 S1 server (WIP, draft PR, branch task/T-0255-s1-server, migration 0117): stopped for the machine move before
+  routes, contract, registrations and DB tests; nothing compiled. Resume from the HANDOFF of
+  `reports/daily/2026-12-27_2359_claude-backend_T-0255-s1-server-wip.md`. Lessons so far: `Tolerance`, `DayFacts`, `PatternSettings`
+  literals live only in the attendance crate, but `WorkPatternInput` literals are in 8 files (payroll tests too); punches are read
+  for a day in two places only (`report.rs`, `now.rs`); `time_punches` has no UPDATE grant, so no row lock on it.

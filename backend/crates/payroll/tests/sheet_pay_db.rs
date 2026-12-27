@@ -1280,6 +1280,8 @@ async fn a_week_with_leave_or_before_he_joined_is_never_short() {
             check_in_opens_before: None,
             check_in_closes_after: None,
             check_out_closes_after: None,
+            check_out_opens_before: None,
+            flexible_start_minutes: None,
             missing_out_rule: None,
             open_mode: Some(OpenMode::Weekly),
             open_required_minutes: Some(2_400),
