@@ -5084,6 +5084,14 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             EVERYONE,
         ),
+        // T-0254 S5: the team calendar, `leave.request.read` at any scope.
+        case(
+            "GET",
+            "/v1/leave/calendar",
+            "/v1/leave/calendar?from=2026-12-01&to=2026-12-31".into(),
+            None,
+            EVERYONE,
+        ),
         case(
             "GET",
             "/v1/leave/requests",

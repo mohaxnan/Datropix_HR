@@ -244,10 +244,12 @@ function markDefault(db: PoliciesDb, policy: TimePolicy) {
 }
 
 /**
- * Where a save puts a new policy: at the bottom of its list. A location policy goes above a last policy that covers
- * everybody: that one stays the rule for everybody else (backend `policies::manage::new_position`).
+ * Whether a save puts a new policy directly above the last one of its list instead of below it (backend
+ * `policies::manage::goes_above_last`): only above a last policy that covers everybody, and then a policy that names
+ * people (it applies to them at once) or any location policy. Any other new policy goes to the bottom.
  */
-const aboveLast = (saved: readonly TimePolicy[], kind: TimePolicyKind): boolean => kind === 'PUNCH_LOCATION' && saved.at(-1)?.applies_to_all === true;
+const aboveLast = (saved: readonly TimePolicy[], body: Pick<TimePolicyInput, 'kind' | 'applies_to_all'>): boolean =>
+  saved.at(-1)?.applies_to_all === true && (!body.applies_to_all || body.kind === 'PUNCH_LOCATION');
 
 /** Joins the policies mock to the people mock's employee groups: who a group holds today. */
 export function linkPolicyGroups(db: PoliciesDb, members: (groupId: string) => readonly string[] | undefined) {
@@ -320,7 +322,7 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         if (hides(db, saved)) return HttpResponse.json(conflictsOf(db, employees(), saved));
         const draft: TimePolicy = { ...(self ?? { ...saved[0]!, id: UNSAVED_POLICY_ID, is_default: false }) };
         store(draft, body);
-        const at = saved.length - (aboveLast(saved, body.kind) ? 1 : 0);
+        const at = saved.length - (aboveLast(saved, body) ? 1 : 0);
         const drafted = self ? saved.map((policy) => (policy.id === self.id ? draft : policy)) : [...saved.slice(0, at), draft, ...saved.slice(at)];
         return HttpResponse.json(conflictsOf(db, employees(), drafted));
       }),
@@ -331,7 +333,7 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         ensureDefault(db, body.kind);
         check(db, body, employees());
         const last = ofKind(db, body.kind).at(-1);
-        const above = aboveLast(ofKind(db, body.kind), body.kind);
+        const above = aboveLast(ofKind(db, body.kind), body);
         const created = addPolicy(db, body.kind);
         store(created, body);
         if (above && last) {

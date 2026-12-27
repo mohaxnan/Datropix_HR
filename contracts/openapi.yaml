@@ -244,6 +244,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/calendar:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveCalendar
+      description: |-
+        The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+        that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+        `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+        assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+        read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+        "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+        event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+        `to` RANGE_TOO_LONG for more than 62 days.
+      parameters:
+        - name: from
+          in: query
+          description: First day of the range.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day of the range, inclusive; at most 62 days from `from` to `to`.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the pending and approved leave that touches the range, earliest start first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveCalendarPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/day-count:
     get:
       tags: [ leave ]
@@ -9877,9 +9933,12 @@ paths:
     post:
       tags: [time]
       operationId: createTimePolicy
-      summary: Add an attendance policy at the bottom of its list.
+      summary: Add an attendance policy.
       description: |
-        Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+        Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+        goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+        rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+        list. Saved policies are not reordered, except that the last one moves one down.
         400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
         UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
         `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
@@ -22022,6 +22081,31 @@ components:
           type:
             - string
             - "null"
+    PayGroupUnrunMonth:
+      type: object
+      description: "A pay group that has somebody placed in it for a month it never ran (q852-6)."
+      required:
+        - pay_group_id
+        - name_ar
+        - name_en
+        - is_default
+        - month
+      properties:
+        pay_group_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        is_default:
+          type: boolean
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`."
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -23170,6 +23254,57 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LeaveRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveCalendarEntry:
+      type: object
+      description: One leave on the team calendar (T-0254 S5).
+      required: [ request_id, employee, leave_type_code, leave_type_name_ar, leave_type_name_en, start_date, end_date, days_x100, status ]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: The leave request.
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        leave_type_code:
+          type: string
+          description: "`private` for a private type the reader may not see (then the names are \"إجازة\" / \"Leave\")."
+        leave_type_name_ar:
+          type: string
+        leave_type_name_en:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: May lie before `from`.
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: Inclusive; may lie after `to`.
+        counted_dates:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept.
+        half_day:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HalfDay"
+          description: The half of the day and its clock times. Left out for a request of whole days.
+        days_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the request takes: 50 for a half day."
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
+          description: PENDING or APPROVED; refused and cancelled requests are never listed.
+    LeaveCalendarPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveCalendarEntry"
         page:
           $ref: "#/components/schemas/PageInfo"
     LeaveStatus:
@@ -38100,6 +38235,12 @@ components:
           $ref: "#/components/schemas/OpenDifferenceSum"
           description: >-
             The sums of `open_differences`.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
     PayrollMonthState:
       type: object
       description: >-
@@ -38141,6 +38282,12 @@ components:
             $ref: "#/components/schemas/PayrollMonthStep"
           description: >-
             All six, in order.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people.
     PayrollMonthStep:
       type: object
       description: >-
@@ -41920,7 +42067,7 @@ components:
           type: [string, "null"]
           description: >-
             CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the
-            next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+            next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet.
         since:
           $ref: "#/components/schemas/Timestamp"
           description: >-
@@ -42168,7 +42315,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: "The later run; null while the legal entity has no open one."
+          description: "The later run; null while the employee's pay group has no open one."
         month:
           type:
             - string

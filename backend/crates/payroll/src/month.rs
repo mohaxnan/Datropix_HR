@@ -9,6 +9,10 @@
 //!
 //! [`state`] reads the steps of the month and whom each waits for; it calculates nothing.
 //!
+//! Both show the run of the DEFAULT pay group of the legal entity (T-0250). So that another group's month is not
+//! forgotten behind it, both name the groups that have somebody placed for a month up to the asked one and never ran
+//! it (`unrun_pay_group_months`, q852-6, [`crate::pay_groups::unrun_months`]).
+//!
 //! T-0150 stops the approval with the same [`check`]; it must not build a second one.
 
 use std::collections::{BTreeSet, HashMap};
@@ -28,6 +32,7 @@ use crate::attendance_month::{
 };
 use crate::deduction_limit::NEEDS_CONSENT;
 use crate::open_differences::{self, OpenAttendanceDifference, OpenDifferenceSum};
+use crate::pay_groups::PayGroupUnrunMonth;
 use crate::payslips::{Payslip, payslips_of};
 use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, run_of_month};
 use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
@@ -152,6 +157,11 @@ pub struct PayrollMonthCheck {
     /// The sums of `open_differences`.
     #[serde(default)]
     pub open_differences_sum: OpenDifferenceSum,
+    /// `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have
+    /// somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it
+    /// until the group runs or skips that month. Empty for a legal entity without placed people.
+    #[serde(default)]
+    pub unrun_pay_group_months: Vec<PayGroupUnrunMonth>,
 }
 
 /// Needs `payroll.run.read`. 400 bad month; 404 unknown legal entity. Says that a bank account or an
@@ -163,6 +173,9 @@ pub async fn check(
     month: &str,
 ) -> Result<PayrollMonthCheck, AppError> {
     let (mut tx, (from, to)) = open(module, caller, legal_entity_id, month).await?;
+    // Before the calculation below: it may make a run of this month that is rolled back again.
+    let unrun_pay_group_months =
+        crate::pay_groups::unrun_months(&mut tx, legal_entity_id, from).await?;
     let (run, payslips) =
         payslips_now(module, &mut tx, caller, legal_entity_id, (from, to)).await?;
     let ids: Vec<Uuid> = payslips.iter().map(|p| p.employee_id).collect();
@@ -231,6 +244,7 @@ pub async fn check(
         items,
         open_differences_sum: OpenDifferenceSum::of(&open_differences),
         open_differences,
+        unrun_pay_group_months,
     })
 }
 
@@ -578,6 +592,11 @@ pub struct PayrollMonthState {
     pub next_step: Option<PayrollMonthStepCode>,
     /// All six, in order.
     pub steps: Vec<PayrollMonthStep>,
+    /// `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have
+    /// somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without
+    /// placed people.
+    #[serde(default)]
+    pub unrun_pay_group_months: Vec<PayGroupUnrunMonth>,
 }
 
 /// Needs `payroll.run.read`. 400 bad month; 404 unknown legal entity. Read only.
@@ -668,6 +687,8 @@ pub async fn state(
         .org
         .names(&mut tx, &everyone)
         .await?;
+    let unrun_pay_group_months =
+        crate::pay_groups::unrun_months(&mut tx, legal_entity_id, from).await?;
     tx.commit().await?;
 
     for (step, members) in steps.iter_mut().zip(members) {
@@ -691,6 +712,7 @@ pub async fn state(
             .find(|step| step.state == PayrollMonthStepState::Now)
             .map(|step| step.step),
         steps,
+        unrun_pay_group_months,
     })
 }
 

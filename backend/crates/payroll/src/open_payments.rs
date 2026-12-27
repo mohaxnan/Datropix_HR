@@ -52,7 +52,7 @@ pub struct OpenSalary {
     pub amount: Money,
     pub status: OpenSalaryStatus,
     /// CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent,
-    /// else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+    /// else the next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub with_month: Option<String>,
     /// DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the
@@ -182,15 +182,17 @@ pub async fn list(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_READ).await?;
-    // A carried salary goes with the run it was tied to, else with the next run of its legal entity that was not sent
-    // (`carry::going_with`); none of either: no month yet.
-    let rows = sqlx::query(
+    // A carried salary goes with the run it was tied to, else with the next run that pays the employee (the run of his
+    // own pay group, q852-1) and was not sent (`carry::going_with`); none of either: no month yet.
+    let rows = sqlx::query(concat!(
         "SELECT p.id, p.run_id, r.legal_entity_id, r.period_start, p.employee_id, p.employee_code, p.net_amount, \
                 s.state, \
                 CASE WHEN s.state = 'CARRIED' THEN COALESCE(h.period_start, \
                     (SELECT min(m.period_start) FROM payroll_runs m WHERE m.tenant_id = r.tenant_id \
                        AND m.legal_entity_id = r.legal_entity_id AND m.period_start > r.period_start \
-                       AND m.status IN ('DRAFT', 'CALCULATED'))) END AS with_month, \
+                       AND m.status IN ('DRAFT', 'CALCULATED') AND",
+        crate::pay_groups::run_pays!("m", "p.employee_id"),
+        ")) END AS with_month, \
                 COALESCE((SELECT max(e.at) FROM payroll_payment_events e \
                            WHERE e.tenant_id = p.tenant_id AND e.run_id = p.run_id AND e.employee_id = p.employee_id \
                              AND (s.id IS NULL OR s.state = 'CARRIED' OR e.kind = 'NOT_RECEIVED')), r.locked_at) AS since \
@@ -201,8 +203,8 @@ pub async fn list(
          LEFT JOIN payroll_runs h ON h.tenant_id = s.tenant_id AND h.id = s.home_run_id \
          WHERE r.tenant_id = $1 AND r.status = 'LOCKED' AND r.payments_tracked AND p.net_amount > 0 \
            AND (s.id IS NULL OR s.state IN ('NOT_RECEIVED', 'CARRIED')) \
-           AND ($2::uuid IS NULL OR r.legal_entity_id = $2) AND ($3::date IS NULL OR r.period_start = $3)",
-    )
+           AND ($2::uuid IS NULL OR r.legal_entity_id = $2) AND ($3::date IS NULL OR r.period_start = $3)"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(filter.legal_entity_id)
     .bind(month)

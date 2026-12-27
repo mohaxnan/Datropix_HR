@@ -3,7 +3,8 @@
 //!
 //! - The amount stands BESIDE the net pay of the later month, never inside it: the later run is calculated as if it
 //!   did not exist, so insurance, limits, absence and every total stay right.
-//! - Until the later run is sent for approval the amount goes with "the next open run of the legal entity", which is
+//! - Until the later run is sent for approval the amount goes with "the next open run that pays the employee": the
+//!   run of his own pay group in that run's month (T-0250, q852-1), of the legal entity of the unpaid salary. It is
 //!   looked up and not stored: that run can be calculated again, deleted or created at any time.
 //! - Sending the run ties the amounts to it ([`attach`]); one whose employee has no payslip there is due in its own
 //!   month again, and HR is told. From the lock on it is paid with that run, like any other salary
@@ -24,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
+use crate::pay_groups::run_pays;
 use crate::payments::{
     Amount, PAYMENT_RECORD, PayslipEarlierSalary, REASON, RunPaymentSummary, RunPayments,
     SalaryPaymentAction, SalaryPaymentTarget, SalaryPaymentUndoInput, Step, add_steps, announce,
@@ -442,29 +444,32 @@ struct Going {
 }
 
 /// The carried amounts that go with `run`, by employee code and month: those tied to it, and while it is open also those
-/// for which it is the next open run.
+/// for which it is the next open run that pays the employee, i.e. the run of his own pay group in its month (q852-1,
+/// [`crate::pay_groups::run_pays`]). Another group's run of the legal entity neither takes nor shows them.
 async fn going_with(tx: &mut TenantTx, run: &PayrollRun) -> Result<Vec<Going>, AppError> {
     type Row = (Uuid, Uuid, Uuid, NaiveDate, Uuid, i64, i32, bool);
-    let rows: Vec<Row> = sqlx::query_as(
+    let rows: Vec<Row> = sqlx::query_as(concat!(
         "SELECT s.id, p.id, s.run_id, o.period_start, s.employee_id, s.amount, \
                 COALESCE((SELECT max(e.seq) FROM payroll_payment_events e WHERE e.tenant_id = s.tenant_id \
                             AND e.run_id = s.run_id AND e.employee_id = s.employee_id), 0), \
-                EXISTS (SELECT 1 FROM payroll_payslips n WHERE n.tenant_id = s.tenant_id AND n.run_id = $2 \
+                EXISTS (SELECT 1 FROM payroll_payslips n WHERE n.tenant_id = s.tenant_id AND n.run_id = t.id \
                           AND n.employee_id = s.employee_id) \
          FROM payroll_salary_places s \
+         JOIN payroll_runs t ON t.tenant_id = s.tenant_id AND t.id = $2 \
          JOIN payroll_runs o ON o.tenant_id = s.tenant_id AND o.id = s.run_id \
          JOIN payroll_payslips p ON p.tenant_id = s.tenant_id AND p.run_id = s.run_id AND p.employee_id = s.employee_id \
          WHERE s.tenant_id = $1 AND s.closed_at IS NULL AND s.state = 'CARRIED' \
-           AND (s.home_run_id = $2 OR ($5 AND s.home_run_id IS NULL AND o.legal_entity_id = $3 AND o.period_start < $4 \
-             AND NOT EXISTS (SELECT 1 FROM payroll_runs m WHERE m.tenant_id = o.tenant_id \
-               AND m.legal_entity_id = o.legal_entity_id AND m.period_start > o.period_start AND m.period_start < $4 \
-               AND m.status IN ('DRAFT', 'CALCULATED')))) \
-         ORDER BY p.employee_code, o.period_start, s.id",
-    )
+           AND (s.home_run_id = t.id OR ($3 AND s.home_run_id IS NULL AND o.legal_entity_id = t.legal_entity_id \
+             AND o.period_start < t.period_start AND",
+        run_pays!("t", "s.employee_id"),
+        "AND NOT EXISTS (SELECT 1 FROM payroll_runs m WHERE m.tenant_id = o.tenant_id \
+               AND m.legal_entity_id = o.legal_entity_id AND m.period_start > o.period_start \
+               AND m.period_start < t.period_start AND m.status IN ('DRAFT', 'CALCULATED') AND",
+        run_pays!("m", "s.employee_id"),
+        "))) ORDER BY p.employee_code, o.period_start, s.id"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.id)
-    .bind(run.legal_entity_id)
-    .bind(run.period_start.as_naive())
     .bind(run.status.is_open())
     .fetch_all(&mut **tx)
     .await

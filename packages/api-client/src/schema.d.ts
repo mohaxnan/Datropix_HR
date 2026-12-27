@@ -2362,6 +2362,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/leave/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+         *     that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+         *     `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+         *     assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+         *     read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+         *     "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+         *     event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+         *     `to` RANGE_TOO_LONG for more than 62 days.
+         */
+        get: operations["listLeaveCalendar"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/leave/day-count": {
         parameters: {
             query?: never;
@@ -7746,8 +7772,11 @@ export interface paths {
         get: operations["listTimePolicies"];
         put?: never;
         /**
-         * Add an attendance policy at the bottom of its list.
-         * @description Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+         * Add an attendance policy.
+         * @description Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+         *     goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+         *     rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+         *     list. Saved policies are not reordered, except that the last one moves one down.
          *     400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
          *     UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
          *     `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
@@ -14443,6 +14472,38 @@ export interface components {
              */
             available_before_x100: number;
         };
+        /** @description One leave on the team calendar (T-0254 S5). */
+        LeaveCalendarEntry: {
+            /** @description The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept. */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes: 50 for a half day.
+             */
+            days_x100: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Inclusive; may lie after `to`. */
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The half of the day and its clock times. Left out for a request of whole days. */
+            half_day?: null | components["schemas"]["HalfDay"];
+            /** @description `private` for a private type the reader may not see (then the names are "إجازة" / "Leave"). */
+            leave_type_code: string;
+            leave_type_name_ar: string;
+            leave_type_name_en: string;
+            /**
+             * Format: uuid
+             * @description The leave request.
+             */
+            request_id: string;
+            /** @description May lie before `from`. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description PENDING or APPROVED; refused and cancelled requests are never listed. */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveCalendarPage: {
+            items: components["schemas"]["LeaveCalendarEntry"][];
+            page: components["schemas"]["PageInfo"];
+        };
         /** @description How an approved leave was taken back. */
         LeaveCancellation: {
             cancelled_at: components["schemas"]["Timestamp"];
@@ -16688,7 +16749,7 @@ export interface components {
             /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the last step of its payment history. */
             since: components["schemas"]["Timestamp"];
             status: components["schemas"]["OpenSalaryStatus"];
-            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet. */
+            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet. */
             with_month: string | null;
         };
         /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
@@ -17386,6 +17447,16 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
         };
+        /** @description A pay group that has somebody placed in it for a month it never ran (q852-6). */
+        PayGroupUnrunMonth: {
+            is_default: boolean;
+            /** @description `YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`. */
+            month: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+        };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
             /** Format: uuid */
@@ -17710,6 +17781,8 @@ export interface components {
              * @description People with at least one reason that STOPS the salary.
              */
             stopped_count: number;
+            /** @description `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description Where the payroll month of one legal entity stands. */
         PayrollMonthState: {
@@ -17725,6 +17798,8 @@ export interface components {
             run: components["schemas"]["PayrollRun"] | null;
             /** @description All six, in order. */
             steps: components["schemas"]["PayrollMonthStep"][];
+            /** @description `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description One step of a payroll month. */
         PayrollMonthStep: {
@@ -20985,7 +21060,7 @@ export interface components {
             month: string | null;
             /**
              * Format: uuid
-             * @description The later run; null while the legal entity has no open one.
+             * @description The later run; null while the employee's pay group has no open one.
              */
             run_id: string | null;
         };
@@ -30139,6 +30214,44 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": components["schemas"]["FileContent"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveCalendar: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description First day of the range. */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Last day of the range, inclusive; at most 62 days from `from` to `to`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the pending and approved leave that touches the range, earliest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveCalendarPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
