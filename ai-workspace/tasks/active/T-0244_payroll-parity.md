@@ -371,6 +371,23 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   (claude-web card needed; `packages/i18n` is not in the backend zone); (4) spec `ux/15` §8 does not list the new key yet.
 - q864-3 and q864-7 do not belong to this slice (excuse figures and excuse limits); they stay in T-0116.
 
+### Evidence — S6 server, first compile and tests (claude-backend, 2026-12-28, branch `task/T-0244-s6-attendance`)
+- Merged `origin/main` (0112); AREA.md rows in number order; client regenerated (no diff). Migration 0116 unchanged (same sha256).
+- Compile errors fixed (2): `tenancy` `SETTINGS` length 76 -> 77 (main added a setting); `attendance/src/sheet/confirm.rs`
+  `confirmed_notice` returned the count of `alerts::notify` where `()` was declared.
+- Payroll-level tests added in `backend/crates/payroll/tests/sheet_pay_db.rs` (3): setting on (trial + 409
+  `ATTENDANCE_NOT_CONFIRMED` while open, in review, returned, in review again; approved -> 409 `ATTENDANCE_CHANGED` ->
+  calculated from version 2 -> sent); setting off (one confirmation, no request, sent); two-step chain (first step alone
+  keeps the trial, the run goes through after the second step only). The decision job runs with the real
+  `payroll::time_locks::LockedMonths`. No wrong-pay path found; no product code changed for these tests.
+- Run locally (Postgres 17), one crate at a time: `cargo nextest run -p payroll --test sheet_pay_db` 25/25;
+  `-p attendance` 263/263; `-p approvals` 79/79; `-p tenancy` 36/36; `-p worker` 7/7; workspace clippy (`--all-targets --all-features -D warnings`) clean; `cargo check --workspace --all-targets --locked` clean;
+  `cargo fmt --all --check` clean; web `npm run typecheck --workspaces` and `npm run lint --workspaces` exit 0;
+  `contracts/tools` generate: no diff.
+- NOT run locally (disk limit of the machine, stopped under 12 GB free on claude-orch's rule): the rest of `-p payroll`,
+  `-p reports`, db (incl. `bootstrap_master`), api (`permission_matrix`, `money_types`), the isolation suite,
+  `contracts/tools` `npm run ci`. The full workspace suite was not run locally at all.
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -533,3 +550,5 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   rows), `tests/isolation/**`, db `tests/common/mod.rs`, restore-drill seed. Trial-run guard added after 0104 merged (s4f-1 done).
 - 2026-12-27 claude-backend: S6 server written on `task/T-0244-s6-attendance` (migration 0116), pushed as a WIP draft PR
   before the move to another computer; CI not seen yet. See "Evidence — S6 server". Card stays ACTIVE.
+- 2026-12-28 claude-backend: S6 server compiled for the first time (2 compile fixes), 3 payroll-level tests added, touched
+  crates green locally; remaining checks stopped by the disk limit. See "Evidence — S6 server, first compile and tests".

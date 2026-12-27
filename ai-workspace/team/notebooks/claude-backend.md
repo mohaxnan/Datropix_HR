@@ -1802,3 +1802,12 @@
   `on_returned`). New FK = new FkProbe in `tests/isolation/src/registry.rs`. `SETTINGS` array length is typed (76 now).
   Edit helper: python with exact-count replace; `rustfmt --edition 2024 --config skip_children=true <file>` is a cheap
   syntax + format check without cargo. Next: read CI of the PR, fix compile errors first (nothing was compiled locally).
+
+- 2026-12-28 T-0244 S6 first compile (branch `task/T-0244-s6-attendance`): only 2 compile errors after a slice written
+  blind: the typed `SETTINGS` length (a merge of main adds settings: count again after EVERY merge) and `alerts::notify`
+  returns `Result<u64>`. Lessons: `cargo nextest -p payroll` alone does not compile `entry_files_db` (it needs
+  `files/test-util`, which only the workspace build unifies): use `--test <name>` per binary. A `-E` filter with
+  `--workspace` still builds every test binary (about 26 GB). After a failed python merge helper, `git add -A && commit`
+  behind a `;` committed conflict markers: chain with `&&` only, and grep `^<<<<<<<` anchored (the notebook holds the
+  literal marker text inline). Payroll tests can drive a sheet review end to end with `sheet::ReviewDecisionHandler` +
+  `LockedMonths` and a `jobs::Worker` on `app_worker`.

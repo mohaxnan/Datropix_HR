@@ -253,7 +253,7 @@ pub(super) async fn confirmed_notice(
         ..Default::default()
     })
     .once_per(version_no.to_string());
-    alerts::notify(tx, &notice, members).await
+    alerts::notify(tx, &notice, members).await.map(|_| ())
 }
 
 /// The days after an early closing day of EARLIER months must be differences before this month is
