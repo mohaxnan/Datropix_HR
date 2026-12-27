@@ -191,14 +191,15 @@ pub(crate) fn pick(
     })
 }
 
-/// The location policy of one employee now.
+/// The location policy of one employee now (`today`: the date a group a policy names is judged at).
 pub(crate) async fn resolve_for(
     tx: &mut TenantTx,
     employee: &EmployeeFacts,
+    today: NaiveDate,
 ) -> Result<Resolved, AppError> {
     let chains = crate::book::unit_chains(tx, std::slice::from_ref(employee)).await?;
     let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
-    let policies = load_kind(tx, TimePolicyKind::PunchLocation).await?;
+    let policies = load_kind(tx, TimePolicyKind::PunchLocation, today).await?;
     let own = overrides(tx, Some(employee.id))
         .await?
         .first()
@@ -211,7 +212,7 @@ async fn effective_in(
     employee: &EmployeeFacts,
     today: NaiveDate,
 ) -> Result<EffectivePunchPolicy, AppError> {
-    let resolved = resolve_for(tx, employee).await?;
+    let resolved = resolve_for(tx, employee, today).await?;
     let place = shift_place(tx, employee, today).await?;
     let places = places_for(tx, &resolved.rules, employee.id, place).await?;
     let locations = places
@@ -339,7 +340,7 @@ pub async fn set(
     if current.map(|row| row.version) != input.expected_version {
         return Err(stale());
     }
-    let policies = load_kind(&mut tx, TimePolicyKind::PunchLocation).await?;
+    let policies = load_kind(&mut tx, TimePolicyKind::PunchLocation, module.today()).await?;
     if !policies.iter().any(|policy| policy.id == input.policy_id) {
         return Err(crate::invalid("policy_id", "UNKNOWN_ID"));
     }
@@ -434,6 +435,8 @@ mod tests {
             applies_to_all: all,
             org_unit_ids: Vec::new(),
             employee_ids: employees.to_vec(),
+            group_ids: Vec::new(),
+            group_members: std::collections::HashSet::new(),
             rules: serde_json::to_value(rules).unwrap(),
             is_default: false,
             version: 1,

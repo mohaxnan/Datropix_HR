@@ -165,6 +165,8 @@ export const SECTIONS: readonly SectionDef[] = [
       { id: 'gosi_rates', href: `${S}/pay-components` },
       { id: 'eos_rules', href: `${S}/eos` },
       { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
+      // Several pay schedules in one legal entity (T-0250 S1).
+      { id: 'pay_groups', href: '/payroll/pay-groups', needs: 'payroll.run.read' },
     ],
   },
   {

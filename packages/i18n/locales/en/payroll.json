@@ -2889,5 +2889,120 @@
       }
     },
     "wageTypeHint": "Pick what you will pick in the bank file: the check depends on it."
+  },
+  "groups": {
+    "title": "Pay groups",
+    "subtitle": "Each legal entity has a main group that pays every employee not moved to another group. Add a group when some employees are paid by a run of their own: each group has its own run every month.",
+    "new": "New group",
+    "backToRuns": "Payroll runs",
+    "manage": "Pay groups",
+    "badge": "Pay group",
+    "caption": "Pay groups of {{entity}}",
+    "col": {
+      "name": "Group",
+      "state": "State",
+      "actions": "Actions"
+    },
+    "default": "Main",
+    "defaultHint": "Pays everybody not moved to another group, and is always on.",
+    "on": "On",
+    "off": "Off",
+    "offHint": "No new run is created for it and nobody is moved into it.",
+    "noEnglish": "No English name",
+    "noneYet": "This legal entity has no groups yet.",
+    "emptyTitle": "No legal entities",
+    "empty": "Pay groups belong to legal entities. Add a legal entity in the company details first.",
+    "rename": "Rename",
+    "turnOff": "Turn off",
+    "turnOn": "Turn on",
+    "placeOne": "Move an employee here",
+    "form": {
+      "newTitle": "New pay group",
+      "newHint": "The group is created on, with no employees. Move its employees into it, then on the runs page create its run for the first month you moved them from. If you start with a later month, they get no salary for that month, and its run can no longer be created.",
+      "renameTitle": "Rename \"{{name}}\"",
+      "renameHint": "The new name shows on every run of the group, earlier and later.",
+      "entity": "Legal entity",
+      "pickEntity": "Choose the legal entity",
+      "nameAr": "Name in Arabic",
+      "nameEn": "Name in English",
+      "nameEnHint": "Optional. Shown to people who use the English interface.",
+      "create": "Create the group",
+      "save": "Save the name"
+    },
+    "err": {
+      "entityRequired": "Choose the legal entity.",
+      "nameRequired": "Write the name of the group.",
+      "nameLong": "The name is longer than 100 characters. Shorten it.",
+      "nameTaken": "This legal entity already has a group of this name. Choose another name.",
+      "nameEnKept": "An English name cannot be removed once written. Write the new English name."
+    },
+    "done": {
+      "created": "The group \"{{name}}\" was created.",
+      "renamed": "The group is now named \"{{name}}\".",
+      "off": "The group \"{{name}}\" was turned off.",
+      "on": "The group \"{{name}}\" was turned on.",
+      "placed": "The group \"{{group}}\" pays {{employee}} from {{month}} on."
+    },
+    "switch": {
+      "offTitle": "Turn off the group \"{{name}}\"",
+      "onTitle": "Turn on the group \"{{name}}\"",
+      "offAbout": "Once it is off, no new run is created for this group and nobody is moved into it. Its earlier runs stay as they are, and it can be turned on again.",
+      "offNeeds": "A group is not turned off while it pays someone this month or later, while one of its runs is not locked (a trial run included), or while an earlier month in which it had employees has no run of it.",
+      "onAbout": "Once it is on, employees can be moved into it and a run can be created for it.",
+      "confirmOff": "Turn off the group",
+      "confirmOn": "Turn on the group",
+      "keep": "Keep it on"
+    },
+    "refused": {
+      "GROUP_HAS_UNRUN_MONTHS": "The group was not turned off: it had employees in {{month}} but has no run for that month, so they were not paid by it. Create this group's run of {{month}}, then lock it or skip its month from its page, then turn it off.",
+      "unrunNoMonth": "The group was not turned off: it had employees in an earlier month but has no run for that month, so they were not paid by it. Create this group's run of that month, then lock it or skip its month from its page, then turn it off.",
+      "HAS_MEMBERS": "The group was not turned off: it still pays employees this month or in a coming month. Move them to another group, the main one included. Anyone you moved from a coming month is still paid by this group until that month begins, so it cannot be turned off before then.",
+      "OPEN_RUN": "The group was not turned off: one of its runs is not locked yet. Lock it, or skip its month or delete it if it was never sent for approval. If it is a trial run, delete it.",
+      "DEFAULT_GROUP": "The main group is never turned off: it pays everybody not moved to another group."
+    },
+    "place": {
+      "title": "Move an employee to \"{{name}}\"",
+      "hint": "This group pays him from the month you choose on, and his current group pays the months before it. Nobody is paid by two groups in one month. Create this group's run for that month, or he will not be paid for it.",
+      "search": "Find the employee",
+      "searchHint": "By name or employee number, among the employees of {{entity}}.",
+      "employee": "Employee",
+      "pickEmployee": "Choose the employee",
+      "loading": "Loading the employees…",
+      "none": "No employee of this legal entity matches the search.",
+      "more": "Only the first {{n}} results are shown. Type in the search to reach the others.",
+      "peopleFailed": "The employees could not be loaded. Close the window and try again.",
+      "peopleDenied": "You don't have the right to read employee records, so you can't choose an employee.",
+      "month": "From month",
+      "monthHint": "The first month this group pays him. Choose a month for which neither his current group nor this group has a run, nor for any later month.",
+      "submit": "Move the employee",
+      "err": {
+        "employeeRequired": "Choose the employee.",
+        "monthRequired": "Choose the month.",
+        "MONTH_OPENED": "His current group or this group already has a run of {{month}} (even a draft or a trial run), and a month that has a run keeps its employees' groups. Choose a month after the latest run of the two groups.",
+        "monthOpenedNoMonth": "His current group or this group already has a run for this month (even a draft or a trial run), and a month that has a run keeps its employees' groups. Choose a month after the latest run of the two groups.",
+        "GROUP_OFF": "This group is off and nobody can be moved into it. Turn it on first.",
+        "ALREADY_IN_GROUP": "This group already pays this employee in that month; there is nothing to move.",
+        "NOT_IN_LEGAL_ENTITY": "This employee is not an employee of this legal entity in that month or later."
+      }
+    },
+    "filter": {
+      "label": "Pay group",
+      "all": "All groups"
+    },
+    "run": {
+      "group": "Pay group",
+      "groupHint": "The run pays the employees of this group only; each group has its own run in a month.",
+      "off": "This group is off and no run is created for it. Choose another group or turn it on in the pay groups.",
+      "trialLocked": "A trial run is available only before the first locked run of this group, and one of its runs was locked already.",
+      "exists": "This group already has a run for this month. Open it from the list.",
+      "earlier": "This group already has a run of {{month}}. A new run must be for a later month.",
+      "previous": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish and lock it before creating a later run. If no wage was due that month, or its wages were paid outside this system, its month can be skipped from its page.",
+      "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run."
+    },
+    "nobody": {
+      "title": "Nobody to pay",
+      "open": "This run pays nobody: everyone in it is on the list of employees this run does not pay, or it has nobody. So it has no payment step and no bank file. Send it for approval and lock it like any run, so the next month's run of its group can be created.",
+      "locked": "This run pays nobody: everyone in it is on the list of employees this run does not pay, or it has nobody. So it has no payment step and no bank file. It was locked so the next month's run of its group can be created."
+    }
   }
 }

@@ -37,6 +37,7 @@ import { type StoredCorrection, correctionLines, correctionsIn, createCorrection
 import { type LawMock, createLawMock, lawHandlers, lockOverHalf, sendingStops } from './sendingStopsMock';
 import { type MockPlace, paymentHandlers, paymentOfSlip, trackRun } from './paymentsMock';
 import { type ReopenMock, createReopenHandlers, createReopenMock } from './payrollReopenHandlers';
+import { createPayGroupHandlers, defaultGroupOf, groupIdOfRun, runGroupFields, runPaysEmployee } from './payGroupsMock';
 import { createTrialHandlers } from './payrollTrialHandlers';
 import { createPayrollExportHandlers, peopleShares } from './payrollExportMock';
 import { createSkipHandlers } from './payrollSkipHandlers';
@@ -145,6 +146,8 @@ function newRun(db: PayrollDb, legalEntityId: string, month: string): PayrollRun
     is_trial: false,
     skip_reason: null,
     skipped_at: null,
+    // T-0250 S1: the run of a legal entity is the run of its default pay group.
+    ...runGroupFields(db, legalEntityId),
   };
 }
 
@@ -226,9 +229,11 @@ function componentsIn(db: PayrollDb, employeeId: string, from: string, to: strin
 /** Integer halalas: round half up. */
 const round = (value: number) => Math.round(value);
 
-/** Who the run pays: active employees of its legal entity (simplified). */
+/** Who the run pays: active employees of its legal entity whom its pay group holds in its month (simplified). */
 export function paidIn(db: PayrollDb, run: PayrollRun) {
-  return db.people.employees.filter((employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE');
+  return db.people.employees.filter(
+    (employee) => employee.legal_entity_id === run.legal_entity_id && employee.status === 'ACTIVE' && runPaysEmployee(db, run, employee.id),
+  );
 }
 
 /** As `run_delete.rs`: what goes, what is free again, and the later runs that notice it. */
@@ -437,6 +442,8 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
     warning_count: slips.filter((slip) => slip.warnings.length > 0).length,
     calculated_at: nowAfter(db.entries.filter((entry) => entry.run_id === run.id).map((entry) => entry.created_at).sort().at(-1)),
     needs_recalculation: false,
+    // Nobody in the run: no payment step, and it is still sent and locked (T-0250 S1).
+    nobody_to_pay: slips.length === 0,
   } satisfies Partial<PayrollRun>);
 }
 
@@ -862,6 +869,7 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
   return [
     // First: trial runs refuse before the general routes answer (T-0244 S9).
     ...createTrialHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
+    ...createPayGroupHandlers(db, (legalEntityId, month) => newRun(db, legalEntityId, month)),
     ...createCorrectionHandlers(db, calculate),
     ...createEntryFileHandlers(db, { paidIn, addEntry }),
     ...createPayrollMonthHandlers(db),
@@ -922,14 +930,17 @@ export function createPayrollHandlers(db: PayrollDb): RequestHandler[] {
       const url = new URL(request.url);
       const entity = url.searchParams.get('legal_entity_id');
       const status = url.searchParams.get('status');
+      const group = url.searchParams.get('pay_group_id');
       const items = db.runs
-        .filter((run) => (!entity || run.legal_entity_id === entity) && (!status || run.status === status))
+        .filter((run) => (!entity || run.legal_entity_id === entity) && (!status || run.status === status) && (!group || groupIdOfRun(db, run) === group))
         .sort((a, b) => b.month.localeCompare(a.month));
       return HttpResponse.json(paged(items, url, (run) => run.id));
     }),
     http.post('*/v1/payroll/runs', async ({ request }) => {
       const input = (await request.json()) as PayrollRunInput;
-      if (db.runs.some((run) => run.legal_entity_id === input.legal_entity_id && run.month === input.month)) {
+      // One run per (legal entity, pay group, month): this route makes the default group's run.
+      const group = defaultGroupOf(db, input.legal_entity_id).id;
+      if (db.runs.some((run) => groupIdOfRun(db, run) === group && run.month === input.month)) {
         return error(409, 'CONFLICT', [{ field: 'month', code: 'DUPLICATE' }]);
       }
       const run = newRun(db, input.legal_entity_id, input.month);

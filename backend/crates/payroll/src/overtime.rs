@@ -4,13 +4,17 @@
 //! too, whatever the result of a new calculation is. Since T-0237 the line also keeps the premium of the
 //! employee's overtime policy; a policy that pays another one now makes the run out of date as well.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
+use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
 use crate::query_failed;
+
+/// An OVERTIME line as it was priced: (run, employee, day rule, premium, last day of the run's month).
+type PricedLine = (Uuid, Uuid, Option<String>, Option<i32>, NaiveDate);
 
 /// The runs among `runs` with an OVERTIME line priced with another rule, or another premium, than the company
 /// has now. The caller passes open runs only.
@@ -20,10 +24,11 @@ pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet
     }
     let rule = tenancy::current_settings(tx).await?.overtime_day;
     // The unit leaves out a one-off entry that was given the code before it was reserved.
-    let lines: Vec<(Uuid, Uuid, Option<String>, Option<i32>)> = sqlx::query_as(
+    let lines: Vec<PricedLine> = sqlx::query_as(
         "SELECT DISTINCT p.run_id, p.employee_id, l.line->'overtime'->>'day_rule', \
-                (l.line->'overtime'->>'premium_bp')::int \
+                (l.line->'overtime'->>'premium_bp')::int, r.period_end \
          FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
          CROSS JOIN LATERAL jsonb_array_elements(p.lines) AS l(line) \
          WHERE p.tenant_id = $1 AND p.run_id = ANY($2) AND l.line->>'code' = 'OVERTIME' \
            AND l.line->>'unit' = 'MINUTES'",
@@ -38,7 +43,7 @@ pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet
     }
     let employees: Vec<Uuid> = lines
         .iter()
-        .map(|(_, employee, _, _)| *employee)
+        .map(|(_, employee, _, _, _)| *employee)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
@@ -46,16 +51,26 @@ pub(crate) async fn outdated(tx: &mut TenantTx, runs: &[Uuid]) -> Result<HashSet
         .await?
         .into_values()
         .collect();
-    let premiums = attendance::policies::overtime_premiums(tx, &facts).await?;
+    // A calculation prices a month with the policy as judged at its last day (group members of that date), so
+    // each run is compared with the premiums of its own last day.
+    let mut ends: Vec<NaiveDate> = lines.iter().map(|line| line.4).collect();
+    ends.sort_unstable();
+    ends.dedup();
+    let mut premiums: HashMap<NaiveDate, HashMap<Uuid, i32>> = HashMap::new();
+    for end in ends {
+        let of_month = attendance::policies::overtime_premiums(tx, &facts, end).await?;
+        premiums.insert(end, of_month);
+    }
     Ok(lines
         .into_iter()
-        .filter(|(_, employee, day_rule, premium)| {
+        .filter(|(_, employee, day_rule, premium, end)| {
             let now = premiums
-                .get(employee)
+                .get(end)
+                .and_then(|of_month| of_month.get(employee))
                 .copied()
                 .unwrap_or(crate::calc::LEGAL_OVERTIME_PREMIUM_BP);
             day_rule.as_deref() != Some(rule.code()) || *premium != Some(now)
         })
-        .map(|(run, _, _, _)| run)
+        .map(|(run, _, _, _, _)| run)
         .collect())
 }

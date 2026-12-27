@@ -770,6 +770,20 @@ pub async fn status_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<RequestStat
     Ok(status.as_deref().map(RequestStatus::from_db))
 }
 
+/// When request `id` got its final decision, by the engine's clock (in the caller's transaction, no permission
+/// check), for the module that owns its record. `None` for an unknown request or one still open.
+pub async fn decided_at(tx: &mut TenantTx, id: Uuid) -> Result<Option<DateTime<Utc>>, AppError> {
+    let at: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
+        "SELECT decided_at FROM approval_requests WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read request decision time"))?;
+    Ok(at.flatten())
+}
+
 /// APPROVE / REJECT / RETURN the active step. Only the step's assignee, a member of its role pool
 /// (with a scope covering the subject) or an active delegate of the assigned person may decide;
 /// the requester and the subject never can (spec §6).
