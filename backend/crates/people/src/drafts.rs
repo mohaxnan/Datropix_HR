@@ -225,6 +225,33 @@ pub async fn list(ctx: &Ctx<'_>) -> Result<EmployeeDraftList, AppError> {
     Ok(EmployeeDraftList { items })
 }
 
+/// T-0264 S4 (invitation tracker): every live draft with its content, last saved first (at most
+/// [`MAX_OPEN`]), in the caller's transaction; he checked `people.employee.write`.
+pub(crate) async fn live_people(
+    tx: &mut TenantTx,
+    keyring: Option<&Keyring>,
+) -> Result<Vec<(Uuid, EmployeeDraftData)>, AppError> {
+    let rows = sqlx::query(
+        concat!(
+            "SELECT id, version, created_by_membership_id, payload_enc, created_at, updated_at, expires_at \
+             FROM employee_drafts WHERE tenant_id = $1 AND ",
+            live!(),
+            " ORDER BY updated_at DESC, id DESC LIMIT $2"
+        ),
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(MAX_OPEN)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list live employee drafts"))?;
+    let mut people = Vec::with_capacity(rows.len());
+    for row in &rows {
+        let draft = open(tx, keyring, row).await?;
+        people.push((draft.id, draft.data));
+    }
+    Ok(people)
+}
+
 /// Needs `people.employee.write`. 404 for an unknown or ended draft.
 pub async fn get(ctx: &Ctx<'_>, id: Uuid) -> Result<EmployeeDraft, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
@@ -577,11 +604,11 @@ impl Required {
     }
 }
 
-fn filled(value: &Option<String>) -> Option<String> {
+pub(crate) fn filled(value: &Option<String>) -> Option<String> {
     value.clone().filter(|text| !text.trim().is_empty())
 }
 
-fn short_name(first: &Option<String>, family: &Option<String>) -> Option<String> {
+pub(crate) fn short_name(first: &Option<String>, family: &Option<String>) -> Option<String> {
     let parts: Vec<String> = [filled(first), filled(family)]
         .into_iter()
         .flatten()

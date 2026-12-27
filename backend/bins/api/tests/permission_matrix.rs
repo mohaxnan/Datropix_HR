@@ -4151,6 +4151,40 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/counts?employment_state=ACTIVE".into(),
             None,
         ),
+        // T-0264 S4: the invitation tracker. Reading follows the employee list. The bulk actions need the read
+        // right and `people.employee.write` (drafts) or `platform.role.assign` (employees): an id that is no
+        // row answers 200 NOT_FOUND, so every HR role passes here; what each role may do with a real row is in
+        // tests/invitations_api.rs (fake Keycloak).
+        case(
+            "GET",
+            "/v1/people/invitations",
+            "/v1/people/invitations?state=WAITING".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/invitations/counts",
+            "/v1/people/invitations/counts".into(),
+            None,
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/send",
+            "/v1/people/invitations/send".into(),
+            Some(json!({"ids": [Uuid::now_v7()], "role_codes": ["employee"]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/resend",
+            "/v1/people/invitations/resend".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
+        ),
+        case(
+            "POST",
+            "/v1/people/invitations/cancel",
+            "/v1/people/invitations/cancel".into(),
+            Some(json!({"ids": [Uuid::now_v7()]})),
+        ),
         case(
             "GET",
             "/v1/people/employee-views",
