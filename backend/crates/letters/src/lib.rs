@@ -10,16 +10,23 @@
 //! - [`decision`] — the worker job that applies an approval decision: APPROVED renders and stores
 //!   the PDF (ISSUED), REJECTED / CANCELLED close the request;
 //! - [`verify`] — the public check of a printed letter (validity + type + issue date only);
+//! - [`kinds`] — the letter kinds (the five built-in ones and the company's own) and the immutable
+//!   versions of their wording (card T-0176 S1, migration 0123);
+//! - [`catalog`] — the merge fields of a company letter with their class and date forms;
+//! - [`preview`] — the PDF of a wording before it is saved, for an invented employee;
 //! - [`classes`] — who besides the employee may open a letter that prints pay (or ID / personal
 //!   data): the matching right on the employee, otherwise 404 and hidden from lists.
 //!
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction.
 
+pub mod catalog;
 pub mod classes;
 pub mod decision;
+pub mod kinds;
 #[allow(clippy::module_inception)]
 pub mod letters;
+pub mod preview;
 pub mod render;
 pub mod templates;
 pub mod verify;
@@ -228,12 +235,13 @@ impl Letters {
     }
 }
 
-/// Seeds the approvals type `letter` with its default chain and the default templates the first
-/// time letters are used. Runs in the caller's transaction; concurrent first uses are safe (ON
+/// Seeds the approvals type `letter` with its default chain, the default templates, the five
+/// built-in kinds and version 1 of their wording the first time letters are used. Runs in the caller's transaction; concurrent first uses are safe (ON
 /// CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
-    templates::ensure_defaults(tx).await
+    templates::ensure_defaults(tx).await?;
+    kinds::ensure_builtin(tx).await
 }
 
 /// Permission `permission` on `employee_id`: 403 when the caller holds it nowhere (no hint whether

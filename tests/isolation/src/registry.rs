@@ -1282,6 +1282,25 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              ON CONFLICT (tenant_id, letter_type, language) DO UPDATE SET title = EXCLUDED.title"
         ),
     },
+    // T-0176 S1: a company letter kind (the code derives from the fresh tag), and a version of a
+    // kind created in the same statement.
+    TenantTable {
+        name: "public.letter_kinds",
+        insert: with_params!(
+            " INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+             SELECT tenant_id, 'co_' || tag, 'COMPANY', 'نوع خطاب', marker FROM p"
+        ),
+    },
+    TenantTable {
+        name: "public.letter_template_versions",
+        insert: with_params!(
+            ", k AS (INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+                    SELECT tenant_id, 'co_v_' || tag, 'COMPANY', 'نوع خطاب', marker FROM p \
+                    RETURNING tenant_id, code) \
+             INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
+             SELECT k.tenant_id, k.code, 'EN', 1, p.marker, 'Fixture {{employee.name}}' FROM k, p"
+        ),
+    },
     // T-0173 S2 e-mail outbox: a mail; a mail and a notice made in the statement, then its item; a
     // refused address hashed from the fresh user (one open row per address).
     TenantTable {
@@ -1674,6 +1693,8 @@ pub enum FkTarget {
     Loan,
     /// A letter template of B (T-0123).
     LetterTemplate,
+    /// The code of a company letter kind of B (T-0176; a text key, not an id).
+    LetterKindCode,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
     /// A custody asset of B (T-0124).
@@ -3474,6 +3495,23 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::LetterTemplate,
         statement: "UPDATE hr_letters SET template_id = $1::uuid WHERE tenant_id = $2 \
                     AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    // T-0176 S1: a version of another tenant's kind; a version saved by another tenant's member (its
+    // own kind is created in the same statement, the code derives from $1).
+    FkProbe {
+        constraint: "public.letter_template_versions.letter_template_versions_kind_fk",
+        target: FkTarget::LetterKindCode,
+        statement: "INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
+                    VALUES ($2, $1, 'EN', 1, 'probe', 'probe')",
+    },
+    FkProbe {
+        constraint: "public.letter_template_versions.letter_template_versions_saved_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH k AS (INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+                    VALUES ($2, 'co_p' || left(md5($1), 12), 'COMPANY', 'نوع خطاب', 'probe') \
+                    RETURNING tenant_id, code) \
+                    INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body, \
+                    saved_by_membership_id) SELECT tenant_id, code, 'EN', 1, 'probe', 'probe', $1::uuid FROM k",
     },
     FkProbe {
         constraint: "public.hr_letters.hr_letters_revoked_by_fk",

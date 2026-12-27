@@ -1,4 +1,4 @@
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0176 S1 own letter kinds)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
@@ -28,6 +28,21 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 DRAFT PR T-0176 S1 server (area session "Reports, letters & self-service"; branch `task/T-0176-s1-kinds-and-versions`,
+  worktree `~/dev/wt-rep-letters-s1` on the Mac, migration 0123 given by orch; 0113–0122 are other open PRs, gapless red until
+  they merge). Own letter kinds: `letters::kinds` (`letter_kinds`, `letter_template_versions` insert-only; `ensure_setup` writes the
+  five BUILTIN kinds + version 1 of their wording; `create` / `update` / `save_version` / `versions`; `record_builtin_version` is
+  called by `templates::update`), `letters::catalog` (`FIELDS` with `PlaceholderClass`, date forms `.gregorian` / `.hijri`,
+  `request.<key>`, `DateStyle::in_force`), `letters::preview` (invented employee, watermark, no code), `render::kind_values` +
+  `preview_inputs`, `letter.typ` optional `header` / `footer` / `watermark` + page 2 header. `kernel::dates::to_hijri`
+  (icu_calendar 2.4.0, no default features). ADDITIVE on purpose: `letter_templates`, `hr_letters`, `LetterType` and the built-in
+  request / issue path are untouched; company kinds are not requestable until S2. Routes: `/v1/letters/kinds`,
+  `/v1/letters/kinds/{code}`, `…/templates/{language}`, `…/versions`, `/v1/letters/placeholders`, `/v1/letters/preview`.
+  NOT done (card log 2026-12-28): ID / PERSONAL / org unit / custom / pay-component fields (need `people::letters::letter_facts`,
+  people crate locked), S2 (request by kind, version on the letter, numbering, issue audit, L4 on kinds), S3–S5.
+  Mac: tests on the shared target (`CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`),
+  `cargo test -p <crate>` only; DB tests need an own throwaway Postgres (`initdb` in the scratchpad, `TEST_DATABASE_ADMIN_URL`)
+  and, while lower migration numbers are unmerged, untracked placeholder files for them (never commit them).
 - 2026-12-27 IN REVIEW T-0253 S1 server PR #865 (branch task/T-0253-s1, worktree `.claude/worktrees/be-t0253`, migration 0112 given
   by orch; 0111 = T-0237 slice 2 is open, gapless red until it merges; stripped sha256 `f2420cb82b264d42...`; claude-db sign-off
   needed: `days_x100` is a STORED generated column = one rewrite of `leave_requests`). Half-day leave: setting

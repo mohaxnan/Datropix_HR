@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests slice 1 (row 7) |
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — **build-ready** (slices below; S1 can start now) |
+| Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
+| Status | ACTIVE — S1 server in a draft PR (branch `task/T-0176-s1-kinds-and-versions`, migration 0123); S2–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
 | Branch | task/T-0176-<slice>, for example task/T-0176-s1-kinds-and-versions |
-| Created / Started / Done | 2026-12-15 / — / — |
+| Created / Started / Done | 2026-12-15 / 2026-12-28 / — |
 
 ## Goal
 HR writes a new letter, for example a training letter, drops in fields like name and job, sees the finished page, and
@@ -281,8 +281,9 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
       module README is updated.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
-- Screenshots / logs:
+- Test command + result (S1, local, 2026-12-28, shared target, private throwaway PostgreSQL 17.12):
+  EVIDENCE_PLACEHOLDER
+- Screenshots / logs: none (server slice; the screens are S3 / S4).
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -292,3 +293,28 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   not audited (L9). Stamp / signature moved in as S5 after T-0111 F3. icu_calendar read at crates.io / docs.rs
   2026-12-21. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): P2 additions inside S1 / S5 (header and footer, letterhead image, catalog check) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-backend: S1 server built (branch `task/T-0176-s1-kinds-and-versions`, migration 0123 given by
+  claude-orch). Chosen first among T-0176 / T-0175 / T-0215 / T-0159 because own letter kinds stand highest of the four
+  in the parity gap map (row 9 of the build order; reports are row 12) and the card was build-ready.
+  **Built:** `letter_kinds` + `letter_template_versions` (insert-only), the five built-in kinds and version 1 of their
+  wording written on first use, company kinds (create, change, never delete), a new version on every save (also on a
+  built-in save), the versions list, the field catalog with classes and the three date forms, Hijri on the server
+  (`kernel::dates::to_hijri`, icu_calendar 2.4.0, the 11 pairs of the web package), header and footer, the preview PDF
+  for an invented employee with a watermark and no code, page 2+ header in the layout.
+  **Deviations from the S1 text above (each kept additive on purpose; S2 picks them up):**
+  1. `letter_templates` and `hr_letters` are NOT altered (no FK swap, no new `hr_letters` columns). Reason: the four
+     guard suites and the release before this one insert the built-in rows without a kind row, and S1 uses none of the
+     new `hr_letters` columns. They belong to S2's migration, where a request by kind first needs them.
+  2. `LetterType` stays an enum on the letter request / issue path and in the contract, so today's web keeps compiling.
+     New routes carry the kind code as a string: `PUT /v1/letters/kinds/{code}/templates/{language}` and
+     `GET …/versions` (not `/v1/letters/templates/{code}/…`). A built-in wording is still saved through the old PUT,
+     which now also writes a version; the new PUT answers 409 `code` BUILTIN for it.
+  3. `people::letters::letter_facts` is unchanged (the people crate is locked by the employee-file session), so the
+     catalog has NO field of class `ID` or `PERSONAL` yet, no org unit, no custom fields and no pay-component fields.
+     The classes exist in the catalog type; the fields come with the people port change (needs claude-orch).
+  4. A version carries `saved_by_membership_id`, not a name (no people port returns member names to letters).
+  5. The preview is not rate-limited: no PDF route has a limiter today (only the public verify route).
+  6. Audience role codes are shape-checked only (`Audience::validate`); role existence is not checked.
+  7. L5 (missing value) and L4 on company kinds apply at request / issue time: S2.
+  Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
+  `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.

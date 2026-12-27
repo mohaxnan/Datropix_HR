@@ -511,6 +511,12 @@ UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), 
        pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
        verification_hash = sha256(convert_to(id::text, 'UTF8'))
 WHERE tenant_id = :'tenant'::uuid;
+-- T-0176 S1 (migration 0123): a company letter kind and version 1 of its two wordings.
+INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en)
+VALUES (:'tenant'::uuid, 'co_training', 'COMPANY', 'خطاب تدريب', 'Training letter');
+INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body)
+VALUES (:'tenant'::uuid, 'co_training', 'AR', 1, 'خطاب تدريب', 'يحضر {{employee.name}} دورة تدريبية.'),
+       (:'tenant'::uuid, 'co_training', 'EN', 1, 'Training letter', '{{employee.name}} attends a training course.');
 -- T-0124 custody + discipline (migration 0022): a laptop per employee with its OPEN assignment, one violation
 -- type and one approved money penalty per employee. status columns are not INSERT columns (grants): set them the
 -- way the services / the decision job do.

@@ -766,3 +766,466 @@ async fn salary_letters_open_only_for_the_employee_and_pay_readers() {
 
     w.db.drop_database().await;
 }
+
+fn training_kind(code: &str) -> letters::kinds::LetterKindInput {
+    serde_json::from_value(serde_json::json!({
+        "code": code,
+        "name_ar": "خطاب تدريب",
+        "name_en": "Training letter",
+        "self_service": true,
+        "needs_addressee": false,
+        "needs_purpose": false,
+        "answer_fields": [
+            {"key": "course", "label_ar": "اسم الدورة", "label_en": "Course", "type": "TEXT", "required": true}
+        ],
+        "date_style": "BOTH",
+        "templates": {
+            "AR": {
+                "title": "خطاب تدريب",
+                "body": "يحضر {{employee.name}} ({{employee.job_title}}) دورة {{request.course}} بتاريخ {{letter.date.hijri}}."
+            },
+            "EN": {
+                "title": "Training letter",
+                "body": "{{employee.name}} ({{employee.job_title}}) attends {{request.course}} on {{letter.date.gregorian}}.",
+                "footer": "{{company.name}}"
+            }
+        }
+    }))
+    .unwrap()
+}
+
+fn wording(body: &str) -> letters::kinds::TemplateText {
+    serde_json::from_value(serde_json::json!({"title": "Training letter", "body": body})).unwrap()
+}
+
+fn patch(value: serde_json::Value) -> letters::kinds::LetterKindPatch {
+    serde_json::from_value(value).unwrap()
+}
+
+/// T-0176 S1: the five built-in kinds with version 1 of their wording; a company kind with its
+/// questions and both wordings; every save is a new version and an old one never changes (also not
+/// through the database); questions in use cannot be removed; the preview; rights; another company
+/// sees nothing; the audit rows carry no text.
+#[tokio::test]
+async fn company_kinds_versions_and_preview() {
+    use letters::catalog::PlaceholderClass;
+    use letters::kinds::{self, KindOrigin};
+
+    let w = world().await;
+    let hr = caller(&w.hr);
+
+    // --- the built-in kinds: seeded on first use, version 1 = today's wording ------------------
+    let listed = kinds::list(&w.letters, &hr).await.unwrap().items;
+    assert_eq!(listed.len(), 5);
+    for kind in &listed {
+        assert_eq!(kind.origin, KindOrigin::Builtin);
+        assert_eq!((kind.versions.ar, kind.versions.en), (Some(1), Some(1)));
+        assert!(kind.enabled && kind.self_service && kind.audience.is_none());
+        let letter_type = LetterType::from_db(&kind.code).unwrap();
+        assert_eq!(kind.needs_addressee, letter_type.needs_addressee());
+        assert_eq!(kind.needs_purpose, letter_type.needs_purpose());
+        assert_eq!(
+            kind.field_classes.contains(&PlaceholderClass::Pay),
+            letter_type.shows_salary(),
+            "{}",
+            kind.code
+        );
+    }
+    let first = kinds::versions(&w.letters, &hr, "EXPERIENCE", Language::En)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(first.len(), 1);
+    let (title, body) = letters::templates::default_template(LetterType::Experience, Language::En);
+    assert_eq!(
+        (first[0].title.as_str(), first[0].body.as_str()),
+        (title, body)
+    );
+    assert_eq!(first[0].saved_by_membership_id, None);
+    // A second look writes nothing more.
+    assert_eq!(kinds::list(&w.letters, &hr).await.unwrap().items, listed);
+
+    // --- a built-in save is a new version; the built-in route stays the only way to edit it ----
+    letters::templates::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        LetterType::Experience,
+        Language::En,
+        &LetterTemplateInput {
+            title: "Experience Certificate".to_owned(),
+            body: "{{employee.name}} worked here.".to_owned(),
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let after = kinds::versions(&w.letters, &hr, "EXPERIENCE", Language::En)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(
+        after.iter().map(|v| v.version_no).collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+    assert_eq!(after[0].body, "{{employee.name}} worked here.");
+    assert_eq!(after[0].saved_by_membership_id, Some(w.hr.membership_id));
+    assert_eq!(after[1], first[0]);
+    let error = kinds::save_version(
+        &w.letters,
+        &hr,
+        &meta(),
+        "EXPERIENCE",
+        Language::En,
+        &wording("{{employee.name}}"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].code, "BUILTIN");
+    let error = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "EXPERIENCE",
+        &patch(serde_json::json!({"name_en": "Other"})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "BUILTIN");
+
+    // --- a company kind ------------------------------------------------------------------------
+    let created = kinds::create(&w.letters, &hr, &meta(), &training_kind("co_training"))
+        .await
+        .unwrap();
+    assert_eq!(created.origin, KindOrigin::Company);
+    assert_eq!(
+        (created.versions.ar, created.versions.en),
+        (Some(1), Some(1))
+    );
+    assert_eq!(created.answer_fields[0].key, "course");
+    assert_eq!(
+        created.field_classes,
+        vec![
+            PlaceholderClass::Employee,
+            PlaceholderClass::Company,
+            PlaceholderClass::Letter,
+            PlaceholderClass::Request,
+        ]
+    );
+    assert_eq!(kinds::list(&w.letters, &hr).await.unwrap().items.len(), 6);
+    let error = kinds::create(&w.letters, &hr, &meta(), &training_kind("co_training"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Conflict);
+    assert_eq!(error.details[0].code, "DUPLICATE");
+    let error = kinds::create(&w.letters, &hr, &meta(), &training_kind("NOC"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].field, "code");
+    let mut unknown = training_kind("co_other");
+    unknown.templates.ar.body = "{{employee.iban}} {{request.nope}}".to_owned();
+    let error = kinds::create(&w.letters, &hr, &meta(), &unknown)
+        .await
+        .unwrap_err();
+    assert_eq!(error.details[0].field, "templates.AR.body");
+    assert_eq!(error.details[0].code, "UNKNOWN_PLACEHOLDER");
+
+    // --- versions: a save adds one, an old one never changes -----------------------------------
+    let second = kinds::save_version(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        Language::En,
+        &wording("{{employee.name}} is paid {{salary.total}} and attends {{request.course}}."),
+    )
+    .await
+    .unwrap();
+    assert_eq!(second.version_no, 2);
+    let all = kinds::versions(&w.letters, &hr, "co_training", Language::En)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(all.len(), 2);
+    assert_eq!(all[0], second);
+    assert_eq!(all[1].version_no, 1);
+    assert!(all[1].body.contains("{{letter.date.gregorian}}"));
+    assert_eq!(all[1].footer, "{{company.name}}");
+    // The Arabic wording has its own numbering.
+    let arabic = kinds::versions(&w.letters, &hr, "co_training", Language::Ar)
+        .await
+        .unwrap()
+        .items;
+    assert_eq!(arabic.len(), 1);
+    // The current wording now prints pay: the kind says so.
+    let kind = kinds::list(&w.letters, &hr)
+        .await
+        .unwrap()
+        .items
+        .into_iter()
+        .find(|kind| kind.code == "co_training")
+        .unwrap();
+    assert_eq!((kind.versions.ar, kind.versions.en), (Some(1), Some(2)));
+    assert!(kind.field_classes.contains(&PlaceholderClass::Pay));
+    let error = kinds::save_version(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        Language::En,
+        &wording("{{request.unknown}}"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].field, "body");
+    assert_eq!(error.details[0].code, "UNKNOWN_PLACEHOLDER");
+    // The database refuses to change or delete a version, for both runtime roles.
+    for pool in [w.db.app_user(), w.db.app_worker()] {
+        for statement in [
+            "UPDATE letter_template_versions SET body = 'changed' WHERE tenant_id = $1",
+            "DELETE FROM letter_template_versions WHERE tenant_id = $1",
+            "DELETE FROM letter_kinds WHERE tenant_id = $1",
+            "UPDATE letter_kinds SET code = 'co_renamed' WHERE tenant_id = $1 AND code = 'co_training'",
+        ] {
+            let mut tx = pool.begin_tenant(&w.tenant).await.unwrap();
+            let refused = sqlx::query(statement)
+                .bind(w.tenant.tenant_id.as_uuid())
+                .execute(&mut *tx)
+                .await;
+            assert!(refused.is_err(), "{statement}");
+        }
+    }
+
+    // --- changing the kind ---------------------------------------------------------------------
+    let error = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({"answer_fields": []})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].field, "answer_fields");
+    assert_eq!(error.details[0].code, "IN_USE");
+    let changed = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({
+            "name_en": "Training attendance letter",
+            "enabled": false,
+            "audience": {"min_service_months": 6},
+            "date_style": "HIJRI",
+            "answer_fields": [
+                {"key": "course", "label_ar": "اسم الدورة", "label_en": "Course", "type": "TEXT", "required": true},
+                {"key": "city", "label_ar": "المدينة", "label_en": "City", "type": "CHOICE",
+                 "options": ["Riyadh", "Jeddah"], "required": false}
+            ]
+        })),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed.name_en, "Training attendance letter");
+    assert_eq!(changed.name_ar, "خطاب تدريب");
+    assert!(!changed.enabled);
+    assert_eq!(
+        changed.audience.as_ref().unwrap().min_service_months,
+        Some(6)
+    );
+    assert_eq!(changed.answer_fields.len(), 2);
+    assert_eq!(changed.date_style, letters::catalog::DateStyle::Hijri);
+    let cleared = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_training",
+        &patch(serde_json::json!({"audience": null, "enabled": true})),
+    )
+    .await
+    .unwrap();
+    assert!(cleared.audience.is_none() && cleared.enabled);
+    assert_eq!(cleared.answer_fields.len(), 2);
+    let error = kinds::update(
+        &w.letters,
+        &hr,
+        &meta(),
+        "co_missing",
+        &patch(serde_json::json!({"enabled": false})),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+
+    // --- preview: an invented employee, the kind's questions, nothing stored -------------------
+    let preview_of = |value: serde_json::Value| -> letters::preview::LetterPreviewInput {
+        serde_json::from_value(value).unwrap()
+    };
+    let pdf = letters::preview::preview(
+        &w.letters,
+        &hr,
+        &preview_of(serde_json::json!({
+            "kind_code": "co_training", "language": "AR", "title": "خطاب تدريب",
+            "body": "{{employee.name}} {{request.course}} {{request.city}} {{letter.date}}",
+            "date_style": "COMPANY"
+        })),
+    )
+    .await
+    .unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+    let error = letters::preview::preview(
+        &w.letters,
+        &hr,
+        &preview_of(serde_json::json!({
+            "language": "EN", "title": "T", "body": "{{request.course}}", "date_style": "GREGORIAN"
+        })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.details[0].code, "UNKNOWN_PLACEHOLDER");
+    let error = letters::preview::preview(
+        &w.letters,
+        &hr,
+        &preview_of(serde_json::json!({
+            "kind_code": "co_missing", "language": "EN", "title": "T", "body": "B", "date_style": "GREGORIAN"
+        })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let versions_before = kinds::versions(&w.letters, &hr, "co_training", Language::Ar)
+        .await
+        .unwrap()
+        .items
+        .len();
+    assert_eq!(versions_before, 1);
+
+    // --- rights: the officer reads, only the administrator writes; an employee does neither -----
+    let officer = caller(&w.officer);
+    assert_eq!(
+        kinds::list(&w.letters, &officer).await.unwrap().items.len(),
+        6
+    );
+    let error = kinds::create(&w.letters, &officer, &meta(), &training_kind("co_second"))
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = kinds::save_version(
+        &w.letters,
+        &officer,
+        &meta(),
+        "co_training",
+        Language::En,
+        &wording("{{employee.name}}"),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let error = letters::preview::preview(
+        &w.letters,
+        &officer,
+        &preview_of(serde_json::json!({
+            "language": "EN", "title": "T", "body": "B", "date_style": "GREGORIAN"
+        })),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    let staff = caller(&w.staff);
+    assert_eq!(
+        kinds::list(&w.letters, &staff).await.unwrap_err().code,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        kinds::versions(&w.letters, &staff, "co_training", Language::En)
+            .await
+            .unwrap_err()
+            .code,
+        ErrorCode::Forbidden
+    );
+
+    // --- the built-in letters are requested and issued as before -------------------------------
+    let letter = issued_letter(&w, w.senior, LetterType::Experience).await;
+    let issued = letters::letters::get(&w.letters, &hr, letter)
+        .await
+        .unwrap();
+    assert_eq!(issued.status, LetterStatus::Issued);
+
+    // --- audit: kind and version rows, never the text ------------------------------------------
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, COALESCE(after_data::text, '') FROM audit_events \
+         WHERE tenant_id = $1 AND action IN ('letters.kind.create', 'letters.kind.update', 'letters.template.update') \
+         ORDER BY occurred_at, id",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let count = |action: &str| rows.iter().filter(|(a, _)| a == action).count();
+    assert_eq!(count("letters.kind.create"), 1);
+    assert_eq!(count("letters.kind.update"), 2);
+    // The built-in save and the company kind's second English version.
+    assert_eq!(count("letters.template.update"), 2);
+    for (_, after) in &rows {
+        assert!(
+            !after.contains("attends") && !after.contains("worked here"),
+            "{after}"
+        );
+    }
+    assert!(
+        rows.iter()
+            .any(|(_, after)| after.contains("\"version_no\": 2"))
+    );
+
+    // --- tenant isolation: another company has its own five kinds and none of ours ---------------
+    let other = tenant_with_roles(w.db.migrator(), w.db.app_user(), &REGISTRY).await;
+    let stranger =
+        member_with_role(w.db.migrator(), w.db.app_user(), other, DefaultRole::Owner).await;
+    let stranger = caller(&stranger);
+    let theirs = kinds::list(&w.letters, &stranger).await.unwrap().items;
+    assert_eq!(theirs.len(), 5);
+    assert!(theirs.iter().all(|kind| kind.origin == KindOrigin::Builtin));
+    for error in [
+        kinds::versions(&w.letters, &stranger, "co_training", Language::En)
+            .await
+            .unwrap_err(),
+        kinds::update(
+            &w.letters,
+            &stranger,
+            &meta(),
+            "co_training",
+            &patch(serde_json::json!({"enabled": false})),
+        )
+        .await
+        .unwrap_err(),
+        kinds::save_version(
+            &w.letters,
+            &stranger,
+            &meta(),
+            "co_training",
+            Language::En,
+            &wording("{{employee.name}}"),
+        )
+        .await
+        .unwrap_err(),
+    ] {
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    // The same code is free in the other company.
+    kinds::create(
+        &w.letters,
+        &stranger,
+        &meta(),
+        &training_kind("co_training"),
+    )
+    .await
+    .unwrap();
+
+    w.db.drop_database().await;
+}

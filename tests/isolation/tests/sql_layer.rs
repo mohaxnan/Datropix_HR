@@ -407,12 +407,16 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::SalaryHold => tenant.salary_hold.to_string(),
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
         FkTarget::PayGroup => tenant.pay_group.to_string(),
+        FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
     }
 }
 
 fn random_value(target: FkTarget) -> String {
     match target {
         FkTarget::RoleCode => format!("zzr{}", &Uuid::now_v7().simple().to_string()[20..]),
+        FkTarget::LetterKindCode => {
+            format!("co_zz{}", &Uuid::now_v7().simple().to_string()[20..])
+        }
         _ => Uuid::now_v7().to_string(),
     }
 }

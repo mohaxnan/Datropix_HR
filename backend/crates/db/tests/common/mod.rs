@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 147] = [
+pub const TENANT_TABLES: [TenantTable; 149] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -890,6 +890,21 @@ pub const TENANT_TABLES: [TenantTable; 147] = [
         insert: "INSERT INTO letter_templates (tenant_id, letter_type, language, title, body) \
                  VALUES ($1, 'EXPERIENCE', 'EN', 'Fixture', 'Fixture {{employee.name}}')",
     },
+    // T-0176 S1 letter kinds and versions: codes derive from the user id (unique per runtime
+    // role); a version's kind is created in the same statement.
+    TenantTable {
+        name: "letter_kinds",
+        insert: "INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+                 VALUES ($1, 'co_' || left(md5($2::text), 12), 'COMPANY', 'نوع', 'Fixture kind')",
+    },
+    TenantTable {
+        name: "letter_template_versions",
+        insert: "WITH k AS (INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+                 VALUES ($1, 'co_v' || left(md5($2::text), 12), 'COMPANY', 'نوع', 'Fixture kind') \
+                 RETURNING tenant_id, code) \
+                 INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
+                 SELECT tenant_id, code, 'EN', 1, 'Fixture', 'Fixture {{employee.name}}' FROM k",
+    },
     // T-0124 custody + discipline: codes derive from the user id (unique per runtime role); an
     // assignment's asset is created in the same statement (one OPEN assignment per asset).
     TenantTable {
@@ -1587,6 +1602,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          template_id = (SELECT id FROM letter_templates WHERE tenant_id = $1 LIMIT 1), pdf = '\\x255044462d'::bytea, \
          pdf_sha256 = sha256('\\x255044462d'::bytea), verification_hash = sha256(convert_to($1::text, 'UTF8')) \
          WHERE tenant_id = $1",
+        // T-0176 S1: a company letter kind and version 1 of its English wording.
+        "INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en) \
+         VALUES ($1, 'co_seed', 'COMPANY', 'نوع', 'Seed kind')",
+        "INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body) \
+         VALUES ($1, 'co_seed', 'EN', 1, 'Seed', 'Seed {{employee.name}}')",
         // T-0124 custody + discipline: an asset with its OPEN assignment, a violation type and an
         // approved deduction held by the run.
         "INSERT INTO custody_assets (tenant_id, asset_code, category, name, value, status) \

@@ -15,6 +15,7 @@ openapi = ["dep:utoipa"]
 
 [dependencies]
 chrono = { workspace = true }
+icu_calendar = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 utoipa = { workspace = true, optional = true, features = ["uuid"] }
