@@ -1790,3 +1790,6 @@
 - 2026-12-28 PR #881 (T-0236 slice 6 A2 condition facts, server) @ 1bb7e363: one round **APPROVE** with the claude-security view, when CI is green;
   s881-1, q881-1..4 to T-0116; records/claude-qa-pr881. Lesson: when a PR adds a list that must match another list, look for open PRs that extend the
   other one (#876 adds a request kind): git merges them cleanly and only a unit test on main turns red.
+- 2026-12-28 PR #877 (T-0255 S1 flexible start, 0117) @ 3e05a881: **CHANGES REQUESTED** with the claude-db view (0117 signed): an approved absence at the
+  start of a flexible day moved the end, so approved minutes became early leave; q877-1..3, d877-1 to T-0116; records/claude-qa-pr877. Lesson: a new rule
+  about the times of a day must be tried WITH an approved short absence: the sheet pays from the result with the absence, and the PR's tests had none.
