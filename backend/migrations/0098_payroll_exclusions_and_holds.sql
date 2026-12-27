@@ -8,13 +8,15 @@
 --                             amount a month (exactly one, as payroll_court_decisions of 0060). While it is open, every
 --                             run of that month or later that is calculated keeps back only that part, as a SALARY_HELD
 --                             deduction line inside the half of Art. 93 (more only with a court decision of 0060) and
---                             inside the cap of its debt kind, and pays the rest. Released once, never edited, never deleted. One open hold per employee.
+--                             inside the cap of its debt kind, and pays the rest. Released once, never edited, never
+--                             deleted. One open hold per employee.
 -- (2) payroll_run_exclusions  written by the calculation, one row per payslip the run does not pay, with one typed
 --                             reason: SALARY_HELD (the hold kept the whole net, with its hold), NO_CONTRACT,
 --                             CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. The payslip is the parent: a new calculation
 --                             deletes the payslips and so these rows (ON DELETE CASCADE), and writes them again.
 --
--- Releasing a hold stops it for the months to come; what it kept is money for the court or the creditor and stays kept.
+-- Releasing a hold stops it for the months to come (to_month); what it kept is money for the court or the creditor and
+-- stays kept, and a month that was sent keeps its hold when it is calculated again.
 -- Only when the court order was cancelled or annulled (cancel_reference) is what it kept of every locked month given
 -- back to him as a payslip correction (0055) that the next run pays once (claude-orch decision 2026-12-27).
 --
@@ -48,6 +50,10 @@ CREATE TABLE payroll_salary_holds (
     released_at                timestamptz,
     released_by_membership_id  uuid,
     release_reason             text        CHECK (char_length(release_reason) BETWEEN 10 AND 300),
+    -- A plain release: the last month the hold still applies to (the last month whose run of his legal entity was
+    -- sent, approved or locked; the month before from_month when there is none). That month keeps the hold it was sent
+    -- with, also when it is calculated again or reopened. NULL while open, and after a release for a cancelled order.
+    to_month                   date        CHECK (extract(day FROM to_month) = 1),
     -- Set only when the court order was cancelled or annulled: then what the hold kept is given back to him. The
     -- reference of that court document; free text under RLS, never logged, never audited.
     cancel_reference           text        CHECK (char_length(cancel_reference) BETWEEN 1 AND 120),
@@ -58,6 +64,9 @@ CREATE TABLE payroll_salary_holds (
     CONSTRAINT payroll_salary_holds_released_by CHECK ((released_at IS NULL) = (released_by_membership_id IS NULL)),
     CONSTRAINT payroll_salary_holds_release_reason CHECK ((released_at IS NULL) = (release_reason IS NULL)),
     CONSTRAINT payroll_salary_holds_cancel_reference CHECK (cancel_reference IS NULL OR released_at IS NOT NULL),
+    CONSTRAINT payroll_salary_holds_to_month CHECK (to_month IS NULL
+        OR (released_at IS NOT NULL AND cancel_reference IS NULL
+            AND to_month >= (from_month - interval '1 month')::date)),
     CONSTRAINT payroll_salary_holds_employee_fk FOREIGN KEY (tenant_id, employee_id)
         REFERENCES employees (tenant_id, id),
     CONSTRAINT payroll_salary_holds_created_by_fk FOREIGN KEY (tenant_id, created_by_membership_id)
@@ -136,7 +145,8 @@ GRANT SELECT ON payroll_salary_holds TO app_user, app_worker;
 GRANT INSERT (tenant_id, employee_id, from_month, reason_code, document_reference, debt_kind, share_bp, month_amount,
                reason, created_by_membership_id)
     ON payroll_salary_holds TO app_user, app_worker;
-GRANT UPDATE (released_at, released_by_membership_id, release_reason, cancel_reference) ON payroll_salary_holds
+GRANT UPDATE (released_at, released_by_membership_id, release_reason, cancel_reference, to_month)
+    ON payroll_salary_holds
     TO app_user, app_worker;
 
 GRANT SELECT ON payroll_run_exclusions TO app_user, app_worker;

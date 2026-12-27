@@ -111,7 +111,8 @@ pub(crate) async fn store(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), App
     let rows: Vec<(Uuid, i64, bool, Option<Uuid>)> = sqlx::query_as(
         "SELECT p.employee_id, p.net_amount, 'NO_CONTRACT' = ANY(p.warnings), \
                 (SELECT h.id FROM payroll_salary_holds h WHERE h.tenant_id = p.tenant_id \
-                   AND h.employee_id = p.employee_id AND h.released_at IS NULL AND h.from_month <= $3 \
+                   AND h.employee_id = p.employee_id AND h.from_month <= $3 AND h.cancel_reference IS NULL \
+                   AND (h.released_at IS NULL OR $3 <= h.to_month) \
                    AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.lines) AS l(line) \
                                WHERE l.line->>'code' = $4)) \
          FROM payroll_payslips p WHERE p.tenant_id = $1 AND p.run_id = $2",

@@ -513,7 +513,15 @@ async fn a_plain_release_only_stops_the_hold_and_what_it_kept_stays_kept() {
             "cancel_reference REQUIRED".into()
         )
     );
-    // October was sent: a plain release does not wait for its lock, and October keeps what it kept.
+    // October was sent and approved: a plain release does not wait for its lock, and October keeps its hold (q779-B1:
+    // the lock calculates it again and must find the same pay).
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE payroll_runs SET status = 'APPROVED', approved_at = now() WHERE id = $1")
+        .bind(october)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
     let released = holds::release(
         &w.module,
         &caller(&w.hr),
@@ -527,6 +535,7 @@ async fn a_plain_release_only_stops_the_hold_and_what_it_kept_stays_kept() {
     assert!(released.given_back.is_empty());
     assert!(released.recalculate.is_empty());
     assert!(released.hold.cancel_reference.is_none());
+    assert_eq!(released.hold.to_month.as_deref(), Some("2026-10"));
     approve_and_lock(&w, october).await;
     assert_eq!(slip(&w, october).await.held, 150_000);
     // November holds nothing, and nothing of October comes back.

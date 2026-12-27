@@ -13,7 +13,8 @@
 //! - When it keeps the whole net, the run lists him as left out with SALARY_HELD ([`crate::exclusions`]).
 //! - Releasing the hold stops it: an open run of a held month is marked for a new calculation (it no longer keeps
 //!   anything back). What a sent or locked month kept is money for the court or the creditor: it stays kept
-//!   (claude-orch decision 2026-12-27).
+//!   (claude-orch decision 2026-12-27), and such a month keeps the hold when it is calculated again or reopened
+//!   (`to_month`, the last sent month; q779-B1).
 //! - Only when the court order was cancelled or annulled (`give_back` with the `cancel_reference` of that document)
 //!   does what every LOCKED month kept come back as a payslip correction of that month
 //!   ([`crate::corrections::give_back_held`]) that the next run pays (CORRECTION_ADDED naming the month), once. Then a
@@ -149,6 +150,10 @@ pub struct SalaryHold {
     /// Null while the salary is held.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub released_at: Option<Timestamp>,
+    /// `YYYY-MM`, after a plain release: the last month it still applies to (the last month that was sent when it was
+    /// released; the month before `from_month` when none was). Null while open and after a cancelled order.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub to_month: Option<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub released_by: Option<EmployeeRef>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -275,7 +280,9 @@ fn checked_order(
     }
 }
 
-/// What the open holds of `employees` order for the month that starts on `month_start`.
+/// What the holds of `employees` order for the month that starts on `month_start`: every hold from that month or
+/// before that is still open, or was released after that month was sent (`to_month`); never one whose order was
+/// cancelled. A month keeps the hold it was sent with (q779-B1).
 pub(crate) async fn orders_of(
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -283,7 +290,8 @@ pub(crate) async fn orders_of(
 ) -> Result<std::collections::HashMap<Uuid, HoldOrder>, AppError> {
     let rows: Vec<(Uuid, Option<i64>, Option<i32>, String)> = sqlx::query_as(
         "SELECT employee_id, month_amount, share_bp, debt_kind FROM payroll_salary_holds \
-         WHERE tenant_id = $1 AND employee_id = ANY($2) AND released_at IS NULL AND from_month <= $3",
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND from_month <= $3 AND cancel_reference IS NULL \
+           AND (released_at IS NULL OR $3 <= to_month)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
@@ -344,11 +352,12 @@ async fn holds_of(
         Option<Uuid>,
         Option<String>,
         Option<String>,
+        Option<NaiveDate>,
     );
     let rows: Vec<Row> = sqlx::query_as(
         "SELECT id, from_month, reason_code, document_reference, debt_kind, share_bp, month_amount, reason, created_at, \
                 created_by_membership_id, released_at, released_by_membership_id, release_reason, \
-                cancel_reference FROM payroll_salary_holds \
+                cancel_reference, to_month FROM payroll_salary_holds \
          WHERE tenant_id = $1 AND employee_id = $2 AND ($3::uuid IS NULL OR id = $3) ORDER BY created_at DESC, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -378,6 +387,7 @@ async fn holds_of(
                 released_by,
                 release_reason,
                 cancel_reference,
+                to_month,
             )| {
                 Ok(SalaryHold {
                     id,
@@ -393,6 +403,7 @@ async fn holds_of(
                     created_at: Timestamp::from_datetime(created_at),
                     created_by: names.get(&by).cloned(),
                     released_at: released_at.map(Timestamp::from_datetime),
+                    to_month: to_month.map(month_of),
                     released_by: released_by.and_then(|by| names.get(&by).cloned()),
                     release_reason,
                     cancel_reference,
@@ -547,6 +558,36 @@ pub async fn hold(
     Ok(created)
 }
 
+/// The last month from `from` on whose run of the employee's legal entity was sent, approved or locked; the month before
+/// `from` when there is none. The open runs of those months are held (row locks) until the end of the transaction.
+async fn last_sent_month(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    from: NaiveDate,
+) -> Result<NaiveDate, AppError> {
+    let legal_entity = legal_entity_of(tx, employee_id).await?;
+    let before = from
+        .checked_sub_days(Days::new(1))
+        .ok_or_else(AppError::internal)?;
+    lock_later_open(tx, before).await?;
+    let last: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(period_start) FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+         AND period_start >= $3 AND status NOT IN ('DRAFT', 'CALCULATED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(legal_entity)
+    .bind(from)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the last sent month of a hold"))?;
+    match last {
+        Some(last) => Ok(last),
+        None => from
+            .checked_sub_months(chrono::Months::new(1))
+            .ok_or_else(AppError::internal),
+    }
+}
+
 /// Needs `payroll.run.manage`. 400 `reason` LENGTH, `cancel_reference` REQUIRED / NOT_ALLOWED / TOO_LONG; 404 unknown
 /// hold of this employee (another company's too); 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, with
 /// `give_back` also HELD_RUN_SENT (a held month was sent for approval and is not locked yet: lock it first) and
@@ -634,10 +675,18 @@ pub async fn release(
         Some(start) => lock_later_open(&mut tx, start).await?,
         None => Vec::new(),
     };
+    // A plain release: every month that was sent keeps the hold (q779-B1). The open runs are held first, so none of
+    // them is sent while the last sent month is read.
+    let to_month = if give_back {
+        None
+    } else {
+        Some(last_sent_month(&mut tx, employee_id, from).await?)
+    };
     let by = caller.principal.membership_id;
     let (mut given_back, mut recalculate) = (Vec::new(), Vec::new());
     for (run, amount) in &runs {
-        if run.status.is_open() {
+        let still_held = to_month.is_some_and(|last| run.period_start.as_naive() <= last);
+        if run.status.is_open() && !still_held {
             mark_stale(&mut tx, run).await?;
             recalculate.push(SalaryHoldMonth {
                 run_id: run.id,
@@ -668,13 +717,14 @@ pub async fn release(
     }
     sqlx::query(
         "UPDATE payroll_salary_holds SET released_at = now(), released_by_membership_id = $3, release_reason = $4, \
-         cancel_reference = $5 WHERE tenant_id = $1 AND id = $2",
+         cancel_reference = $5, to_month = $6 WHERE tenant_id = $1 AND id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(hold_id)
     .bind(by)
     .bind(&reason)
     .bind(cancel_reference.as_deref())
+    .bind(to_month)
     .execute(&mut *tx)
     .await
     .map_err(query_failed("release a salary hold"))?;
@@ -694,7 +744,7 @@ pub async fn release(
             })),
             after: Some(json!({
                 "employee_id": employee_id, "from_month": hold.from_month, "held": false,
-                "order_cancelled": give_back, "given_back_months": months(&given_back), "recalculate_months": months(&recalculate),
+                "order_cancelled": give_back, "to_month": hold.to_month, "given_back_months": months(&given_back), "recalculate_months": months(&recalculate),
             })),
         },
     )

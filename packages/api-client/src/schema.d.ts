@@ -19323,6 +19323,11 @@ export interface components {
              *     an amount.
              */
             share_bp: number | null;
+            /**
+             * @description `YYYY-MM`, after a plain release: the last month it still applies to (the last month that was sent when it was
+             *     released; the month before `from_month` when none was). Null while open and after a cancelled order.
+             */
+            to_month: string | null;
         };
         /**
          * @description What the debt behind the order is: it sets the most the hold may take (Enforcement Law 1447 H, Art. 26(3); read strictly while claude-research verifies it, claude-orch 2026-12-27). NAFAQA: Maintenance (nafaqa): at most half of the wage. OTHER: Any other debt: at most a third of the wage.
@@ -30990,7 +30995,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Releases the hold for good: open runs of held months are marked for a new calculation (`recalculate`). What sent or locked months kept stays for the court or the creditor. Only with `give_back` (the court order was cancelled or annulled; `cancel_reference` of that document) does what each LOCKED month kept become a payslip correction of that month that the next run covering him pays, once (`given_back`, empty otherwise). Needs payroll.run.manage. 400 `reason` LENGTH, `cancel_reference` REQUIRED / NOT_ALLOWED / TOO_LONG; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, with `give_back` also HELD_RUN_SENT (a held month was sent for approval and is not locked yet) and TOO_MANY_CORRECTIONS. Audited without the reason. */
+            /** @description Releases the hold for good: open runs of held months are marked for a new calculation (`recalculate`). What sent or locked months kept stays for the court or the creditor, and those months keep the hold when calculated again (`to_month` = the last sent month). Only with `give_back` (the court order was cancelled or annulled; `cancel_reference` of that document) does what each LOCKED month kept become a payslip correction of that month that the next run covering him pays, once (`given_back`, empty otherwise). Needs payroll.run.manage. 400 `reason` LENGTH, `cancel_reference` REQUIRED / NOT_ALLOWED / TOO_LONG; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, with `give_back` also HELD_RUN_SENT (a held month was sent for approval and is not locked yet) and TOO_MANY_CORRECTIONS. Audited without the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;

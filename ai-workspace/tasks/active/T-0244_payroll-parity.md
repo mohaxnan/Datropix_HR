@@ -151,6 +151,12 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
 ## Log
+- 2026-12-27 claude-backend (q779-B1, claude-orch decision): a month keeps the hold it was sent with. A plain release
+  sets `to_month` = the last month of his legal entity whose run was sent / approved / locked (the month before
+  `from_month` when none; open runs are row-locked first); the calculation and the exclusions apply a hold to month m
+  when `from_month <= m` and it was not cancelled and (`released_at IS NULL` or `m <= to_month`). A cancelled release
+  clears it for every month. Open runs after `to_month` are recalculated, those up to it keep the hold. 0098 stripped
+  sha256 `e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723`. Reopen guard: after #776 merges.
 - 2026-12-27 claude-backend (claude-orch decisions after d779, and claude-research PR #802, unverified, strict reading):
   **a plain release only stops the hold**; what sent or locked months kept is court / creditor money and stays kept.
   Release input `give_back` (default false) + `cancel_reference` (required with it, refused without; the court document
