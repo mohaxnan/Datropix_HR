@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-db
 
-> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-26 (sign-off 0094)
+> Role: PostgreSQL specialist: schema, migrations, RLS, DB roles, definer functions, db crate, performance (team/ROSTER.md) · Last updated: 2026-12-27 (0097 re-check, 0101, 0102)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `backend/migrations/**`, `backend/crates/db/**` (incl. `SYSTEM_FUNCTIONS.md`, `bootstrap/roles.sql`), DB parts of `infra/docker/**`.
@@ -437,3 +437,8 @@
   Lesson: the stripped hash ignores comments, so a renumber that only touches the header keeps a sign-off valid. Also check that every collector scan has an index that starts with `(tenant_id, created_at)` on the source table, not only indexes on the new tables.
 - 2026-12-26: signed off 0097 (pre-hire review / publish: review columns, forward-only status trigger, draft-delete closes space, files hand-over move; PR #750, head 3c6eb1e1), hash a8ffbb8d8165e96c, comment 8092230245. Hardening d750-1..4.
   Lesson: when a migration allows a later purge to NULL some columns, check every paired CHECK (here `return_pair`) against the purgeable list. One unlisted partner column makes the purge impossible.
+- 2026-12-27: re-checked 0097 (PR #776, head 0aa5ada1; diff since my c758cac0 sign-off = 3c666747: wps_exported_at as the only LOCKED -> LOCKED change, reopened_at set by trigger, new insert-only `payroll_reopened_payslips` with registry + FkProbe), still APPROVE, hash c923c321ac3b03b9 (was f01beaff), comment 8109346216. Hardening d776-6..7.
+- 2026-12-27: signed off 0101 (payroll SKIPPED status + skip trigger, check_status narrowed by WHEN; PR #799, head bc896f72), APPROVE, hash f2cea713362b9398, comment 8109309219. Hardening d799-1..4.
+- 2026-12-27: 0102 (async_operations, PR #801, head 1d2e7f03), CHANGES REQUESTED: b801-1 = `tests/isolation/src/registry.rs` fixture + FkProbes (job_fk, requested_by_fk) missing. The SQL is otherwise fine, hash c835dee377a12b83, comment 8109319631. Hardening d801-1..5. On re-request, check only the registry diff and the hash.
+  Lesson: a db-crate TENANT_TABLES entry is not enough. The tests/isolation closed-world registry is separate (claude-qa's crate) and must list each new table and composite FK. Check `gh pr view --json files` for `tests/isolation/src/registry.rs` on every new tenant table.
+  Lesson: the authors' AREA hashes sometimes keep blank lines (`grep -v '^\s*--'`). Always recompute with the team method and say which method each hash uses.
