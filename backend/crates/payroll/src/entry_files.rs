@@ -13,7 +13,7 @@ use kernel::{AppError, ErrorCode};
 use uuid::Uuid;
 
 use crate::runs::{RunEntry, lock_status, not_open};
-use crate::{RUN_MANAGE, RUN_READ, query_failed};
+use crate::{RUN_EDIT_AMOUNTS, RUN_READ, query_failed};
 
 /// The `owner_type` of these files. Stored with every file: never changes.
 pub const ENTRY_OWNER_TYPE: &str = "payroll_run_entry";
@@ -39,7 +39,7 @@ impl FileOwner for EntryFiles {
 }
 
 /// 404 for an unknown entry, another company's entry and a person who may not read entries. A
-/// change needs `payroll.run.manage` too (403) and an open run (409 RUN_NOT_OPEN).
+/// change needs `payroll.run.edit_amounts` too (403) and an open run (409 RUN_NOT_OPEN).
 async fn authorize(
     tx: &mut TenantTx,
     caller: &Caller<'_>,
@@ -57,7 +57,7 @@ async fn authorize(
     if action == FileAction::Open {
         return Ok(());
     }
-    caller.require(tx, RUN_MANAGE).await?;
+    caller.require(tx, RUN_EDIT_AMOUNTS).await?;
     // The run stays locked until the file's change is committed, as for a change of the entry: the
     // run is not sent for approval, and the entry is not deleted, in between.
     let run = lock_status(tx, run_id).await?;

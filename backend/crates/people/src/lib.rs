@@ -45,6 +45,7 @@ pub mod org_units;
 pub mod overview;
 pub mod papers;
 pub mod payroll;
+pub mod payroll_details;
 mod personal;
 pub mod places;
 pub mod positions;

@@ -21,7 +21,7 @@ use crate::routes::PERMISSION_REGISTRY;
 /// The demo company (`infra/docker/demo/seed.sql`).
 pub const DEMO_TENANT_ID: Uuid = Uuid::from_u128(0xd3000000_0000_4000_a000_000000000001);
 
-/// The custom role of the payroll officer: every registered code of [`PAYROLL_MODULE`].
+/// The custom role of the payroll officer: every registered code of [`PAYROLL_MODULE`] but the reopening of a locked run.
 pub const PAYROLL_OFFICER_ROLE: &str = "payroll_officer";
 /// The module whose codes [`PAYROLL_OFFICER_ROLE`] holds.
 pub const PAYROLL_MODULE: &str = "payroll";
@@ -116,6 +116,8 @@ pub fn payroll_officer_codes(registry: &Registry) -> Vec<&'static str> {
     let mut codes: Vec<&'static str> = registry
         .iter()
         .filter(|def| def.permission.module() == PAYROLL_MODULE)
+        // s776-3: the reopening of a locked run is held by no default role; in the demo the owner does it.
+        .filter(|def| def.permission != payroll::RUN_REOPEN)
         .map(|def| def.permission.code())
         .collect();
     codes.sort_unstable();
@@ -386,6 +388,7 @@ mod tests {
             .collect();
         assert!(missing.is_empty(), "granted to no demo user: {missing:?}");
         assert!(!payroll_officer_codes(registry).is_empty());
+        assert!(!payroll_officer_codes(registry).contains(&"payroll.run.reopen"));
     }
 
     #[test]

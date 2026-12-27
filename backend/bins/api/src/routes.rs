@@ -26,6 +26,7 @@ pub mod me_punch;
 pub mod memberships;
 pub mod payroll;
 pub mod payroll_corrections;
+pub mod payroll_holds;
 pub mod payroll_limits;
 pub mod payroll_month;
 pub mod payroll_open;
@@ -252,6 +253,10 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(people::list_expiring_documents))
         .routes(routes!(people::list_contracts, people::create_contract))
         .routes(routes!(people::update_contract))
+        .routes(routes!(
+            people::get_employee_payroll_details,
+            people::update_employee_payroll_details
+        ))
         // T-0211 S1: contract end and probation end, decided by a person.
         .routes(routes!(
             people_reviews::get_contract_end_terms,
@@ -627,6 +632,8 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::calculate_payroll_run))
         .routes(routes!(payroll::review_payroll_run))
         .routes(routes!(payroll::lock_payroll_run))
+        .routes(routes!(payroll::reopen_payroll_run))
+        .routes(routes!(payroll::list_reopened_payslips))
         .routes(routes!(payroll::list_payslips))
         .routes(routes!(payroll::get_payslip))
         .routes(routes!(
@@ -647,6 +654,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll::get_payroll_comparison))
         .routes(routes!(payroll::get_payroll_run_summary))
         .routes(routes!(payroll::export_wps_file))
+        .routes(routes!(payroll::get_payroll_mudad_check))
         .routes(routes!(payroll_payments::list_run_payments))
         .routes(routes!(payroll_payments::record_run_payments))
         .routes(routes!(payroll_payments::undo_run_payments))
@@ -658,6 +666,12 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_payments::get_payslip_payment_history))
         .routes(routes!(payroll_open::list_open_attendance_differences))
         .routes(routes!(payroll_open::list_open_salaries))
+        .routes(routes!(payroll_holds::list_payroll_run_exclusions))
+        .routes(routes!(
+            payroll_holds::list_salary_holds,
+            payroll_holds::create_salary_hold
+        ))
+        .routes(routes!(payroll_holds::release_salary_hold))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

@@ -3,7 +3,9 @@
 //! locked run of the same legal entity with the change. Everything is read from the stored payslips through the
 //! code that already reads them ([`crate::columns`] for groups and items, [`crate::payslips::compare`] for the
 //! people who came, left or changed, [`PaymentMethod`] for how a person is paid): nothing is calculated again,
-//! so the summary adds up exactly to the run's totals.
+//! so the summary adds up exactly to the run's totals. T-0244 S8 adds the people and net per salary destination
+//! ([`PaymentDestination`]: the four destinations of the employee file + MISSING_ACCOUNT) and per kind of employment
+//! (the contract that pays the run's last day).
 //!
 //! Who reads it: a holder of `payroll.run.read` (company-wide, as every run endpoint), and, as on the approval
 //! request of the run (T-0206), a party to that request without the payroll right: its requester, whoever
@@ -18,9 +20,12 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::columns::{RunColumn, RunGroupTotals, columns_in, totals_in};
-use crate::payslips::{ComparisonChange, PaymentMethod, Payslip, compare, payslips_of};
+use crate::payslips::{
+    ComparisonChange, PaymentDestination, PaymentMethod, Payslip, compare, payslips_of,
+};
 use crate::runs::{PayrollRun, RunStatus, load};
 use crate::{Payroll, RUN_READ};
+use people::contracts::EmploymentKind;
 
 /// Every payment method, in the order of the summary.
 const METHODS: [PaymentMethod; 2] = [PaymentMethod::BankTransfer, PaymentMethod::NoBankAccount];
@@ -37,14 +42,34 @@ pub struct RunSummaryPaymentMethod {
     pub net: Money,
 }
 
+/// The people of a run and the net paid to them by one salary destination (T-0244 S8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunSummaryDestination {
+    /// As recorded on the employee today; MISSING_ACCOUNT = a bank destination without what the bank file needs.
+    pub destination: PaymentDestination,
+    pub people: i64,
+    pub net: Money,
+}
+
+/// The people of a run and the net paid to them by kind of employment (T-0244 S8).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct RunSummaryEmploymentKind {
+    /// Of the contract that pays the run's last day (FULL_TIME without one).
+    pub kind: EmploymentKind,
+    pub people: i64,
+    pub net: Money,
+}
+
 /// How many people the run pays and leaves out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RunSummaryCounts {
     /// People with a payslip in the run (= the run's `employee_count`).
     pub included: i64,
-    /// People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
-    /// on the run (T-0244 slice 7); the field is there already.
+    /// Of `included`, the people the run does not pay, with a reason: `/v1/payroll/runs/{run_id}/exclusions`
+    /// (T-0244 slice 7).
     pub left_out: i64,
 }
 
@@ -95,6 +120,15 @@ pub struct RunSummary {
     /// Every payment method, in a fixed order, also with 0 people: the people add up to `counts.included`, the
     /// net to `totals.net`.
     pub by_payment_method: Vec<RunSummaryPaymentMethod>,
+    /// T-0244 S8: every salary destination, in a fixed order, also with 0 people; adds up as `by_payment_method`.
+    /// Empty when `breakdown_withheld`. Always sent (not required in the contract so that older clients and mocks
+    /// stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub by_salary_destination: Vec<RunSummaryDestination>,
+    /// T-0244 S8: FULL_TIME then PART_TIME, also with 0 people; adds up as `by_payment_method`. Empty when
+    /// `breakdown_withheld`. Always sent (see `by_salary_destination`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub by_employment_kind: Vec<RunSummaryEmploymentKind>,
     pub counts: RunSummaryCounts,
     /// The latest LOCKED run of the same legal entity before this month; null for the first one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -144,10 +178,10 @@ pub async fn summary(
     let columns = columns_in(&mut tx, run_id, &payslips).await?;
     // A party without the payroll right reads the run's totals and counts only (security review of #594).
     let breakdown_withheld = !payroll_reader;
-    let by_payment_method = if breakdown_withheld {
-        Vec::new()
+    let groups = if breakdown_withheld {
+        Groups::default()
     } else {
-        by_payment_method(&mut tx, &payslips).await?
+        groups_of(&mut tx, &payslips, run.period_end.as_naive()).await?
     };
     let previous_run = if breakdown_withheld {
         None
@@ -163,6 +197,7 @@ pub async fn summary(
         None => None,
     };
     let joined = crate::name_join::joined_codes(&mut tx).await?;
+    let left_out = crate::exclusions::count_of(&mut tx, run_id).await?;
     tx.commit().await?;
     let included = count(payslips.len());
     let (previous, change) = match previous {
@@ -226,11 +261,10 @@ pub async fn summary(
         } else {
             columns.columns
         },
-        by_payment_method,
-        counts: RunSummaryCounts {
-            included,
-            left_out: 0,
-        },
+        by_payment_method: groups.methods,
+        by_salary_destination: groups.destinations,
+        by_employment_kind: groups.kinds,
+        counts: RunSummaryCounts { included, left_out },
         previous,
         change,
         breakdown_withheld,
@@ -257,26 +291,73 @@ async fn is_party(
         .is_some_and(|members| members.contains(&me)))
 }
 
-/// The people and net per payment method, as the payroll table shows the method (T-0198).
-async fn by_payment_method(
+/// The people and net per payment method, salary destination and kind of employment.
+#[derive(Debug, Default)]
+struct Groups {
+    methods: Vec<RunSummaryPaymentMethod>,
+    destinations: Vec<RunSummaryDestination>,
+    kinds: Vec<RunSummaryEmploymentKind>,
+}
+
+/// [`Groups`] of the payslips: the method as the payroll table shows it (T-0198), from the person's destination
+/// today; the kind of the contract on `last_day`.
+async fn groups_of(
     tx: &mut TenantTx,
     payslips: &[Payslip],
-) -> Result<Vec<RunSummaryPaymentMethod>, AppError> {
+    last_day: chrono::NaiveDate,
+) -> Result<Groups, AppError> {
     let ids: Vec<Uuid> = payslips.iter().map(|slip| slip.employee_id).collect();
-    let banked: std::collections::HashSet<Uuid> = people::payroll::row_facts(tx, &ids)
-        .await?
-        .into_iter()
-        .filter(|facts| facts.has_iban)
-        .map(|facts| facts.employee_id)
+    let facts = people::payroll::pay_facts(tx, &ids, last_day).await?;
+    let read: Vec<(PaymentDestination, EmploymentKind, Money)> = payslips
+        .iter()
+        .map(|slip| {
+            let person = facts.get(&slip.employee_id);
+            let destination = person.map_or(PaymentDestination::MissingAccount, |p| {
+                PaymentDestination::of(p.salary_destination, p.account_complete)
+            });
+            let kind = person.map_or(EmploymentKind::FullTime, |p| p.employment_kind);
+            (destination, kind, slip.net_amount)
+        })
         .collect();
-    Ok(group_by_method(payslips.iter().map(|slip| {
-        let method = if banked.contains(&slip.employee_id) {
-            PaymentMethod::BankTransfer
-        } else {
-            PaymentMethod::NoBankAccount
-        };
-        (method, slip.net_amount)
-    })))
+    Ok(Groups {
+        methods: group_by_method(read.iter().map(|(to, _, net)| (to.method(), *net))),
+        destinations: group_by(
+            &PaymentDestination::ALL,
+            read.iter().map(|(to, _, net)| (*to, *net)),
+        )
+        .into_iter()
+        .map(|(destination, people, net)| RunSummaryDestination {
+            destination,
+            people,
+            net,
+        })
+        .collect(),
+        kinds: group_by(
+            &[EmploymentKind::FullTime, EmploymentKind::PartTime],
+            read.iter().map(|(_, kind, net)| (*kind, *net)),
+        )
+        .into_iter()
+        .map(|(kind, people, net)| RunSummaryEmploymentKind { kind, people, net })
+        .collect(),
+    })
+}
+
+/// (key, people, net) for every key of `keys` in its order, from (key, net) per payslip.
+fn group_by<K: Copy + PartialEq>(
+    keys: &[K],
+    payslips: impl Iterator<Item = (K, Money)>,
+) -> Vec<(K, i64, Money)> {
+    let mut groups: Vec<(K, i64, Money)> = keys
+        .iter()
+        .map(|key| (*key, 0, Money::from_halalas(0)))
+        .collect();
+    for (key, net) in payslips {
+        if let Some(group) = groups.iter_mut().find(|group| group.0 == key) {
+            group.1 += 1;
+            group.2 = Money::from_halalas(group.2.halalas() + net.halalas());
+        }
+    }
+    groups
 }
 
 /// Every method of [`METHODS`] with its people and net, from (method, net) per payslip.
@@ -328,6 +409,54 @@ fn count(n: usize) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_destination_and_kind_is_listed_and_adds_up() {
+        let money = Money::from_halalas;
+        let slips = [
+            (PaymentDestination::PayrollCard, money(300)),
+            (PaymentDestination::Cash, money(200)),
+            (PaymentDestination::PayrollCard, money(100)),
+        ];
+        let groups = group_by(&PaymentDestination::ALL, slips.into_iter());
+        assert_eq!(
+            groups
+                .iter()
+                .map(|(to, people, net)| (*to, *people, net.halalas()))
+                .collect::<Vec<_>>(),
+            [
+                (PaymentDestination::BankAccountKsa, 0, 0),
+                (PaymentDestination::PayrollCard, 2, 400),
+                (PaymentDestination::ForeignBankAccount, 0, 0),
+                (PaymentDestination::Cash, 1, 200),
+                (PaymentDestination::MissingAccount, 0, 0),
+            ]
+        );
+        // A payroll card is paid by the bank file; cash and a missing account are not.
+        assert_eq!(
+            PaymentDestination::PayrollCard.method(),
+            PaymentMethod::BankTransfer
+        );
+        assert_eq!(
+            PaymentDestination::Cash.method(),
+            PaymentMethod::NoBankAccount
+        );
+        assert_eq!(
+            PaymentDestination::MissingAccount.method(),
+            PaymentMethod::NoBankAccount
+        );
+        let kinds = group_by(
+            &[EmploymentKind::FullTime, EmploymentKind::PartTime],
+            [(EmploymentKind::PartTime, money(5))].into_iter(),
+        );
+        assert_eq!(
+            kinds
+                .iter()
+                .map(|(kind, people, _)| (*kind, *people))
+                .collect::<Vec<_>>(),
+            [(EmploymentKind::FullTime, 0), (EmploymentKind::PartTime, 1)]
+        );
+    }
 
     #[test]
     fn every_method_is_listed_and_the_people_and_net_add_up() {

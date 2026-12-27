@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { LanguageSwitcher } from '@/components/common/LanguageSwitcher';
 import { MAIN_CONTENT_ID } from '@/app/layout/AppShell';
+// Deferred: the language menu's Radix code is not part of the start-up JS (RequireSession shows this frame).
+import { LanguageSwitcher } from '@/app/layout/deferredControls';
 
 /**
  * The frame of the sign-in pages (no navigation: the user is not inside a company yet):

@@ -69,6 +69,9 @@ Read them before building; S1 can start.
 - UNVERIFIED (lawyer questions 28, 32, 33, 34 in §13): later amendment lengthening probation; length of a non-Saudi
   renewal without a clause; whether renewals by a new contract count toward Art. 55(2); the exact day of conversion; an
   extra one-year holiday inside probation. Build the safe side: refuse, or mark and let HR decide.
+- Lawyer page `reports/issues/2026-12-17_questions-for-the-lawyer.md` (added 2026-12-27): item 40 = R-PR-08 later amendment
+  (§13 Q32), item 41 = renewals by a new contract and Art. 55(2) (§13 Q33), item 42 = day of conversion to open-ended (§13 Q34),
+  item 43 = does a confirmation before the probation end waive the probation exit (ux771-6, §13 Q35). All open.
 - Slice 3 (part time, supplied, seasonal) is not covered by this check.
 
 ## Acceptance criteria

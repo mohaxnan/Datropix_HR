@@ -3,8 +3,11 @@
 //! - [`employees_for_period`]: the employees of one legal entity employed in a period, with the
 //!   contract that pays them (the latest contract started on or before the period end and not ended
 //!   before its start) — no names, no identity numbers;
-//! - [`bank_details`]: IBAN + national id / iqama of employees, decrypted for the WPS bank file
-//!   ONLY. The caller must hold the export permission and must never log the values.
+//! - [`bank_details`]: where the salary goes (IBAN, payroll card or foreign account by the employee's salary
+//!   destination, T-0244 S8) + national id / iqama of employees, decrypted for the WPS bank file ONLY. The caller
+//!   must hold the export permission and must never log the values;
+//! - [`pay_facts`]: what the payroll summary, the bank file and the Mudad pre-check read of a person as yes / no and
+//!   kinds (destination, a complete account, the kind of employment, the GOSI wage): never a number.
 
 use std::collections::HashMap;
 
@@ -16,8 +19,12 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::common::query_failed;
+use crate::contracts::EmploymentKind;
 use crate::crypto::{IBAN, IQAMA, NATIONAL_ID};
 use crate::insights::{name_columns, to_ref};
+use crate::payroll_details::{
+    FOREIGN_ACCOUNT, PAYROLL_CARD_NUMBER, SalaryDestination, account_complete_sql,
+};
 
 /// The pay of one contract, money in halalas.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,6 +48,8 @@ pub struct PayrollEmployee {
     pub legal_entity_id: Uuid,
     /// `None` = no contract covers the period.
     pub contract: Option<ContractPay>,
+    /// GOSI contribution periods before 2024-07-03 anywhere (T-0244 S8); `None` = unknown.
+    pub gosi_prior_periods: Option<bool>,
 }
 
 /// Every employee of `legal_entity_id` employed at some point in `from..=to` (only `employee_id`
@@ -54,7 +63,7 @@ pub async fn employees_for_period(
 ) -> Result<Vec<PayrollEmployee>, AppError> {
     let rows = sqlx::query(
         "SELECT e.id, e.employee_code, e.nationality, e.hire_date, e.end_date, e.legal_entity_id, \
-                c.id AS contract_id, c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours \
+                e.gosi_prior_periods, c.id AS contract_id, c.basic_salary, c.housing_allowance, c.other_allowances, c.weekly_hours \
          FROM employees e \
          LEFT JOIN LATERAL ( \
              SELECT id, basic_salary, housing_allowance, other_allowances, weekly_hours FROM contracts \
@@ -95,16 +104,35 @@ pub async fn employees_for_period(
                 end_date: row.try_get("end_date")?,
                 legal_entity_id: row.try_get("legal_entity_id")?,
                 contract,
+                gosi_prior_periods: row.try_get("gosi_prior_periods")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map_err(query_failed("decode payroll employee"))
 }
 
+/// Where one employee's salary goes, decrypted (personal data: never log, never store in clear).
+#[derive(Clone, PartialEq, Eq)]
+pub enum PayAccount {
+    /// A Saudi IBAN (BANK_ACCOUNT_KSA).
+    Iban(String),
+    /// The 20-digit prepaid record number of a payroll card (PAYROLL_CARD).
+    PayrollCard(String),
+    /// An account at a bank outside the Kingdom with its SWIFT BIC or, when there is none, the bank's name.
+    Foreign {
+        account: String,
+        bic: Option<String>,
+        bank_name: Option<String>,
+    },
+}
+
 /// Decrypted bank details of one employee (personal data: never log, never store in clear).
 #[derive(Clone, PartialEq, Eq)]
 pub struct BankDetails {
-    pub iban: Option<String>,
+    pub destination: SalaryDestination,
+    /// The account of `destination`; `None` for CASH or when the account is missing (or a foreign account has no
+    /// bank).
+    pub account: Option<PayAccount>,
     /// National id for Saudis, otherwise the iqama number.
     pub id_number: Option<String>,
 }
@@ -112,21 +140,23 @@ pub struct BankDetails {
 impl std::fmt::Debug for BankDetails {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("BankDetails")
-            .field("iban", &self.iban.as_ref().map(|_| "<redacted>"))
+            .field("destination", &self.destination)
+            .field("account", &self.account.as_ref().map(|_| "<redacted>"))
             .field("id_number", &self.id_number.as_ref().map(|_| "<redacted>"))
             .finish()
     }
 }
 
-/// The bank details of `employees` (unknown ids are missing from the map). Opens the encrypted
-/// columns with the tenant keyring.
+/// The bank details of `employees` (unknown ids are missing from the map). Opens only the encrypted
+/// column of each person's destination, with the tenant keyring.
 pub async fn bank_details(
     tx: &mut TenantTx,
     keyring: Option<&Keyring>,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, BankDetails>, AppError> {
     let rows = sqlx::query(
-        "SELECT id, iban_enc, national_id_enc, iqama_number_enc FROM employees \
+        "SELECT id, salary_destination, iban_enc, payroll_card_number_enc, foreign_account_enc, foreign_bank_bic, \
+                foreign_bank_name, national_id_enc, iqama_number_enc FROM employees \
          WHERE tenant_id = $1 AND id = ANY($2)",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -140,15 +170,46 @@ pub async fn bank_details(
             row.try_get(column)
                 .map_err(query_failed("decode payroll bank details"))
         };
+        let text = |column: &str| -> Result<Option<String>, AppError> {
+            row.try_get(column)
+                .map_err(query_failed("decode payroll bank details"))
+        };
         let id: Uuid = row
             .try_get("id")
             .map_err(query_failed("decode payroll bank details"))?;
-        let (iban, national, iqama) = (
-            read("iban_enc")?,
-            read("national_id_enc")?,
-            read("iqama_number_enc")?,
-        );
-        let iban = IBAN.open_opt(keyring, tx, id, iban.as_deref()).await?;
+        let destination =
+            SalaryDestination::parse(&text("salary_destination")?.unwrap_or_default());
+        let (national, iqama) = (read("national_id_enc")?, read("iqama_number_enc")?);
+        let account = match destination {
+            SalaryDestination::BankAccountKsa => {
+                let sealed = read("iban_enc")?;
+                IBAN.open_opt(keyring, tx, id, sealed.as_deref())
+                    .await?
+                    .map(PayAccount::Iban)
+            }
+            SalaryDestination::PayrollCard => {
+                let sealed = read("payroll_card_number_enc")?;
+                PAYROLL_CARD_NUMBER
+                    .open_opt(keyring, tx, id, sealed.as_deref())
+                    .await?
+                    .map(PayAccount::PayrollCard)
+            }
+            SalaryDestination::ForeignBankAccount => {
+                let sealed = read("foreign_account_enc")?;
+                let (bic, bank_name) = (text("foreign_bank_bic")?, text("foreign_bank_name")?);
+                let account = FOREIGN_ACCOUNT
+                    .open_opt(keyring, tx, id, sealed.as_deref())
+                    .await?;
+                account
+                    .filter(|_| bic.is_some() || bank_name.is_some())
+                    .map(|account| PayAccount::Foreign {
+                        account,
+                        bic,
+                        bank_name,
+                    })
+            }
+            SalaryDestination::Cash => None,
+        };
         let id_number = match NATIONAL_ID
             .open_opt(keyring, tx, id, national.as_deref())
             .await?
@@ -156,7 +217,14 @@ pub async fn bank_details(
             Some(number) => Some(number),
             None => IQAMA.open_opt(keyring, tx, id, iqama.as_deref()).await?,
         };
-        out.insert(id, BankDetails { iban, id_number });
+        out.insert(
+            id,
+            BankDetails {
+                destination,
+                account,
+                id_number,
+            },
+        );
     }
     Ok(out)
 }
@@ -167,6 +235,10 @@ pub struct BankFacts {
     pub has_iban: bool,
     /// A national id or an iqama number, as [`BankDetails::id_number`].
     pub has_id_number: bool,
+    /// Where his salary goes (T-0244 S8).
+    pub destination: SalaryDestination,
+    /// `destination` has what the bank file needs, as [`BankDetails::account`] is `Some`.
+    pub account_complete: bool,
 }
 
 /// [`BankFacts`] of `employees` (unknown ids are missing). Nothing is decrypted.
@@ -174,10 +246,12 @@ pub async fn bank_facts(
     tx: &mut TenantTx,
     employees: &[Uuid],
 ) -> Result<HashMap<Uuid, BankFacts>, AppError> {
-    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
-        "SELECT id, iban_enc IS NOT NULL, national_id_enc IS NOT NULL OR iqama_number_enc IS NOT NULL \
-         FROM employees WHERE tenant_id = $1 AND id = ANY($2)",
-    )
+    let rows: Vec<(Uuid, bool, bool, String, bool)> = sqlx::query_as(concat!(
+        "SELECT e.id, e.iban_enc IS NOT NULL, e.national_id_enc IS NOT NULL OR e.iqama_number_enc IS NOT NULL, \
+                e.salary_destination, ",
+        account_complete_sql!(),
+        " FROM employees e WHERE e.tenant_id = $1 AND e.id = ANY($2)"
+    ))
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employees)
     .fetch_all(&mut **tx)
@@ -185,15 +259,19 @@ pub async fn bank_facts(
     .map_err(query_failed("read payroll bank facts"))?;
     Ok(rows
         .into_iter()
-        .map(|(id, has_iban, has_id_number)| {
-            (
-                id,
-                BankFacts {
-                    has_iban,
-                    has_id_number,
-                },
-            )
-        })
+        .map(
+            |(id, has_iban, has_id_number, destination, account_complete)| {
+                (
+                    id,
+                    BankFacts {
+                        has_iban,
+                        has_id_number,
+                        destination: SalaryDestination::parse(&destination),
+                        account_complete,
+                    },
+                )
+            },
+        )
         .collect())
 }
 
@@ -247,6 +325,10 @@ pub struct PayrollRowFacts {
     pub hire_date: NaiveDate,
     /// An IBAN is on file. Never the number itself.
     pub has_iban: bool,
+    /// Where his salary goes (T-0244 S8).
+    pub salary_destination: SalaryDestination,
+    /// `salary_destination` has what the bank file needs (never true for CASH).
+    pub account_complete: bool,
 }
 
 /// The row facts of `employees`, by employee code (unknown ids are left out). No permission check: the
@@ -259,7 +341,9 @@ pub async fn row_facts(
         "SELECT ",
         name_columns!(),
         ", o.name_ar AS unit_ar, o.name_en AS unit_en, p.title_ar, p.title_en, \
-                e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban \
+                e.nationality, e.hire_date, e.iban_enc IS NOT NULL AS has_iban, e.salary_destination, ",
+        account_complete_sql!(),
+        " AS account_complete \
          FROM employees e \
          LEFT JOIN org_units o ON o.tenant_id = e.tenant_id AND o.id = e.org_unit_id \
          LEFT JOIN positions p ON p.tenant_id = e.tenant_id AND p.id = e.position_id \
@@ -288,8 +372,75 @@ pub async fn row_facts(
                 nationality: row.try_get("nationality")?,
                 hire_date: row.try_get("hire_date")?,
                 has_iban: row.try_get("has_iban")?,
+                salary_destination: SalaryDestination::parse(
+                    &row.try_get::<String, _>("salary_destination")?,
+                ),
+                account_complete: row.try_get("account_complete")?,
             })
         })
         .collect::<Result<Vec<_>, sqlx::Error>>()
         .map_err(query_failed("decode payroll row facts"))
+}
+
+/// What the payroll reads of a person as kinds and yes / no (T-0244 S8): never a number.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PayFacts {
+    pub employee_id: Uuid,
+    pub salary_destination: SalaryDestination,
+    /// `salary_destination` has what the bank file needs (never true for CASH).
+    pub account_complete: bool,
+    /// The kind of the contract that pays `on` (the latest one started on or before it and not ended before it);
+    /// FULL_TIME when there is none.
+    pub employment_kind: EmploymentKind,
+    pub birth_date: Option<NaiveDate>,
+    /// The contributory wage registered at GOSI (halalas), as HR entered it.
+    pub gosi_registered_wage: Option<i64>,
+}
+
+/// [`PayFacts`] of `employees` on day `on` (unknown ids are missing). No permission check: the caller checks its own.
+pub async fn pay_facts(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    on: NaiveDate,
+) -> Result<HashMap<Uuid, PayFacts>, AppError> {
+    let rows = sqlx::query(concat!(
+        "SELECT e.id, e.salary_destination, ",
+        account_complete_sql!(),
+        " AS account_complete, e.birth_date, e.gosi_registered_wage, c.employment_kind \
+         FROM employees e \
+         LEFT JOIN LATERAL ( \
+             SELECT employment_kind FROM contracts \
+             WHERE tenant_id = e.tenant_id AND employee_id = e.id AND start_date <= $3 \
+               AND (end_date IS NULL OR end_date >= $3) \
+             ORDER BY start_date DESC, created_at DESC LIMIT 1) c ON true \
+         WHERE e.tenant_id = $1 AND e.id = ANY($2)"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(on)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read payroll pay facts"))?;
+    rows.iter()
+        .map(|row| {
+            let id: Uuid = row.try_get("id")?;
+            let destination: String = row.try_get("salary_destination")?;
+            let kind: Option<String> = row.try_get("employment_kind")?;
+            Ok((
+                id,
+                PayFacts {
+                    employee_id: id,
+                    salary_destination: SalaryDestination::parse(&destination),
+                    account_complete: row.try_get("account_complete")?,
+                    employment_kind: kind
+                        .as_deref()
+                        .map(EmploymentKind::from_db)
+                        .unwrap_or_default(),
+                    birth_date: row.try_get("birth_date")?,
+                    gosi_registered_wage: row.try_get("gosi_registered_wage")?,
+                },
+            ))
+        })
+        .collect::<Result<HashMap<_, _>, sqlx::Error>>()
+        .map_err(query_failed("decode payroll pay facts"))
 }

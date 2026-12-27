@@ -174,6 +174,8 @@ pub struct Payslip {
     /// run cannot be sent, T-0229),
     /// ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
     /// is not recorded, T-0229),
+    /// SALARY_HOLD_LIMITED (a court hold orders more than the half of the wage due leaves this month; only what fits
+    /// is kept back, T-0244),
     /// ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
     /// pay; which ones is in `facts.attendance.not_priced`, T-0169),
     /// NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -275,6 +277,56 @@ pub enum PaymentMethod {
     NoBankAccount,
 }
 
+/// Where a person's salary goes as the payroll reads it (T-0244 S8, knowledge/payroll-exports-and-part-time.md D9):
+/// his recorded destination, or MISSING_ACCOUNT when a bank destination lacks what the bank file needs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum PaymentDestination {
+    BankAccountKsa,
+    PayrollCard,
+    ForeignBankAccount,
+    /// Paid outside the bank file (the company's recorded exemption, Art. 90).
+    Cash,
+    /// A bank account, payroll card or foreign account without its number (or a foreign one without its bank).
+    MissingAccount,
+}
+
+impl PaymentDestination {
+    /// Every destination, in the order of the run summary.
+    pub const ALL: [PaymentDestination; 5] = [
+        PaymentDestination::BankAccountKsa,
+        PaymentDestination::PayrollCard,
+        PaymentDestination::ForeignBankAccount,
+        PaymentDestination::Cash,
+        PaymentDestination::MissingAccount,
+    ];
+
+    pub fn of(
+        destination: people::payroll_details::SalaryDestination,
+        account_complete: bool,
+    ) -> Self {
+        use people::payroll_details::SalaryDestination as Recorded;
+        match destination {
+            Recorded::Cash => PaymentDestination::Cash,
+            _ if !account_complete => PaymentDestination::MissingAccount,
+            Recorded::BankAccountKsa => PaymentDestination::BankAccountKsa,
+            Recorded::PayrollCard => PaymentDestination::PayrollCard,
+            Recorded::ForeignBankAccount => PaymentDestination::ForeignBankAccount,
+        }
+    }
+
+    /// The payroll table's reading: the bank file can pay him, or not.
+    pub const fn method(self) -> PaymentMethod {
+        match self {
+            PaymentDestination::Cash | PaymentDestination::MissingAccount => {
+                PaymentMethod::NoBankAccount
+            }
+            _ => PaymentMethod::BankTransfer,
+        }
+    }
+}
+
 /// A person of the payroll table as recorded today, not when the run was calculated. Match it to a payslip
 /// by `employee_id`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -300,12 +352,18 @@ pub struct PayslipEmployee {
     pub job_title_en: Option<String>,
     /// ISO 3166-1 alpha-3 (card T-0201).
     pub nationality: String,
-    /// Never with a bank number.
+    /// Never with a bank number. BANK_TRANSFER when the bank file can pay him (any destination but CASH with its
+    /// account complete).
     pub payment_method: PaymentMethod,
+    /// T-0244 S8: where his salary goes. Always sent (not required in the contract so that older clients and mocks
+    /// stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub salary_destination: PaymentDestination,
 }
 
 impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
     fn from(facts: people::payroll::PayrollRowFacts) -> Self {
+        let destination = PaymentDestination::of(facts.salary_destination, facts.account_complete);
         let (org_unit_name_ar, org_unit_name_en) = facts.org_unit.unzip();
         let (job_title_ar, job_title_en) = facts.job_title.unzip();
         PayslipEmployee {
@@ -318,11 +376,8 @@ impl From<people::payroll::PayrollRowFacts> for PayslipEmployee {
             job_title_ar,
             job_title_en,
             nationality: facts.nationality,
-            payment_method: if facts.has_iban {
-                PaymentMethod::BankTransfer
-            } else {
-                PaymentMethod::NoBankAccount
-            },
+            payment_method: destination.method(),
+            salary_destination: destination,
         }
     }
 }
@@ -1119,6 +1174,9 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: Timestamp::from_datetime(chrono::DateTime::UNIX_EPOCH),
+            reopen_count: 0,
+            reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

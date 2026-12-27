@@ -1,6 +1,6 @@
 # 17 — Notifications by e-mail: mail texts, company e-mail settings, mail log, my e-mail choices
 
-> Card T-0173 slice S0 · Status: DRAFT v1.0 for build (claude-ux, 2026-12-21) · Conventions, states, terms: README.md
+> Card T-0173 slice S0 · Status: DRAFT v1.1 for build (claude-ux, 2026-12-21; v1.1 2026-12-27: mail log route `/admin/email/log`, PR #813 review) · Conventions, states, terms: README.md
 > Sources: the card's rules E1–E11 and the S1 / S2 / S4 / S5 contracts written in it; existing in-app labels in
 > `packages/i18n/locales/*/notifications.json`. Our own design and wording (CONSTRAINTS rule 20).
 > Mail templates (minijinja, the closed catalog): [email-templates/](email-templates/README.md).
@@ -108,7 +108,7 @@ inside the system. **[D2]** No month on the payslip line and no due date on task
   shows the company server form only and no word about a platform sender.
 - Host, user, from, reply-to and port are LTR inputs (`dir="ltr"`), aligned to the start of the form.
 
-## 3. Mail log — `/admin/settings/email/log` (S4)
+## 3. Mail log — `/admin/email/log` (S4)
 ```
 ┌ سجل البريد ──────────────────────────────────────────────────────────────────────────────┐
 │ آخر 24 ساعة: 120 أُرسلت · 2 لم تُرسل · 1 ربما أُرسلت                                       │
@@ -327,7 +327,9 @@ inside the system. **[D2]** No month on the payslip line and no due date on task
 | kind.EMAIL_DELIVERY_FAILING_AUTH | توقف إرسال البريد: رفض الخادم بيانات الدخول. حدّث كلمة المرور في إعدادات البريد. | E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings. |
 | settings.kinds.EMAIL_DELIVERY_FAILING | تعذّر إرسال البريد | E-mail delivery failing |
 The `_AUTH` variant needs a closed param (`state: AUTH_FAILED`) on the notice. **[A2]** If S2 does not add it, only
-the first line is used. The notice opens `/admin/settings/email/log?status=FAILED`.
+the first line is used. For holders of `alerts.email.manage` the notice opens `/admin/email/log?status=FAILED` (the log starts
+filtered on that status); for anyone else it carries no link. Built in #813 (v1.1 aligns the path with the route).
+`settings.kinds.EMAIL_DELIVERY_FAILING` is not used yet: the kind is in-app only and is in no switchable kinds list.
 
 ### 5.8 Settings hub search synonyms (08 §6.2)
 البريد، الإيميل، ايميل، SMTP، خادم البريد، رسالة تجربة، الملخص اليومي · email, mail, SMTP, mail server, test mail, digest.

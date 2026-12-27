@@ -3469,6 +3469,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/salary-holds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listSalaryHolds"];
+        put?: never;
+        post: operations["createSalaryHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["releaseSalaryHold"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/entry-names": {
         parameters: {
             query?: never;
@@ -3832,7 +3864,7 @@ export interface paths {
         /**
          * @description Step 3 of the entry file: the same file once more, with the `check` value of the answer that showed the
          *     rows. Saves every READY row as an entry, all or none; calculate the run again afterwards.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     409 `check` CHANGED when the READY rows are no longer the ones that were shown (check again and show
          *     them). The same file twice adds nothing: a row that the run already holds is ALREADY_SAVED, so a repeat
          *     answers 200 with `saved` 0. 400 `file` NOTHING_TO_SAVE when every row is refused. Refuses a file as
@@ -3861,7 +3893,7 @@ export interface paths {
          *     Overtime: the hours column takes 2:30, a time cell of Excel or whole hours; a decimal such as 2.5 or 2,5 is
          *     refused (`overtime_hours` DECIMAL_HOURS), and so is a row with hours and minutes (`overtime_hours`
          *     BOTH_FILLED). Files with the minutes column only stay valid.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          *     The whole file is refused with one `file` code: EMPTY_FILE (nothing filled in), NOT_XLSX (also an .xls
          *     or a file with a password), MISSING_COLUMNS (and the field of each one with MISSING_COLUMN),
          *     REPEATED_COLUMNS (REPEATED_COLUMN), TOO_MANY_ROWS; 413 `file` TOO_LARGE.
@@ -3886,7 +3918,7 @@ export interface paths {
          * @description The refused rows of the file as a new Excel file, as they were typed, each with its reason in Arabic in
          *     the last column. Corrected, it is checked and saved like any other file. Send the file before or after
          *     saving it; nothing is written. 400 `file` NOTHING_REFUSED when no row is refused.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         post: operations["downloadRefusedPayrollEntries"];
         delete?: never;
@@ -3907,7 +3939,7 @@ export interface paths {
          *     and name have a list to choose from, and any other name may be typed. Rows left empty are skipped, and a
          *     row may be copied for a second entry of the same employee. Overtime is typed in the hours column (2:30, or
          *     4 for whole hours) or in the minutes column.
-         *     Needs `payroll.run.manage`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
+         *     Needs `payroll.run.edit_amounts`. 404 unknown run; 409 `status` RUN_NOT_OPEN once the run was sent for approval.
          */
         get: operations["downloadPayrollEntryTemplate"];
         put?: never;
@@ -3950,6 +3982,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/exclusions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listPayrollRunExclusions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/lock": {
         parameters: {
             query?: never;
@@ -3960,6 +4008,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["lockPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/mudad-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMudadCheck"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4168,6 +4232,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createPayslipsPdf"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reopenPayrollRun"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/payroll/runs/{run_id}/reopened-payslips": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listReopenedPayslips"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -5054,6 +5150,22 @@ export interface paths {
          */
         get: operations["getEmployeeOverview"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/payroll-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeePayrollDetails"];
+        put: operations["updateEmployeePayrollDetails"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9269,12 +9381,15 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             employee_id: string;
+            employment_kind?: components["schemas"]["EmploymentKind"];
             end_date: components["schemas"]["CivilDate"] | null;
+            eos_applies?: boolean;
             /**
              * Format: uuid
              * @description The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
              */
             history_event_id?: string | null;
+            hours_warning?: null | components["schemas"]["HoursWarning"];
             housing_allowance: components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -9286,6 +9401,8 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
             /** Format: int32 */
             weekly_hours: number;
+            /** Format: int32 */
+            work_days_per_week?: number | null;
         };
         /** @description The contract components in force today. */
         ContractComponents: {
@@ -9375,7 +9492,9 @@ export interface components {
             /** @description Monthly basic salary in halalas, ≥ 0. */
             basic_salary: components["schemas"]["Money"];
             contract_type: components["schemas"]["ContractType"];
+            employment_kind?: null | components["schemas"]["EmploymentKind"];
             end_date?: components["schemas"]["CivilDate"] | null;
+            eos_applies?: boolean | null;
             /** @description Monthly housing allowance in halalas, ≥ 0. */
             housing_allowance: components["schemas"]["Money"];
             /** @description Other monthly allowances in halalas, ≥ 0. */
@@ -9387,6 +9506,8 @@ export interface components {
              * @description 1–72.
              */
             weekly_hours: number;
+            /** Format: int32 */
+            work_days_per_week?: number | null;
         };
         /** @description An employee's contracts, newest start first. */
         ContractList: {
@@ -11591,6 +11712,11 @@ export interface components {
              */
             value: string | null;
         };
+        /**
+         * @description Full time or part time, as the written contract says (T-0244 S8).
+         * @enum {string}
+         */
+        EmploymentKind: "FULL_TIME" | "PART_TIME";
         /** @description Where an employee is placed today. */
         EmploymentPlacement: {
             /**
@@ -12311,6 +12437,11 @@ export interface components {
          * @enum {string}
          */
         FileGap: "NATIONAL_ID" | "IQAMA_NUMBER" | "IDENTITY_DOCUMENT" | "CONTRACT" | "IBAN" | "MOBILE" | "BIRTH_DATE" | "ORG_UNIT" | "POSITION" | "MANAGER" | "MANAGER_INACTIVE" | "WORK_LOCATION" | "EMERGENCY_CONTACT" | "NATIONAL_ADDRESS";
+        /**
+         * @description The one language of the names and the description in the file.
+         * @enum {string}
+         */
+        FileLanguage: "AR" | "EN";
         FileLink: {
             expires_at: components["schemas"]["Timestamp"];
             /** @description Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it. */
@@ -12991,6 +13122,11 @@ export interface components {
             /** @description ISO 3166-1 alpha-3. */
             country: string;
         };
+        /**
+         * @description The hours of a contract do not look like its declared kind (only a warning).
+         * @enum {string}
+         */
+        HoursWarning: "PART_TIME_HOURS_NOT_BELOW_HALF" | "FULL_TIME_HOURS_BELOW_HALF" | "WORK_DAYS_MISSING";
         /** @description One section card the caller may open. */
         HubSection: {
             /** @description True when the caller holds the section's change permission. */
@@ -14023,6 +14159,7 @@ export interface components {
             address_postal_code: string | null;
             address_short: string | null;
             address_street: string | null;
+            bank_establishment_id?: string | null;
             cr_confirmed_on: null | components["schemas"]["CivilDate"];
             cr_number: string | null;
             created_at: components["schemas"]["Timestamp"];
@@ -14042,6 +14179,8 @@ export interface components {
             status: components["schemas"]["LegalEntityStatus"];
             unified_number: string | null;
             updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            usual_daily_hours?: number;
         };
         LegalEntityHeadcount: {
             /** Format: int64 */
@@ -14067,6 +14206,7 @@ export interface components {
             address_short?: string | null;
             /** @description 1–200 characters. */
             address_street?: string | null;
+            bank_establishment_id?: string | null;
             /** @description Date of the latest annual CR confirmation. */
             cr_confirmed_on?: null | components["schemas"]["CivilDate"];
             /** @description Commercial registration number (legacy). */
@@ -14084,6 +14224,8 @@ export interface components {
             status: components["schemas"]["LegalEntityStatus"];
             /** @description Unified National Number (700). Unique within the company. */
             unified_number?: string | null;
+            /** Format: int32 */
+            usual_daily_hours?: number | null;
         };
         LegalEntityPage: {
             items: components["schemas"]["LegalEntity"][];
@@ -14791,6 +14933,45 @@ export interface components {
             date: components["schemas"]["CivilDate"];
             reason: components["schemas"]["ProbationPause"];
         };
+        /** @description The pre-check of one run. */
+        MudadCheck: {
+            counts: components["schemas"]["MudadCount"][];
+            findings: components["schemas"]["MudadFinding"][];
+            month: string;
+            /** Format: int64 */
+            people_in_file: number;
+            /** Format: uuid */
+            run_id: string;
+            wage_type: components["schemas"]["WageType"];
+        };
+        /** @description The people per finding code. */
+        MudadCount: {
+            code: components["schemas"]["MudadFindingCode"];
+            level: components["schemas"]["MudadLevel"];
+            /** Format: int64 */
+            people: number;
+        };
+        /** @description One finding about one person. */
+        MudadFinding: {
+            code: components["schemas"]["MudadFindingCode"];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            level: components["schemas"]["MudadLevel"];
+            limit: null | components["schemas"]["Money"];
+            skip_reason: null | components["schemas"]["SkipReason"];
+            value: null | components["schemas"]["Money"];
+        };
+        /**
+         * @description What Mudad will say of a row.
+         * @enum {string}
+         */
+        MudadFindingCode: "NOT_SPLIT" | "DEDUCTIONS_OVER_HALF" | "BASIC_ABOVE_GOSI_WAGE" | "BASIC_BELOW_HALF_GOSI_WAGE" | "GOSI_WAGE_UNKNOWN" | "NOT_IN_FILE" | "PAID_TWICE" | "OVER_30_DAYS_SINCE_LAST_WAGE" | "CASH_NOT_EXEMPT";
+        /**
+         * @description How Mudad treats it.
+         * @enum {string}
+         */
+        MudadLevel: "ERROR" | "VIOLATION" | "ALERT" | "UNCHECKED";
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
             /** @description `YYYY-MM`. */
@@ -15138,15 +15319,15 @@ export interface components {
             id: string;
         };
         /**
-         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`).
+         * @description The kind of record `entity_id` points to (the screen the UI opens). SCHEDULE = a roster publish batch (T-0144; the employee opens `/me/schedule`). ATTENDANCE_SHEET = his month (`period`). EMAIL_SENDING = the company's e-mail sending (`entity_id` = the company; the UI opens the e-mail log).
          * @enum {string}
          */
-        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE";
+        NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -15202,6 +15383,8 @@ export interface components {
              * @description PAYSLIP_AVAILABLE, SALARY_*: the payroll run of the payslip.
              */
             run_id: string | null;
+            /** @description EMAIL_DELIVERY_FAILING: AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (recent mails failed). */
+            state?: string | null;
             /** @description TASK_*: the task number `TSK-YYYY-NNNNNN` (the title is read live, never stored here). */
             task_number?: string | null;
             /**
@@ -16088,7 +16271,8 @@ export interface components {
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
-             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
+             *     SALARY_HELD (what a court hold keeps back, T-0244), or the
              *     code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
@@ -16117,6 +16301,11 @@ export interface components {
             rate_bp: number | null;
             unit: components["schemas"]["LineUnit"] | null;
         };
+        /**
+         * @description Where a person's salary goes as the payroll reads it (T-0244 S8).
+         * @enum {string}
+         */
+        PaymentDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH" | "MISSING_ACCOUNT";
         /**
          * @description Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
          *     was entered; there is no bank verification to filter by (yet).
@@ -16213,6 +16402,33 @@ export interface components {
              */
             org_unit_id: string | null;
         };
+        /** @description Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader). */
+        PayrollDetails: {
+            account_complete: boolean;
+            /** Format: uuid */
+            employee_id: string;
+            foreign_account: string | null;
+            foreign_bank_bic: string | null;
+            foreign_bank_name: string | null;
+            gosi_prior_periods: boolean | null;
+            gosi_registered_wage: null | components["schemas"]["Money"];
+            gosi_registered_wage_on: null | components["schemas"]["CivilDate"];
+            has_iban: boolean;
+            payroll_card_number: string | null;
+            salary_destination: components["schemas"]["SalaryDestination"];
+        };
+        /** @description The new payroll details of an employee (full replace). Optional fields may be omitted or null. */
+        PayrollDetailsInput: {
+            foreign_account?: string | null;
+            foreign_bank_bic?: string | null;
+            /** @description FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed). */
+            foreign_bank_name?: string | null;
+            gosi_prior_periods?: boolean | null;
+            gosi_registered_wage?: null | components["schemas"]["Money"];
+            gosi_registered_wage_on?: null | components["schemas"]["CivilDate"];
+            payroll_card_number?: string | null;
+            salary_destination: components["schemas"]["SalaryDestination"];
+        };
         /** @description The employee's written consent to take back one attendance difference. */
         PayrollDifferenceConsentInput: {
             /** @description The amount the person saw, below zero: the consent is for this amount only. */
@@ -16223,6 +16439,33 @@ export interface components {
             /** @description `YYYY-MM`: the month of the changed days, as in `waiting_differences` of the run's attendance. */
             month: string;
         };
+        /** @description One person a run does not pay. */
+        PayrollExcludedPerson: {
+            employee: components["schemas"]["PayslipEmployee"];
+            /**
+             * Format: uuid
+             * @description SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
+             */
+            hold_id: string | null;
+            /** @description The net pay of his payslip in this run (what a hold keeps back; zero or below for NET_ZERO / NET_NEGATIVE). */
+            net_amount: components["schemas"]["Money"];
+        };
+        /** @description The people left out for one reason. */
+        PayrollExclusionGroup: {
+            /**
+             * Format: int64
+             * @description = the number of `people`.
+             */
+            count: number;
+            /** @description By employee code. */
+            people: components["schemas"]["PayrollExcludedPerson"][];
+            reason: components["schemas"]["PayrollExclusionReason"];
+        };
+        /**
+         * @description Why a run does not pay a person. SALARY_HELD: A court hold (`hold_id`) kept back the whole net; it is given back once the hold is released. NO_CONTRACT: No contract covers the month. CONTRACT_ENDED: His last contract ended before the month. NET_ZERO: Deductions take the whole pay. NET_NEGATIVE: Deductions are above the pay.
+         * @enum {string}
+         */
+        PayrollExclusionReason: "SALARY_HELD" | "NO_CONTRACT" | "CONTRACT_ENDED" | "NET_ZERO" | "NET_NEGATIVE";
         /** @description What stops or spoils a salary of one legal entity and month, as of now. */
         PayrollMonthCheck: {
             /**
@@ -16366,6 +16609,14 @@ export interface components {
             payment?: null | components["schemas"]["RunPaymentSummary"];
             period_end: components["schemas"]["CivilDate"];
             period_start: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description How often the run was reopened after its lock (T-0244 S2); 0 = never. Sent back as `expected_reopen_count`.
+             *     Always sent.
+             */
+            reopen_count?: number;
+            /** @description The last reopening after a lock; null when it was never reopened (T-0244 S2). Always sent. */
+            reopened_at?: components["schemas"]["Timestamp"] | null;
             reviewed_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["RunStatus"];
             /**
@@ -16373,6 +16624,11 @@ export interface components {
              * @description Payslips with at least one warning.
              */
             warning_count: number;
+            /**
+             * @description The last export of the bank (WPS) file of this run; null when none. Reopening after it needs
+             *     `acknowledge_bank_file` (T-0244 S2). Always sent.
+             */
+            wps_exported_at?: components["schemas"]["Timestamp"] | null;
         };
         /** @description What deleting a run takes away and sets free. */
         PayrollRunDeletion: {
@@ -16436,6 +16692,21 @@ export interface components {
             run_id: string;
             status: components["schemas"]["RunStatus"];
         };
+        /** @description Who a calculated run does not pay, grouped by reason. */
+        PayrollRunExclusions: {
+            /** @description In the order of the reasons (SALARY_HELD first); a reason nobody has is not listed. */
+            groups: components["schemas"]["PayrollExclusionGroup"][];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+            status: components["schemas"]["RunStatus"];
+            /**
+             * Format: int64
+             * @description Everybody left out (= the summary's `counts.left_out`).
+             */
+            total: number;
+        };
         /** @description A new run. */
         PayrollRunInput: {
             /** Format: uuid */
@@ -16446,6 +16717,24 @@ export interface components {
         PayrollRunPage: {
             items: components["schemas"]["PayrollRun"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Reopening a locked run. */
+        PayrollRunReopenInput: {
+            /**
+             * @description True = the person knows that the bank (WPS) file of this version was exported (`wps_exported_at`) and may have
+             *     reached the bank. Without it such a run is 409 `acknowledge_bank_file` BANK_FILE_EXPORTED. Default false.
+             */
+            acknowledge_bank_file?: boolean;
+            /**
+             * Format: int32
+             * @description The `reopen_count` of the run as it was read: another one is 409 `expected_reopen_count` STALE_VERSION.
+             */
+            expected_reopen_count: number;
+            /**
+             * @description Why, 10–500 characters (else 400 `reason` LENGTH). For HR only: kept in the audit entry of the reopening,
+             *     never on the run, in a notice or a log.
+             */
+            reason: string;
         };
         /** @description One reason why the run cannot be sent. */
         PayrollSendingStop: {
@@ -16536,6 +16825,8 @@ export interface components {
              *     run cannot be sent, T-0229),
              *     ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
              *     is not recorded, T-0229),
+             *     SALARY_HOLD_LIMITED (a court hold orders more than the half of the wage due leaves this month; only what fits
+             *     is kept back, T-0244),
              *     ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
              *     pay; which ones is in `facts.attendance.not_priced`, T-0169),
              *     NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -16838,6 +17129,7 @@ export interface components {
             org_unit_name_en: string | null;
             /** @description Never with a bank number. */
             payment_method: components["schemas"]["PaymentMethod"];
+            salary_destination?: components["schemas"]["PaymentDestination"];
         };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
@@ -17729,6 +18021,38 @@ export interface components {
             other_allowances?: components["schemas"]["Money"] | null;
             /** Format: int32 */
             weekly_hours?: number | null;
+        };
+        /** @description One payslip of a locked version of a run, as it was when the run was reopened (d776-2). */
+        ReopenedPayslip: {
+            /**
+             * Format: uuid
+             * @description The approval request of that version.
+             */
+            approval_request_id: string | null;
+            /** @description When it was copied (the reopening). */
+            copied_at: components["schemas"]["Timestamp"];
+            deduction_amount: components["schemas"]["Money"];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            employer_contribution: components["schemas"]["Money"];
+            gross_amount: components["schemas"]["Money"];
+            lines: components["schemas"]["PayLine"][];
+            /** @description When that version was locked. */
+            locked_at: components["schemas"]["Timestamp"];
+            net_amount: components["schemas"]["Money"];
+            /**
+             * Format: int32
+             * @description The run's `reopen_count` after that reopening: 1 = the version locked first.
+             */
+            reopen_count: number;
+            /** Format: uuid */
+            run_id: string;
+        };
+        ReopenedPayslipPage: {
+            /** @description By employee code. */
+            items: components["schemas"]["ReopenedPayslip"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description The reports the caller may open (the report menu). */
         ReportCatalog: {
@@ -19007,6 +19331,7 @@ export interface components {
              *     few people would show what one person is paid. `totals` and `counts` are always sent.
              */
             breakdown_withheld: boolean;
+            by_employment_kind?: components["schemas"]["RunSummaryEmploymentKind"][];
             /**
              * @description One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
              *     that group's total; `employee_count` = the people with the item.
@@ -19017,6 +19342,7 @@ export interface components {
              *     net to `totals.net`.
              */
             by_payment_method: components["schemas"]["RunSummaryPaymentMethod"][];
+            by_salary_destination?: components["schemas"]["RunSummaryDestination"][];
             change: components["schemas"]["RunSummaryChange"] | null;
             counts: components["schemas"]["RunSummaryCounts"];
             /** @description `YYYY-MM`. */
@@ -19066,10 +19392,24 @@ export interface components {
             included: number;
             /**
              * Format: int64
-             * @description People of the legal entity the run does not pay, with a reason. Always 0 until the reasons are stored
-             *     on the run (T-0244 slice 7); the field is there already.
+             * @description Of `included`, the people the run does not pay, with a reason: `/v1/payroll/runs/{run_id}/exclusions`
+             *     (T-0244 slice 7).
              */
             left_out: number;
+        };
+        /** @description The people of a run and the net paid to them by one salary destination (T-0244 S8). */
+        RunSummaryDestination: {
+            destination: components["schemas"]["PaymentDestination"];
+            net: components["schemas"]["Money"];
+            /** Format: int64 */
+            people: number;
+        };
+        /** @description The people of a run and the net paid to them by kind of employment (T-0244 S8). */
+        RunSummaryEmploymentKind: {
+            kind: components["schemas"]["EmploymentKind"];
+            net: components["schemas"]["Money"];
+            /** Format: int64 */
+            people: number;
         };
         /** @description The people of a run and the net paid to them by one payment method. */
         RunSummaryPaymentMethod: {
@@ -19201,6 +19541,118 @@ export interface components {
          * @enum {string}
          */
         SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
+        /**
+         * @description Where the salary of an employee is paid (T-0244 S8).
+         * @enum {string}
+         */
+        SalaryDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH";
+        /** @description A salary held by HR on a court order. */
+        SalaryHold: {
+            /**
+             * @description The reference of the court document that cancelled or annulled the order, when the release gave back what was
+             *     kept; null otherwise. For payroll staff only: in no notice and no audit row.
+             */
+            cancel_reference: string | null;
+            created_at: components["schemas"]["Timestamp"];
+            created_by: components["schemas"]["EmployeeRef"] | null;
+            debt_kind: components["schemas"]["SalaryHoldDebtKind"];
+            /** @description The number of the court document. For payroll staff only: in no notice and no audit row. */
+            document_reference: string;
+            /** Format: uuid */
+            employee_id: string;
+            /** @description `YYYY-MM`: the first month that is held. */
+            from_month: string;
+            /** Format: uuid */
+            id: string;
+            month_amount: components["schemas"]["Money"] | null;
+            /** @description Why, as HR wrote it. For payroll staff only: in no notice and no audit row. */
+            reason: string;
+            reason_code: components["schemas"]["SalaryHoldReasonCode"];
+            release_reason: string | null;
+            released_at: components["schemas"]["Timestamp"] | null;
+            released_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int32
+             * @description What the document orders to keep back a month, as a share of the wage due in basis points; null when it names
+             *     an amount.
+             */
+            share_bp: number | null;
+            /**
+             * @description `YYYY-MM`, after a plain release: the last month it still applies to (the last month that was sent when it was
+             *     released; the month before `from_month` when none was). Null while open and after a cancelled order.
+             */
+            to_month: string | null;
+        };
+        /**
+         * @description What the debt behind the order is: it sets the most the hold may take (Enforcement Law 1447 H, Art. 26(3); read strictly while claude-research verifies it, claude-orch 2026-12-27). NAFAQA: Maintenance (nafaqa): at most half of the wage. OTHER: Any other debt: at most a third of the wage.
+         * @enum {string}
+         */
+        SalaryHoldDebtKind: "NAFAQA" | "OTHER";
+        /** @description Hold a part of the salary of one employee from a month on, as a court document orders. */
+        SalaryHoldInput: {
+            /** @description NAFAQA (maintenance: the hold takes at most half of the wage) or OTHER (at most a third). */
+            debt_kind: components["schemas"]["SalaryHoldDebtKind"];
+            /** @description The number of the court document, 1–120 characters (REQUIRED, TOO_LONG). */
+            document_reference: string;
+            /**
+             * @description `YYYY-MM` (INVALID_FORMAT): the first month that is held. Its run, and every later run of his legal entity, may
+             *     not be sent for approval yet (409 MONTH_SENT).
+             */
+            from_month: string;
+            month_amount?: components["schemas"]["Money"] | null;
+            /** @description 10–300 characters (LENGTH). */
+            reason: string;
+            /** @description The lawful ground: COURT_ORDER only (any other value is refused as a bad request). */
+            reason_code: components["schemas"]["SalaryHoldReasonCode"];
+            /**
+             * Format: int32
+             * @description The share of the wage due the document orders to keep back a month, 1–10000 basis points (OUT_OF_RANGE).
+             */
+            share_bp?: number | null;
+        };
+        SalaryHoldList: {
+            /** @description The newest first; at most one is open. */
+            items: components["schemas"]["SalaryHold"][];
+        };
+        /** @description A held month, its run and what the hold kept back of it. */
+        SalaryHoldMonth: {
+            /** @description Halalas kept back of that payslip. */
+            amount: components["schemas"]["Money"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description The lawful ground of a hold. There is one: a wage is never held by the company's own choice. COURT_ORDER: A court ordered it; `document_reference` names the court document.
+         * @enum {string}
+         */
+        SalaryHoldReasonCode: "COURT_ORDER";
+        /** @description What the release did with every month the hold kept back. */
+        SalaryHoldRelease: {
+            /**
+             * @description With `give_back` only (else empty): locked months whose kept part is now a payslip correction of that month,
+             *     paid by the next run that covers him (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`).
+             */
+            given_back: components["schemas"]["SalaryHoldMonth"][];
+            hold: components["schemas"]["SalaryHold"];
+            /** @description Open runs that must be calculated again; then they keep nothing back. */
+            recalculate: components["schemas"]["SalaryHoldMonth"][];
+        };
+        SalaryHoldReleaseInput: {
+            /**
+             * @description With `give_back` only (`cancel_reference` REQUIRED / NOT_ALLOWED): the reference of the court document that
+             *     cancelled or annulled the order, 1–120 characters (TOO_LONG).
+             */
+            cancel_reference?: string | null;
+            /**
+             * @description True only when the court order was cancelled or annulled: what the locked months kept is given back to him.
+             *     False (the default): the hold only stops; what it kept stays for the court or the creditor.
+             */
+            give_back?: boolean;
+            /** @description 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back. */
+            reason: string;
+        };
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
         SalaryPayment: {
             method: components["schemas"]["PayoutMethod"];
@@ -20731,7 +21183,7 @@ export interface components {
          * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH";
         /**
          * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
          * @enum {string}
@@ -22143,6 +22595,11 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /**
+         * @description The kind of money in the file (the Mudad upload asks the same).
+         * @enum {string}
+         */
+        WageType: "WAGES" | "SETTLEMENTS";
         /** @description A difference against the employee that this payslip does not take: it stays owed (T-0229). */
         WaitingDifference: {
             difference: components["schemas"]["PaidDifference"];
@@ -22468,6 +22925,8 @@ export interface components {
             content_type: string;
             /** @description e.g. `WPS_<establishment>_2026-11.csv`. */
             file_name: string;
+            file_reference?: string;
+            header_gaps?: components["schemas"]["WpsHeaderGap"][];
             /**
              * Format: int32
              * @description EDR records in the file.
@@ -22477,12 +22936,22 @@ export interface components {
             skipped: components["schemas"]["WpsSkipped"][];
             /** @description Sum of the EDR amounts (halalas). */
             total_amount: components["schemas"]["Money"];
+            value_date?: components["schemas"]["CivilDate"];
+            wage_type?: components["schemas"]["WageType"];
         };
         /** @description Whom the bank file is for. */
         WpsFileInput: {
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
+            language?: null | components["schemas"]["FileLanguage"];
+            value_date?: null | components["schemas"]["CivilDate"];
+            wage_type?: null | components["schemas"]["WageType"];
         };
+        /**
+         * @description A header field of the file the establishment has not recorded.
+         * @enum {string}
+         */
+        WpsHeaderGap: "PAYROLL_BANK" | "BANK_ESTABLISHMENT_ID" | "ESTABLISHMENT_ACCOUNT" | "MHRSD_ESTABLISHMENT_NUMBER";
         WpsSkipped: {
             employee_code: string;
             /** Format: uuid */
@@ -30529,7 +30998,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited. */
+            /** @description The decision, ended for good. Runs that are not locked keep to half of the wage due again: an approved run above it is refused at the lock. Ended already: nothing changes. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30595,7 +31064,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference. */
+            /** @description The recorded decision. It counts from the next time a run is sent or locked, until it is ended; it is never changed or deleted. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` DECISION_IN_FORCE (end that one first); 400 `reference` REQUIRED / TOO_LONG, `decided_on` IN_THE_FUTURE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `share_bp` OUT_OF_RANGE. Audited without the reference. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -30715,6 +31184,108 @@ export interface operations {
             };
         };
     };
+    listSalaryHolds: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The salary holds of an employee, the newest first; at most one is open. Needs payroll.run.read. 404 unknown employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryHoldList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createSalaryHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryHoldInput"];
+            };
+        };
+        responses: {
+            /** @description The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice), with what the document orders: `share_bp` of the wage due or `month_amount` a month, exactly one. From `from_month` on, every run that is calculated keeps back only that part, as a SALARY_HELD deduction line within the half of the wage due (Art. 93; more only with a court decision) and within the cap of `debt_kind` (NAFAQA half, OTHER a third of the wage), and pays the rest; SALARY_HOLD_LIMITED on the payslip when less than ordered fits. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp` OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryHold"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    releaseSalaryHold: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SalaryHoldReleaseInput"];
+            };
+        };
+        responses: {
+            /** @description Releases the hold for good: open runs of held months are marked for a new calculation (`recalculate`). What sent or locked months kept stays for the court or the creditor, and those months keep the hold when calculated again (`to_month` = the last sent month). Only with `give_back` (the court order was cancelled or annulled; `cancel_reference` of that document) does what each LOCKED month kept become a payslip correction of that month that the next run covering him pays, once (`given_back`, empty otherwise). Needs payroll.run.manage. 400 `reason` LENGTH, `cancel_reference` REQUIRED / NOT_ALLOWED / TOO_LONG; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, with `give_back` also HELD_RUN_SENT (a held month was sent for approval and is not locked yet) and TOO_MANY_CORRECTIONS. Audited without the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryHoldRelease"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     suggestPayrollEntryNames: {
         parameters: {
             query: {
@@ -30729,7 +31300,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.manage. */
+            /** @description What an addition or a deduction may be called: the listed types, then the company's remembered names. Needs payroll.run.edit_amounts. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31036,7 +31607,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
+            /** @description The correction, closed without a run; it stays in the list and no run pays or takes it any more. MISTAKE: only the last one of a payslip, and only while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: HR entered what was still owed in the final settlement of an employee who left; what locked runs settled stays settled. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown; 403 `employee_id` OWN_PAYSLIP; 409 `status` CANCELLED (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31296,7 +31867,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
+            /** @description The run. The date of the employee's written consent to take back one attendance difference (`waiting_differences` of getPayrollRunAttendance with CONSENT_MISSING) is recorded, for exactly this amount; calculate the run again to take it. Until then it waits and stays owed. `consent_on` null takes a wrong record back. The same date again changes nothing. Needs payroll.run.manage and payroll.run.edit_amounts. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 `status` RUN_NOT_OPEN, `amount` CHANGED (the difference is another one by now: read it again); 400 `month` INVALID_FORMAT, `consent_on` IN_THE_FUTURE. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31504,7 +32075,10 @@ export interface operations {
     };
     createPayrollEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
+            };
             header?: never;
             path: {
                 run_id: string;
@@ -31517,7 +32091,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. */
+            /** @description The entry (counted at the next calculation). The same idempotency_key again: the entry already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source`. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -31681,6 +32255,8 @@ export interface operations {
             query: {
                 /** @description The `version` of the entry that the person saw. */
                 expected_version: number;
+                /** @description As for createPayrollEntry. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
             };
             header?: never;
             path: {
@@ -31691,7 +32267,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Deleted, with its files. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited. */
+            /** @description Deleted, with its files. Needs payroll.run.edit_amounts. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again). Audited with `source`. */
             204: {
                 headers: {
                     [name: string]: unknown;
@@ -31711,7 +32287,10 @@ export interface operations {
     };
     updatePayrollEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries. Written as `source` into the entry's audit row; informational only, never used to decide who may do it. */
+                source?: "TABLE_CELL" | "ENTRY_LIST";
+            };
             header?: never;
             path: {
                 entry_id: string;
@@ -31725,7 +32304,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Audited. */
+            /** @description The entry as it is now (counted at the next calculation). The same change again answers the same and changes nothing. 404 unknown run or entry; 409 `status` RUN_NOT_OPEN; 409 `expected_version` STALE_VERSION (someone else changed it: read it again); 400 as for a new entry. Needs payroll.run.edit_amounts. Audited with `source`. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -31760,13 +32339,44 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. */
+            /** @description The entries, one per employee (counted at the next calculation). All or nothing. The same idempotency_key again: the entries already stored, nothing new. Needs payroll.run.edit_amounts. Audited with `source` BULK. */
             201: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/json": components["schemas"]["RunEntryList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listPayrollRunExclusions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a court hold kept the whole net), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRunExclusions"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -31798,6 +32408,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getPayrollMudadCheck: {
+        parameters: {
+            query?: {
+                /** @description The file to check: WAGES (default) or SETTLEMENTS. */
+                wage_type?: "WAGES" | "SETTLEMENTS";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Mudad pre-check of a calculated run (T-0244 S9). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MudadCheck"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -32168,7 +32812,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited. */
+            /** @description The stored correction. The payslip and its run do not change; the next calculation of an open run of a later month takes the difference as its own line. A later run that is calculated and not sent is marked needs_recalculation; one that was sent is left alone. Needs payroll.run.manage and payroll.run.edit_amounts. The errors of the preview, and: 409 `check` CHANGED, `draft` NO_DIFFERENCE, `employee_id` TOO_MANY; 400 `reason` OUT_OF_RANGE, `consent_on` REQUIRED / NOT_ALLOWED / IN_THE_FUTURE. Audited. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -32281,6 +32925,79 @@ export interface operations {
                 };
                 content: {
                     "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reopenPayrollRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollRunReopenInput"];
+            };
+        };
+        responses: {
+            /** @description The run, CALCULATED again with `needs_recalculation` and one more `reopen_count` (T-0244 S2): calculate it, send it as a new approval request through the company's chain, then lock it again. Its payslips are not shown to the employees until then. Needs `payroll.run.reopen`, which no default role holds. 400 `reason` LENGTH (10-500 characters); 404 unknown run; 409 `expected_reopen_count` STALE_VERSION (read the run again); 409 `status` RUN_NOT_LOCKED; 409 `acknowledge_bank_file` BANK_FILE_EXPORTED (its bank file was exported after the last lock: send `acknowledge_bank_file: true` and say in the reason what happens to that file); 409 `run` RUN_HAS_PAYMENTS (a payment of it is recorded, or something was paid with it), RUN_HAS_CORRECTIONS (a payslip of it was corrected), LATER_RUN_SENT (a later run of the legal entity was sent for approval) or RUN_SETTLED_DEDUCTIONS (its lock deducted loan installments, penalties or custody charges for good): the run stays locked, correct a payslip instead. Every later open run asks for a new calculation. The payslips of the locked version are kept (listReopenedPayslips). Audited with the reason. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollRun"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listReopenedPayslips: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Which reopening: the run's `reopen_count` after it, 1–1000 (1 = the version locked first). */
+                reopen_count: number;
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the payslips of a locked version of the run as they were when it was reopened (T-0244 S2), by employee code; empty when that reopening did not happen. Needs `payroll.run.read`. 404 unknown run; 400 `reopen_count` OUT_OF_RANGE. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReopenedPayslipPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -34968,6 +35685,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeOverview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeePayrollDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollDetails"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeePayrollDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollDetailsInput"];
+            };
+        };
+        responses: {
+            /** @description The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollDetails"];
                 };
             };
             /** @description Any error, in the standard error format. */

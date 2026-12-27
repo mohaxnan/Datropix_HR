@@ -33,6 +33,7 @@ use crate::runs::{PayrollRun, RunStatus, calculate_in, insert_run, lock_status, 
 use crate::sending::{PayrollSendingStopCode, SAUDI, Stop, stops_of};
 use crate::wps::{SkipReason, skip_reasons};
 use crate::{Payroll, RUN_LOCK, RUN_MANAGE, RUN_READ, invalid};
+use people::payroll_details::SalaryDestination;
 
 /// The calculation's warning for deductions above the pay; here it is also why nothing is paid.
 const NET_NEGATIVE: &str = "NET_NEGATIVE";
@@ -81,7 +82,8 @@ pub enum PayrollCheckPlace {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollCheckReason {
     /// NO_CONTRACT (none covers the month), CONTRACT_ENDED (the last one ended before it, on `until`),
-    /// NO_IBAN, NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
+    /// NO_IBAN, MISSING_ACCOUNT (a payroll card or foreign account without its number or bank), CASH_NOT_EXEMPT (paid in
+    /// cash without the company's recorded exemption), NO_ID_NUMBER, NET_NEGATIVE, NET_ZERO (nothing to pay), CONTRACT_ENDS_IN_MONTH (on `until`, he stays
     /// employed, and the calculation still pays the days after it), LEAVE_WAITING, CORRECTION_WAITING,
     /// LOAN_NOT_PAID_OUT (an installment is due, but the payment of the loan is not recorded, so nothing is
     /// deducted), LOAN_CHANGE_WAITING, CONSENT_MISSING (an amount typed as overpaid before has no date of written
@@ -298,6 +300,7 @@ async fn salary_reasons(
             .collect();
     let ended = people::payroll::contracts_ended_before(tx, &ids, to).await?;
     let bank = people::payroll::bank_facts(tx, &ids).await?;
+    let cash_exempt = tenancy::settings::pays_wages_in_cash(tx).await?;
     let mut found: HashMap<Uuid, Vec<PayrollCheckReason>> = HashMap::new();
     for payslip in payslips {
         let mut reasons = Vec::new();
@@ -315,9 +318,7 @@ async fn salary_reasons(
                 reasons.push(reason);
             }
         } else {
-            let last = ended
-                .iter()
-                .rfind(|c| c.employee_id == payslip.employee_id && c.end_date < from);
+            let last = ended_before(&ended, payslip.employee_id, from);
             let code = last.map_or("NO_CONTRACT", |_| CONTRACT_ENDED);
             let mut reason = stops(code, PayrollCheckPlace::Contract);
             let person = people.get(&payslip.employee_id);
@@ -328,20 +329,29 @@ async fn salary_reasons(
         let facts = bank.get(&payslip.employee_id);
         for skipped in skip_reasons(
             payslip.net_amount,
-            facts.is_some_and(|f| f.has_iban),
+            facts.map_or(SalaryDestination::BankAccountKsa, |f| f.destination),
+            facts.is_some_and(|f| f.account_complete),
             facts.is_some_and(|f| f.has_id_number),
         ) {
             reasons.extend(match skipped {
                 SkipReason::NoIban => Some(stops("NO_IBAN", PayrollCheckPlace::BankAccount)),
+                // A payroll card or a foreign account without its number or bank (T-0244 S8).
+                SkipReason::MissingAccount => {
+                    Some(stops("MISSING_ACCOUNT", PayrollCheckPlace::BankAccount))
+                }
                 SkipReason::NoIdNumber => Some(stops("NO_ID_NUMBER", PayrollCheckPlace::Identity)),
-                // Only after the lock; [`skip_reasons`] never says it.
-                SkipReason::AlreadyPaid | SkipReason::WithLaterSalary => None,
+                // Paid in cash with the company's exemption: a way of paying, not a fault.
+                // d788-3: cash only while the company's exemption is recorded.
+                SkipReason::Cash => {
+                    (!cash_exempt).then(|| stops("CASH_NOT_EXEMPT", PayrollCheckPlace::BankAccount))
+                }
+                // Only after the lock, or only from the payslip lines; [`skip_reasons`] never says them.
+                SkipReason::AlreadyPaid
+                | SkipReason::WithLaterSalary
+                | SkipReason::SplitMismatch => None,
                 // Without a contract there is nothing to pay anyway.
-                SkipReason::NetNotPositive => has_contract.then(|| {
-                    let negative = payslip.net_amount.halalas() < 0;
-                    let code = if negative { NET_NEGATIVE } else { "NET_ZERO" };
-                    stops(code, PayrollCheckPlace::Run)
-                }),
+                SkipReason::NetNotPositive => has_contract
+                    .then(|| stops(net_code(payslip.net_amount), PayrollCheckPlace::Run)),
             });
         }
         reasons.extend(payslip.warnings.iter().filter_map(|w| of_warning(w)));
@@ -350,6 +360,27 @@ async fn salary_reasons(
         }
     }
     Ok(found)
+}
+
+/// The contract that ended last before the month `from` starts, of someone whom no contract covers in it: then the
+/// reason is CONTRACT_ENDED, else NO_CONTRACT. Also what a calculated run stores ([`crate::exclusions`]).
+pub(crate) fn ended_before(
+    ended: &[people::payroll::ContractEnd],
+    employee: Uuid,
+    from: NaiveDate,
+) -> Option<&people::payroll::ContractEnd> {
+    ended
+        .iter()
+        .rfind(|c| c.employee_id == employee && c.end_date < from)
+}
+
+/// NET_NEGATIVE or NET_ZERO for a net pay that is not above zero ([`SkipReason::NetNotPositive`]).
+pub(crate) fn net_code(net: kernel::Money) -> &'static str {
+    if net.halalas() < 0 {
+        NET_NEGATIVE
+    } else {
+        "NET_ZERO"
+    }
 }
 
 /// Marks the reason that stops the run, or adds it (T-0229).
@@ -759,6 +790,9 @@ mod tests {
             approved_at: None,
             locked_at: None,
             created_at: at,
+            reopen_count: 0,
+            reopened_at: None,
+            wps_exported_at: None,
             payment: None,
         }
     }

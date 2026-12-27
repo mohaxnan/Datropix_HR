@@ -52,13 +52,26 @@ jobs:
   # tracked *.rs file (today backend/crates/db/SYSTEM_FUNCTIONS.md, the definer closed world) counts as non-docs.
   # The list is computed from the tree by .github/scripts/md-build-inputs.mjs, never hand-kept; an include it
   # cannot resolve makes every .md count as non-docs (fail closed).
-  # Pushes to main and manual runs always run everything. ci-gate reports "not needed" explicitly.
+  # ci-throughput (2026-12-27): on a non-docs change, .github/scripts/ci-scope.mjs narrows further per job family —
+  # rust/rust-test/isolation are not needed when every non-docs path is frontend (web/, packages/, tests/e2e/, root
+  # npm files), contract not when, in addition, packages/api-client/ and the root npm files are untouched, and node
+  # not when every non-docs path is under backend/ and none is a backend file the web/packages code reads.
+  # A push to main is scoped against the TREE of the last main push whose CI run succeeded (so a commit whose own run
+  # was cancelled or failed is always inside the next diff); no such run / any API or fetch error → everything.
+  # supply-chain always runs on a push to main (new RustSec advisories). Manual runs always run everything.
+  # ci-gate reports "not needed" explicitly.
   changes:
     name: changes
     runs-on: ubuntu-24.04
-    timeout-minutes: 2
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      actions: read # read the last successful CI run on main (push scoping)
     outputs:
       heavy: ${{ steps.classify.outputs.heavy }}
+      rust: ${{ steps.classify.outputs.rust }}
+      node: ${{ steps.classify.outputs.node }}
+      contract: ${{ steps.classify.outputs.contract }}
       infra: ${{ steps.classify.outputs.infra }}
       e2e: ${{ steps.classify.outputs.e2e }}
       drill: ${{ steps.classify.outputs.drill }}
@@ -79,10 +92,29 @@ jobs:
         id: classify
         env:
           EVENT_NAME: ${{ github.event_name }}
+          GIT_REF: ${{ github.ref }}
+          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if [ "$EVENT_NAME" != "pull_request" ]; then
-            printf '%s\n' heavy=true infra=true e2e=true drill=true deps=true kc=true >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain + keycloak-live (never skipped outside pull requests)" >> "$GITHUB_STEP_SUMMARY"
+          # Push to main: diff against the tree of the last main push with a successful CI run (fail closed: none
+          # found, the same commit, or a fetch error → full pipeline).
+          base=""
+          if [ "$EVENT_NAME" = "push" ] && [ "$GIT_REF" = "refs/heads/main" ]; then
+            base=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" \
+              --jq '.workflow_runs[0].head_sha // empty' 2>/dev/null || true)
+            head=$(git rev-parse HEAD)
+            if [[ $base =~ ^[0-9a-f]{40}$ ]] && [ "$base" != "$head" ] \
+              && git fetch -q --no-tags --depth=1 origin "$base" 2>/dev/null && git cat-file -e "$base^{tree}" 2>/dev/null; then
+              echo "push to main: scoped against the last green main run's commit $base"
+              echo "### Change scope: push to main, diff against the last commit with a green CI push run (\`$base\`)" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::notice title=full pipeline::no usable last-green main commit (got '${base:-none}'), so every job runs."
+              base=""
+            fi
+          fi
+          if [ "$EVENT_NAME" != "pull_request" ] && [ -z "$base" ]; then
+            printf '%s\n' heavy=true rust=true node=true contract=true infra=true e2e=true drill=true deps=true kc=true >> "$GITHUB_OUTPUT"
+            echo "### Change scope: $EVENT_NAME event, full pipeline incl. iac + e2e + restore-drill + supply-chain + keycloak-live" >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           # T-0106: markdown that is compiled in (include_str!/include_bytes!) is NOT docs. Fails the job on error.
@@ -94,7 +126,7 @@ jobs:
           if [ "$md_unresolved" -gt 0 ]; then
             echo "::warning title=markdown build inputs unresolved::$(jq -r '.unresolved | join(", ")' "$RUNNER_TEMP/md-inputs.json") — an include_str!/include_bytes! argument is not one plain path literal, so EVERY .md counts as non-docs on this PR (fail closed)."
           fi
-          git diff -z --name-only --no-renames HEAD^1 HEAD > "$RUNNER_TEMP/changed.z"
+          git diff -z --name-only --no-renames "${base:-HEAD^1}" HEAD > "$RUNNER_TEMP/changed.z"
           docs=0; other=0; infra=0; e2e=0; drill=0; deps=0; kc=0; mdin=0
           while IFS= read -r -d '' path; do
             case "$path" in
@@ -167,10 +199,28 @@ jobs:
             drill=0   # … and the restore drill
             deps=0    # … and the supply-chain check
             kc=0      # … and the live Keycloak suite
+            printf '%s\n' rust=false node=false contract=false >> "$GITHUB_OUTPUT"
           else
             echo "heavy=true" >> "$GITHUB_OUTPUT"
-            echo "### Change scope: $other non-docs path(s), $docs docs path(s) → full pipeline" >> "$GITHUB_STEP_SUMMARY"
+            echo "### Change scope: $other non-docs path(s), $docs docs path(s)" >> "$GITHUB_STEP_SUMMARY"
+            # ci-throughput: per job family (fail closed; rules in the script header). A script error fails this job.
+            node .github/scripts/ci-scope.mjs --repo . --changed "$RUNNER_TEMP/changed.z" --md-inputs "$RUNNER_TEMP/md-inputs.json" > "$RUNNER_TEMP/scope.json"
+            jq -c '{rust, node, contract, webReadsBackend: {refs: (.webReadsBackend.refs | length), unresolved: .webReadsBackend.unresolved}}' "$RUNNER_TEMP/scope.json"
+            for fam in rust node contract; do
+              v=$(jq -r ".$fam" "$RUNNER_TEMP/scope.json")
+              case "$v" in true|false) ;; *) echo "::error::ci-scope.mjs gave $fam=$v"; exit 1 ;; esac
+              echo "$fam=$v" >> "$GITHUB_OUTPUT"
+            done
+            {
+              echo "| Job family | Needed |"
+              echo "|---|---|"
+              echo "| rust, rust-test, isolation | $(jq -r .rust "$RUNNER_TEMP/scope.json") (false = frontend-only change) |"
+              echo "| contract | $(jq -r .contract "$RUNNER_TEMP/scope.json") (false = frontend-only, api-client and root npm files untouched) |"
+              echo "| node | $(jq -r .node "$RUNNER_TEMP/scope.json") (false = backend-only, no backend file read by web/packages code) |"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
+          # A push to main always runs supply-chain: the RustSec database changes without any commit here.
+          [ -z "$base" ] || deps=$((deps + 1))
           if [ "$e2e" -gt 0 ]; then
             echo "e2e=true" >> "$GITHUB_OUTPUT"
             echo "### Change scope: $e2e path(s) under web/, packages/, tests/e2e/, root npm files or ci.yml → e2e runs" >> "$GITHUB_STEP_SUMMARY"
@@ -207,7 +257,7 @@ jobs:
   rust:
     name: rust
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -382,7 +432,7 @@ jobs:
   rust-test:
     name: rust-test (${{ matrix.shard }})
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -522,7 +572,7 @@ jobs:
   isolation:
     name: isolation
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
@@ -607,7 +657,7 @@ jobs:
   node:
     name: node
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.node == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -719,7 +769,7 @@ jobs:
   contract:
     name: contract
     needs: changes
-    if: needs.changes.outputs.heavy == 'true'
+    if: needs.changes.outputs.contract == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -1298,6 +1348,11 @@ jobs:
       - name: Guard script tests (markdown build inputs)
         run: node --test .github/scripts/md-build-inputs.test.mjs
 
+      # ci-throughput: the per-job-family scope the changes job relies on (fixtures + "the web→backend reads of
+      # this tree are found").
+      - name: Guard script tests (CI job scope)
+        run: node --test .github/scripts/ci-scope.test.mjs
+
       # T-0044 (dependency confusion, claude-security issue 2026-12-08_2300): every @datropix/* entry in every
       # tracked package-lock.json must be a workspace link to a folder of this repo, never a registry tarball.
       - name: Every @datropix/* package is a local workspace link
@@ -1552,11 +1607,20 @@ jobs:
             | (.changes.result == "success" and .changes.outputs.drill == "false") as $no_drill
             | (.changes.result == "success" and .changes.outputs.deps == "false") as $no_deps
             | (.changes.result == "success" and .changes.outputs.kc == "false") as $no_kc
+            | (.changes.result == "success" and .changes.outputs.rust == "false") as $no_rust
+            | (.changes.result == "success" and .changes.outputs.node == "false") as $no_node
+            | (.changes.result == "success" and .changes.outputs.contract == "false") as $no_contract
             | to_entries[]
             | .key as $job | .value.result as $result
             | if $result == "success" then "\($job)\tPASS"
               elif $result == "skipped" and $docs_only and ($job | IN("rust", "rust-test", "isolation", "node", "contract"))
                 then "\($job)\tNOT NEEDED (docs-only change: ai-workspace/ or *.md)"
+              elif $result == "skipped" and $no_rust and ($job | IN("rust", "rust-test", "isolation"))
+                then "\($job)\tNOT NEEDED (frontend-only change: web/, packages/, tests/e2e/, root npm files)"
+              elif $result == "skipped" and $no_contract and $job == "contract"
+                then "\($job)\tNOT NEEDED (frontend-only change; packages/api-client/ and root npm files untouched)"
+              elif $result == "skipped" and $no_node and $job == "node"
+                then "\($job)\tNOT NEEDED (backend-only change; no backend file read by web/packages code)"
               elif $result == "skipped" and $no_infra and ($job | IN("iac", "iac-guardrails"))
                 then "\($job)\tNOT NEEDED (infra/ untouched)"
               elif $result == "skipped" and $no_e2e and $job == "e2e"
@@ -1581,5 +1645,5 @@ jobs:
             exit 1
           fi
           if grep -q $'\tNOT NEEDED' <<<"$verdicts"; then
-            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only change, infra/ untouched, web/packages/tests-e2e untouched, migrations/roles.sql/drill untouched and/or Rust dependency graph untouched)."
+            echo "::notice title=ci-gate passed WITHOUT some jobs::the jobs marked NOT NEEDED above did not run (docs-only, frontend-only or backend-only change, infra/ untouched, web/packages/tests-e2e untouched, migrations/roles.sql/drill untouched and/or Rust dependency graph untouched)."
           fi
