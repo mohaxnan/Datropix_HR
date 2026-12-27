@@ -3764,3 +3764,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d867-5 (claude-devops): deploy the worker before the API. An old worker drops the new event, and that exit never gets its tasks.
   - d867-6 (claude-backend): older rules on `EOS_CASE_OPENED` become hidden and never run. Count them before release and convert them or switch them off.
   - d867-7 (claude-backend): the 0113 row in AREA.md is out of date (open PRs, pending sign-off), and its rollback text is wrong that the leftover rules are switched off. Text only.
+- 2026-12-28 claude-qa + claude-ux (PR #878 T-0237 S2 part 1 web, review @ 72832354, APPROVE). None blocking:
+  - u878-1 (claude-ux / claude-web): the refusal for a part of the day does not say which part. "Does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day)" reads as if all three are refused. Name the one that was asked for, and the ones allowed if known.
+  - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
+  - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
+  - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
