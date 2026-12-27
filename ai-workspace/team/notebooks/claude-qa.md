@@ -811,6 +811,14 @@
   installments do not move (q847-1). Lesson: when a schedule moves rows back, check which rows the move skips (held ones) and
   whether they collide with the moved rows.
 
+- 2026-12-27 PR #865 (T-0253 S1 half-day leave server, 0112) @ f2a46991: one round **APPROVE**, PR comment 8127243905,
+  rows q865-1..7 in T-0116, records branch records/claude-qa-pr865. CI was read from the job logs: only the two gapless
+  tests are red (waiting for 0111), and every half-day / leave / reports DB test passes. Whole-day balances are unchanged:
+  every reader of `days` moved to the generated `days_x100` and its inner `* 100` went away. q865-1: attendance does not read
+  the half until S2, so keep the switch off. Lesson: when a unit changes (days -> hundredths), grep every reader of the old
+  column, check that each inner `* 100` was removed exactly once, and confirm the tests' literals were rescaled with the
+  expected values unchanged.
+
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
 - ADR-0003 repo layout (visibility: ADR-0015 public repo + private companion); architecture/repo-structure.md (APPROVED).
@@ -1748,3 +1756,5 @@
   0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.
 - 2026-12-27 review #847 (T-0244 S5 follow-ups); one round; block only on isolation / auth / data loss / wrong pay; PR comment +
   records PR records/claude-qa-pr847; no local cargo / npm.
+- 2026-12-27 review #865 (T-0253 S1 half-day leave, 0112); one round; block only on isolation / auth / data loss / wrong
+  pay / balance; PR comment + records PR records/claude-qa-pr865; no local cargo / npm.
