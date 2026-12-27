@@ -859,5 +859,7 @@ async fn the_database_keeps_a_half_day_consistent_with_its_request() {
         error.to_string().contains("leave_types_half_day_check"),
         "{error}"
     );
+    // The open transaction would keep the database from being dropped.
+    drop(tx);
     w.db.drop_database().await;
 }
