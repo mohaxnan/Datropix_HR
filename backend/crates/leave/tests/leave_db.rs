@@ -69,6 +69,7 @@ fn input(
     end: CivilDate,
 ) -> LeaveRequestInput {
     LeaveRequestInput {
+        day_part: None,
         outside_window_reason: None,
         employee_id: employee,
         leave_type_code: code.into(),
@@ -788,6 +789,7 @@ async fn sick_leave_follows_the_tiers_and_rejection_releases_the_days() {
         &caller(&w.staff),
         &RequestMeta::default(),
         &leave::requests::LeaveRequestInput {
+            day_part: None,
             outside_window_reason: None,
             paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
             event_date: None,
@@ -1382,6 +1384,7 @@ async fn a_medical_paper_is_required_and_its_manager_sees_only_that_it_is_there(
     assert_eq!(sick.paper_after_days, Some(0));
     assert!(!sick.paper_choice_open);
     let version = |paper_after_days| leave::types::LeaveTypeVersionInput {
+        half_day_allowed: None,
         request_max_past_days: None,
         request_max_future_days: None,
         effective_from: date(2026, 12, 1),
@@ -1618,6 +1621,7 @@ async fn sick_days_count_in_the_year_of_the_first_sick_leave() {
         &caller(&w.staff),
         &RequestMeta::default(),
         &LeaveRequestInput {
+            day_part: None,
             outside_window_reason: None,
             paper_file_ids: vec![unsent_paper(&w, &w.staff, true).await],
             event_date: None,
@@ -1851,6 +1855,7 @@ async fn paternity_keeps_its_window_and_a_statutory_type_is_not_lowered() {
         .find(|one| one.code == "bereavement_sibling")
         .unwrap();
     let version = |max_days| leave::types::LeaveTypeVersionInput {
+        half_day_allowed: None,
         request_max_past_days: None,
         request_max_future_days: None,
         effective_from: date(2027, 1, 1),
@@ -2221,6 +2226,7 @@ async fn version_input(
         .find(|one| one.code == code)
         .unwrap();
     leave::types::LeaveTypeVersionInput {
+        half_day_allowed: None,
         request_max_past_days: None,
         request_max_future_days: None,
         effective_from: from,
@@ -2478,6 +2484,7 @@ fn company_type(
     audience: Option<approvals::audience::Audience>,
 ) -> leave::types::LeaveTypeCreateInput {
     leave::types::LeaveTypeCreateInput {
+        half_day_allowed: false,
         request_max_past_days: None,
         request_max_future_days: None,
         code: code.into(),

@@ -721,7 +721,8 @@ async fn lock_year_ends(tx: &mut TenantTx) -> Result<(), AppError> {
 const LATE_APPROVAL_REASON: &str =
     "Automatic: a leave request that starts before this year end was approved after it was written";
 
-/// q681-1: `request_id` (of `employee_id`, type `code`, from `start`, `days`) was just approved, in `tx`, after one or
+/// q681-1: `request_id` (of `employee_id`, type `code`, from `start`, taking `taken_x100` hundredths of a
+/// day) was just approved, in `tx`, after one or
 /// more year ends of its balance were written. Writes one automatic correction per written year end whose lapse goes
 /// down once the request counts in its year: the lapse it would have had if the request had been approved before the
 /// line was written (the rule never raises a balance and never lets more lapse than was held). The written lines and
@@ -733,7 +734,7 @@ pub(crate) async fn approved_late(
     employee_id: Uuid,
     code: &str,
     start: NaiveDate,
-    days: i64,
+    taken_x100: i64,
 ) -> Result<usize, AppError> {
     lock_year_ends(tx).await?;
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -770,7 +771,7 @@ pub(crate) async fn approved_late(
         tx,
         &employee,
         &leave_type,
-        (start, days),
+        (start, taken_x100),
         today,
     )
     .await?;

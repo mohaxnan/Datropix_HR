@@ -11,6 +11,12 @@
 //! - While it waits it is cancelled in its approval request. Once approved, the employee takes it back
 //!   before it begins, HR ([`SHEET_MANAGE`]) at any time, nobody his own after it began.
 //! - Reasons are free text under RLS: never logged, in a notice, in the audit log or in the request.
+//! - Since T-0237 slice 2 the employee's excuse policy is read ([`crate::policies::excuse_verdict`]): the kind
+//!   the hours make on the schedule (late arrival, early leave, middle of the day), the reason kind (personal or
+//!   work) and the limits of that reason alone. A company without excuse policies is as before.
+//! - Before the decision the request shows what an approval changes ([`ShortAbsenceDayEffect`]): the minutes of
+//!   the day before and after, and the month so far. The figures are kept with the request and written again
+//!   when the approval is applied. Minutes only: payroll prices them.
 
 use std::collections::HashMap;
 
@@ -30,8 +36,13 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{Away, OpenMode, PlanKind};
+use crate::compute::{Away, DayStatus, OpenMode, PlanKind};
 use crate::corrections::{decode_cursor, resolve_employee};
+use crate::policies::{
+    ExcuseAsk, ExcuseKind, ExcusePolicyProblem, ExcuseReasonKind, ExcuseRemaining, ExcuseUsage,
+    excuse_remaining, excuse_verdict,
+};
+use crate::report::{ComputedDay, compute_days, compute_days_as_if};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_changed};
 use crate::zones::{LocationZones, may_be_on_work_date};
 use crate::{
@@ -55,7 +66,7 @@ macro_rules! absence_columns {
     () => {
         "id, employee_id, work_date, starts_at, ends_at, minutes, month_minutes, limit_minutes, reason, status, \
          approval_request_id, requested_by_membership_id, decided_at, withdrawn_at, withdrawn_by_membership_id, \
-         withdraw_reason, created_at"
+         withdraw_reason, created_at, kind, reason_kind, policy_id, effect"
     };
 }
 
@@ -131,6 +142,57 @@ pub struct ShortAbsenceInput {
     pub ends_at: Timestamp,
     /// 1–500 characters.
     pub reason: String,
+    /// PERSONAL when left out. The employee's excuse policy limits each reason kind separately.
+    #[serde(default)]
+    pub reason_kind: Option<ExcuseReasonKind>,
+}
+
+/// The minutes of one day that count against him.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ShortAbsenceDayFigures {
+    /// No punch at all on a work day: the day is an absence, whatever is approved inside it.
+    pub absent: bool,
+    pub late_minutes: i64,
+    pub early_leave_minutes: i64,
+    /// Scheduled minutes not worked.
+    pub short_minutes: i64,
+    /// Minutes that approved short absences cover: allowed, and not in the three numbers above.
+    pub allowed_minutes: i64,
+    /// Of the late, early-leave and short minutes, those the company's attendance rules take from pay (each
+    /// only when its rule deducts; before the month's late allowance). Minutes, not money: payroll prices them.
+    pub deducted_minutes: i64,
+}
+
+/// What approving a short absence changes, in minutes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ShortAbsenceDayEffect {
+    /// The day as it is counted without this request; null while the day is not over (nothing is counted yet).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before: Option<ShortAbsenceDayFigures>,
+    /// The day with this request approved; null while the day is not over.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub after: Option<ShortAbsenceDayFigures>,
+    /// Minutes of his other short absences in the month of the day, waiting or approved.
+    pub month_excuse_minutes: i64,
+    /// His late minutes in the month of the day so far (days that are over), without this request.
+    pub month_late_minutes: i64,
+    /// When these figures were counted: when it was asked for, and again when the approval was applied.
+    pub as_of: Timestamp,
+}
+
+/// The excuse policy that applies to the employee and what it leaves of the reason kind asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ShortAbsenceExcusePolicy {
+    /// Null: the company has no excuse policy yet (nothing is limited).
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub policy_id: Option<Uuid>,
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub name: Option<String>,
+    /// What is left for this reason kind before this request.
+    pub remaining: ExcuseRemaining,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -163,6 +225,19 @@ pub struct ShortAbsence {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub withdrawal: Option<ShortAbsenceWithdrawal>,
     pub created_at: Timestamp,
+    /// What the hours are on the schedule of the day. Null on a request from before policies were read. The
+    /// four fields from here are always sent (not required in the contract so that older mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub kind: Option<ExcuseKind>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reason_kind: Option<ExcuseReasonKind>,
+    /// The excuse policy that was read when it was asked for; null when the company had none.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub policy_id: Option<Uuid>,
+    /// What an approval changes. PENDING read alone (`getShortAbsence`): counted now. Otherwise as kept: when it
+    /// was asked for, and for an approved one when the approval was applied.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub effect: Option<ShortAbsenceDayEffect>,
 }
 
 /// Who took an approved short absence back, when and why.
@@ -204,6 +279,7 @@ pub struct PreviewQuery {
     pub employee_id: Option<Uuid>,
     pub work_date: CivilDate,
     pub hours: Option<(Timestamp, Timestamp)>,
+    pub reason_kind: ExcuseReasonKind,
 }
 
 /// The day, the company's limit, and whether the request would be accepted.
@@ -233,6 +309,22 @@ pub struct ShortAbsencePreview {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub problem: Option<ShortAbsenceProblem>,
     pub effect: ShortAbsenceEffect,
+    /// What the hours are on the schedule of the day; null without hours. The fields from here are always sent
+    /// (not required in the contract so that older mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub kind: Option<ExcuseKind>,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub reason_kind: ExcuseReasonKind,
+    /// His excuse policy and what is left of this reason kind; null when it is no work day for him, or when the
+    /// company has excuse policies and none covers him.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub policy: Option<ShortAbsenceExcusePolicy>,
+    /// Why his excuse policy would refuse it; null = it allows it. Beside `problem`: either one refuses.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub policy_problem: Option<ExcusePolicyProblem>,
+    /// What an approval would change; null without hours that cover scheduled time.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub day_effect: Option<ShortAbsenceDayEffect>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -275,6 +367,52 @@ impl ShortAbsenceProblem {
                 "This is above the company's monthly limit for short absences.",
             ),
         }
+    }
+}
+
+/// The refusal of the excuse policy. A limit says what is left of it.
+fn policy_refusal(problem: ExcusePolicyProblem, left: ExcuseRemaining) -> AppError {
+    let over = |pair: (&str, &str), left: Option<i64>, of_what: &str| {
+        let message = format!(
+            "Above what the attendance policy allows: {} {of_what} left.",
+            left.unwrap_or(0)
+        );
+        refused(ErrorCode::Conflict, pair, &message)
+    };
+    match problem {
+        ExcusePolicyProblem::NoPolicy => invalid("employee_id", "NO_POLICY"),
+        ExcusePolicyProblem::KindNotAllowed => invalid("starts_at", "KIND_NOT_ALLOWED"),
+        ExcusePolicyProblem::ReasonNotAllowed => invalid("reason_kind", "REASON_NOT_ALLOWED"),
+        ExcusePolicyProblem::TooFarBack => invalid("work_date", "TOO_FAR_BACK"),
+        ExcusePolicyProblem::OverDailyMinutes => over(
+            ("minutes", "OVER_DAILY_MINUTES"),
+            left.daily_minutes,
+            "minutes of the day are",
+        ),
+        ExcusePolicyProblem::OverMonthlyRequests => over(
+            ("reason_kind", "OVER_MONTHLY_REQUESTS"),
+            left.monthly_requests,
+            "requests of the month are",
+        ),
+        ExcusePolicyProblem::OverMonthlyMinutes => over(
+            ("minutes", "OVER_MONTHLY_MINUTES"),
+            left.monthly_minutes,
+            "minutes of the month are",
+        ),
+    }
+}
+
+/// What the hours are on the schedule of the day: from its start = a late arrival, to its end = an early leave,
+/// otherwise out in the middle of the day. `spans` are the work periods of the day.
+fn kind_of(spans: &[Away], hours: &Away) -> ExcuseKind {
+    let start = spans.iter().map(|span| span.from).min();
+    let end = spans.iter().map(|span| span.to).max();
+    if start.is_some_and(|start| hours.from <= start) {
+        ExcuseKind::LateArrival
+    } else if end.is_some_and(|end| hours.to >= end) {
+        ExcuseKind::EarlyLeave
+    } else {
+        ExcuseKind::MidDay
     }
 }
 
@@ -380,6 +518,9 @@ struct Checked {
     limit_minutes: Option<i64>,
     limit_stops: bool,
     problem: Option<ShortAbsenceProblem>,
+    kind: Option<ExcuseKind>,
+    policy: Option<ShortAbsenceExcusePolicy>,
+    policy_problem: Option<ExcusePolicyProblem>,
 }
 
 impl Checked {
@@ -400,6 +541,7 @@ async fn check(
     employee: &EmployeeFacts,
     date: NaiveDate,
     hours: Option<Away>,
+    reason: ExcuseReasonKind,
 ) -> Result<Checked, AppError> {
     let policy = tenancy::settings::short_absence_policy(tx).await?;
     let month = date.with_day(1).unwrap_or(date);
@@ -428,11 +570,27 @@ async fn check(
         limit_minutes: policy.month_minutes,
         limit_stops: policy.stop && policy.month_minutes.is_some(),
         problem: None,
+        kind: None,
+        policy: None,
+        policy_problem: None,
     };
     let Some(day) = schedule_of(module, tx, employee, date).await? else {
         checked.problem = Some(ShortAbsenceProblem::NotAWorkDay);
         return Ok(checked);
     };
+    // His excuse policy, and what he already has of the SAME reason kind (waiting or approved).
+    let excuse = crate::policies::excuse_for(tx, employee, date).await?;
+    let used = usage(tx, employee.id, (date, month), reason).await?;
+    match excuse.rules() {
+        Some(rules) => {
+            checked.policy = Some(ShortAbsenceExcusePolicy {
+                policy_id: excuse.id(),
+                name: excuse.name().map(str::to_owned),
+                remaining: excuse_remaining(rules.limits_of(reason), used),
+            });
+        }
+        None => checked.policy_problem = Some(ExcusePolicyProblem::NoPolicy),
+    }
     checked.periods = day
         .spans
         .iter()
@@ -461,7 +619,131 @@ async fn check(
     } else {
         None
     };
+    if minutes > 0 {
+        let kind = kind_of(&day.spans, &hours);
+        checked.kind = Some(kind);
+        if let Some(rules) = excuse.rules() {
+            let ask = ExcuseAsk {
+                kind,
+                reason,
+                minutes,
+                days_back: (module.today() - date).num_days().max(0),
+            };
+            checked.policy_problem = excuse_verdict(rules, ask, used);
+        }
+    }
     Ok(checked)
+}
+
+/// What he has of one reason kind, waiting or approved: in the month of `date` and on `date`. A request from
+/// before reason kinds existed counts as personal.
+async fn usage(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    (date, month): (NaiveDate, NaiveDate),
+    reason: ExcuseReasonKind,
+) -> Result<ExcuseUsage, AppError> {
+    let (month_requests, month_minutes, day_minutes): (i64, i64, i64) = sqlx::query_as(
+        "SELECT count(*)::bigint, COALESCE(SUM(minutes), 0)::bigint, \
+         COALESCE(SUM(minutes) FILTER (WHERE work_date = $3), 0)::bigint \
+         FROM time_short_absences WHERE tenant_id = $1 AND employee_id = $2 AND status IN ('PENDING', 'APPROVED') \
+         AND COALESCE(reason_kind, 'PERSONAL') = $5 \
+         AND work_date >= $4 AND work_date < ($4 + interval '1 month')::date",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(date)
+    .bind(month)
+    .bind(reason.db_value())
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read short absences of a reason kind"))?;
+    Ok(ExcuseUsage {
+        month_requests,
+        month_minutes,
+        day_minutes,
+    })
+}
+
+/// The figures of one computed day; `policy` says which minutes the company deducts.
+fn figures(day: &ComputedDay, policy: &tenancy::settings::SheetPolicy) -> ShortAbsenceDayFigures {
+    let result = day.settled();
+    let counted = |rule: tenancy::settings::SheetDeductionRule, minutes: i64| {
+        if rule == tenancy::settings::SheetDeductionRule::MinuteRate {
+            minutes
+        } else {
+            0
+        }
+    };
+    ShortAbsenceDayFigures {
+        absent: result.status == DayStatus::Absent,
+        late_minutes: result.late_minutes,
+        early_leave_minutes: result.early_leave_minutes,
+        short_minutes: result.short_minutes,
+        allowed_minutes: result.excused_minutes,
+        deducted_minutes: counted(policy.late_deduction, result.late_minutes)
+            + counted(policy.early_leave_deduction, result.early_leave_minutes)
+            + counted(policy.short_hours_deduction, result.short_minutes),
+    }
+}
+
+/// What approving `hours` on `date` changes, at `now`: the day as it is counted and as it would be, and the
+/// month so far. `except` = the request itself, left out of the month's other excuses. With `hours` = None the
+/// day is read as it stands (an absence that is already approved).
+async fn effect_of(
+    calendar: &dyn AbsenceCalendar,
+    tx: &mut TenantTx,
+    employee: &EmployeeFacts,
+    (date, hours): (NaiveDate, Option<Away>),
+    except: Option<Uuid>,
+    now: DateTime<Utc>,
+) -> Result<ShortAbsenceDayEffect, AppError> {
+    let month = date.with_day(1).unwrap_or(date);
+    let month_end = month
+        .checked_add_months(chrono::Months::new(1))
+        .and_then(|next| next.pred_opt())
+        .unwrap_or(month);
+    // Only days that are over are counted: a day still running has no result yet.
+    let today = approvals::saudi_date(now);
+    let last = today.pred_opt().unwrap_or(today).min(month_end);
+    let people = std::slice::from_ref(employee);
+    let rules = tenancy::settings::sheet_policy(tx).await?;
+    let as_it_is = compute_days(calendar, tx, people, (month, last), Some(now)).await?;
+    let as_it_is = as_it_is.get(&employee.id).map_or(&[][..], Vec::as_slice);
+    let of_day = |days: &[ComputedDay]| {
+        days.iter()
+            .find(|day| day.date == date)
+            .map(|day| figures(day, &rules))
+    };
+    let before = of_day(as_it_is);
+    let after = match (hours, before) {
+        (Some(hours), Some(_)) => {
+            let also = Some((employee.id, date, hours));
+            let as_if =
+                compute_days_as_if(calendar, tx, people, (month, last), Some(now), also).await?;
+            of_day(as_if.get(&employee.id).map_or(&[][..], Vec::as_slice))
+        }
+        (_, before) => before,
+    };
+    let month_excuse_minutes: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(minutes), 0)::bigint FROM time_short_absences \
+         WHERE tenant_id = $1 AND employee_id = $2 AND status IN ('PENDING', 'APPROVED') \
+         AND work_date >= $3 AND work_date < ($3 + interval '1 month')::date AND ($4::uuid IS NULL OR id <> $4)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee.id)
+    .bind(month)
+    .bind(except)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("read other short absences of a month"))?;
+    Ok(ShortAbsenceDayEffect {
+        before,
+        after,
+        month_excuse_minutes,
+        month_late_minutes: as_it_is.iter().map(|day| day.settled().late_minutes).sum(),
+        as_of: Timestamp::from_datetime(now),
+    })
 }
 
 /// The hours as sent, or the field errors.
@@ -565,7 +847,15 @@ pub async fn preview(
     let zones = LocationZones::of(&mut tx, &[employee.id]).await?;
     own_work_date(&zones, employee.id, date, hours.as_ref())?;
     ensure_setup(&mut tx).await?;
-    let checked = check(module, &mut tx, &employee, date, hours).await?;
+    let checked = check(module, &mut tx, &employee, date, hours, query.reason_kind).await?;
+    let day_effect = match hours.filter(|_| checked.minutes.is_some()) {
+        Some(hours) => {
+            let asked = (date, Some(hours));
+            let (calendar, now) = (module.calendar.as_ref(), module.now());
+            Some(Box::pin(effect_of(calendar, &mut tx, &employee, asked, None, now)).await?)
+        }
+        None => None,
+    };
     let (entity, confirmed) = crate::sheet::sheet_of_day(&mut tx, &employee, date).await?;
     let month = date.with_day(1).unwrap_or(date);
     let run = module
@@ -590,6 +880,11 @@ pub async fn preview(
         } else {
             ShortAbsenceEffect::Sheet
         },
+        kind: checked.kind,
+        reason_kind: query.reason_kind,
+        policy: checked.policy,
+        policy_problem: checked.policy_problem,
+        day_effect,
     })
 }
 
@@ -630,17 +925,33 @@ pub async fn submit(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("lock short absences of an employee"))?;
-    let checked = check(module, &mut tx, &employee, date, Some(hours)).await?;
+    let reason_kind = input.reason_kind.unwrap_or_default();
+    let checked = check(module, &mut tx, &employee, date, Some(hours), reason_kind).await?;
     if let Some(problem) = checked.problem {
         return Err(problem.refusal());
     }
+    if let Some(problem) = checked.policy_problem {
+        let left = checked
+            .policy
+            .as_ref()
+            .map(|policy| policy.remaining)
+            .unwrap_or_default();
+        return Err(policy_refusal(problem, left));
+    }
     let minutes = checked.minutes.ok_or_else(AppError::internal)?;
+    let kind = checked.kind.ok_or_else(AppError::internal)?;
+    let policy_id = checked.policy.as_ref().and_then(|policy| policy.policy_id);
+    // What an approval would change, as the approver is shown it.
+    let asked = (date, Some(hours));
+    let (calendar, now) = (module.calendar.as_ref(), module.now());
+    let effect = Box::pin(effect_of(calendar, &mut tx, &employee, asked, None, now)).await?;
+    let effect = serde_json::to_value(effect).map_err(|_| AppError::internal())?;
     let month_minutes = checked.month_minutes + minutes;
     let small = |value: i64| i32::try_from(value).map_err(|_| AppError::internal());
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
-         month_minutes, limit_minutes, reason, requested_by_membership_id) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+         month_minutes, limit_minutes, reason, requested_by_membership_id, kind, reason_kind, policy_id, effect) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee.id)
@@ -652,6 +963,10 @@ pub async fn submit(
     .bind(checked.limit_minutes.map(small).transpose()?)
     .bind(reason)
     .bind(caller.principal.membership_id)
+    .bind(kind.db_value())
+    .bind(reason_kind.db_value())
+    .bind(policy_id)
+    .bind(effect)
     .fetch_one(&mut *tx)
     .await
     .map_err(query_failed("insert short absence"))?;
@@ -690,7 +1005,8 @@ pub async fn submit(
     let after = json!({
         "employee_id": employee.id, "work_date": input.work_date, "starts_at": input.starts_at,
         "ends_at": input.ends_at, "minutes": minutes, "month_minutes": month_minutes,
-        "approval_request_id": approval.id,
+        "approval_request_id": approval.id, "kind": kind, "policy_id": policy_id,
+        "work_related": reason_kind == ExcuseReasonKind::Work,
     });
     let actor = Actor::from_principal(&caller.principal);
     record(&mut tx, &actor, meta, SUBMITTED, id, (None, after)).await?;
@@ -710,8 +1026,28 @@ pub async fn get(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.grants(&mut tx, ATTENDANCE_READ).await?;
-    let absence = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
-    require_on_employee(&mut tx, caller, ATTENDANCE_READ, absence.employee_id).await?;
+    let mut absence = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
+    let employee =
+        require_on_employee(&mut tx, caller, ATTENDANCE_READ, absence.employee_id).await?;
+    if absence.status == ShortAbsenceStatus::Pending {
+        // Whoever decides reads the day as it is now, not as it was when it was asked for.
+        let hours = Away {
+            from: absence.starts_at.as_datetime(),
+            to: absence.ends_at.as_datetime(),
+        };
+        let asked = (absence.work_date.as_naive(), Some(hours));
+        let (calendar, now) = (module.calendar.as_ref(), module.now());
+        let live = Box::pin(effect_of(
+            calendar,
+            &mut tx,
+            &employee,
+            asked,
+            Some(id),
+            now,
+        ))
+        .await?;
+        absence.effect = Some(live);
+    }
     tx.commit().await?;
     Ok(absence)
 }
@@ -908,14 +1244,41 @@ pub(crate) async fn decide(
     (id, request): (Uuid, Uuid),
     status: ShortAbsenceStatus,
 ) -> Result<bool, AppError> {
+    // An approval keeps what it changed, counted while the request still waits (so "before" is without it), at
+    // the time the approvals engine decided. A refusal leaves the figures of the request as they were.
+    let waiting: Option<(Uuid, NaiveDate, DateTime<Utc>, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT employee_id, work_date, starts_at, ends_at FROM time_short_absences \
+         WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 AND status = 'PENDING' FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(request)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("lock short absence to decide"))?;
+    let Some((employee_id, date, from, to)) = waiting else {
+        return Ok(false);
+    };
+    let mut effect: Option<Value> = None;
+    if status == ShortAbsenceStatus::Approved
+        && let Some(employee) = people::directory::employee_facts(tx, employee_id).await?
+    {
+        let now = approvals::requests::decided_at(tx, request)
+            .await?
+            .unwrap_or_else(Utc::now);
+        let asked = (date, Some(Away { from, to }));
+        let counted = Box::pin(effect_of(calendar, tx, &employee, asked, Some(id), now)).await?;
+        effect = Some(serde_json::to_value(counted).map_err(|_| AppError::internal())?);
+    }
     let moved: Option<Uuid> = sqlx::query_scalar(
-        "UPDATE time_short_absences SET status = $4, decided_at = now() \
+        "UPDATE time_short_absences SET status = $4, decided_at = now(), effect = COALESCE($5, effect) \
          WHERE tenant_id = $1 AND id = $2 AND approval_request_id = $3 AND status = 'PENDING' RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(id)
     .bind(request)
     .bind(status.db_value())
+    .bind(effect)
     .fetch_optional(&mut **tx)
     .await
     .map_err(query_failed("decide short absence"))?;
@@ -1050,6 +1413,9 @@ fn to_absence(row: &sqlx::postgres::PgRow) -> Result<ShortAbsence, sqlx::Error> 
     let month_minutes: i32 = row.try_get("month_minutes")?;
     let limit_minutes: Option<i32> = row.try_get("limit_minutes")?;
     let (month_minutes, limit_minutes) = (i64::from(month_minutes), limit_minutes.map(i64::from));
+    let kind: Option<String> = row.try_get("kind")?;
+    let reason_kind: Option<String> = row.try_get("reason_kind")?;
+    let effect: Option<Value> = row.try_get("effect")?;
     let withdrawal = match maybe_at("withdrawn_at")? {
         None => None,
         Some(withdrawn_at) => Some(ShortAbsenceWithdrawal {
@@ -1076,6 +1442,11 @@ fn to_absence(row: &sqlx::postgres::PgRow) -> Result<ShortAbsence, sqlx::Error> 
         decided_at: maybe_at("decided_at")?,
         withdrawal,
         created_at: at("created_at")?,
+        kind: kind.as_deref().and_then(ExcuseKind::from_db),
+        reason_kind: reason_kind.as_deref().and_then(ExcuseReasonKind::from_db),
+        policy_id: row.try_get("policy_id")?,
+        // Kept figures of a shape this code does not know are left out, not an error.
+        effect: effect.and_then(|kept| serde_json::from_value(kept).ok()),
     })
 }
 
@@ -1090,6 +1461,41 @@ mod tests {
             assert_eq!(ShortAbsenceStatus::from_db(status.db_value()), Some(status));
         }
         assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+    }
+
+    #[test]
+    fn the_hours_on_the_schedule_say_the_kind() {
+        let at = |hour: u32| DateTime::from_timestamp(i64::from(hour) * 3600, 0).unwrap();
+        let span = |from: u32, to: u32| Away {
+            from: at(from),
+            to: at(to),
+        };
+        // 9–13 and 17–22.
+        let day = [span(9, 13), span(17, 22)];
+        assert_eq!(kind_of(&day, &span(9, 10)), ExcuseKind::LateArrival);
+        assert_eq!(kind_of(&day, &span(8, 10)), ExcuseKind::LateArrival);
+        assert_eq!(kind_of(&day, &span(20, 22)), ExcuseKind::EarlyLeave);
+        assert_eq!(kind_of(&day, &span(11, 13)), ExcuseKind::MidDay);
+        assert_eq!(kind_of(&day, &span(12, 18)), ExcuseKind::MidDay);
+    }
+
+    #[test]
+    fn a_limit_refusal_says_what_is_left() {
+        let left = ExcuseRemaining {
+            monthly_requests: Some(0),
+            monthly_minutes: Some(45),
+            daily_minutes: None,
+        };
+        let refusal = policy_refusal(ExcusePolicyProblem::OverMonthlyMinutes, left);
+        assert_eq!(refusal.code, ErrorCode::Conflict);
+        assert_eq!(refusal.details[0].field, "minutes");
+        assert_eq!(refusal.details[0].code, "OVER_MONTHLY_MINUTES");
+        assert!(refusal.message.contains("45 minutes of the month are left"));
+        let refusal = policy_refusal(ExcusePolicyProblem::OverMonthlyRequests, left);
+        assert!(refusal.message.contains("0 requests of the month are left"));
+        let refusal = policy_refusal(ExcusePolicyProblem::ReasonNotAllowed, left);
+        assert_eq!(refusal.code, ErrorCode::ValidationFailed);
+        assert_eq!(refusal.details[0].code, "REASON_NOT_ALLOWED");
     }
 
     #[test]

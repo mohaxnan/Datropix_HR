@@ -298,6 +298,18 @@ const TASK_OWNED: [(&str, &str); 24] = [
     ("GET", "/v1/task-progress"),
 ];
 
+/// T-0258 S1: an exit plan is changed by id, and the match is asked about an employee; an unknown id is a 404 for
+/// everyone. `tasks.rule.manage` for each of them (403 for an HR officer, a manager and an employee), the 404 for
+/// another company's plan or employee and every 409 are tested in crates/tasks tests/exit_plans_db.rs.
+const EXIT_PLAN_OWNED: [(&str, &str); 6] = [
+    ("GET", "/v1/exit-plans/{plan_id}"),
+    ("PUT", "/v1/exit-plans/{plan_id}"),
+    ("POST", "/v1/exit-plans/{plan_id}/status"),
+    ("POST", "/v1/exit-plans/{plan_id}/default"),
+    ("POST", "/v1/exit-plans/{plan_id}/duplicate"),
+    ("GET", "/v1/exit-plan-match"),
+];
+
 /// T-0206: what succeeds once per request and day (the reminder) or per waiting step (taking it over),
 /// so no second role could get a 2xx here. Who may is tested in crates/reports tests/all_requests_db.rs.
 const REMIND_ONCE: [(&str, &str); 3] = [
@@ -436,6 +448,19 @@ fn tasks_cases() -> Vec<Case> {
             Some(json!({
                 "event_code": "REQUEST_APPROVED", "name_ar": "قاعدة تجريبية", "name_en": "Synthetic rule",
                 "lines": [{"title": "Synthetic follow-up", "assignee": {"kind": "SUBJECT"},
+                           "due": {"kind": "AFTER_EVENT", "days": 3}}]
+            })),
+            ADMINS,
+        ),
+        // T-0258 S1: exit plans follow `tasks.rule.manage`.
+        case("GET", "/v1/exit-plans", "/v1/exit-plans", None, ADMINS),
+        case(
+            "POST",
+            "/v1/exit-plans",
+            "/v1/exit-plans",
+            Some(json!({
+                "name_ar": "خطة خروج تجريبية", "name_en": "Synthetic exit plan",
+                "lines": [{"title": "Synthetic clearance", "assignee": {"kind": "SUBJECT_MANAGER"},
                            "due": {"kind": "AFTER_EVENT", "days": 3}}]
             })),
             ADMINS,
@@ -1433,6 +1458,19 @@ fn time_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/time/policies/order",
             "/v1/time/policies/order".into(),
             Some(json!({"kind": "PUNCH_CORRECTION", "policy_ids": [policy, default_policy]})),
+            ADMINS,
+        ),
+        // T-0237 slice 2: who would be named by two policies if this one were saved. Nothing is stored.
+        case(
+            "POST",
+            "/v1/time/policies/conflicts",
+            "/v1/time/policies/conflicts".into(),
+            Some(json!({
+                "kind": "PUNCH_CORRECTION", "name": "Matrix preview", "applies_to_all": false,
+                "employee_ids": [employee],
+                "punch_correction": {"monthly_requests": null, "submit_within_days": null},
+                "overtime": null, "excuse": null, "expected_version": null
+            })),
             ADMINS,
         ),
         case(
@@ -5638,6 +5676,7 @@ async fn time_ids(
             starts_at: hour(10),
             ends_at: hour(11),
             reason: "Matrix absence".into(),
+            reason_kind: None,
         },
     )
     .await
@@ -5789,6 +5828,7 @@ async fn time_ids(
         applies_to_all: true,
         org_unit_ids: Vec::new(),
         employee_ids: Vec::new(),
+        group_ids: Vec::new(),
         overtime: None,
         excuse: (kind == attendance::policies::TimePolicyKind::Excuse)
             .then(attendance::policies::ExcuseRules::builtin),
@@ -5927,6 +5967,7 @@ async fn leave_ids(db: &TestDb, tenant: TenantContext, employee_id: Uuid) -> Lea
         &as_owner,
         &meta,
         &leave::requests::LeaveRequestInput {
+            day_part: None,
             outside_window_reason: None,
             employee_id: Some(employee_id),
             leave_type_code: "exam".into(),
@@ -6227,6 +6268,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(OPERATION_OWNED.iter())
         .chain(OBJECTION_OWNED.iter())
         .chain(TASK_OWNED.iter())
+        .chain(EXIT_PLAN_OWNED.iter())
         .chain(SHEET_ONCE.iter())
         .chain(REMIND_ONCE.iter())
         .chain(EMAIL_TEST_NEEDS_SERVER.iter())

@@ -6,7 +6,7 @@
 | Deliverable | Slice 1 (server): named, ordered policies of three kinds; overtime requests, punch corrections and payroll read the employee's policy |
 | Role | claude-backend |
 | Owner | claude-backend |
-| Status | ACTIVE (slice 1 server merged: PR #568, 0066 signed by claude-db, claude-qa APPROVE 2026-12-20; slice 2 + web open) |
+| Status | REVIEW for slice 2 part 1 (server: group targets, conflict report, excuse limits read by the request, effect figures; migration 0111). Slice 1 merged (PR #568, #572). Still open after it: time off in lieu balance, whole-day excuse, `whole_lateness_over_grace`, the web part (see "Slice 2 part 1" below) |
 | Priority | P1 |
 | Depends on | T-0207 slice 2 (migration 0064, merged) |
 | Reviewer | claude-qa; claude-db signs migration 0066 |
@@ -23,6 +23,17 @@
 - registries of a new tenant table: `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`,
   `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (claude-db / claude-devops sign-off with 0066)
 - `contracts/openapi.yaml`, `packages/api-client/src/**` (generated)
+
+### Locks of slice 2 part 1 (2026-12-27, branch `task/T-0237-s2-server`, worktree `.claude/worktrees/be-t0237-s2`)
+- `backend/crates/attendance/src/{policies/mod.rs,policies/manage.rs,short_absence.rs,report.rs,punch_location/overrides.rs}`,
+  `backend/crates/attendance/tests/{policies_db,short_absence_db,devices_db,punch_places_db,self_punch_db}.rs`, `backend/crates/attendance/README.md`
+- `backend/crates/approvals/src/requests.rs` (one read: `decided_at`), `backend/crates/people/src/groups/uses.rs` (one use kind)
+- `backend/bins/api/src/{main.rs,routes.rs,routes/time.rs,routes/time_policies.rs}`, `backend/bins/worker/src/main.rs`,
+  `backend/bins/api/tests/{permission_matrix,device_gate_api}.rs`
+- `backend/migrations/0111_time_policy_groups_and_excuse_facts.sql` (new; 0111 given by claude-orch) + `backend/migrations/AREA.md`
+  (claude-db sign-off), `tests/isolation/src/registry.rs` (one FK probe, claude-db), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`
+  (claude-devops sign-off)
+- `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (generated)
 
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
@@ -80,6 +91,37 @@ Acceptance (slice 2 additions):
 - [ ] A request over the monthly count or hours of its reason kind is refused with what is left; personal and work limits do not mix.
 - [ ] The preview figures equal the day and month figures after approval (test), and a refused request changes nothing.
 
+## Slice 2 part 1 — what was built (2026-12-27, claude-backend) and what is left
+Built (server only, one PR, migration 0111):
+- Group targets: `TimePolicyInput.group_ids` / `TimePolicy.group_ids`; membership never stored, judged at the date asked about (work
+  day of a request, last day of the pay month, today on a screen; the employee's record itself is the one of now); naming a group needs
+  the right to read it; a named group cannot be deleted (group-use registry kind `TIME_POLICY_TARGET`).
+- Conflict report: `TimePolicyList.conflicts` {count, items (at most 200), hidden} and `POST /v1/time/policies/conflicts` for a draft
+  before it is saved. A conflict = someone two policies of a kind NAME; the policy for everybody is only ever the winner.
+- Excuse limits: a short absence has `kind` (read from its hours) and `reason_kind` (PERSONAL / WORK); the employee's EXCUSE policy
+  judges kind, reason, days back, minutes a day, requests and minutes a month, each reason kind alone; a limit refusal is 409 and
+  says what is left. A company with no excuse policy behaves as before.
+- Effect: `ShortAbsencePreview.day_effect` / `ShortAbsence.effect` = the day before and after (absent, late / early / short, allowed,
+  deducted minutes) + the month's excuse and late minutes; stored at submit, live while waiting, written again by the decision.
+
+NOT built, each needs its own slice or card (claude-orch plans them):
+1. **Time off in lieu balance** (T-0252 S6 waits on it): no earned-balance table (employee, minutes, earned_on, expires_on), no read of
+   unexpired minutes on a date, no reserve / consume function for the leave crate. `time_off_enabled` is still stored only. Also needs
+   the legal answer on time off replacing overtime pay (issue of slice 1).
+2. **Whole-day excuse**: the kind FULL_DAY exists in the policy and the column, but a request for a whole day is still refused
+   (`WHOLE_DAY`); it must not overlap leave, so it needs a decision on which module owns it.
+3. **`whole_lateness_over_grace`** is stored and not read by the day computation: applying it moves the deducted minutes of months
+   already confirmed unless it has an effective date ("apply from now on / retrospectively" of the reference is not built either).
+4. The figures are not in the approval `facts`: the approver reads them from `getShortAbsence` (needs the attendance read he already
+   has for his reports). Conditions on them in a workflow would need facts.
+5. Money: the effect is in minutes. Payroll turns deducted minutes into halalas as before (T-0244 S6 reads the same day computation).
+6. Web (claude-web card): group picker on the policy form, conflict report on the list + before save, reason kind + policy box and
+   the new refusal codes on the short-absence dialog, effect figures for the approver; the "stored, not applied yet" text of the excuse
+   tab is no longer true.
+7. Closed in review round 2 (q864-1, q864-2): `employee_count` and `effective` are hidden like the conflict report, and membership is
+   judged at the date asked about. Still open, same family (T-0116): the request previews (`preview.policy` of an overtime request or
+   a short absence sent for somebody else) name the winning policy to whoever may send for him.
+
 ## Acceptance criteria
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
 - [ ] Resolution order test; legal minimum test; limits and conditions tests; default keeps today's payroll result
@@ -121,7 +163,19 @@ Acceptance (slice 2 additions):
 - 2026-12-20 claude-qa: PR #572 (web part) fast lane APPROVE at 7cf2f1de, merged --no-ff (noreply) onto main 0b300821. Legal 1.5
   floor kept on screen + server, time off "not applied yet" said plainly, rights match the server. q572-1..5 in T-0116. Review
   `reports/reviews/PR-572_T-0237-web_review.md`. Card stays in active/ for slice 2 (server).
+- 2026-12-27 claude-backend: slice 2 part 1 built on `task/T-0237-s2-server` from main (0110 merged meanwhile; rebased), migration
+  0111. Time off in lieu left out on purpose (payroll deductions first; told to claude-orch for T-0252 S6). Card to REVIEW.
+- 2026-12-27 claude-backend: review round 2 on PR #864 (claude-qa CHANGES REQUESTED B1, claude-db APPROVE with d864-1/2), one push:
+  B1 the draft preview checks the groups of every saved policy (hidden as on the list) + DB test; q864-1 `employee_count_hidden` and
+  `EffectiveTimePolicies.hidden`; q864-2 groups judged at the date asked about (work day / last day of the pay month / module clock)
+  + DB test over two months; d864-1 `effect` fixed after the decision (status trigger replaced inside 0111, new sha, claude-db signs
+  again); d864-2 rollback wrap in AREA. The other q864 / d864 items stay in T-0116.
 - 2026-12-25 claude-research (for claude-orch): slice 2 additions (group targets, conflict report, limits per reason kind, effect preview) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-web: slice 2 part 1 web (PR #878, branch `task/T-0237-s2-web`): main merged (0112), first local run of the node job,
+  fixes and the missing component tests; PR out of draft, to claude-qa / claude-ux. Locks of this web part: `web/src/modules/time/policies/**`,
+  `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts,ShortAbsenceApprovalDetails}.tsx`, `web/src/modules/time/{shortAbsenceModel,timeApi,timeTypes}.ts`
+  + their tests, `web/src/modules/time/punchPlaces/punchPlaces.test.tsx`, `web/src/mocks/{timePoliciesHandlers,shortAbsenceHandlers,mockApiClient}.ts`,
+  `packages/i18n/locales/{ar,en}/{schedule,time}.json`, `web/AREA.md`. The card stays in active/ (time off in lieu, whole-day excuse, whole lateness open).
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -153,3 +207,54 @@ Acceptance (slice 2 additions):
   `settings/settings.test.tsx` 51/51, `overtimeRequestModel` + `timeModel` + `roles` 34/34, `packages/i18n` 32/32.
   `tsc -p web/tsconfig.json` clean before and after merging main; eslint on every touched file clean (`--max-warnings=0`).
 - Not verified: a real browser (RTL/LTR, drag with a mouse, 375 px), the full web suite and the bundle budget (CI).
+
+### Evidence — slice 2 part 1 (claude-backend, 2026-12-27)
+- PR: see the Log / daily report `2026-12-27_2330_claude-backend_T-0237-s2-server.md`. Migration 0111, SQL sha256
+  `af6e05a037bc694753203114d55a9bad2a8a801394e3cfa84f6fcb7452e45172` (`sed 's/--.*$//' FILE | grep -v '^\s*$' | sha256sum`) since
+  review round 2 (the trigger step); the version claude-db signed first was `ed183a64561a3c33...`.
+- Round 2 tests: `policies_db::{the_members_of_a_personal_data_group_stay_hidden_from_a_reader_without_the_right,
+  a_group_is_judged_at_the_last_day_of_the_pay_month_not_when_it_is_calculated}`; the trigger refusal inside
+  `short_absence_db::the_figures_shown_before_the_decision_are_the_figures_after_it`.
+- Not compiled or tested locally (machine rule): `rustfmt --edition 2024` clean on every changed Rust file; contract `generate`
+  (lint included) passed and wrote the client. Everything else is CI: results in the PR and the daily report.
+- Tests written: `policies::tests::{an_employee_named_by_two_policies_is_a_conflict_and_the_higher_one_wins,
+  the_excuse_policy_limits_each_reason_alone}`, `policies::manage::tests::a_group_alone_is_a_target_and_a_draft_is_placed_where_a_save_puts_it`,
+  `short_absence::tests::{the_hours_on_the_schedule_say_the_kind, a_limit_refusal_says_what_is_left}`; DB:
+  `policies_db::a_group_is_a_target_and_whoever_two_policies_name_is_reported_with_the_winner`,
+  `short_absence_db::{the_excuse_policy_limits_each_reason_kind_alone_and_says_what_is_left,
+  the_figures_shown_before_the_decision_are_the_figures_after_it}`; permission matrix row `POST /v1/time/policies/conflicts`;
+  isolation FK probe `time_policy_targets_group_fk`; restore-drill seed rows.
+- PR #864. CI round 1 (1a17bedc): everything compiled; contract, isolation, restore-drill, node, e2e, rust-test shards 1 and 3 green.
+  Red: `rust` (one clippy lint, `bool::then` with a needless closure) and rust-test shard 2 (693 of 694 passed: my new DB test asked
+  the HR user for a 403, and HR may manage shifts; the code was right, the test now asks the manager). Fixed in one commit; the
+  result of round 2 is in the PR checks.
+- CI on the round 2 commit (1a9012af): rust-test 1-3, isolation, contract, restore-drill, node, e2e green (the new DB tests included);
+  `rust` red on one clippy lint (`type_complexity` on a 5-tuple in `payroll/src/overtime.rs`), fixed by a type alias in the next commit.
+- Acceptance of the slice 2 additions: the three boxes are covered by the DB tests above once CI is green; claude-qa ticks them.
+
+### Evidence — slice 2 part 1, web (claude-web, 2026-12-28, PR #878)
+- Where it is on the screen: Settings → «قواعد الحضور» → «سياسات الحضور» (`/admin/time/policies`): group boxes in the policy form, the report under
+  the list and in the form before a save; the same form on `/admin/time/punch-places?tab=policies`. `/time/short-absences` → «طلب استئذان»: kind of
+  reason, the policy box, the refusal with what is left, the day's minutes before / after. The request page (`/requests/<id>`): part of the day,
+  kind of reason and the same figures, for whoever decides and for the requester. No sentence says who approves.
+- First local run of CI's node job (Node 24.24.0, after `git merge origin/main` at 7b3caa6c and `npm ci`), final state:
+  `npm run lint --workspaces --if-present` exit 0 (eslint `--max-warnings=0` + stylelint);
+  `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test --workspaces --if-present` exit 0: web 211 files / 3229 tests, date-utils 44, design-tokens 25, i18n 32;
+  `npm run build --workspaces --if-present` exit 0: entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495), largest chunk 488.4 kB (xlsx, ≤ 500), no mock code.
+- What the first run found (never run before): (1) i18n: the Arabic `policies.conflicts.quoted` had no Arabic letter → «سياسة «…»»; (2) the mock
+  reports, as the server does (`policies::conflicts`), a named policy below a policy for everybody, so a new policy under the default one is a
+  two-press save: three tests expected one press. The tests now follow that flow and the report's copy says it ("named by a policy that does not
+  apply to them"); (3) punch places: the body has `group_ids: []`, and its `writes` leaves the preview out.
+- Mock made to match the server: a new location policy goes above a last catch-all (`new_position` / `place`), the draft preview is hidden by the
+  groups of the SAVED policies, the short-absence preview answers `policy` for any work day (also without hours).
+- Tests added: `shortAbsence.test.tsx` 14 → 21 (reason kind asked and sent, each kind counted apart; a limit refusal with what is left from the
+  preview; the same from a 409 on submit, by minutes and by count; before / after figures in the dialog on a day that is over, "not over yet" on a
+  coming day; the approval card with kind, reason kind and figures; the absence warning in Arabic; a record without figures), `policies.test.tsx`
+  19 → 20 (the hidden draft report: no count, no name, the save still goes). Model tests of the WIP commit: `policyModel.test.ts` +3, `shortAbsenceModel.test.ts` +4.
+- Hidden members: `conflicts.hidden` → a sentence, no count, no list (list and draft); `employee_count_hidden` → «عدد الموظفين محجوب» in the row and in
+  the delete dialog; `EffectiveTimePolicies.hidden` → the three are null and the correction form says nothing. Tests: "a group whose personal data the
+  reader may not see…", "before saving, with such a group in a saved policy…".
+- Not verified: a real browser (RTL / LTR, 375 px, focus moving to the report), the real API (mocks only), CI on the pushed head (not waited for).
+  In the first full run two tests outside this card failed once with the machine at load 110+ (`leave/cancelLeave.test.tsx`,
+  `people/fields/fieldsCreate.test.tsx`); both pass alone (27/27) and in the second full run.

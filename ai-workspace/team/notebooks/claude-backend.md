@@ -1,5 +1,8 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0253 S1 half-day leave #865)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 pay groups #852)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 hardening #842)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0116 q818-1 identity mask)
@@ -42,6 +45,14 @@
   shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
   months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
   literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
+- 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
+  beyond the merge: db `TENANT_TABLES` 148 -> 149.
+  LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
+  with NO conflict and a wrong length: after every merge count the entries of every `[T; N]` registry (a 40-line script
+  does it). `-p payroll` alone does not compile two test files (`entry_files_db`, `payslip_files_db` need
+  `files/test-util`): run them with `-p payroll -p files --features files/test-util --test entry_files_db --test
+  payslip_files_db`, the others by `--test` name. A script that runs cargo steps in sequence keeps its flags once
+  started: to change limits, stop it and restart (the build cache keeps the work).
 - 2026-12-27 IN REVIEW (draft) T-0251 S1 server PR #868 (branch task/T-0251-s1-server from main acc0f16f, worktree
   .claude/worktrees/t0251-s1-server, migration 0114 given by orch incl. the claude-db part; 0111-0113 open, gapless red until
   they merge; stripped sha256 `e2ce5ba5b139fcd6...`). `payroll::calculation_settings` (company default = `pay_group_id` NULL
@@ -63,6 +74,46 @@
   `ON CONFLICT ON CONSTRAINT`; the registry INSERT then uses a NEW group each time, the platform seed the company row.
   rustfmt sorts `pub mod` lines: put a new module in order. An enum variant named like another type (`Proration::DayBasis`)
   compiles but reads badly in docs: link the type with a full path if it ever confuses rustdoc.
+- 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
+  open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
+  An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
+  default). Choice for a leaver in tasks::exit_plans::choose: named > audience rules > everyone > default. eos::exit_cases
+  confirm/cancel publish record.state_changed (EOS_SETTLEMENT, EXIT_CONFIRMED / EXIT_CANCELLED, source_ref = case id); the
+  engine opens the plan once per case and ends its tasks on cancel. Rules API refuses the exit event (USE_EXIT_PLANS).
+  Permission reused: tasks.rule.manage. Nothing seeded. OPEN: per-case changes (ad-hoc task, remove/reassign, "no plan",
+  reason + audit; AC S1-2), GroupUseKind for the plan audience (people files held by T-0240/#852), web, S2-S4.
+  Lesson: the card said "one seeded exit plan exists"; it never did in code. Check a card's premise against main before design.
+  Lesson: result_to on a line is read only for request events; on record events it would be dropped silently, so refuse it.
+- 2026-12-27 IN REVIEW T-0253 S1 server PR #865 (branch task/T-0253-s1, worktree `.claude/worktrees/be-t0253`, migration 0112 given
+  by orch; 0111 = T-0237 slice 2 is open, gapless red until it merges; stripped sha256 `f2420cb82b264d42...`; claude-db sign-off
+  needed: `days_x100` is a STORED generated column = one rewrite of `leave_requests`). Half-day leave: setting
+  `leave.half_day_enabled` (tenancy, off) + `leave_types.half_day_allowed` per version (annual + company types, no tiers, no event,
+  full pay until S2); request `day_part` FIRST_HALF / SECOND_HALF on one date, window from the shift (`leave::half_day::window_of`:
+  one period = midpoint, two periods = the two halves, else refused), stored as `part_start_minute` / `part_end_minute`.
+  `leave_requests.days_x100` (50 for a half, else days x 100) is THE figure of every balance sum: `balances.rs`, `law::year_ends`
+  (`approved` = (start, hundredths) now), `decision`, `years::approved_late`, `cancel`, `check_yearly_limit`,
+  `reporting::approved_x100_starting`; `days` stays the counted dates. `requests::day_count_of(.., day_part)` previews the half;
+  `MyLeave.requestable_types[].half_day`; `Absence.day_part` (not on the Today wire yet). Leave report: `taken_in_period_x100`.
+  NEXT: S2 = attendance (`LeaveSpan` gets the half: expected window = the other half) + payroll (unpaid half = half a day; then drop
+  NEEDS_FULL_PAY in `types::validate`); S3 = claude-web (dialog, type switch, settings label, calendar labels, mocks, i18n of the
+  new codes); approvals `task_brief::SHOWN` may show the `day_part` fact (it is stored in the request facts).
+  LESSONS: a PR that conflicts with main gets NO CI run at all ("no checks reported"): merge main first; a new sum of leave days
+  reads `days_x100`, never `days * 100`; `rustfmt --edition 2024 <files>` alone is light enough to run locally (no cargo);
+  the client generator needs `contracts/tools/node_modules`: a junction to another worktree's copy works (remove it after).
+- 2026-12-27 IN REVIEW T-0237 slice 2 part 1 (branch task/T-0237-s2-server, worktree be-t0237-s2, migration 0111 given by orch).
+  `attendance::policies`: group targets (`PolicyRow.group_ids` + `group_members` filled by `load_kind_for(tx, kind, only)` from
+  `people::groups::resolve`, today = wall clock), `conflicts()` + `TimePolicyList.conflicts` + `manage::conflicts_preview`
+  (`POST /v1/time/policies/conflicts`), `TimePolicyGroupUses` in the group-use registry (both binaries). Short absences read the
+  EXCUSE policy (`excuse_for`, `excuse_verdict`, `usage` per reason kind) and keep `kind`, `reason_kind`, `policy_id`, `effect`
+  (`effect_of` = `report::compute_days_as_if` twice; the decision job writes it again at `approvals::requests::decided_at`).
+  NOT built: time off in lieu balance (T-0252 S6 waits), whole-day excuse, `whole_lateness_over_grace` in the day computation,
+  facts for workflows, web. Review round 2 (qa B1, q864-1/2, d864-1/2): every answer that lets a reader infer a group's members is
+  hidden under ONE rule (`manage::members_hidden` over the groups of every policy of the kind, not only the ones the request names);
+  groups are judged at a date the caller passes (`load_kind_for(.., on)`), never at `Utc::now()`; `effect` frozen by the status trigger.
+  LESSONS: a preview endpoint needs the same reader checks as the list it previews, over ALL the stored rows it reads, not only over
+  its input; a "today" inside a shared loader is a pay bug waiting (pass the date in); the decision job has no module clock, so "when" comes from the engine's row; an audit JSON
+  key is matched by old tests' regexes (grep the tests for the words of a new key); a card of four items fits one PR only when
+  no new table is needed, so say early what is left out instead of half-building the balance.
 - 2026-12-27 IN REVIEW (draft) T-0250 S1 pay groups PR #852 (branch task/T-0250-s1-pay-groups from main dab32391, agent worktree,
   migration 0110 given by orch incl. the claude-db part; 0107-0109 open, gapless red until they merge). `payroll::pay_groups`
   (default group per legal entity made on first use, dated membership, `crew()` = who a run pays, `RunTarget` Entity|Group,
@@ -1794,3 +1845,5 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+- 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
+  an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).

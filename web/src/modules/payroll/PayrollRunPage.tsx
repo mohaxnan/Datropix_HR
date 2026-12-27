@@ -98,6 +98,7 @@ import { RunSummary } from './RunSummary';
 import { RunExclusions } from './holds/RunExclusions';
 import { isTrial, trialRefusalOf } from './trial/trialModel';
 import { TrialBadge, TrialRefusalMessage, TrialRunNote } from './trial/TrialUi';
+import { NobodyToPayNote, PayGroupBadge, isNobodyToPay, usePayGroups } from './payGroups/PayGroupUi';
 import { MoneyWarnings, generalWarnings, moneyWarnings } from './MoneyWarnings';
 import { CarriedSalaries } from './payments/CarriedSalaries';
 import { PaidTwiceDialog } from './PaidTwiceDialog';
@@ -163,6 +164,8 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
   const { t } = usePayrollTranslation();
   const client = useApiClient();
   const entities = useLegalEntities();
+  // T-0250 S1: the run names its pay group once its legal entity has one besides the default group.
+  const payGroups = usePayGroups(run.legal_entity_id);
   const monthLabel = useMonthLabel();
   const permissions = usePermissions();
   const [tab, setTab] = useState<Tab>('employees');
@@ -301,6 +304,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
             {entities.name(run.legal_entity_id)}
             <RunStatusBadge status={run.status} />
             <TrialBadge run={run} />
+            <PayGroupBadge run={run} groups={payGroups.groups} />
           </span>
         }
       />
@@ -348,6 +352,7 @@ function RunView({ run, onRun, onReload }: { run: PayrollRun; onRun: (next: Payr
           ) : null}
           <Notice text={notice} />
           <TrialRunNote run={run} />
+          <NobodyToPayNote run={run} />
           <RunAttendanceBlock run={run} attendance={attendance} editable={open && mayManage && holdsAmountsRight} onRun={onRun} />
           <HalfMoves
             halves={halves}
@@ -707,7 +712,8 @@ function RunActions({
         {t('run.lock')}
       </Button>
     ) : null,
-    actions.includes('payments') && run.payment && run.payment.state !== 'NOT_TRACKED' && permissions.can(PERMISSION.payrollRunRead) ? (
+    // A run that pays nobody has no payment step (T-0250 S1).
+    actions.includes('payments') && !isNobodyToPay(run) && run.payment && run.payment.state !== 'NOT_TRACKED' && permissions.can(PERMISSION.payrollRunRead) ? (
       <Button key="payments" asChild>
         <Link href={PAYROLL_PATHS.payments(run.id)}>
           <BanknoteIcon aria-hidden="true" />
@@ -715,7 +721,8 @@ function RunActions({
         </Link>
       </Button>
     ) : null,
-    actions.includes('handover') && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
+    // Nobody to hand a salary to, and a bank file would hold no employee (u866-7).
+    actions.includes('handover') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunRead) && permissions.can(PERMISSION.payrollReportRead) ? (
       <Button key="handover" asChild variant="outline">
         <Link href={PAYROLL_PATHS.handover(run.id)}>
           <ClipboardListIcon aria-hidden="true" />
@@ -723,7 +730,7 @@ function RunActions({
         </Link>
       </Button>
     ) : null,
-    actions.includes('wps') && permissions.can(PERMISSION.payrollRunExport) ? (
+    actions.includes('wps') && !isNobodyToPay(run) && permissions.can(PERMISSION.payrollRunExport) ? (
       <Button key="wps" type="button" variant="outline" disabled={!!busy} onClick={() => setMakingBankFile(true)}>
         <DownloadIcon aria-hidden="true" />
         {t('run.wps')}
@@ -773,7 +780,7 @@ function RunActions({
       {buttons.length > 0 ? <div className="flex flex-wrap gap-2">{buttons}</div> : null}
       {trial ? <p className="text-sm text-muted-foreground">{t('trial.whyNoSend')}</p> : null}
       {mayManage && isOpenRun(run) && wasSent(run) ? <p className="text-sm text-muted-foreground">{t('drop.whyNot')}</p> : null}
-      {run.status === 'LOCKED' && run.payment ? (
+      {run.status === 'LOCKED' && run.payment && !isNobodyToPay(run) ? (
         <p className="text-sm text-muted-foreground">
           {t(run.payment.state === 'NOT_TRACKED' ? 'payments.notTracked' : run.payment.state === 'DONE' ? 'payments.dueEmpty' : run.payment.due.people === 0 ? 'payments.runDenied' : 'payments.runInfo')}
         </p>

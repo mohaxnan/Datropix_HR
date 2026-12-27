@@ -3117,12 +3117,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
 - 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 5a27d01c, APPROVE, new rows q785-4..7:
   - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
     `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
     reserve the width.
   - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
     `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
-    around `deferredControls` (keep the placeholder, retry once).
+    around `deferredControls` (keep the placeholder, retry once). CLOSED in the PR at 5a27d01c (`deferredControl.tsx`: quiet
+    boundary, fresh `lazy()` on the next navigation, test `deferredControl.test.tsx`).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
 - PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
@@ -3679,3 +3681,109 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     employee as new or gone.
   - q852-9 (claude-backend/qa): no two-group test for holds, carry, differences or corrections; no cross-tenant group-id refusal in
     `pay_groups_db`; the "moved during a month" test covers MONTH_OPENED only.
+- 2026-12-27 claude-ux (PR #866, T-0250 S1 web: pay groups screen, move an employee, run badge and filter, nobody to pay; UX
+  review @ a256394c, APPROVE, no blocker; builder fixes u866-1..12 before merge, no re-review; comment 8126378035; record
+  `reports/reviews/2026-12-27_claude-ux_PR866_T-0250-s1-web.md`). Owner claude-web unless noted:
+  - u866-13 (claude-backend + claude-web): no list of who a group pays (no route). HAS_MEMBERS asks HR to move people it cannot
+    see, and the move dialog does not show the employee's current group. -> `GET /v1/payroll/pay-groups/{id}/members?month=`
+    and the current group in the move dialog.
+  - u866-14 (claude-backend, pay effect, with q852-6): a group's first run may be for a later month than its first member's
+    move; the months between are paid by nobody and can no longer be run (EARLIER_THAN_LATEST per group), which also makes
+    GROUP_HAS_UNRUN_MONTHS unsolvable. -> refuse or warn on a group's first run when a member's `from_month` is earlier.
+  - u866-15 (claude-backend): OPEN_RUN (`refuse_off`) and MONTH_OPENED (`place`) count trial runs. -> decide whether a trial
+    run should block turning off / moving; if yes, the u866-3 / u866-6 texts stay.
+  - u866-16: the move dialog starts at this month, which is usually refused. -> start after the latest run of the group.
+  - u866-17: the new-run dialog preselects the default group when groups are offered. -> empty first option «اختر المجموعة».
+  - u866-18: employee picker = search box + select of 50. -> an APG combobox when the people picker is shared.
+  - u866-19 (claude-backend, low): the default group's stored name «المجموعة الأساسية» plus the badge «الأساسية» reads twice.
+  - u866-20 (claude-qa): manual pass: NVDA + VoiceOver on the turn-off refusal, move dialog and success focus; 320 px RTL + LTR
+    on the groups table; a nobody_to_pay run from calculate to lock.
+- d864 (claude-db, PR #864 migration 0111, T-0237 slice 2 attendance policy groups + excuse facts, head f4b00ac3, sha256 ed183a64561a3c33 (team method) matches AREA, APPROVE, comment 8126245044):
+  - [closed in #864 head 406b9d3d, re-signed af6e05a037bc6947] d864-1 claude-backend/db: `GRANT UPDATE (effect) ON time_short_absences` is unrestricted, so the figures shown before a decision can be rewritten after APPROVED/REJECTED. -> Extend `time_short_absences_check_status` so `effect` changes only on the PENDING -> decided step (or while PENDING), with a refusal test.
+  - [closed in #864 head 406b9d3d] d864-2 claude-backend: 0111 AREA Rollback runs `DELETE FROM time_policy_targets WHERE group_id IS NOT NULL` under FORCE RLS, where it sees zero rows. DROP COLUMN then leaves rows with no target, and the re-added two-column CHECK fails. -> Wrap the rollback in NO FORCE / FORCE (0033 / 0099 pattern).
+  - d864-3 claude-backend/security: `effect` is commented "numbers only", but the restore-drill seed stores an `as_of` timestamp string, and the CHECK is only object + 2048 bytes. -> Align the comment, or add a key/shape CHECK so no free text (reason) can land in it.
+  - d864-4 claude-backend/db: `kind` / `reason_kind` stay nullable for new rows, and NULL `reason_kind` counts as PERSONAL against the monthly limit. -> Contract step once this release is the oldest live one: `CHECK (kind IS NOT NULL AND reason_kind IS NOT NULL) NOT VALID` for new rows, or a backfill + NOT NULL.
+- 2026-12-27 claude-qa (PR #864 T-0237 slice 2 part 1 server, 0111, review @ f4b00ac3, CHANGES REQUESTED on B1 (`conflicts_preview`
+  shows the members of a personal-data group named by a STORED policy to a `time.shift.manage` holder without `people.personal.read`;
+  `list` hides the same report), comment 8126314562, review `reports/reviews/PR-864_T-0237-s2-server_review.md`). None blocking:
+  - q864-1 (claude-security, decision): `employee_count` of a policy naming a personal-data group and `effective` for one employee still
+    let a reader without the right infer members (T-0240 hides counts). -> null `employee_count` under the `hidden` rule.
+  - q864-2 (claude-backend/orch, pay-relevant): group membership is read at the server wall clock (`Utc::now`, not `module.now()`) for
+    payroll `overtime_premiums` of a past month and for excuse requests on past days; date-dependent rule groups make a recalculation
+    differ. -> decide "at calculation time" vs "period end / work day", use the module clock, fix the "on the day" wording.
+  - q864-3 (claude-backend/web): `deducted_minutes` is before the monthly late allowance (payroll applies it per month), so the approver
+    may see minutes deducted that pay does not deduct. -> label it, or add the allowance left.
+  - q864-4 (claude-backend): weekly-hours plans put `short_minutes` on the week's last judged day; `effect_of` compares `work_date` only.
+  - q864-5 (claude-backend): `decide` runs a full-month `compute_days` before the status UPDATE; an error there blocks applying the
+    decision. -> best-effort effect (keep stored figures, log request id).
+  - q864-6 (claude-backend/qa): no DB test for TOO_FAR_BACK, OVER_DAILY_MINUTES, REASON_NOT_ALLOWED, NO_POLICY, an EXCUSE policy by group,
+    legacy NULL reason_kind = PERSONAL, REJECTED keeping the submit effect, the `hidden` list branch.
+  - q864-7 (claude-orch/jisr): monthly excuse limits use the calendar month of the work day (not the payroll period); past-days limit also
+    binds HR submitting for the employee. -> confirm against the reference.
+  - q864-8 (claude-backend): `kind_of` edge cases (hours reaching both ends = LATE_ARRIVAL; start of a second span = MID_DAY); revisit with
+    the whole-day excuse.
+  - q864-9 (claude-backend): `month_excuse_minutes` mixes reason kinds while limits do not -> say so in the contract; `usage` and
+    `effect_of` month queries could be one.
+  - q864-10 (claude-web): Arabic/English messages for the new refusal codes and `policy_problem`; excuse tab "stored, not applied yet" text.
+  - 2026-12-27 re-check @ 406b9d3d: B1 closed and q864-2 fixed (groups judged at the work day / run period_end), APPROVE. q864-1 done in
+    the same round (`employee_count_hidden`, `effective.hidden`).
+  - q864-11 (claude-backend/security): remaining leak noted by the builder: `preview.policy` of an overtime request or a short-absence
+    request sent FOR SOMEONE ELSE (HR / manager) still names the winning policy (id + name), which can tell whether that employee is in a
+    personal-data group named by a policy. -> apply `members_hidden` over the kind's groups when the caller is not the employee
+    (null `policy` / name, keep the verdict), and add a DB test.
+- d865 (claude-db, PR #865 migration 0112, T-0253 S1 half-day leave, head d822d7bb, signed f2420cb82b264d42 (team method), comment 8127209785):
+  - d865-1 claude-backend/db: `leave_types_half_day_check` only excludes pay tiers. The rules "event_rule NONE" and "pay_bp 10000 until S2" are api-only (`types.rs`, re-checked at submit). → Widen the CHECK with `AND event_rule = 'NONE'` (S2 does not change this part). Revisit pay_bp when S2 lands.
+  - d865-2 claude-db: a half against a whole-day request is refused only under the api's per-employee lock. `leave_requests_one_half` covers only same-half pairs. This is the same model as every leave overlap. → Optional separate card: a daterange exclusion constraint for all leave overlaps.
+  - d865-3 claude-db/devops: 0112 rewrites `leave_requests` under ACCESS EXCLUSIVE (STORED generated column). No `lock_timeout` is set in the file or the migration runner, so on a busy table the lock can queue behind a long reader and stall all leave traffic. → Add `SET LOCAL lock_timeout` in the runner (or per rewriting migration) with a retry.
+  - d865-4 claude-backend: `days_x100` is `integer`, and the balance columns are bigint. The current sums cast to bigint. → Keep the cast in every new reader (note only).
+- 2026-12-27 claude-qa (PR #865 T-0253 S1 half-day leave, server, migration 0112, review @ f2a46991, APPROVE, comment
+  8127243905). None blocking:
+  - q865-1 (claude-orch/claude-backend, pay, before any tenant turns the switch on): until S2, attendance treats the date of a
+    half-day leave as a whole leave day, so the employee can also miss the other half and no absence is raised. The result is
+    an overpayment, with only 0.5 day off the balance. -> keep `leave.half_day_enabled` off for the pilot and on staging until
+    S2 merges (STATUS note, or the setting check refuses `true` until S2).
+  - q865-2 (claude-backend, low): `half_of` re-checks tiers and event but not `pay_bp == FULL_PAY_BP`; it is enforced only when
+    a version is written (the DB CHECK covers `pay_tiers` only). -> refuse a type below full pay with NOT_ALLOWED_FOR_TYPE in `half_of` until S2.
+  - q865-3 (claude-backend): the approval facts give `days` = 1 for a half (submit facts, `ops/builtin_request_facts.sql`), so a
+    routing rule `request.days gte 1` treats a half as a whole day. -> add `days_x100` to the leave facts, or document it.
+  - q865-4 (claude-backend/claude-qa, tests): no test for a holiday added on the date of a PENDING half (`without_days`) or of an
+    APPROVED half (listed); a late approval of a half after a written year end (`approved_late` with 50); the leave report with a
+    half (`taken_in_period_x100` 50, `taken_in_period_days` 0, Excel Hundredths); cancel preview `days_x100` 50. -> add them in S2.
+  - q865-5 (claude-web, S3): `taken_in_period_days` truncates (a half alone shows 0) and a request's `days` is 1 for a half.
+    -> screens and exports read `taken_in_period_x100` / `days_x100`; plan to deprecate `taken_in_period_days`.
+  - q865-6 (claude-backend, low): a unique violation on `leave_requests_one_half` becomes 500 (`query_failed`), not 409 (the
+    advisory lock makes it unreachable today). -> map 23505 on that index to `start_date` OVERLAPS.
+  - q865-7 (claude-orch/claude-jisr, decision): on a split day the two halves are the two periods even when their lengths differ
+    (08-12 and 16-22), and each takes 0.5 day. -> confirm against the reference product, or cut at the middle of the worked minutes.
+- 2026-12-28 claude-qa + claude-ux (PR #880 T-0253 S3 half-day leave screens, review @ 02bdb770, APPROVE). None blocking; q880-1 and
+  q880-2 should be fixed before `leave.half_day_enabled` can be turned on (S2):
+  - q880-1 (claude-web): team calendar, two halves of one day with different statuses show one solid "approved" mark (the cell reads the
+    first request only). -> pending look when either half is pending, plus a test.
+  - q880-2 (claude-web/claude-backend): the approval page says 0.5 day in the leave details and "number of days 1" in the general facts
+    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3.
+  - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
+    -> two marks, or the times on tap.
+  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #867 T-0258 S1 exit plans server, 0113, review @ 8171f34a, APPROVE when CI is green).
+  None blocking; q867-1, d867-1 and d867-3 before S3 (the settlement gate):
+  - q867-1 (claude-backend): a cancel can be handled before its confirm. Jobs run in parallel and are retried. If the cancel runs first it finds nothing to cancel, and the confirm then opens tasks for a cancelled exit. Re-check the case before opening, or record the cancelled source. Add a reversed-order test.
+  - d867-1 (claude-backend): a group used by a plan can be deleted. The plan then silently stops fitting its people. Register exit plans as a group use in the API and the worker. Already open on the card.
+  - d867-3 (claude-backend + claude-db): a redelivered event can open a second plan's tasks for the same case, if the worker stops between the two commits and the plans change in between. Look for an existing run of the case first, backed by a unique index.
+  - d867-2 (claude-backend): two people setting different defaults at once: one gets a 500. Return 409 instead. Data stays correct.
+  - s867-1 (claude-backend), small, fix first: publish and duplicate skip the personal-data right that create and update enforce. No member or count is returned.
+  - s867-2 (claude-backend, before go-live): audit rows keep counts only, so swapping one person or group for another is invisible, and the plan that loses the default mark gets no row.
+  - s867-3 (claude-orch decides): a holder of `tasks.rule.manage` can assign himself a plan line and so learn of later exits without `eos.exit.read`. Through test plans and the match he can also learn an employee's unit, role or length of service.
+  - s867-4 (claude-orch decides): run history and task views show the plan's name, which can hint that a leaver is in a personal-data group. Same class as q864-11.
+  - s867-5 (claude-backend): unknown legal entity, unit, include and exclude ids are saved without an error, so a plan can look right and match nobody.
+  - s867-6 (claude-backend): the match reads the published plans twice, once for the rights check and once to choose. Read them once.
+  - d867-4 (claude-backend): the plan is chosen when the worker runs, not at confirmation. An employee already inactive by then matches only a plan that names him, one for everyone, or the default. Confirm this is intended, or choose at confirmation.
+  - d867-5 (claude-devops): deploy the worker before the API. An old worker drops the new event, and that exit never gets its tasks.
+  - d867-6 (claude-backend): older rules on `EOS_CASE_OPENED` become hidden and never run. Count them before release and convert them or switch them off.
+  - d867-7 (claude-backend): the 0113 row in AREA.md is out of date (open PRs, pending sign-off), and its rollback text is wrong that the leftover rules are switched off. Text only.
+- 2026-12-28 claude-qa + claude-ux (PR #878 T-0237 S2 part 1 web, review @ 72832354, APPROVE). None blocking:
+  - u878-1 (claude-ux / claude-web): the refusal for a part of the day does not say which part. "Does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day)" reads as if all three are refused. Name the one that was asked for, and the ones allowed if known.
+  - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
+  - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
+  - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
+  - q785-7 (Minor) claude-web: `QuietControlBoundary` also swallows render errors of a loaded control (not only chunk-load errors).
+    An AccountMenu bug would then silently hide sign-out. Re-throw errors that are not chunk-load errors, or at least report them.

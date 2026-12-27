@@ -71,3 +71,6 @@ export const PRIVATE_LEAVE_CODE = 'private';
 // T-0252 S4: the balance breakdown of an ACCRUAL balance and the pay tiers left of a sick one.
 export type LeaveBalanceBreakdown = Schemas['LeaveBalanceBreakdown'];
 export type LeaveTierLeft = Schemas['LeaveTierLeft'];
+// T-0253: half-day leave, the first or the second half of one work day.
+export type DayPart = Schemas['DayPart'];
+export type HalfDay = Schemas['HalfDay'];

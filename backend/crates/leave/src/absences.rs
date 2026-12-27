@@ -11,6 +11,7 @@ use kernel::{AppError, CivilDate};
 use serde::Serialize;
 use uuid::Uuid;
 
+use crate::half_day::DayPart;
 use crate::law::codes;
 use crate::privacy::PrivateLeave;
 use crate::query_failed;
@@ -27,6 +28,9 @@ pub struct Absence {
     pub leave_type_code: String,
     pub start_date: CivilDate,
     pub end_date: CivilDate,
+    /// The half of the day, for a half-day leave (T-0253); left out for whole days.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub day_part: Option<DayPart>,
 }
 
 /// APPROVED leave overlapping `from..=to` of `employees` (`None` = every employee), by start date. A leave of a private
@@ -75,8 +79,8 @@ async fn read(
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<Vec<Absence>, AppError> {
-    let rows: Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate)> = sqlx::query_as(
-        "SELECT r.id, r.employee_id, r.leave_type_code, r.start_date, r.end_date FROM leave_requests r \
+    let rows: Vec<(Uuid, Uuid, String, NaiveDate, NaiveDate, Option<String>)> = sqlx::query_as(
+        "SELECT r.id, r.employee_id, r.leave_type_code, r.start_date, r.end_date, r.day_part FROM leave_requests r \
          WHERE r.tenant_id = $1 AND r.status = 'APPROVED' AND r.start_date <= $3 AND r.end_date >= $2 \
            AND ($4::uuid[] IS NULL OR r.employee_id = ANY($4)) \
          ORDER BY r.start_date, r.employee_id, r.id LIMIT $5",
@@ -91,12 +95,13 @@ async fn read(
     .map_err(query_failed("list absences"))?;
     Ok(rows
         .into_iter()
-        .map(|(id, employee_id, code, start, end)| Absence {
+        .map(|(id, employee_id, code, start, end, day_part)| Absence {
             leave_request_id: id,
             employee_id,
             leave_type_code: code,
             start_date: CivilDate::from_naive(start),
             end_date: CivilDate::from_naive(end),
+            day_part: day_part.as_deref().and_then(DayPart::from_db),
         })
         .collect())
 }

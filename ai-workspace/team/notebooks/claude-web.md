@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 web: court-order holds + left-out people, PR #811)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1869,3 +1869,67 @@
 - 2026-12-28 T-0116 q842-6: per-code `blocked_by` sentence (`releaseBlockedKey`), exclusions `given_back` badge + null
   `held_amount` as `NotSet`. Branch names `task/T-0244-s7-web` and `-2` were taken: check `gh pr list --head` before
   creating a branch the brief names.
+## 2026-12-27 — T-0250 S1 web: pay groups (PR #866, branch `task/T-0250-s1-web`, worktree `.claude/worktrees/web-t0250`)
+- `payroll/payGroups/`: `payGroupsModel.ts` (pure: `groupsOf`, `hasOwnGroups`, `hasGroupChoice`, `showsRunGroup`, `turnOffRefusal`, `placeRefusal`),
+  `payGroupsApi.ts` (typed generated client, no draft cast), `PayGroupUi.tsx` (`usePayGroups`, `PayGroupBadge`, `NobodyToPayNote`),
+  `PayGroupsPage.tsx` (`/payroll/pay-groups`), `PlaceMemberDialog.tsx`. Strings: `payroll:groups.*`; settings link `pay_groups` in admin.json.
+- Rule kept everywhere: an entity with its default group only shows no badge, no filter, no choice, and its runs are created through
+  the old routes (`POST /v1/payroll/runs`, `/trial-runs`). Only a non-default group goes through `POST /pay-groups/{id}/runs`.
+- Server facts read in `backend/crates/payroll/src/pay_groups.rs`: details come as a field `unrun_month:<YYYY-MM>` / `opened_month:<YYYY-MM>`;
+  an English name is kept once written (COALESCE; empty = 400 LENGTH); the first lock of a trial run is judged per pay group.
+- Mock: `mocks/payGroupsMock.ts` (store per PayrollDb in a WeakMap, like `trialOf`). `newRun` stamps `pay_group_id` / `pay_group`; `paidIn` pays
+  the people the run's group holds; `calculate` sets `nobody_to_pay` when there is no payslip. Tests copy runs with `{ ...runs[0], legal_entity_id }`:
+  `groupIdOfRun` therefore trusts `pay_group_id` only when that group belongs to the run's legal entity.
+- No list of the members of a group exists in the contract: the screen only places. S4 (bulk move with preview) will need it.
+- CI on #866 green at 5419eadb: payGroups.test.tsx 19 tests, payGroupsModel.test.ts 10; entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495).
+- Not run locally (under 1 GB RAM free): CI is the only test run. Read job logs with `gh api repos/mohaxnan/Datropix_HR/actions/jobs/<id>/logs`.
+- 2026-12-27 #866 UX fixes u866-1..12 (claude-ux, comment 8126378035): the action is «نقل» (move), never «وضع»; a locked
+  nobody-to-pay run also hides the bank file and the handover sheet; accessible names and dialog titles use `groupName(group)`.
+  Rows u866-13..20 went to T-0116 (member list route, move dialog start month, empty first group option, combobox picker).
+## 2026-12-27 — T-0253 S3 web: half-day leave (WIP, branch `task/T-0253-s3-web`, worktree `.claude/worktrees/t0253-s3-web`)
+- Branched from `origin/task/T-0253-s1` (#865 not merged yet): merge `origin/main` after #865 lands, then the PR diff is web only.
+- `leave/halfDayModel.ts` (pure: `requestX100`, `takenX100`, `offersHalfDay`, `halfDayRefusal`, `halfDayTypeRefusal`, `mayAllowHalfDays`),
+  `leave/HalfDayUi.tsx` (`useHalfDayText`, `HalfDayLine`), `useCompanyWindow.ts` now exports `useCompanyLeaveSettings` (`window`, `halfDay`).
+- Form: `LeaveFormValues.day_part` ('' = whole days); `withHalfDay` puts the end date on the start date; the day count is asked with
+  `day_part`, a 400 on `day_part` becomes `Count` `refused` and is said under the choice (role alert), also after a refused submit.
+- Server facts: a half keeps `days` 1, `days_x100` 50; facts carry `day_part`; `half_day` is left out for whole days; annual code is
+  `annual` on the server, `ANNUAL` in the mock. Setting true is refused 400 `changes[i].value` HALF_DAY_NEEDS_S2 until S2.
+- Mock: `createLeaveDb({ halfDays })`, `db.halfDay`, `db.shiftOf` (default one period 08:00-16:00), `halfWindow`, `seed(..., part)`.
+- The scratchpad is shared by all agents of the session: another agent overwrote my `rep.py`. Use a folder of my own there.
+- NOT run anywhere yet: first CI run will show type and lint errors. Settings test for HALF_DAY_NEEDS_S2 and a reports test not written.
+
+## 2026-12-28 — T-0253 S3 web: half-day leave, green locally (PR #880, branch `task/T-0253-s3-web`)
+- Merged `origin/main` (has #865). Local run on the Mac: lint, typecheck, tests (web 213 files / 3242), build all exit 0;
+  entry 93.8 kB, start-up 450.2 kB. Generated client already matched the contract.
+- Fixed two test set-ups (a mock request edited by hand needs `days_x100` beside `days`; the approvals inbox mock never lists a
+  request whose requester is `MOCK_ME`: seed it with `MOCK_COLLEAGUE`). Added the settings refusal test and the report "1.5" test.
+- Trap: the session scratchpad is shared by parallel builders. Write logs into a folder of your own, or you read another
+  builder's test log (its `RUN` line names the worktree).
+- Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
+  `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
+
+## 2026-12-28 — T-0237 slice 2 part 1 web (DRAFT PR, WIP, branch `task/T-0237-s2-web` from main 77a66d60, worktree `.claude/worktrees/web-t0237-s2`)
+- Stopped early for the move to another computer: everything below is written and pushed, CI was NEVER seen (no local run). Next: read CI, fix, mark ready.
+- Policies: `PolicyForm.group_ids` (form, validate, input, `shownPaths`), group checkboxes in `PolicyDialog` `Audience` (`groupsApi.list`), `PolicyConflicts.tsx`
+  (report by winner + losers, `conflictLines`, `hidden`, first 200), shown under the list (`TimePolicyList.conflicts`) and in the dialog before a save:
+  Save asks `POST /v1/time/policies/conflicts` (`?policy_id=` when changing); news (count > 0, hidden, or the preview failed) → report + «احفظ مع ذلك»,
+  any change of the form drops the report. `employee_count_hidden` → «عدد الموظفين محجوب». The dialog is also the PUNCH_LOCATION form: it asks there too.
+- Short absence: `reason_kind` radio (PERSONAL default, always sent), preview with `reason_kind`; `EXCUSE_PROBLEM_PLACE` (field / kind of reason / with the figures),
+  `ExcuseProblemMessage` says what is left from `preview.policy.remaining` (`leftOfLimit`); a 409 on submit → `readRefusal().policy` → same message after the
+  preview is read again; `ExcusePolicyFacts` box; `DayEffectFigures` (before / after table + month) in the dialog (`day_effect`) and on the approval card (`effect`).
+- "Stored, not applied yet" on the excuse tab: main had NO such sentence there (only the overtime time-off one, still true). Added a true note instead:
+  the excuse policy is applied to requests; whole-day excuse and whole lateness are stored only (card "NOT built" 2 and 3).
+- Mocks: `timePoliciesHandlers` (`group_ids`, `db.groups` via `linkPolicyGroups`, `conflictsOf`, `/conflicts` route, hidden), `shortAbsenceHandlers` (kind, policy,
+  `policy_problem`, `day_effect`, the 400 / 409 refusals; rows keep kind / reason_kind / policy_id / effect).
+- Not written yet: component tests of the short-absence dialog and approval card for slice 2 (only model tests exist); `web/AREA.md` line; card Evidence.
+
+## 2026-12-28 (later) — T-0237 slice 2 part 1 web, PR #878 made green on the Mac and marked ready
+- Local runs are allowed on the Mac (`export PATH=/opt/homebrew/opt/node@24/bin:$PATH`, `npm ci` at the root, then the four commands of CI's node job).
+  Final: lint 0, typecheck 0, web 211 files / 3229 tests, i18n 32, build entry 93.8 kB / start-up 450.2 kB.
+- Server fact that changes the screen: `policies::conflicts` also reports a named policy BELOW a policy for everybody (it never applies), and a new
+  policy goes to the bottom (`new_position`; only PUNCH_LOCATION goes above a last catch-all). So in a company whose default policy covers everybody,
+  every new named policy shows the report first and saves on the second press. The copy says "named by a policy that does not apply to them".
+- i18n trap: a pure template such as «{{name}}» fails "Arabic strings contain Arabic letters". Put a word in it (سياسة «{{name}}»), do not add it to `allowedLatin`.
+- Test helpers: `limitPersonal(api, limits)` and `withFigures(api, after)` in `shortAbsence.test.tsx`; a 409 between preview and submit is made by
+  `api.store(...)` after the preview was read. punch places `writes` leaves `/v1/time/policies/conflicts` out.
+- Under load 110+ (three builders at once) `cancelLeave.test.tsx` and `fieldsCreate.test.tsx` failed once in a full run and pass alone: not from this card.

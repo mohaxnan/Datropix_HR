@@ -10,6 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 (newest): #864 T-0237 slice 2 part 1 server (0111: group targets, conflict report, excuse limits, effect figures)
+  @ f4b00ac3: CHANGES REQUESTED (comment 8126314562), records records/claude-qa-pr864. B1: `conflicts_preview` checks the personal-data
+  right only for the DRAFT's groups but lists members of groups named by STORED policies (list hides them). Pay path OK: payroll does
+  not read stored `effect`; figures = `settled()` (grace + rounding inside compute); overtime premium by group tested. q864-1..10 -> T-0116.
+  Re-check @ 406b9d3d: B1 closed + q864-2 fixed (period_end / work day) -> APPROVE; q864-11 (preview.policy for others) added.
+  LESSON: when a PR adds a `hidden` rule to one reader, grep every other reader of the same computed data (preview, counts, effective).
 - 2026-12-27 (newest): #852 T-0250 S1 pay groups @ d6e43a34: CHANGES REQUESTED (comment 8124210649), records
   records/claude-qa-pr852. B1: holds `last_sent` reads sent runs of the entity (any group), so releasing a hold
   keeps withholding in an open run of the employee's own group when another group already sent that month. Crew = the group at the first
@@ -810,6 +816,14 @@
   q847-1..6 in T-0116, records branch records/claude-qa-pr847. Loan settle-outside is safe on total and end month. Held later
   installments do not move (q847-1). Lesson: when a schedule moves rows back, check which rows the move skips (held ones) and
   whether they collide with the moved rows.
+
+- 2026-12-27 PR #865 (T-0253 S1 half-day leave server, 0112) @ f2a46991: one round **APPROVE**, PR comment 8127243905,
+  rows q865-1..7 in T-0116, records branch records/claude-qa-pr865. CI was read from the job logs: only the two gapless
+  tests are red (waiting for 0111), and every half-day / leave / reports DB test passes. Whole-day balances are unchanged:
+  every reader of `days` moved to the generated `days_x100` and its inner `* 100` went away. q865-1: attendance does not read
+  the half until S2, so keep the switch off. Lesson: when a unit changes (days -> hundredths), grep every reader of the old
+  column, check that each inner `* 100` was removed exactly once, and confirm the tests' literals were rescaled with the
+  expected values unchanged.
 
 ## 3. Decisions that bind my area
 - PROTOCOL §6 Definition of Done, §7 review rules; QUALITY §G checklist.
@@ -1723,8 +1737,9 @@
   and an undo that leaves moves in place makes a second skip move again. Check every exhaustive `match` on an enum that gains a variant
   (`grep -rn "Enum::LastVariant =>"`). gitleaks generic-api-key fires on `let key = "<uuid>"`.
 - 2026-12-27 PR #785 re-review (q785-1 only) @ 904cab00: **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
+- 2026-12-27 PR #785 re-review (q785-1 only) @ 5a27d01c (q785-5 closed in the PR): **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
   (`layout/deferredControls`). Sizes checked in the CI node logs: start-up 544.1 -> 447.9 kB, entry 166.9 -> 91.6 kB. Budgets re-set to
-  495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
+  495 / 101 kB. q785-4, -6, -7 -> T-0116 (placeholder narrower than the text triggers; the quiet boundary also hides real render errors). Records
   branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
   the real control, and what a failed chunk does (before, the control could not fail on its own).
 - 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
@@ -1748,3 +1763,15 @@
   0108 needs claude-db sign-off; gapless red until 0107 (#833) merges.
 - 2026-12-27 review #847 (T-0244 S5 follow-ups); one round; block only on isolation / auth / data loss / wrong pay; PR comment +
   records PR records/claude-qa-pr847; no local cargo / npm.
+- 2026-12-27 review #865 (T-0253 S1 half-day leave, 0112); one round; block only on isolation / auth / data loss / wrong
+  pay / balance; PR comment + records PR records/claude-qa-pr865; no local cargo / npm.
+- 2026-12-28 PR #880 (T-0253 S3 half-day leave web) @ 02bdb770: one round **APPROVE** as claude-qa + claude-ux; q880-1..2, u880-3..4 to
+  T-0116; records branch records/claude-qa-pr880. Lesson: when one record can become two on the same day, seed the pair with DIFFERENT
+  statuses and look at the cell. And open the whole approval page: the general facts block can contradict the module's own details.
+  Mock mode in a real browser: `npx vite --mode mock --port <free>`; switch features on in a throwaway copy of `mockApiClient.ts`.
+- 2026-12-28 PR #867 (T-0258 S1 exit plans server, 0113) @ 8171f34a: one round **APPROVE** with claude-db and claude-security, CI still running at
+  review; q867-1, d867-1..7, s867-1..6 to T-0116; records/claude-qa-pr867. Lesson: when one event opens work and another cancels it, ask what
+  happens if the cancel is handled first: jobs run in parallel and are retried, so event order is not job order.
+- 2026-12-28 PR #878 (T-0237 S2 part 1 web: group targets, conflict report, excuse limits) @ 72832354: one round **APPROVE** as claude-qa + claude-ux;
+  u878-1..4 to T-0116; records/claude-qa-pr878. Lesson: read the whole dialog in its REFUSED state, not only the error: boxes that describe an
+  approval may still be there.

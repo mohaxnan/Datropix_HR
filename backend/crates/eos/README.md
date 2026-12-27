@@ -35,6 +35,9 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   with the reason's type and `exit_case_id` (or takes over the employee's open DRAFT), refuses the company's only
   owner (409 LAST_ADMIN) and an Art. 80 dismissal without the objection date; a moved last day recalculates the
   DRAFT; cancel cancels the DRAFT. History in `exit_case_events`, free texts never in history, audit or logs.
+  Confirm, and the cancel of a confirmed case, publish `record.state_changed` for the settlement (`EXIT_CONFIRMED` /
+  `EXIT_CANCELLED` + `cancelled`, `source_ref` = the case, `employee_id` = the leaver) in the same transaction: the tasks
+  module opens the exit plan that fits the leaver and ends its open tasks on a cancel (T-0258). This crate knows no plan.
 - Later slices: notice / Art. 77 lines and the payment record (S2), clearance gate (S3), access and handover on the
   last day (S4), leaver sheet (S5).
 

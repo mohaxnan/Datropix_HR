@@ -398,6 +398,13 @@
           "INVALID_VALUE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد».",
           "OUT_OF_RANGE": "اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»."
         }
+      },
+      "leave_half_day_enabled": {
+        "label": "إجازة نصف يوم",
+        "desc": "عند التفعيل، يقبل نوع الإجازة المحدَّد عليه «يجوز أخذه نصف يوم» طلبًا للنصف الأول أو الثاني من يوم عمل واحد، ويُحتسب نصف يوم من الرصيد. عند الإيقاف: أيام كاملة فقط.",
+        "error": {
+          "HALF_DAY_NEEDS_S2": "لا يمكن تفعيل إجازة نصف اليوم الآن. الحضور والرواتب لا يقرآن نصف اليوم بعد، فسيُحسب النصف الآخر من اليوم إجازة أيضًا. يمكن تفعيلها بعد تحديث الحضور."
+        }
       }
     },
     "ramadan": {
@@ -840,6 +847,7 @@
       "leave_entitlements": "استحقاق الإجازة السنوية",
       "gosi_rates": "نسب التأمينات",
       "entry_names": "أسماء الإضافات والحسميات",
+      "pay_groups": "مجموعات الرواتب",
       "eos_rules": "قواعد نهاية الخدمة",
       "approval_chains": "مسارات الموافقة",
       "violation_types": "جدول المخالفات",
@@ -888,6 +896,7 @@
       "leave_entitlements": "استحقاق الإجازة السنوية، 21 يومًا، 30 يومًا، إعادة احتساب، annual entitlement, recalculate",
       "gosi_rates": "التأمينات الاجتماعية، gosi, social insurance",
       "entry_names": "أسماء الإضافات والحسميات، خصم، بدل، مكافأة، deduction names, addition names, payroll items",
+      "pay_groups": "مجموعات الرواتب، مجموعة رواتب، مسير مستقل، أكثر من مسير، pay groups, pay schedule, several runs",
       "eos_rules": "مكافأة نهاية الخدمة، المادة 84، gratuity, article 84, article 85",
       "approval_chains": "مسار الموافقة، المعتمدون، سلسلة الموافقات، approvers, chain, workflow",
       "violation_types": "لائحة الجزاءات، جدول المخالفات، أنواع المخالفات، violation types, penalty table",
@@ -930,6 +939,7 @@
       "leave_annual_availability": "رصيد الإجازة، المكتسب، السنة كاملة، الاستحقاق، annual leave, accrued, full year",
       "leave_request_max_past_days": "تاريخ سابق، بأثر رجعي، مدة الطلب، بداية الإجازة، back-dated, request window, past",
       "leave_request_max_future_days": "تاريخ لاحق، مقدمًا، مدة الطلب، بداية الإجازة، in advance, request window, future",
+      "leave_half_day_enabled": "نصف يوم، إجازة نصف يوم، النصف الأول، النصف الثاني، half day, half-day leave",
       "leave_balance_year": "سنة الرصيد، السنة الميلادية، تاريخ التعيين، بداية السنة، balance year, calendar year, joining date",
       "leave_balance_year_start": "أول يوم في سنة الرصيد، بداية السنة، balance year start, custom date",
       "leave_annual_year_end": "نهاية السنة، الترحيل، تصفير الرصيد، سقوط الرصيد، year end, carry over, reset, lapse",
@@ -994,6 +1004,7 @@
       "late": "خصم التأخير في مسير الرواتب",
       "annual_availability": "طلبات الإجازة السنوية الجديدة",
       "request_window": "طلبات الإجازة الجديدة",
+      "half_day": "طلبات الإجازة الجديدة",
       "balance_year": "رصيد الإجازة السنوية وتاريخ نهاية سنته",
       "carry_over": "رصيد الإجازة السنوية في بداية السنة",
       "session": "الجلسات الجديدة لكل المستخدمين",

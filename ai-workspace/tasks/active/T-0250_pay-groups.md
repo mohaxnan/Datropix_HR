@@ -6,7 +6,7 @@
 | Deliverable | A legal entity can run payroll for several groups of employees, each with its own cut-off, pay day and monthly run |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1, with the claude-db part) |
-| Status | ACTIVE: S1 server in PR (branch task/T-0250-s1-pay-groups, migration 0110) |
+| Status | ACTIVE: S1 server merged (#852, migration 0110); S1 web in PR #866 (branch task/T-0250-s1-web) |
 | Priority | P1 |
 | Size | L (4 slices) |
 | Depends on | T-0244 S5 (period order), T-0240 (groups), T-0149 (attendance month), T-0150 (pay month); S3 after T-0236 (approval conditions) |
@@ -63,6 +63,7 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - `backend/crates/attendance/**` (S2: reading the month by window only)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/payroll/**`, its mocks and i18n files
+- S1 web (added by claude-web 2026-12-27): `web/src/app/App.tsx`, `web/src/app/routePermissions.ts` (the route), `web/src/modules/settings/settingsSections.ts`, `packages/i18n/locales/*/admin.json` (the settings link), `web/AREA.md`
 
 ## Acceptance criteria
 - [ ] S1: a company with no extra group runs payroll exactly as before (existing payroll tests green without change).
@@ -80,6 +81,8 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - Test command + result: S1 = CI on PR #852 (no local cargo). New tests: `backend/crates/payroll/tests/pay_groups_db.rs` (6),
   permission matrix (5 cases), isolation registries (2 tables, 4 FK probes). Existing payroll tests unchanged.
 - Screenshots / logs: PR #852 checks.
+- S1 web = CI on PR #866, node job green at 5419eadb (29 new tests; entry 93.8 kB of 101, start-up 450.2 kB of 495; no local npm / vitest on this machine). New tests: `web/src/modules/payroll/payGroups/payGroupsModel.test.ts`,
+  `payGroups.test.tsx` (screen, members, run list and dialogs, nobody to pay); `payrollModel.test.ts` (the `?group=` query).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
@@ -96,3 +99,4 @@ its own run per month. One default group keeps today's behaviour, so a company t
   carry the optional `unrun_pay_group_months` (contract additive). Tests failed before, pass now: carry_db (1), sheet_pay_db (1 + 1
   guard), pay_groups_db (2; + 1 for the new field). Not done: the web part of q852-6; q852-2, -3, -7, -8, -9; `carry::next_start`
   is still per entity (safe).
+- 2026-12-27 claude-web: S1 web, PR #866. `/payroll/pay-groups` (payroll.run.read; controls with payroll.run.manage): groups per legal entity with the default one marked, new group, rename, on / off, placing an employee from a month; refusals in sentences (GROUP_HAS_UNRUN_MONTHS and MONTH_OPENED name their month). Runs: group badge in the list and on the run, `?group=` filter, group choice in the new-run and trial dialogs only where an entity has an own group that is on, trial offer per pay group; `nobody_to_pay` said in words, no payment step. Linked from the payroll settings card and the runs list. Not built: a list of the members of a group (no route in the contract), reach limited to chosen groups (server note above). The month check / month page still read the default group's run (server note above): no change on the web.
