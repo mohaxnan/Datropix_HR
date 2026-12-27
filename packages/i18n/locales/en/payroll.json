@@ -2705,6 +2705,7 @@
       "wasSent": "This run was sent for approval before, so its month cannot be skipped.",
       "notOpen": "The run is no longer open: someone else may have just sent, locked or skipped it. The page shows the run as it is now.",
       "laterRun": "This legal entity already has a run of a later month, so this month cannot be skipped.",
+      "trialRun": "This is a trial run: it is only for checking the numbers, so its month cannot be skipped. Delete the trial run if it is no longer needed.",
       "gone": "This run was not found. Go back to the list of runs.",
       "denied": "You do not have the right to manage payroll runs."
     },

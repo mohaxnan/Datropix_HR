@@ -34,11 +34,14 @@ describe('skipModel (T-0244 S5)', () => {
     expect(maySkip({ ...run, status: 'CALCULATED' })).toBe(true);
     expect(maySkip({ ...run, status: 'CALCULATED', reviewed_at: '2026-12-01T00:00:00Z' })).toBe(false);
     expect(maySkip({ ...run, approval_request_id: 'x' })).toBe(false);
+    expect(maySkip({ ...run, is_trial: true })).toBe(false);
+    expect(maySkip({ ...run, is_trial: false })).toBe(true);
     for (const status of ['REVIEWED', 'APPROVED', 'LOCKED', 'SKIPPED'] as const) expect(maySkip({ ...run, status })).toBe(false);
   });
 
   it('reads every refusal of the skip and of taking it back', () => {
     expect(skipRefusal(conflict({ field: 'run', code: 'HAS_ENTRIES' }))).toBe('hasEntries');
+    expect(skipRefusal(conflict({ field: 'status', code: 'TRIAL_RUN' }))).toBe('trialRun');
     expect(skipRefusal(conflict({ field: 'status', code: 'WAS_SENT' }))).toBe('wasSent');
     expect(skipRefusal(conflict({ field: 'status', code: 'RUN_NOT_OPEN' }))).toBe('notOpen');
     expect(skipRefusal(conflict({ field: 'month', code: 'LATER_RUN_EXISTS' }))).toBe('laterRun');

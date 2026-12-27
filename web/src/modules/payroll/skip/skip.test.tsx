@@ -66,8 +66,15 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
     second.unmount();
 
-    await openPage(api);
+    const third = await openPage(api);
     expect(await screen.findByRole('button', { name: BUTTON })).toBeInTheDocument();
+    third.unmount();
+
+    // A trial run is never skipped (T-0244 S9).
+    api.draft.is_trial = true;
+    await openPage(api);
+    await screen.findAllByRole('button', { name: /احسب المسير/ }, { timeout: LATER });
+    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
   });
 
   it('says what happens and that the wage is not added later, asks for a reason, and the page shows the skipped month', async () => {
@@ -131,6 +138,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
   it.each([
     [[{ field: 'status', code: 'WAS_SENT' }], /أُرسل هذا المسير للاعتماد من قبل/],
     [[{ field: 'status', code: 'RUN_NOT_OPEN' }], /لم يعد المسير مفتوحًا/],
+    [[{ field: 'status', code: 'TRIAL_RUN' }], /هذا مسير تجريبي لمراجعة الأرقام فقط/],
   ])('409 %j: a plain sentence', async (details, sentence) => {
     const api = setup({ extra: [refusal('skip', details)] });
     const { user, dialog } = await openDialog(api);

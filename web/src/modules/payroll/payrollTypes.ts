@@ -55,6 +55,8 @@ export interface PayrollRun {
   skipped_at?: string | null;
   /** `YYYY-MM` of the month right before this one when it was skipped: its wage is not added to this run (T-0244 S5). */
   previous_month_skipped?: string | null;
+  /** A trial run (T-0244 S9): calculated and exported, never sent, locked or skipped. */
+  is_trial?: boolean;
 }
 
 /** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */

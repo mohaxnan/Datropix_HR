@@ -15,14 +15,14 @@ export const refusalClasses =
   'rounded-card outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
 /** Why the server refuses the skip, or why the dialog cannot go on. */
-export type SkipRefusal = 'hasEntries' | 'wasSent' | 'notOpen' | 'laterRun' | 'gone' | 'denied';
+export type SkipRefusal = 'hasEntries' | 'wasSent' | 'notOpen' | 'laterRun' | 'trialRun' | 'gone' | 'denied';
 
 /** Why the server refuses to take the skip back. */
 export type UnskipRefusal = 'notSkipped' | 'laterRun' | 'gone' | 'denied';
 
 /** The skip is offered where the server may take it: open and never sent (the entries and later runs it checks itself). */
-export const maySkip = (run: Pick<PayrollRun, 'status' | 'reviewed_at' | 'approval_request_id'>): boolean =>
-  (run.status === 'DRAFT' || run.status === 'CALCULATED') && run.reviewed_at === null && run.approval_request_id === null;
+export const maySkip = (run: Pick<PayrollRun, 'status' | 'reviewed_at' | 'approval_request_id' | 'is_trial'>): boolean =>
+  (run.status === 'DRAFT' || run.status === 'CALCULATED') && run.reviewed_at === null && run.approval_request_id === null && !run.is_trial;
 
 /** null when the server would take it; else the i18n key of the problem. */
 export function skipReasonProblem(text: string): 'required' | 'short' | 'long' | null {
@@ -44,6 +44,8 @@ export function skipRefusal(failure: ApiFailure | null): SkipRefusal | null {
   if (!failure) return null;
   if (failure.code === 'NOT_FOUND') return 'gone';
   if (failure.kind === 'denied') return 'denied';
+  // A trial run is never skipped (T-0244 S9); the field may be any.
+  if (failure.details.some(({ code }) => code === 'TRIAL_RUN')) return 'trialRun';
   if (has(failure, 'run', 'HAS_ENTRIES')) return 'hasEntries';
   if (has(failure, 'status', 'WAS_SENT')) return 'wasSent';
   if (has(failure, 'status', 'RUN_NOT_OPEN')) return 'notOpen';
