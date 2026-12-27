@@ -689,4 +689,17 @@ SELECT tenant_id, place_id, run_id, employee_id, 2, 'UNDONE', 'Synthetic reason'
 FROM payroll_payment_events WHERE tenant_id = :'tenant'::uuid ORDER BY place_id LIMIT 1;
 UPDATE payroll_salary_places SET closed_at = now(), closed_as = 'UNDONE'
 WHERE tenant_id = :'tenant'::uuid AND id IN (SELECT place_id FROM payroll_payment_events WHERE kind = 'UNDONE');
+-- T-0244 S5 safeguards (migration 0105): items a skip gave back, one per employee on the January run; the first is
+-- closed as settled outside. Fixed skip time and synthetic item ids (deterministic fingerprint).
+INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount, deducted_before)
+SELECT p.tenant_id, p.run_id, TIMESTAMPTZ '2026-02-01 00:00:00+00', 'PENALTY', md5(p.employee_id::text)::uuid,
+       p.employee_id, 10000, 0
+FROM payroll_payslips AS p JOIN payroll_runs AS r ON r.tenant_id = p.tenant_id AND r.id = p.run_id
+WHERE p.tenant_id = :'tenant'::uuid AND r.period_start = DATE '2026-01-01';
+UPDATE payroll_skip_items SET outcome = 'SETTLED_OUTSIDE', outcome_reason = 'Synthetic reason',
+       decided_at = TIMESTAMPTZ '2026-02-02 00:00:00+00',
+       decided_by_membership_id = (SELECT m.id FROM user_memberships AS m WHERE m.tenant_id = payroll_skip_items.tenant_id
+                                   ORDER BY m.id LIMIT 1)
+WHERE tenant_id = :'tenant'::uuid
+  AND id = (SELECT id FROM payroll_skip_items WHERE tenant_id = :'tenant'::uuid ORDER BY employee_id LIMIT 1);
 COMMIT;

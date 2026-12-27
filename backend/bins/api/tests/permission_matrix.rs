@@ -328,13 +328,19 @@ const ENTRY_FILE_OWNED: [(&str, &str); 3] = [
     ("POST", "/v1/payroll/runs/{run_id}/entries-excel/refused"),
 ];
 
-/// T-0244 S5: skipping a month and taking it back. A skip needs the latest month of the legal entity without entries,
-/// and once skipped every case after it would meet another month order, so the shared fixture has no such run. Every
-/// default role (owner, hr_admin allowed through `payroll.run.manage`; hr_officer, manager, employee 403) and another
-/// company (404) are in crates/payroll tests/month_order_db.rs.
-const MONTH_ORDER_ELSEWHERE: [(&str, &str); 2] = [
+/// T-0244 S5: skipping a month and taking it back, and what the skip gave back (0105). A skip needs the latest month of
+/// the legal entity without entries, and once skipped every case after it would meet another month order, so the
+/// shared fixture has no such run (and so no item to close). Every default role (owner, hr_admin allowed through
+/// `payroll.run.manage`; hr_officer, manager, employee 403) and another company (404) are in crates/payroll
+/// tests/month_order_db.rs and tests/skip_items_db.rs.
+const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
     ("POST", "/v1/payroll/runs/{run_id}/skip"),
     ("POST", "/v1/payroll/runs/{run_id}/unskip"),
+    ("GET", "/v1/payroll/runs/{run_id}/skip-items"),
+    (
+        "POST",
+        "/v1/payroll/runs/{run_id}/skip-items/{item_id}/close",
+    ),
 ];
 
 /// T-0262 S2: the two calls that carry a roster Excel file (raw bytes, not JSON): every default role, another
@@ -821,6 +827,8 @@ struct PayrollIds {
     /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
     /// no later run of that entity, so it can be reopened.
     reopenable: Uuid,
+    /// T-0244 S9: a third legal entity without any run, where a trial run may be made.
+    trial_entity: Uuid,
 }
 
 /// T-0203: a bonus that was forgotten, beside what was paid.
@@ -936,6 +944,14 @@ fn cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/tenancy/legal-entities/{legal_entity_id}",
             format!("/v1/tenancy/legal-entities/{entity}"),
             Some(legal_entity),
+            ADMINS,
+        ),
+        // T-0116 q788-2: the payroll IBAN of the WPS header (null keeps the fixture without one).
+        case(
+            "PUT",
+            "/v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban",
+            format!("/v1/tenancy/legal-entities/{entity}/payroll-iban"),
+            Some(json!({"payroll_iban": null})),
             ADMINS,
         ),
         case(
@@ -1874,6 +1890,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         salary_hold,
         salary_holder,
         reopenable,
+        trial_entity,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
     let case = |method, template, uri: String, body, allowed| Case {
@@ -1944,6 +1961,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/payroll/runs",
             "/v1/payroll/runs".into(),
             Some(json!({"legal_entity_id": fresh_entity, "month": "2026-07"})),
+            ADMINS,
+        ),
+        // T-0244 S9: a trial run, for a legal entity that never had a locked run.
+        case(
+            "POST",
+            "/v1/payroll/trial-runs",
+            "/v1/payroll/trial-runs".into(),
+            Some(json!({"legal_entity_id": trial_entity, "month": "2026-07"})),
             ADMINS,
         ),
         // T-0229: what stops the sending, the consent (null = none, so nothing changes), court decisions.
@@ -2215,6 +2240,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/payroll/runs/{calculated}/summary"),
             None,
             HR,
+        ),
+        // T-0244 S9: its PDF is an export, with the right of the bank file.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/summary/pdf",
+            format!("/v1/payroll/runs/{calculated}/summary/pdf"),
+            None,
+            ADMINS,
         ),
         // T-0244 S9: the Mudad pre-check reads with the payroll right.
         case(
@@ -2722,6 +2755,16 @@ async fn payroll_ids(
     .unwrap();
     tx.commit().await.unwrap();
     let reopenable = locked_elsewhere(db, &module, &as_owner, tenant).await;
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let trial_entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+         VALUES ($1, 'منشأة ثالثة', 'Synthetic Third') RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
     PayrollIds {
         fresh_entity,
         draft: draft.id,
@@ -2744,6 +2787,7 @@ async fn payroll_ids(
         salary_hold,
         salary_holder: other,
         reopenable,
+        trial_entity,
     }
 }
 
@@ -4192,6 +4236,16 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/people/employees/{employee}/payroll-details"),
             Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
+        // T-0116 s788-1: a whole account number has its own right, held by HR admin by default.
+        Case {
+            allowed: ADMINS,
+            ..case(
+                "POST",
+                "/v1/people/employees/{employee_id}/payroll-details/reveal",
+                format!("/v1/people/employees/{employee}/payroll-details/reveal"),
+                Some(json!({"field": "IBAN"})),
+            )
+        },
     ];
     cases.extend(employee_file_cases(fixture));
     cases.extend([
@@ -6020,6 +6074,7 @@ fn the_matrix_lists_every_documented_operation() {
             salary_hold: Uuid::nil(),
             salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
+            trial_entity: Uuid::nil(),
         },
         eos: EosIds {
             loan: Uuid::nil(),

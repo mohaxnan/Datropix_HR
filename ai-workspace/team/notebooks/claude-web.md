@@ -1786,3 +1786,81 @@
 - Mock `mocks/salaryHoldsMock.ts`: store in a WeakMap per PayrollDb (`holdsOf(db)`), `withhold` called in `calculate` before the
   totals, `leaveOut(db, run, employee, reason)` seeds reasons the mock calculation cannot reach, `exclusionsOf` feeds summary `left_out`.
 - Trap: FormDialog's X button is named "Close" (approvals `common.close`): a second button must not be "Close" (tests break).
+
+## 2026-12-27 T-0244 S8 web round 2 (#822 UX round, #818 adaptation, branch task/T-0244-s8-web-2)
+- #822 UX (comment 8111940371): «حسب العقد» EOS copy + `eosNotUsed`; FULL_TIME = EOS box ticked + disabled with the
+  Arts. 84 / 8 line (orch decision on u822-21), server code EOS_REQUIRED_FULL_TIME → same sentence.
+- #818 read shape: `*_masked` numbers (`*` + last 4), `iban_masked`, GOSI parts. A missing sealed key keeps the number on its
+  own destination; a masked echo = missing; null clears; another destination drops it. Never send a number as null unless
+  HR ticked "remove".
+- GOSI wage: parts (basic + housing, commission only with both) are the input; the server sums them, the total is never sent
+  with parts. A pre-split row (total only) is kept as `legacy_total` while no part is typed and its date stays.
+- Reveal: `RevealNumber` asks `POST …/payroll-details/reveal` only with `people.payroll_details.reveal`, shows the value in
+  place, «أخفِ الرقم» drops it; the view remounts (key) after a save so nothing whole survives a new read.
+- Legal entity payroll IBAN: own write `PUT …/payroll-iban` after the entity save; `saved` keeps an entity whose IBAN
+  failed so the retry edits instead of adding twice. Local mod-97 check in `legalEntityForm.payrollIbanError`.
+- Generator without npm install: junction `contracts/tools/node_modules` → another worktree's install with the pinned
+  versions, run `npm --prefix contracts/tools run generate`, remove the junction with `[IO.Directory]::Delete` (never rm -rf).
+## 2026-12-27 — T-0244 S7 web-2: release preview from the server + held_amount (IN REVIEW, PR #838, branch `task/T-0244-s7-web-2` from ca27fdee)
+- `holdsApi.releasePreview(client, employeeId, holdId, mode)` = `previewSalaryHoldRelease`; the dialog loads it with `useApiLoad`
+  keyed on the mode and ignores an answer whose `mode` is not the chosen one (`previewOf`). The client-side preview is gone
+  (`loadHeldMonths`, `previewRelease`, `heldIn`, `HeldMonth`, `HELD_LINE`, `MAX_PREVIEW_MONTHS`).
+- `blocked_by` → one warning line + `FormDialog submitDisabled` (new optional prop, approvalsUi). Preview refusal codes reuse
+  `releaseServerErrors(...).whole`; other failures → `holds.release.unread` + retry.
+- STOP line: `to_month >= hold.from_month` → `toMonth`, else `noneSent` (server sends the month before `from_month` when none sent).
+- `held_amount` is optional + nullable on both schemas (q827-4 not done server-side); show only when truthy.
+- Mock: `fateOf` in `salaryHoldsMock.ts` is the one rule for the release and the preview; `heldAmountField(lines)` on payslips.
+- #838 ux round (u838-1..7): copy from the review comment; a preview refusal (`releaseServerErrors(...).whole`) also disables
+  submit; `noneToGiveBack` hidden when `blocked_by` is set. One wording for the held amount: «محجوز بأمر قضائي» / "Kept back by a court order".
+- Flaky `employeePay.test.tsx` (main red on ca27fdee): fixed Date only (`vi.useFakeTimers({ toFake: ['Date'], now })`) before
+  THIS / NEXT are computed, plus 5 s waits on the send button / confirm dialog, re-queried before each click.
+## 2026-12-27 — T-0244 S5 web: skip a payroll month (IN REVIEW, PR #831, branch `task/T-0244-s5-web` from 9b2d2730)
+- Folder `payroll/skip/`: `skipModel.ts` (pure), `SkipRunDialog` + `SkippedRun` (with unskip), both lazy from `PayrollRunPage`.
+  Skip button: manage AND `maySkip` (open, never sent). SKIPPED page: `SkippedRun` replaces `RunSteps`.
+- Server facts: skip body `{reason}` 10-300 (trimmed, chars). 409 `status` RUN_NOT_OPEN / WAS_SENT, `run` HAS_ENTRIES,
+  `month` LATER_RUN_EXISTS. Unskip: 409 `status` NOT_SKIPPED, `month` LATER_RUN_EXISTS, back to DRAFT, moved installments
+  stay. Create: 409 `month` EARLIER_THAN_LATEST / PREVIOUS_UNCLOSED, plus a second detail `{field: 'latest_month:YYYY-MM' |
+  'previous_month:YYYY-MM', code: <status>}`. Skip zeroes the totals and sets `calculated_at` NULL.
+- Mock `mocks/payrollSkipHandlers.ts`; run creation in the mock does NOT check month order (old tests create earlier months).
+- u810-8 done: refusal messages that replace a form are wrapped in `tabIndex -1` + `refusalClasses` and focused in an effect.
+- Waiting for a server PR: "paid outside" confirmation + released-items list in the skip dialog.
+## 2026-12-27 — T-0244 S5 safeguards web, pushed onto #828 (branch task/T-0244-s5-safeguards, local branch web/T-0244-s5-safeguards)
+- The server branch is checked out in another worktree: push with `git push origin HEAD:task/T-0244-s5-safeguards`.
+- Skip answers `{run, released}`; 409 `wages_paid_outside` WAGES_DUE_CONFIRM + detail `{field: 'wages_due_count:<n>', code: 'WAGES_DUE'}`
+  → checkbox, resend with `wages_paid_outside: true`. `GET skip-items`: preview (id null, closable false, wages_due_count) or
+  stored (SKIPPED, wages_due_count null). Close: outcome SETTLED_OUTSIDE / CANCELLED + reason 10-300; refusals `item` NOT_WAITING /
+  IN_RUN (detail `run_month:`) / OBJECTION_OPEN / PAYROLL_BUSY, `outcome` CLOSED_ALREADY, `kind` NO_ACTION, `status` NOT_SKIPPED.
+- PAYROLL_BUSY keeps the form (one warning line), every other refusal replaces it and takes the focus.
+- Copy: "the next run takes them" back for attendance differences (0105 counts SKIPPED in `locked_months`).
+- Mock: `seedSkipItems(db, runId, items)`; wages due = payslips with gross > 0 (a never-calculated DRAFT has 0).
+
+## 2026-12-27 — T-0244 S9 web: run summary PDF + trial runs (IN REVIEW, PR #829, branch `task/T-0244-s9-web` from 00ec4225)
+- Server = #821 (not merged, waits 0102 / 0103). Contract + client taken with `git checkout origin/task/T-0244-s9-summary-trial --
+  packages/api-client contracts` (main had no contract change since their merge-base). Rebase when #821 merges.
+- Folder `payroll/trial/`: `trialModel.ts` (`trialRefusalOf` reads each code only from its field: TRIAL_RUN=status,
+  LIVE_RUN_LOCKED=legal_entity_id, TRIAL_RUN_EXISTS=run; `trialMonthOf` = detail field `trial_month:<YYYY-MM>`; `wasLocked` =
+  LOCKED or reopen_count > 0; `lockedEntities`), `TrialUi.tsx` (TrialBadge, TrialRunNote, TrialRefusalMessage), lazy
+  `SummaryPdfButton.tsx` (Radix dropdown AR / EN, `summaryFileName`).
+- `PayrollRun.is_trial?` (contract: always sent, not required). `payrollApi.createTrialRun` uses `draft(...).POST<PayrollRun>` like
+  createRun (same result type in the dialog's union call).
+- Runs list: the trial dialog's entity list is fixed when it opens (`trialChoice`), so a 409-refused entity stays beside its error;
+  `refusedTrial` hides the button for that entity afterwards.
+- No skip button exists on main (S5 web not built): "hide skip" = nothing to hide; the one-line reason names skip anyway.
+- Mock `mocks/payrollTrialHandlers.ts` registered FIRST in `createPayrollHandlers`; resolvers return undefined to fall through.
+  `trialOf(db)` WeakMap store: `exportAllowed`, `summaryPdfs`. `newRun` sets `is_trial: false`.
+- Nothing run locally (machine rule); CI only.
+- #829 ux round (B1) + orch: a trial run takes NO entries (server 409 `status` TRIAL_RUN on every insert). Every picker of
+  a run for an amount leaves trial runs out (`planEntryMonth`, `laterMonths`); `entryRefusalOf` has a 'trial' reason →
+  `trial.noEntries`. Future pickers must do the same (u829-15: MoveDifference / nextSalaryOf, on T-0116).
+
+## 2026-12-27 shutdown state
+- #840 (task/T-0244-s8-web-2): u840-1..16 pushed; CI on the review commit not yet confirmed. Resume: `gh pr checks 840`.
+- Lessons from #840 review: never `disabled` on a focused button while busy (use aria-disabled); after a partial save the
+  alert must say what WAS saved (not the general "nothing saved"); masked numbers need an sr-only name, bullets aria-hidden;
+  a live total must be empty while any part is unreadable.
+## 2026-12-27 23:30 — shutdown: PR #846 (task/T-0244-s5-web-fixes), u828w-1..12, CI not yet seen green
+- `CheckboxField` now takes `invalid` / `describedBy`: FormDialog focuses `[aria-invalid="true"]`, so a required box gets the focus.
+- Close copy: SETTLED_OUTSIDE = only this month's amount (the rest is deducted by the next run); CANCELLED = waive all that is left.
+  Closing is final (no reopen; unskip keeps outcomes).
+- Next: check #846 CI, fix if red, report the sha to claude-orch.
+

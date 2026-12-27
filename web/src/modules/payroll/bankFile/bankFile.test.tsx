@@ -81,14 +81,14 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
     expect(await dialog.findByText(/^نُزِّل ملف البنك \(حماية الأجور\): /)).toBeInTheDocument();
     expect(JSON.parse(api.bodies[0]!)).toEqual({ value_date: tomorrow, wage_type: 'SETTLEMENTS', language: 'EN' });
     expect(dialog.getByText('مرجع الملف:')).toBeInTheDocument();
-    // The mock entity has its payroll bank only: three gaps, in file order; the account can't be recorded yet.
+    // The mock entity has its payroll bank only: three gaps, in file order, each with the place to record it.
     const gaps = [...document.querySelectorAll('[data-header-gap]')].map((node) => node.getAttribute('data-header-gap'));
     expect(gaps).toEqual(['BANK_ESTABLISHMENT_ID', 'ESTABLISHMENT_ACCOUNT', 'MHRSD_ESTABLISHMENT_NUMBER']);
     const establishment = document.querySelector('[data-header-gap="BANK_ESTABLISHMENT_ID"]') as HTMLElement;
     expect(within(establishment).getByRole('link', { name: 'سجّله في الكيانات النظامية' })).toHaveAttribute('href', '/admin/company?tab=entities');
     const account = document.querySelector('[data-header-gap="ESTABLISHMENT_ACCOUNT"]') as HTMLElement;
-    expect(within(account).queryByRole('link')).toBeNull();
-    expect(account).toHaveTextContent('لا يمكن تسجيله في النظام حاليًا');
+    expect(within(account).getByRole('link', { name: 'سجّله في الكيانات النظامية' })).toHaveAttribute('href', '/admin/company?tab=entities');
+    expect(account).toHaveTextContent('آيبان حساب الرواتب للكيان النظامي');
     expect(dialog.getByText('الخطوة التالية')).toBeInTheDocument();
     expect(dialog.queryByRole('button', { name: MAKE })).toBeNull();
     expect(api.locked.wps_exported_at).not.toBeNull();
@@ -100,7 +100,12 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
     setDetails(api.people, cash!.employee_id, { salary_destination: 'CASH' });
     setDetails(api.people, card!.employee_id, { salary_destination: 'PAYROLL_CARD' });
     api.people.employees.find((one) => one.id === noIban!.employee_id)!.iban = null;
-    exportMock(api.payroll).headers.set(api.locked.legal_entity_id, { payroll_bank_sarie_id: 'RJHI', bank_establishment_id: 'E1', mhrsd_establishment_no: '1-2' });
+    exportMock(api.payroll).headers.set(api.locked.legal_entity_id, {
+      payroll_bank_sarie_id: 'RJHI',
+      bank_establishment_id: 'E1',
+      mhrsd_establishment_no: '1-2',
+      payroll_iban_last4: '7519',
+    });
     const { user, dialog } = await openDialog(api);
     await user.click(dialog.getByRole('button', { name: MAKE }));
 
@@ -112,8 +117,8 @@ describe('the bank file (WPS) of a locked run (T-0244 S9a)', () => {
     expect(line('MISSING_ACCOUNT')).toHaveTextContent('لا رقم مسجّل لبطاقة الراتب أو للحساب في الخارج (1)');
     expect(within(line('NO_IBAN')).getByRole('link')).toHaveAttribute('href', `/people/employees/${noIban!.employee_id}/edit?field=iban`);
     expect(within(line('CASH')).getByRole('link')).toHaveAttribute('href', `/people/employees/${cash!.employee_id}?tab=pay`);
-    // Only the payroll bank's own gap is left: the account.
-    expect([...document.querySelectorAll('[data-header-gap]')].map((node) => node.getAttribute('data-header-gap'))).toEqual(['ESTABLISHMENT_ACCOUNT']);
+    // The header is complete, the payroll IBAN included: no gap.
+    expect(document.querySelector('[data-header-gap]')).toBeNull();
   });
 
   it('refuses a payment date in the past before sending, and shows the server refusal under the field', async () => {
@@ -161,9 +166,16 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
     const [cash, above, below] = api.slips;
     setDetails(api.people, cash!.employee_id, { salary_destination: 'CASH' });
     const basic = (slip: typeof above) => slip!.lines.find((line) => line.kind === 'EARNING' && line.code === 'BASIC')!.amount;
-    // Registered at GOSI far below his basic: above the band. The other far above: below half.
-    setDetails(api.people, above!.employee_id, { gosi_registered_wage: Math.floor(basic(above) / 2), gosi_registered_wage_on: '2026-01-01' });
-    setDetails(api.people, below!.employee_id, { gosi_registered_wage: basic(below) * 3, gosi_registered_wage_on: '2026-01-01' });
+    // GOSI basic far below his basic: above the band (#818 compares with the GOSI basic). The other's whole GOSI wage far
+    // above his basic: below half.
+    const low = Math.floor(basic(above) / 2);
+    setDetails(api.people, above!.employee_id, { gosi_registered_basic: low, gosi_registered_housing: 0, gosi_registered_wage: low, gosi_registered_wage_on: '2026-01-01' });
+    setDetails(api.people, below!.employee_id, {
+      gosi_registered_basic: basic(below),
+      gosi_registered_housing: basic(below) * 2,
+      gosi_registered_wage: basic(below) * 3,
+      gosi_registered_wage_on: '2026-01-01',
+    });
     await openCheck(api);
 
     expect(await screen.findByText(`الموظفون الذين يصرف لهم ملف البنك: ${api.slips.length - 1}`)).toBeInTheDocument();
@@ -186,12 +198,14 @@ describe('the Mudad pre-check (T-0244 S9a)', () => {
     expect(document.querySelector(`[data-mudad-code="BASIC_BELOW_HALF_GOSI_WAGE"]`)).toHaveTextContent(`أدنى مبلغ بلا ملاحظة: ${formatSar(Math.floor((basic(below) * 3) / 2))}`);
 
     // Nobody else has a registered wage: not checked, never a guess (the cash person is not in the file at all).
-    expect(level('UNCHECKED').getAllByText(/الأجر المسجل في التأمينات غير مسجّل هنا/)).toHaveLength(api.slips.length - 3);
+    expect(level('UNCHECKED').getAllByText(/الأجر الأساسي المسجل في التأمينات غير مسجّل هنا/)).toHaveLength(api.slips.length - 3);
   });
 
   it('checks the other kind of file on request, and says when there is nothing to say', async () => {
     const api = setup();
-    for (const slip of api.slips) setDetails(api.people, slip.employee_id, { gosi_registered_wage: 1, gosi_registered_wage_on: '2026-01-01' });
+    for (const slip of api.slips) {
+      setDetails(api.people, slip.employee_id, { gosi_registered_basic: 1, gosi_registered_housing: 0, gosi_registered_wage: 1, gosi_registered_wage_on: '2026-01-01' });
+    }
     const { user } = await openCheck(api);
     expect(await screen.findByText(/^الموظفون الذين يصرف لهم ملف البنك/)).toBeInTheDocument();
     expect(screen.getByLabelText(/^ما يصرفه الملف/)).toHaveAccessibleDescription('اختر ما ستختاره في ملف البنك: الفحص يتغيّر به.');

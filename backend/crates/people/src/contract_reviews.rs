@@ -1479,6 +1479,30 @@ mod tests {
         assert!(check.finish().is_err());
     }
 
+    /// u822-21: a full-time contract renews with the award; a row saved without it (before 0106) is refused on
+    /// `renewal.eos_applies`, never the table CHECK.
+    #[test]
+    fn a_full_time_contract_renews_with_the_award() {
+        let c = Candidate {
+            eos_applies: false,
+            ..fixed(true, day(2025, 1, 1), day(2025, 12, 31))
+        };
+        assert_eq!(c.employment_kind, EmploymentKind::FullTime);
+        let mut check = Check::default();
+        assert!(next_contract(&c, &RenewalInput::default(), &mut check).is_none());
+        let error = check.finish().unwrap_err();
+        assert_eq!(error.details[0].field, "renewal.eos_applies");
+        assert_eq!(error.details[0].code, contracts::EOS_REQUIRED_FULL_TIME);
+        let mut check = Check::default();
+        let c = Candidate {
+            eos_applies: true,
+            ..c
+        };
+        let (next, _) = next_contract(&c, &RenewalInput::default(), &mut check).unwrap();
+        assert_eq!(next.eos_applies, Some(true));
+        assert!(check.finish().is_ok());
+    }
+
     /// d788-4: a part-time contract renews only into a fixed term (Implementing Regulation Art. 27): 400 on
     /// `renewal.contract_type`, never the table CHECK.
     #[test]

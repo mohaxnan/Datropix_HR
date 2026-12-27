@@ -63,6 +63,13 @@ pub const METADATA: &[PermissionMeta] = &[
         true,
         &["people.personal.read"],
     ),
+    // T-0116 s788-1: a whole account number, one at a time, audited; company-wide only.
+    m(
+        "people.payroll_details.reveal",
+        false,
+        true,
+        &["people.employee.read"],
+    ),
     m("time.attendance.read", true, false, &[]),
     m("time.punch.manage", true, false, &["time.attendance.read"]),
     m("time.shift.manage", false, false, &["time.attendance.read"]),

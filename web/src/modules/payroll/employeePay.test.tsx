@@ -1,7 +1,7 @@
 import { todayCivilDate } from '@datropix/date-utils';
 import { screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { type PayrollDb, approveRun, createPayrollDb, createPayrollHandlers } from '@/mocks/payrollHandlers';
@@ -16,6 +16,15 @@ import { PayTab } from './PayTab';
 import type { PayrollRun, RunEntryInput } from './payrollTypes';
 
 vi.setConfig({ testTimeout: 30_000 });
+// One fixed day, mid-month in Riyadh, for the months below, the mock and the screens alike: a run near midnight at a
+// month end would otherwise read THIS / NEXT in one month and the mock's runs in the next (q827-8). Only Date is
+// faked; timers stay real, so user-event and findBy* work as usual.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-15T09:00:00Z') });
+afterAll(() => {
+  vi.useRealTimers();
+});
+/** The confirm dialog renders after the run page settles; on a loaded runner that is past findBy's default second. */
+const DIALOG_WAIT = { timeout: 5_000 };
 
 const THIS = monthOf(todayCivilDate());
 const NEXT = shiftMonth(THIS, 1);
@@ -347,15 +356,17 @@ describe('the same guard on the run page', () => {
     const api = setup();
     await api.calculate();
     const { user } = renderScreen(<PayrollRunPage runId={api.run.id} />, { client: api.client, permissions: ALL, locale: 'en' });
-    const send = await screen.findByRole('button', { name: 'Reviewed — send for approval' });
+    const sendButton = () => screen.findByRole('button', { name: 'Reviewed — send for approval' }, DIALOG_WAIT);
+    await sendButton();
     expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull();
     // Another tab adds an item meanwhile.
     await api.add('ADDITION', 'BONUS', 20_000);
-    await user.click(send);
-    const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' });
+    // The button as rendered now (not a node a re-render may have replaced), then the dialog it opens.
+    await user.click(await sendButton());
+    const confirm = () => screen.findByRole('dialog', { name: 'Send this run for approval?' }, DIALOG_WAIT);
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
     // Said under the button that was pressed, with the focus on it (T-0184).
-    const refused = (await screen.findByText('The run was not sent for approval.')).closest('[role="alert"]');
+    const refused = (await screen.findByText('The run was not sent for approval.', {}, DIALOG_WAIT)).closest('[role="alert"]');
     expect(refused).toHaveTextContent('Press “Recalculate”');
     await waitFor(() => expect(refused).toHaveFocus());
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -365,11 +376,11 @@ describe('the same guard on the run page', () => {
     // Known to be refused now: sending is not offered until the totals are new (T-0230).
     expect(screen.queryByRole('button', { name: 'Reviewed — send for approval' })).toBeNull();
     await user.click(screen.getByRole('button', { name: 'Recalculate' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Not calculated yet' })).toBeNull(), DIALOG_WAIT);
     expect(screen.queryByText('The run was not sent for approval.')).toBeNull();
-    await user.click(screen.getByRole('button', { name: 'Reviewed — send for approval' }));
+    await user.click(await sendButton());
     await user.click(within(await confirm()).getByRole('button', { name: 'Yes, send for approval' }));
-    expect(await screen.findByText('The run was sent for approval.')).toBeInTheDocument();
+    expect(await screen.findByText('The run was sent for approval.', {}, DIALOG_WAIT)).toBeInTheDocument();
   });
 
   it('deleting on the run page asks first and raises the notice', async () => {

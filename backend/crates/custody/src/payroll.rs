@@ -7,7 +7,10 @@
 //!   carried. A charge under an open objection is never held; it is shown as carried;
 //! - [`lock_held`]: before a run is checked for the lock, keep its charges from changing;
 //! - [`confirm_run`]: when the run is locked, what it held is deducted; a charge with nothing left is
-//!   RECOVERED.
+//!   RECOVERED;
+//! - a skipped payroll month (T-0244 S5) gives back what its calculation held: [`held_by_run`] names it first; HR
+//!   may then say the month's share was taken outside this system ([`settle_outside`], deducted as a lock does) or
+//!   give up the rest ([`waive`], WAIVED as the custody screen does).
 //!
 //! The first month is fixed when the case is decided or answered. A run of that month may be calculated
 //! before it begins, so the last day to object must ALSO have passed on the day of the calculation (then it
@@ -203,6 +206,155 @@ pub async fn confirm_run(tx: &mut TenantTx, run_id: Uuid) -> Result<u64, AppErro
     .await
     .map_err(query_failed("deduct custody charges"))?;
     Ok(done.rows_affected())
+}
+
+/// A charge a run holds: what of it, and what locked runs deducted before.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HeldCharge {
+    pub id: Uuid,
+    pub employee: Uuid,
+    /// Halalas the run holds.
+    pub held: i64,
+    pub deducted_total: i64,
+}
+
+/// The charges `run_id` holds, by employee and id. Read before [`release_run`].
+pub async fn held_by_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<HeldCharge>, AppError> {
+    let rows: Vec<(Uuid, Uuid, i64, i64)> = sqlx::query_as(
+        "SELECT id, employee_id, held_amount, deducted_total FROM custody_damage_cases \
+         WHERE tenant_id = $1 AND payroll_run_id = $2 AND held_amount > 0 ORDER BY employee_id, id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read custody charges a run holds"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, employee, held, deducted_total)| HeldCharge {
+            id,
+            employee,
+            held,
+            deducted_total,
+        })
+        .collect())
+}
+
+/// A charge as a payroll step outside a run sees it, row-locked.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutsideState {
+    /// The run that holds it now.
+    pub held_by: Option<Uuid>,
+    pub deducted_total: i64,
+    /// What is still to be paid or taken.
+    pub remaining: i64,
+    /// CHARGED, to be taken by payroll.
+    pub open: bool,
+    /// His objection waits for an answer.
+    pub objection_open: bool,
+}
+
+/// The run that holds charge `id` now, read without a lock (the caller locks that run first). None: unknown or
+/// held by none.
+pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
+    let held: Option<Option<Uuid>> = sqlx::query_scalar(
+        "SELECT payroll_run_id FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the run that holds a custody charge"))?;
+    Ok(held.flatten())
+}
+
+/// Charge `id`, row-locked for the rest of the transaction. None: unknown.
+pub async fn lock_for_outside(
+    tx: &mut TenantTx,
+    id: Uuid,
+) -> Result<Option<OutsideState>, AppError> {
+    let row: Option<(Option<Uuid>, i64, i64, bool, bool)> = sqlx::query_as(
+        "SELECT payroll_run_id, deducted_total, coalesce(due_amount, 0) - deducted_total - coalesce(paid_amount, 0), \
+                coalesce(status = 'CHARGED' AND recovery = 'PAYROLL', false), coalesce(objection_status = 'SUBMITTED', false) \
+         FROM custody_damage_cases WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("lock a custody charge"))?;
+    Ok(row.map(
+        |(held_by, deducted_total, remaining, open, objection_open)| OutsideState {
+            held_by,
+            deducted_total,
+            remaining,
+            open,
+            objection_open,
+        },
+    ))
+}
+
+/// `amount` of charge `id` was taken outside this system: it counts as deducted, as a locked run's share does
+/// ([`confirm_run`]); a charge with nothing left is RECOVERED, closed by `by`. A hold of another run is given up
+/// first. The caller locked the row ([`lock_for_outside`]) and checked it is open.
+pub async fn settle_outside(
+    tx: &mut TenantTx,
+    id: Uuid,
+    amount: i64,
+    by: Uuid,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    let closed: bool = sqlx::query_scalar(
+        "UPDATE custody_damage_cases SET held_amount = 0, payroll_run_id = NULL, \
+         deducted_total = deducted_total + GREATEST(0, LEAST($3, due_amount - deducted_total - coalesce(paid_amount, 0))), \
+         status = CASE WHEN deducted_total + coalesce(paid_amount, 0) + $3 >= due_amount THEN 'RECOVERED' ELSE status END, \
+         closed_at = CASE WHEN deducted_total + coalesce(paid_amount, 0) + $3 >= due_amount THEN now() END, \
+         closed_by_membership_id = CASE WHEN deducted_total + coalesce(paid_amount, 0) + $3 >= due_amount THEN $4::uuid END \
+         WHERE tenant_id = $1 AND id = $2 RETURNING status = 'RECOVERED'",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(amount)
+    .bind(by)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("settle a custody charge outside payroll"))?;
+    if closed {
+        let case = crate::damage::load(tx, id, today)
+            .await?
+            .ok_or_else(AppError::internal)?;
+        crate::damage::publish(tx, &case).await?;
+    }
+    Ok(())
+}
+
+/// The company gives up what is left of charge `id`: WAIVED with `reason`, closed by `by`, and the employee is told,
+/// as [`crate::damage::waive`] does. A hold of another run is given up with it. The caller locked the row
+/// ([`lock_for_outside`]) and checked it is open.
+pub async fn waive(
+    tx: &mut TenantTx,
+    id: Uuid,
+    reason: &str,
+    by: Uuid,
+    today: NaiveDate,
+) -> Result<(), AppError> {
+    sqlx::query(
+        "UPDATE custody_damage_cases SET status = 'WAIVED', waive_reason = $3, held_amount = 0, payroll_run_id = NULL, \
+         closed_at = now(), closed_by_membership_id = $4 WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(id)
+    .bind(reason)
+    .bind(by)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("waive a custody charge"))?;
+    let case = crate::damage::load(tx, id, today)
+        .await?
+        .ok_or_else(AppError::internal)?;
+    crate::damage::tell_decision(tx, &case, case.status.db_value()).await?;
+    crate::damage::publish(tx, &case).await?;
+    Ok(())
 }
 
 #[cfg(test)]

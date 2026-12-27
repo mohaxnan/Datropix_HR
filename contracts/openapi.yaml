@@ -1144,6 +1144,44 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/tenancy/legal-entities/{legal_entity_id}/payroll-iban:
+    put:
+      tags: [tenancy]
+      operationId: setLegalEntityPayrollIban
+      summary: Record or clear the payroll IBAN of a legal entity (T-0116 q788-2).
+      description: |
+        Permission: `platform.company.update`. The account the Saudi WPS bank file debits (header `[BANK-ACC]`).
+        A Saudi IBAN: `SA` then 22 digits, spaces allowed on input, with valid check digits (400 `payroll_iban`
+        INVALID_FORMAT); null clears it. Sealed with the tenant keyring (ADR-0013): every read shows only
+        `payroll_iban_last4`, and the number is opened on the server side only, for the bank file. A replace of the
+        legal entity (PUT) keeps it. 404 when it is not one of the company's entities. Audited
+        (`tenancy.legal_entity.payroll_iban.update`: recorded before / after, never the number).
+      parameters:
+        - name: legal_entity_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollIbanInput"
+      responses:
+        "200":
+          description: The legal entity with its payroll IBAN recorded or cleared.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LegalEntity"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/tenancy/settings:
     get:
       tags: [tenancy]
@@ -3919,7 +3957,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee."
+          description: "Where the employee's salary is paid and his GOSI facts (T-0244 S8). The IBAN, payroll card number and foreign account are MASKED: `*` for every character but the last 4 (T-0116 s788-1); POST …/payroll-details/reveal shows one whole. Needs people.employee.read; 404 unknown employee. Cache-Control: no-store."
           content:
             application/json:
               schema:
@@ -3949,11 +3987,42 @@ paths:
         required: true
       responses:
         "200":
-          description: "The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT."
+          description: "The replaced payroll details, numbers masked. Needs people.employee.write. An omitted `payroll_card_number` / `foreign_account` is kept while the destination stays its own (cleared for any other destination); null clears it. 400 NOT_FOR_DESTINATION or a wrong number; GOSI parts: BOTH_OR_NONE (basic with housing, any wage with its date), WITHOUT_BASIC (a commission without them), TOTAL_MISMATCH (`gosi_registered_wage` not their sum), NEGATIVE, OUT_OF_RANGE; 409 `salary_destination` CASH_NOT_EXEMPT. Cache-Control: no-store."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PayrollDetails"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/payroll-details/reveal:
+    post:
+      tags:
+        - people
+      operationId: revealEmployeePayrollNumber
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollNumberRevealInput"
+        required: true
+      responses:
+        "200":
+          description: "One whole account number of the employee (T-0116 s788-1): the IBAN, the payroll card number or the foreign account; `value` null when none is recorded. Needs people.payroll_details.reveal (HR admin by default) and people.employee.read, both company-wide; 404 unknown employee. Every call is audited (`people.employee.payroll_details.reveal`: who, whom, which field and whether one was recorded, never the number). Cache-Control: no-store."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollNumberRevealed"
         default:
           description: Any error, in the standard error format.
           content:
@@ -11541,6 +11610,30 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/trial-runs:
+    post:
+      tags:
+        - payroll
+      operationId: createTrialPayrollRun
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollRunInput"
+        required: true
+      responses:
+        "201":
+          description: "A new DRAFT trial run (T-0244 S9, `is_trial` true): calculated and exported like any run (run table, payslip PDFs, summary PDF), never sent for approval (409 `status` TRIAL_RUN), so never locked or paid; deletable; employees never see its payslips. Only while no run of the legal entity was ever locked: 409 `legal_entity_id` LIVE_RUN_LOCKED (also for calculating it afterwards). It takes the month: 409 `month` DUPLICATE when the legal entity has a run of that month. Needs payroll.run.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollRun"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/underpaid-sick-leave:
     get:
       tags:
@@ -11987,6 +12080,12 @@ paths:
         version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
         again never moves a schedule twice.
         The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
+        T-0244 S5 safeguards (0105): the month is calculated first. When people have a wage due, the skip needs
+        `wages_paid_outside: true`: this system never pays a skipped month later. `released` lists what the
+        calculation held (penalties, unpaid suspension days, custody charges, attendance differences, the loan
+        installments that moved), which HR may close with `closePayrollSkipItem` before the next run, and says that
+        the skipped month's wage is not added to the next run. The audit row keeps the confirmation and the counts,
+        no amount.
       parameters:
         - name: run_id
           in: path
@@ -12006,11 +12105,90 @@ paths:
             The run, SKIPPED with `skipped_at` and `skip_reason`. 400 `reason` LENGTH (10-300 characters); 404
             unknown run; 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or WAS_SENT (it was
             sent for approval before); 409 `run` HAS_ENTRIES (delete its entries first); 409 `month`
-            LATER_RUN_EXISTS (the legal entity has a run of a later month).
+            LATER_RUN_EXISTS (the legal entity has a run of a later month); 409 `wages_paid_outside`
+            WAGES_DUE_CONFIRM (detail `wages_due_count:<n>`: confirm that the wages were paid outside this system).
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PayrollRun"
+                $ref: "#/components/schemas/PayrollRunSkipResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip-items:
+    get:
+      tags:
+        - payroll
+      operationId: getPayrollRunSkipItems
+      description: |-
+        T-0244 S5 safeguards: what skipping this month gives back to waiting. An open run is calculated and rolled
+        back, so nothing changes: `wages_due_count` says how many people have a wage due, and the items have no `id`
+        yet. A SKIPPED run lists what its skip stored, with how HR closed each. Needs payroll.run.manage.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: >-
+            What the month gives back. 404 unknown run; 409 `status` RUN_NOT_OPEN (sent, approved or locked).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollSkipItems"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/skip-items/{item_id}/close:
+    post:
+      tags:
+        - payroll
+      operationId: closePayrollSkipItem
+      description: |-
+        T-0244 S5 safeguards: HR closes a PENALTY, SUSPENSION or CUSTODY_CHARGE that the skip in force gave back,
+        once: SETTLED_OUTSIDE (the skipped month's share was taken outside this system; it counts as deducted and
+        is never taken again) or CANCELLED (the company gives up what is left: a penalty is waived, a custody
+        charge WAIVED and the employee told). A calculated run that held it gives it up and asks for a new
+        calculation. Needs payroll.run.manage. Audited, no amount.
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: item_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PayrollSkipItemCloseInput"
+        required: true
+      responses:
+        "200":
+          description: >-
+            The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status`
+            NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an
+            attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it
+            since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`),
+            OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PayrollSkipItem"
         default:
           description: Any error, in the standard error format.
           content:
@@ -12830,7 +13008,7 @@ paths:
             type: [string, "null"]
       responses:
         "200":
-          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
+          description: "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` TRIAL_RUN_EXISTS while a trial run of the legal entity exists (delete it first, T-0244 S9); 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again."
           content:
             application/json:
               schema:
@@ -13577,6 +13755,41 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/RunSummary"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/runs/{run_id}/summary/pdf:
+    get:
+      tags:
+        - payroll
+      operationId: downloadPayrollRunSummaryPdf
+      parameters:
+        - name: run_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: language
+          in: query
+          description: The PDF language (default `AR`).
+          required: false
+          schema:
+            type: string
+            description: The language of a payslip PDF (same codes as the letters).
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`)."
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
         default:
           description: Any error, in the standard error format.
           content:
@@ -23639,6 +23852,11 @@ components:
           type:
             - boolean
             - "null"
+          description: >-
+            The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create
+            and whenever the kind changes; unchanged otherwise. FULL_TIME needs true (Labor Law Arts. 84 and 8):
+            false is 400 `eos_applies` EOS_REQUIRED_FULL_TIME (also when an update or a renewal keeps a FULL_TIME
+            kind).
         work_days_per_week:
           type:
             - integer
@@ -36216,6 +36434,11 @@ components:
         id:
           type: string
           format: uuid
+        is_trial:
+          type: boolean
+          description: |-
+            A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
+            never the employees'. Always sent.
         legal_entity_id:
           type: string
           format: uuid
@@ -36243,6 +36466,13 @@ components:
           $ref: "#/components/schemas/CivilDate"
         period_start:
           $ref: "#/components/schemas/CivilDate"
+        previous_month_skipped:
+          type:
+            - string
+            - "null"
+          description: |-
+            `YYYY-MM` of the month right before this one when its legal entity skipped it (T-0244 S5): that month's wage
+            is not added to this run. Sent only then.
         reopen_count:
           type: integer
           format: int32
@@ -36406,7 +36636,169 @@ components:
         reason:
           type: string
           description: 10-300 characters; shown on the run, stays under RLS, never logged.
+        wages_paid_outside:
+          type: boolean
+          description: |-
+            The wages of this month were paid outside this system (before go-live, by the HR system run beside it, or
+            history entered as records). Needed when the month's calculation has people with a wage due: this system never
+            pays a skipped month later. Kept in the audit row.
       additionalProperties: false
+    PayrollRunSkipResult:
+      type: object
+      description: The skipped run and what it gave back.
+      required:
+        - run
+        - released
+      properties:
+        released:
+          $ref: "#/components/schemas/PayrollSkipItems"
+        run:
+          $ref: "#/components/schemas/PayrollRun"
+    PayrollSkipItem:
+      type: object
+      description: One item a skipped month gave back.
+      required:
+        - id
+        - kind
+        - item_id
+        - employee
+        - amount
+        - difference_ids
+        - outcome
+        - outcome_reason
+        - decided_at
+        - closable
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: What the month's calculation held. An attendance difference below zero is taken from the employee.
+        closable:
+          type: boolean
+          description: |-
+            HR may close it with `.../close` now: a stored PENALTY, SUSPENSION or CUSTODY_CHARGE of the skip in force,
+            not closed yet. Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        difference_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: |-
+            ATTENDANCE_DIFFERENCE: the differences (`/v1/time/sheet-differences/{id}`), each settled outside with `.../move`.
+            Empty for the other kinds.
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The stored row (`/v1/payroll/runs/{run_id}/skip-items/{item_id}/close`); null in the list before a skip.
+        item_id:
+          type: string
+          format: uuid
+          description: |-
+            The row in its own module: the violation, the damage case or the installment; for an attendance difference the
+            first of `difference_ids`.
+        kind:
+          $ref: "#/components/schemas/PayrollSkipItemKind"
+        outcome:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PayrollSkipItemOutcome"
+          description: Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on).
+        outcome_reason:
+          type:
+            - string
+            - "null"
+          description: Why HR closed it; stays under RLS, never logged.
+    PayrollSkipItemCloseInput:
+      type: object
+      description: How HR closes an item.
+      required:
+        - outcome
+        - reason
+      properties:
+        outcome:
+          $ref: "#/components/schemas/PayrollSkipItemOutcome"
+        reason:
+          type: string
+          description: 10-300 characters; stays under RLS, never logged.
+      additionalProperties: false
+    PayrollSkipItemKind:
+      type: string
+      description: What kind of item a skipped month gave back.
+      enum:
+        - PENALTY
+        - SUSPENSION
+        - CUSTODY_CHARGE
+        - ATTENDANCE_DIFFERENCE
+        - LOAN_INSTALLMENT
+    PayrollSkipItemOutcome:
+      type: string
+      description: How HR closed an item.
+      enum:
+        - SETTLED_OUTSIDE
+        - CANCELLED
+    PayrollSkipItems:
+      type: object
+      description: What skipping a month gives back to waiting.
+      required:
+        - run_id
+        - month
+        - status
+        - wages_due_count
+        - items
+        - totals
+        - next_run_note
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollSkipItem"
+          description: By kind, employee code and item.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        next_run_note:
+          type: string
+          description: "Always SKIPPED_WAGE_NOT_ADDED: the skipped month's wage is not added to the next run."
+        run_id:
+          type: string
+          format: uuid
+        status:
+          $ref: "#/components/schemas/RunStatus"
+        totals:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayrollSkipTotal"
+          description: One per kind that has items, in the order of `PayrollSkipItemKind`.
+        wages_due_count:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: |-
+            People whose month has a wage due (gross above zero) in the calculation. Above zero, the skip needs
+            `wages_paid_outside: true`. Null for a SKIPPED run (its payslips are gone; the audit row of the skip keeps it).
+    PayrollSkipTotal:
+      type: object
+      description: Count and sum of one kind.
+      required:
+        - kind
+        - count
+        - amount
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+        count:
+          type: integer
+          format: int64
+        kind:
+          $ref: "#/components/schemas/PayrollSkipItemKind"
     PayrollRunPage:
       type: object
       required:
@@ -38987,17 +39379,21 @@ components:
         - CASH
     PayrollDetails:
       type: object
-      description: "Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader)."
+      description: "Where the salary goes and the GOSI facts of one employee. The account numbers are masked (last 4 characters)."
       required:
         - employee_id
         - salary_destination
         - has_iban
         - account_complete
-        - payroll_card_number
-        - foreign_account
+        - iban_masked
+        - payroll_card_number_masked
+        - foreign_account_masked
         - foreign_bank_bic
         - foreign_bank_name
         - gosi_prior_periods
+        - gosi_registered_basic
+        - gosi_registered_housing
+        - gosi_registered_commission
         - gosi_registered_wage
         - gosi_registered_wage_on
       properties:
@@ -39006,7 +39402,8 @@ components:
         employee_id:
           type: string
           format: uuid
-        foreign_account:
+        foreign_account_masked:
+          description: "The foreign account (only with FOREIGN_BANK_ACCOUNT), masked."
           type:
             - string
             - "null"
@@ -39022,7 +39419,21 @@ components:
           type:
             - boolean
             - "null"
+        gosi_registered_basic:
+          description: "The basic wage registered at GOSI (null on a row from before the split: only the total is known)."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_commission:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_housing:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
         gosi_registered_wage:
+          description: "The whole wage registered at GOSI: basic + housing + commission when the parts are known."
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
@@ -39032,7 +39443,13 @@ components:
             - $ref: "#/components/schemas/CivilDate"
         has_iban:
           type: boolean
-        payroll_card_number:
+        iban_masked:
+          description: "The IBAN of the employee record, masked: `*` for every character but the last 4."
+          type:
+            - string
+            - "null"
+        payroll_card_number_masked:
+          description: "The payroll card number (only with PAYROLL_CARD), masked."
           type:
             - string
             - "null"
@@ -39040,11 +39457,12 @@ components:
           $ref: "#/components/schemas/SalaryDestination"
     PayrollDetailsInput:
       type: object
-      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null."
+      description: "The new payroll details of an employee (full replace). Optional fields may be omitted or null; the two sealed numbers are kept when omitted (the read shows them masked only)."
       required:
         - salary_destination
       properties:
         foreign_account:
+          description: "FOREIGN_BANK_ACCOUNT only. Omitted: kept while the destination is FOREIGN_BANK_ACCOUNT; null clears it."
           type:
             - string
             - "null"
@@ -39061,7 +39479,22 @@ components:
           type:
             - boolean
             - "null"
+        gosi_registered_basic:
+          description: "Halalas >= 0, with `gosi_registered_housing`."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_commission:
+          description: "Halalas >= 0; only with the basic and housing (WITHOUT_BASIC)."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+        gosi_registered_housing:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
         gosi_registered_wage:
+          description: "With the parts it is their sum: omit it or send the same sum (TOTAL_MISMATCH). Without the parts: a total alone, as kept from before the split (the +20 % band of the Mudad pre-check stays unchecked)."
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Money"
@@ -39070,11 +39503,58 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/CivilDate"
         payroll_card_number:
+          description: "PAYROLL_CARD only: 20 digits. Omitted: kept while the destination is PAYROLL_CARD; null clears it."
           type:
             - string
             - "null"
         salary_destination:
           $ref: "#/components/schemas/SalaryDestination"
+      additionalProperties: false
+    PayrollNumberField:
+      type: string
+      description: "An account number that the reveal shows whole."
+      enum:
+        - IBAN
+        - PAYROLL_CARD_NUMBER
+        - FOREIGN_ACCOUNT
+    PayrollNumberRevealInput:
+      type: object
+      description: "Which number to show."
+      required:
+        - field
+      properties:
+        field:
+          $ref: "#/components/schemas/PayrollNumberField"
+      additionalProperties: false
+    PayrollNumberRevealed:
+      type: object
+      description: "One whole account number of an employee (personal data: never cached, never logged)."
+      required:
+        - employee_id
+        - field
+        - value
+      properties:
+        employee_id:
+          type: string
+          format: uuid
+        field:
+          $ref: "#/components/schemas/PayrollNumberField"
+        value:
+          description: "The whole number; null when none is recorded."
+          type:
+            - string
+            - "null"
+    PayrollIbanInput:
+      type: object
+      description: "The payroll IBAN of a legal entity (the WPS `[BANK-ACC]`)."
+      required:
+        - payroll_iban
+      properties:
+        payroll_iban:
+          description: "A Saudi IBAN (SA + 22 digits, valid check digits); spaces allowed on input. null clears it."
+          type:
+            - string
+            - "null"
       additionalProperties: false
     PaymentDestination:
       type: string
@@ -39330,7 +39810,7 @@ components:
     OpenDifferenceState:
       type: string
       description: >-
-        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent or locked without it; once that run is locked, the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
+        What a difference waits for, and so what to do. UNDECIDED: HR has not decided it, so decide it on the attendance sheet. NO_RUN: the salary month has no run, so nothing pays or takes it, until somebody creates that run. NOT_IN_RUN: the run of the salary month is open and does not have it yet, so calculate it again. PASSED: the run of the salary month was sent, locked or skipped without it; once that run is locked (or skipped, T-0244 S5), the next run that is calculated takes it. CONSENT_MISSING: it is against the employee and the run of `run_month` did not take it, because the date of his written consent is not recorded; record it in that run, or in the next one when it is closed. OVER_LIMIT: it is against the employee and did not fit into what may be deducted in `run_month`; it is never split and the next run tries again. FINAL_SETTLEMENT: he left before the salary that would take it and no run covers him, so settle it in his final settlement. IN_RUN: a calculated run has it, and it is settled when that run is locked. NOT_PRICED: the month of the day was not paid from its attendance sheet, so no run can price it: settle it by hand.
       enum: [UNDECIDED, NO_RUN, NOT_IN_RUN, PASSED, CONSENT_MISSING, OVER_LIMIT, FINAL_SETTLEMENT, IN_RUN, NOT_PRICED]
     OpenAttendanceDifference:
       type: object

@@ -62,6 +62,8 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     expect(negative.getByRole('link', { name: /^Open the payslip/ })).toHaveAttribute('href', `/payroll/runs/${api.run.id}/payslips/${api.c.id}`);
     const slip = api.payroll.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.c.id)!;
     expect(negative.getByText(/^Net:/).parentElement).toHaveTextContent(formatSar(slip.net_amount));
+    // No hold, no held figure (held_amount null).
+    expect(negative.queryByText(/^Kept back by a court order:/)).toBeNull();
 
     // The summary counts the same people.
     expect(runSummaryOf(api.payroll, api.run, api.payroll.payslips.get(api.run.id)!).counts.left_out).toBe(3);
@@ -88,7 +90,10 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     // The figure is the payslip's net, named so (u811-1).
     const slip = api.payroll.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.a.id)!;
     expect(held.getByText(/^Net:/)).toHaveTextContent(formatSar(slip.net_amount));
-    expect(held.queryByText(/^Held:/)).toBeNull();
+    // Beside it, what the hold kept back of the payslip (u811-17).
+    const kept = slip.lines.filter((line) => line.code === 'SALARY_HELD').reduce((sum, line) => sum + line.amount, 0);
+    expect(kept).toBeGreaterThan(0);
+    expect(held.getByText(/^Kept back by a court order:/)).toHaveTextContent(formatSar(kept));
     // Once: one reason per person.
     expect(held.getAllByRole('listitem')).toHaveLength(1);
     expect(await region('One employee this run does not pay')).toBeVisible();

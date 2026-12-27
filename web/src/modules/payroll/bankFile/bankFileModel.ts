@@ -27,11 +27,11 @@ export const LEGAL_ENTITIES_PATH = '/admin/company?tab=entities';
 export const CASH_EXEMPTION_PATH = '/admin/settings/payroll?focus=payroll.cash_exemption_reference';
 
 /**
- * Where a missing header field is recorded, or null when no screen records it yet (the establishment's payroll
- * account is not writable: its IBAN waits for the secrets module).
+ * Where a missing header field is recorded: every one of them, the payroll IBAN included (#818), is on the legal
+ * entity. Null stays possible for a gap a later server adds before a screen records it.
  */
 export function headerGapFix(gap: WpsHeaderGap): string | null {
-  return gap === 'ESTABLISHMENT_ACCOUNT' ? null : LEGAL_ENTITIES_PATH;
+  return HEADER_GAPS.includes(gap) ? LEGAL_ENTITIES_PATH : null;
 }
 
 /** The header gaps of a file in file order; unknown values of a newer server last, as sent. */

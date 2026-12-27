@@ -17,6 +17,8 @@ export interface BankHeader {
   payroll_bank_sarie_id: string | null;
   bank_establishment_id: string | null;
   mhrsd_establishment_no: string | null;
+  /** Last 4 of the entity's payroll IBAN (`PUT …/payroll-iban`, #818); none = the ESTABLISHMENT_ACCOUNT gap. */
+  payroll_iban_last4?: string | null;
 }
 
 /** What the export mock keeps beside the payroll db (T-0244 S9a). */
@@ -134,14 +136,18 @@ function findingsOf(db: PayrollDb, run: PayrollRun, slip: Payslip, wageType: Wag
   const parts = splitOf(slip, wageType);
   if (parts.net !== slip.net_amount) add('NOT_SPLIT', slip.net_amount, parts.net);
   if (2 * parts.deductions > parts.earnings) add('DEDUCTIONS_OVER_HALF', parts.deductions, Math.floor(parts.earnings / 2));
-  const gosi = storedDetails(db.people, slip.employee_id).gosi_registered_wage;
-  if (gosi === null) add('GOSI_WAGE_UNKNOWN');
+  // As `mudad::check` with #818: the +20 % band against the GOSI basic (unchecked without it), the 50 % band against
+  // the whole registered wage.
+  const facts = storedDetails(db.people, slip.employee_id);
+  const gosiTotal = facts.gosi_registered_wage;
+  const gosiBasic = gosiTotal === null ? null : facts.gosi_registered_basic;
+  if (gosiBasic === null) add('GOSI_WAGE_UNKNOWN');
   else {
     const birth = db.people.employees.find((one) => one.id === slip.employee_id)?.birth_date?.gregorian ?? null;
     const overFifty = birth !== null && ageOn(birth, run.period_end) > 50;
-    if (!overFifty && 5 * parts.basic > 6 * gosi && parts.basic > 0) add('BASIC_ABOVE_GOSI_WAGE', parts.basic, Math.floor((gosi * 6) / 5));
-    if (2 * parts.basic < gosi && parts.basic > 0) add('BASIC_BELOW_HALF_GOSI_WAGE', parts.basic, Math.floor(gosi / 2));
+    if (!overFifty && 5 * parts.basic > 6 * gosiBasic && parts.basic > 0) add('BASIC_ABOVE_GOSI_WAGE', parts.basic, Math.floor((gosiBasic * 6) / 5));
   }
+  if (gosiTotal !== null && 2 * parts.basic < gosiTotal && parts.basic > 0) add('BASIC_BELOW_HALF_GOSI_WAGE', parts.basic, Math.floor(gosiTotal / 2));
   if (exportMock(db).paidElsewhere.has(slip.employee_id)) add('PAID_TWICE');
   if (exportMock(db).gap.has(slip.employee_id)) add('OVER_30_DAYS_SINCE_LAST_WAGE');
   return found;
@@ -169,8 +175,7 @@ export function createPayrollExportHandlers(db: PayrollDb, helpers: ExportHelper
       const gaps: Schemas['WpsHeaderGap'][] = [];
       if (!header.payroll_bank_sarie_id) gaps.push('PAYROLL_BANK');
       if (!header.bank_establishment_id) gaps.push('BANK_ESTABLISHMENT_ID');
-      // The establishment's payroll account is not writable yet: always a gap (as the server).
-      gaps.push('ESTABLISHMENT_ACCOUNT');
+      if (!header.payroll_iban_last4) gaps.push('ESTABLISHMENT_ACCOUNT');
       if (!header.mhrsd_establishment_no) gaps.push('MHRSD_ESTABLISHMENT_NUMBER');
       const reference = `MOCK${run.month.replace('-', '')}${String(included.length).padStart(4, '0')}`.slice(0, 16);
       const rows = included.map((slip) => [slip.employee_code, sarInputValue(splitOf(slip, wageType).net)].join('\t'));

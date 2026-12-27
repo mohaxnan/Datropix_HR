@@ -49,7 +49,21 @@ export interface PayrollRun {
   reopened_at?: string | null;
   /** The last export of its bank (WPS) file; null = none. */
   wps_exported_at?: string | null;
+  /** A trial run (T-0244 S9): calculated and exported, never sent, locked, skipped or paid. Optional in the generated client. */
+  is_trial?: boolean;
+  /** Why the month was skipped; null unless SKIPPED (T-0244 S5). Optional in the generated client. */
+  skip_reason?: string | null;
+  /** When the month was skipped; null unless SKIPPED. */
+  skipped_at?: string | null;
+  /** `YYYY-MM` of the month right before this one when it was skipped: its wage is not added to this run (T-0244 S5). */
+  previous_month_skipped?: string | null;
 }
+
+/** What skipping a month gives back to waiting (T-0244 S5 safeguards): a preview for an open run, the stored list after. */
+export type PayrollSkipItems = Schemas['PayrollSkipItems'];
+export type PayrollSkipItem = Schemas['PayrollSkipItem'];
+export type PayrollSkipItemKind = Schemas['PayrollSkipItemKind'];
+export type PayrollSkipItemOutcome = Schemas['PayrollSkipItemOutcome'];
 
 export interface PayrollRunPage {
   items: PayrollRun[];
@@ -236,6 +250,8 @@ export interface Payslip {
   deduction_amount: number;
   net_amount: number;
   employer_contribution: number;
+  /** What a court-order hold kept back (its SALARY_HELD lines); left out when no hold kept anything (T-0244, u811-17). */
+  held_amount?: number | null;
   lines: PayLine[];
   facts: PayslipFacts;
   /** Missing from a server before T-0198d (PR #447). */

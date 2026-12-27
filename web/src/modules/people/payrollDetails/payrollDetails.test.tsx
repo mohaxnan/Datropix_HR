@@ -1,5 +1,5 @@
 import { screen, within } from '@testing-library/react';
-import { http, type RequestHandler } from 'msw';
+import { HttpResponse, http, type RequestHandler } from 'msw';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -8,7 +8,17 @@ import { createPeopleDb, employeeId } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
 import { PayrollDetailsSection } from './PayrollDetailsSection';
-import { type DetailsValues, accountGap, detailsServerErrors, droppedNumber, toDetailsInput, validateDetails } from './payrollDetailsModel';
+import {
+  type DetailsValues,
+  type PayrollDetails,
+  accountGap,
+  detailsServerErrors,
+  detailsValues,
+  droppedNumber,
+  gosiParts,
+  toDetailsInput,
+  validateDetails,
+} from './payrollDetailsModel';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -30,6 +40,25 @@ function setup() {
   return { db, client, puts };
 }
 
+/** A read of the payroll details with nothing on file (the shape #818 sends). */
+const READ: PayrollDetails = {
+  employee_id: ID,
+  salary_destination: 'BANK_ACCOUNT_KSA',
+  account_complete: true,
+  has_iban: false,
+  iban_masked: null,
+  payroll_card_number_masked: null,
+  foreign_account_masked: null,
+  foreign_bank_bic: null,
+  foreign_bank_name: null,
+  gosi_prior_periods: null,
+  gosi_registered_basic: null,
+  gosi_registered_housing: null,
+  gosi_registered_commission: null,
+  gosi_registered_wage: null,
+  gosi_registered_wage_on: null,
+};
+
 const values = (over: Partial<DetailsValues> = {}): DetailsValues => ({
   salary_destination: 'BANK_ACCOUNT_KSA',
   payroll_card_number: '',
@@ -37,8 +66,12 @@ const values = (over: Partial<DetailsValues> = {}): DetailsValues => ({
   foreign_bank_bic: '',
   foreign_bank_name: '',
   gosi_prior_periods: 'DERIVE',
-  gosi_registered_wage: '',
+  gosi_registered_basic: '',
+  gosi_registered_housing: '',
+  gosi_registered_commission: '',
+  legacy_total: null,
   gosi_registered_wage_on: '',
+  clear_number: false,
   ...over,
 });
 
@@ -51,33 +84,56 @@ describe('payroll details form rules (as people::payroll_details)', () => {
       salary_destination: 'PAYROLL_CARD',
       payroll_card_number: '12345678901234567890',
       gosi_prior_periods: null,
+      gosi_registered_basic: null,
+      gosi_registered_housing: null,
+      gosi_registered_commission: null,
       gosi_registered_wage: null,
       gosi_registered_wage_on: null,
     });
-    expect(toDetailsInput(values({ gosi_prior_periods: 'NO', gosi_registered_wage: '9,000.50', gosi_registered_wage_on: '2026-11-01' }))).toMatchObject({
-      gosi_prior_periods: false,
-      gosi_registered_wage: 900050,
-      gosi_registered_wage_on: '2026-11-01',
-    });
   });
 
-  it('an empty number field keeps the number on file: sent back while the server still returns it, else left out', () => {
-    const card = values({ salary_destination: 'PAYROLL_CARD' });
-    expect(toDetailsInput(card)).not.toHaveProperty('payroll_card_number');
-    expect(toDetailsInput(card, { payroll_card_number: '12345678901234567890' }).payroll_card_number).toBe('12345678901234567890');
-    const abroad = toDetailsInput(values({ salary_destination: 'FOREIGN_BANK_ACCOUNT' }), { payroll_card_number: '12345678901234567890' });
+  it('an empty number field is left out (the server keeps the number on file); "remove" sends null', () => {
+    const card = toDetailsInput(values({ salary_destination: 'PAYROLL_CARD' }));
+    expect(card).not.toHaveProperty('payroll_card_number');
+    expect(toDetailsInput(values({ salary_destination: 'PAYROLL_CARD', clear_number: true }))).toHaveProperty('payroll_card_number', null);
+    // A typed number wins over "remove".
+    expect(toDetailsInput(values({ salary_destination: 'PAYROLL_CARD', payroll_card_number: CARD, clear_number: true })).payroll_card_number).toBe('12345678901234567890');
+    const abroad = toDetailsInput(values({ salary_destination: 'FOREIGN_BANK_ACCOUNT' }));
     expect(abroad).not.toHaveProperty('payroll_card_number');
     expect(abroad).not.toHaveProperty('foreign_account');
     expect(Object.values(abroad)).not.toContain(undefined);
   });
 
+  it('no total while a typed part does not read as money', () => {
+    expect(gosiParts(values({ gosi_registered_basic: '5000', gosi_registered_housing: '1250', gosi_registered_commission: 'abc' })).total).toBeNull();
+    expect(gosiParts(values({ gosi_registered_basic: '5000', gosi_registered_housing: '1250', gosi_registered_commission: '' })).total).toBe(625000);
+  });
+
+  it('the GOSI parts are the input: the server works out the whole wage, never sent with them', () => {
+    const input = toDetailsInput(
+      values({ gosi_prior_periods: 'NO', gosi_registered_basic: '5,000', gosi_registered_housing: '1250', gosi_registered_commission: '250.50', gosi_registered_wage_on: '2026-11-01' }),
+    );
+    expect(input).toMatchObject({ gosi_prior_periods: false, gosi_registered_basic: 500000, gosi_registered_housing: 125000, gosi_registered_commission: 25050, gosi_registered_wage_on: '2026-11-01' });
+    expect(input).not.toHaveProperty('gosi_registered_wage');
+    expect(gosiParts(values({ gosi_registered_basic: '5000', gosi_registered_housing: '1250' })).total).toBe(625000);
+  });
+
+  it('a whole wage from before the split is kept while no part is entered and its date stays; no date clears it', () => {
+    const legacy = detailsValues({ ...READ, gosi_registered_wage: 700000, gosi_registered_wage_on: '2026-10-01' });
+    expect(legacy).toMatchObject({ legacy_total: 700000, gosi_registered_basic: '', gosi_registered_wage_on: '2026-10-01' });
+    expect(validateDetails(legacy)).toEqual({});
+    expect(toDetailsInput(legacy)).toMatchObject({ gosi_registered_wage: 700000, gosi_registered_basic: null });
+    expect(toDetailsInput({ ...legacy, gosi_registered_wage_on: '' })).toMatchObject({ gosi_registered_wage: null, gosi_registered_wage_on: null });
+    const split = detailsValues({ ...READ, gosi_registered_basic: 500000, gosi_registered_housing: 125000, gosi_registered_wage: 625000, gosi_registered_wage_on: '2026-10-01' });
+    expect(split).toMatchObject({ legacy_total: null, gosi_registered_basic: '5000', gosi_registered_housing: '1250', gosi_registered_commission: '' });
+  });
+
   it('warns only when leaving a destination that holds a number', () => {
-    const base = { employee_id: ID, has_iban: false, account_complete: true, foreign_bank_bic: null, foreign_bank_name: null, gosi_prior_periods: null, gosi_registered_wage: null, gosi_registered_wage_on: null };
-    const card = { ...base, salary_destination: 'PAYROLL_CARD' as const, payroll_card_number: '12345678901234567890', foreign_account: null };
+    const card = { ...READ, salary_destination: 'PAYROLL_CARD' as const, payroll_card_number_masked: '****************7890' };
     expect(droppedNumber(card, 'PAYROLL_CARD')).toBeNull();
     expect(droppedNumber(card, 'BANK_ACCOUNT_KSA')).toBe('payroll_card_number');
-    expect(droppedNumber({ ...card, payroll_card_number: null }, 'CASH')).toBeNull();
-    const abroad = { ...base, salary_destination: 'FOREIGN_BANK_ACCOUNT' as const, payroll_card_number: null, foreign_account: FOREIGN_IBAN };
+    expect(droppedNumber({ ...card, payroll_card_number_masked: null }, 'CASH')).toBeNull();
+    const abroad = { ...READ, salary_destination: 'FOREIGN_BANK_ACCOUNT' as const, foreign_account_masked: '******************5432' };
     expect(droppedNumber(abroad, 'PAYROLL_CARD')).toBe('foreign_account');
   });
 
@@ -86,8 +142,12 @@ describe('payroll details form rules (as people::payroll_details)', () => {
     [{ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: 'GB00WEST12345698765432' }, 'foreign_account', 'people:payrollDetails.error.foreignAccount'],
     [{ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: 'SA4420000001234567891234' }, 'foreign_account', 'people:payrollDetails.error.SAUDI_IBAN'],
     [{ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_bank_bic: 'ABC' }, 'foreign_bank_bic', 'people:payrollDetails.error.bic'],
-    [{ gosi_registered_wage: '5000' }, 'gosi_registered_wage_on', 'people:payrollDetails.error.BOTH_OR_NONE'],
-    [{ gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_wage', 'people:payrollDetails.error.BOTH_OR_NONE'],
+    [{ gosi_registered_basic: '5000', gosi_registered_housing: '1000' }, 'gosi_registered_wage_on', 'people:payrollDetails.error.BOTH_OR_NONE'],
+    [{ gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_basic', 'people:payrollDetails.error.BOTH_OR_NONE'],
+    [{ gosi_registered_basic: '5000', gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_housing', 'people:payrollDetails.error.partsPair'],
+    [{ gosi_registered_housing: '1000', gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_basic', 'people:payrollDetails.error.partsPair'],
+    [{ gosi_registered_commission: '300', gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_commission', 'people:payrollDetails.error.WITHOUT_BASIC'],
+    [{ gosi_registered_basic: 'abc', gosi_registered_housing: '1', gosi_registered_wage_on: '2026-11-01' }, 'gosi_registered_basic', 'people:contractForm.error.money'],
   ] as const)('%o → %s', (over, field, key) => {
     expect(validateDetails(values(over as Partial<DetailsValues>))[field]).toBe(key);
   });
@@ -97,7 +157,7 @@ describe('payroll details form rules (as people::payroll_details)', () => {
     expect(validateDetails(values({ salary_destination: 'FOREIGN_BANK_ACCOUNT', foreign_account: '000123456789' }))).toEqual({});
   });
 
-  it('maps server refusals to the fields', () => {
+  it('maps server refusals to the fields, the parts ones included', () => {
     expect(
       detailsServerErrors([
         { field: 'salary_destination', code: 'CASH_NOT_EXEMPT' },
@@ -105,10 +165,23 @@ describe('payroll details form rules (as people::payroll_details)', () => {
         { field: 'nothing_here', code: 'INVALID_FORMAT' },
       ]),
     ).toEqual({ salary_destination: 'people:payrollDetails.error.CASH_NOT_EXEMPT', payroll_card_number: 'people:payrollDetails.error.card' });
+    expect(
+      detailsServerErrors([
+        { field: 'gosi_registered_housing', code: 'BOTH_OR_NONE' },
+        { field: 'gosi_registered_commission', code: 'WITHOUT_BASIC' },
+        { field: 'gosi_registered_wage', code: 'TOTAL_MISMATCH' },
+        { field: 'gosi_registered_wage_on', code: 'BOTH_OR_NONE' },
+      ]),
+    ).toEqual({
+      gosi_registered_housing: 'people:payrollDetails.error.partsPair',
+      gosi_registered_commission: 'people:payrollDetails.error.WITHOUT_BASIC',
+      gosi_registered_basic: 'people:payrollDetails.error.TOTAL_MISMATCH',
+      gosi_registered_wage_on: 'people:payrollDetails.error.BOTH_OR_NONE',
+    });
   });
 
   it('says what the payroll reads as missing', () => {
-    const base = { employee_id: ID, has_iban: false, payroll_card_number: null, foreign_account: null, foreign_bank_bic: null, foreign_bank_name: null, gosi_prior_periods: null, gosi_registered_wage: null, gosi_registered_wage_on: null };
+    const base = READ;
     expect(accountGap({ ...base, salary_destination: 'BANK_ACCOUNT_KSA', account_complete: false })).toBe('noIban');
     expect(accountGap({ ...base, salary_destination: 'PAYROLL_CARD', account_complete: false })).toBe('missingAccount');
     expect(accountGap({ ...base, salary_destination: 'CASH', account_complete: false })).toBe('cash');
@@ -117,12 +190,63 @@ describe('payroll details form rules (as people::payroll_details)', () => {
 });
 
 describe('where the salary goes, in the employee file (T-0244 S8)', () => {
-  it('shows a bank account in the Kingdom by default, and the IBAN only as "on file"', async () => {
+  it('shows a bank account in the Kingdom by default, the IBAN masked to its last 4, and no reveal without the right', async () => {
     const api = setup();
+    const iban = api.db.employees.find((one) => one.id === ID)!.iban!;
     renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: READER });
     expect(await screen.findByText('حساب بنكي في المملكة')).toBeInTheDocument();
-    expect(screen.getByText('مسجّل')).toBeInTheDocument();
+    expect(screen.getByText(`••••••${iban.slice(-4)}`)).toBeInTheDocument();
+    expect(screen.queryByText(iban)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'اعرض الرقم كاملًا' })).toBeNull();
+    // The bullets are not read aloud: the hidden number is named with its last 4.
+    expect(screen.getByText(`رقم مخفي ينتهي بـ ${iban.slice(-4)}`)).toHaveClass('sr-only');
     expect(screen.queryByRole('button', { name: 'تعديل جهة الصرف' })).toBeNull();
+  });
+
+  it('with people.payroll_details.reveal: shows one whole number on request, hides it again, never stores it', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const reveals: unknown[] = [];
+    const spy: RequestHandler = http.post('*/v1/people/employees/:id/payroll-details/reveal', async ({ request }) => {
+      reveals.push(await request.clone().json());
+      return undefined;
+    });
+    const client = createMockApiClient([spy, ...createPeopleHandlers(api.db)]);
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, {
+      client,
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollDetailsReveal]),
+    });
+    await user.click(await screen.findByRole('button', { name: 'اعرض الرقم كاملًا' }));
+    expect(await screen.findByText('12345678901234567890')).toBeInTheDocument();
+    expect(reveals).toEqual([{ field: 'PAYROLL_CARD_NUMBER' }]);
+    const stored = [...Object.values(localStorage), ...Object.values(sessionStorage)].join('|');
+    expect(stored).not.toContain('12345678901234567890');
+    await user.click(screen.getByRole('button', { name: 'أخفِ الرقم' }));
+    expect(screen.queryByText('12345678901234567890')).toBeNull();
+    expect(screen.getByText('••••••7890')).toBeInTheDocument();
+  });
+
+  it('removes the card number on request, and works out the GOSI total from its parts', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
+    await user.click(await screen.findByRole('button', { name: 'تعديل جهة الصرف' }));
+    const dialog = within(await screen.findByRole('dialog'));
+    await user.click(dialog.getByRole('checkbox', { name: 'احذف رقم بطاقة الراتب المسجّل (ينتهي بـ 7890) عند الحفظ' }));
+    expect(dialog.getByText('بلا رقم لا يدخل الموظف ملف البنك حتى يُسجَّل رقم جديد.')).toBeInTheDocument();
+    await user.type(dialog.getByLabelText(/^الأجر الأساسي المسجل في التأمينات/), '5000');
+    await user.type(dialog.getByLabelText(/^بدل السكن المسجل في التأمينات/), '1250');
+    expect(document.querySelector('[data-gosi-total]')).toHaveTextContent(/^مجموع الأجر المسجل في التأمينات: /);
+    // A part that is not a sum of money: no total until it is fixed.
+    await user.type(dialog.getByLabelText(/^العمولة المسجلة في التأمينات/), 'x');
+    expect(document.querySelector('[data-gosi-total]')).toHaveTextContent(/^$/);
+    await user.clear(dialog.getByLabelText(/^العمولة المسجلة في التأمينات/));
+    await user.type(dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/), '2026-11-01');
+    await user.click(dialog.getByRole('button', { name: 'حفظ' }));
+    expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
+    expect(api.puts[0]).toMatchObject({ payroll_card_number: null, gosi_registered_basic: 500000, gosi_registered_housing: 125000 });
+    expect(storedDetails(api.db, ID)).toMatchObject({ payroll_card_number: null, gosi_registered_wage: 625000 });
+    expect(await screen.findByText(/رقم حساب هذه الطريقة ناقص/)).toBeInTheDocument();
   });
 
   it('changes to a payroll card: checks the 20 digits first, then saves only that number', async () => {
@@ -194,7 +318,15 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     expect(screen.getByText('له مدد في التأمينات قبل ذلك')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'تعديل جهة الصرف' }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByLabelText(/^الأجر المسجل في التأمينات/)).toHaveValue('7000');
+    // Only the whole wage is on file (before the split): said, and kept while no part is entered.
+    expect(dialog.getByText(/^المسجل هنا مجموع الأجر فقط/)).toBeInTheDocument();
+    // Emptying its date would remove it on save: said in place of the note, then the date is put back.
+    const date = dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/);
+    await user.clear(date);
+    expect(document.querySelector('[data-legacy-drop]')).toHaveTextContent(/^عند الحفظ يُحذف مجموع الأجر المسجل/);
+    expect(dialog.queryByText(/^المسجل هنا مجموع الأجر فقط/)).toBeNull();
+    await user.type(date, '2026-10-01');
+    expect(document.querySelector('[data-legacy-drop]')).toBeNull();
     await user.type(dialog.getByLabelText(/^رقم بطاقة الراتب/), CARD);
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
@@ -221,12 +353,14 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     const number = dialog.getByLabelText(/^رقم بطاقة الراتب/);
     expect(number).toHaveValue('');
     expect(number).toHaveAccessibleDescription(/اتركه فارغًا ليبقى الرقم المسجّل \(ينتهي بـ 7890\)/);
-    await user.type(dialog.getByLabelText(/^الأجر المسجل في التأمينات/), '6000');
+    await user.type(dialog.getByLabelText(/^الأجر الأساسي المسجل في التأمينات/), '5000');
+    await user.type(dialog.getByLabelText(/^بدل السكن المسجل في التأمينات/), '1000');
     await user.type(dialog.getByLabelText(/^تاريخ التأكد من الأجر المسجل/), '2026-11-01');
     await user.click(dialog.getByRole('button', { name: 'حفظ' }));
     expect(await screen.findByText('حُفظت جهة صرف الراتب.')).toBeInTheDocument();
-    // The number on file is sent back, never as null (null would clear it).
-    expect(api.puts[0]).toMatchObject({ payroll_card_number: '12345678901234567890', gosi_registered_wage: 600000 });
+    // The number is left out (never null, which would clear it): the server keeps the one on file.
+    expect(api.puts[0]).toMatchObject({ gosi_registered_basic: 500000, gosi_registered_housing: 100000 });
+    expect(api.puts[0]).not.toHaveProperty('payroll_card_number');
     expect(storedDetails(api.db, ID).payroll_card_number).toBe('12345678901234567890');
     expect(storedDetails(api.db, ID).gosi_registered_wage).toBe(600000);
   });
@@ -244,9 +378,26 @@ describe('where the salary goes, in the employee file (T-0244 S8)', () => {
     expect(dialog.queryByRole('link', { name: 'غيّر الآيبان' })).toBeNull();
   });
 
-  it('offers the IBAN change next to «مسجّل» to a writer only', async () => {
+  it('offers the IBAN change next to the masked IBAN to a writer', async () => {
     const api = setup();
     renderScreen(<PayrollDetailsSection employeeId={ID} />, { client: api.client, permissions: WRITER });
     expect(await screen.findByRole('link', { name: 'غيّر الآيبان' })).toBeInTheDocument();
+  });
+
+  it('says so when the number was removed since the read (reveal answers null)', async () => {
+    const api = setup();
+    setDetails(api.db, ID, { salary_destination: 'PAYROLL_CARD', payroll_card_number: '12345678901234567890' });
+    const gone: RequestHandler = http.post('*/v1/people/employees/:id/payroll-details/reveal', () =>
+      HttpResponse.json({ employee_id: ID, field: 'PAYROLL_CARD_NUMBER', value: null }),
+    );
+    const client = createMockApiClient([gone, ...createPeopleHandlers(api.db)]);
+    const { user } = renderScreen(<PayrollDetailsSection employeeId={ID} />, {
+      client,
+      permissions: grantedPermissions([PERMISSION.employeeRead, PERMISSION.payrollDetailsReveal]),
+    });
+    const button = await screen.findByRole('button', { name: 'اعرض الرقم كاملًا' });
+    await user.click(button);
+    expect(await screen.findByRole('alert')).toHaveTextContent('لم يعد هذا الرقم مسجّلًا. حدّث الصفحة.');
+    expect(button).not.toBeDisabled();
   });
 });

@@ -31,6 +31,7 @@ use crate::common::{conflict, field_error, query_failed, write_failed};
 use crate::contracts::{self, ContractInput, ContractType};
 use crate::crypto::SealedText;
 use crate::employees::{self, Employee, EmployeeInput, Gender};
+use crate::payroll_details::{mask, unmask};
 use crate::{Ctx, EMPLOYEE_WRITE};
 
 pub const DRAFT_CREATE: Action = Action::new("people.employee_draft.create");
@@ -298,8 +299,13 @@ pub async fn update(
     input: &EmployeeDraftUpdate,
 ) -> Result<EmployeeDraft, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
-    let payload = encode(&input.data)?;
     let before = lock(&mut tx, ctx.keyring, id, input.version).await?;
+    // Reads show the IBAN masked (s818-1): the mask sent back unchanged keeps the stored value.
+    let data = EmployeeDraftData {
+        iban: unmask(&input.data.iban, before.data.iban.as_deref()),
+        ..input.data.clone()
+    };
+    let payload = encode(&data)?;
     let sealed = PAYLOAD
         .seal_opt(ctx.keyring, &mut tx, id, Some(&payload))
         .await?;
@@ -314,7 +320,7 @@ pub async fn update(
     .execute(&mut *tx)
     .await
     .map_err(write_failed("write employee draft", &[]))?;
-    let fields = changed_fields(&before.data, &input.data)?;
+    let fields = changed_fields(&before.data, &data)?;
     if !fields.is_empty() {
         let after = json!({ "fields": fields });
         record(&mut tx, ctx, meta, DRAFT_UPDATE, id, after).await?;
@@ -828,7 +834,11 @@ async fn present(tx: &mut TenantTx, draft: Draft) -> Result<EmployeeDraft, AppEr
         created_at: draft.created_at,
         updated_at: draft.updated_at,
         expires_at: draft.expires_at,
-        data: draft.data,
+        // Masked to its last 4 on every read (T-0116 s818-1).
+        data: EmployeeDraftData {
+            iban: draft.data.iban.as_deref().map(mask),
+            ..draft.data
+        },
     })
 }
 

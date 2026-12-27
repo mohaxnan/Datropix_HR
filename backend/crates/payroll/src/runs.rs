@@ -100,7 +100,7 @@ macro_rules! run_columns {
         "id, legal_entity_id, period_start, period_end, status, skipped_at, skip_reason, approval_request_id, employee_count, \
          gross_total, deduction_total, net_total, employer_contribution_total, warning_count, \
          needs_recalculation, calculated_at, \
-         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at"
+         reviewed_at, approved_at, locked_at, created_at, reopen_count, reopened_at, wps_exported_at, is_trial"
     };
 }
 
@@ -207,9 +207,17 @@ pub struct PayrollRun {
     /// `acknowledge_bank_file` (T-0244 S2). Always sent.
     #[cfg_attr(feature = "openapi", schema(required = false))]
     pub wps_exported_at: Option<Timestamp>,
+    /// A trial run (T-0244 S9): calculated and exported, never sent, locked or paid, deletable; its payslips are
+    /// never the employees'. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub is_trial: bool,
     /// Who was paid and who is still due (T-0150). Sent for a LOCKED run only.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<crate::payments::RunPaymentSummary>,
+    /// `YYYY-MM` of the month right before this one when its legal entity skipped it (T-0244 S5): that month's wage
+    /// is not added to this run. Sent only then.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub previous_month_skipped: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -513,6 +521,7 @@ pub async fn list(
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(&mut tx, &mut items).await?;
     crate::payments::fill_summaries(&mut tx, &mut items).await?;
+    crate::skip_items::fill_previous_skipped(&mut tx, &mut items).await?;
     tx.commit().await?;
     let limit = usize::try_from(page.limit).unwrap_or(usize::MAX);
     let page = if items.len() > limit {
@@ -571,6 +580,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<PayrollRu
         .map_err(query_failed("decode payroll run"))?;
     flag_outdated(tx, run.as_mut_slice()).await?;
     crate::payments::fill_summaries(tx, run.as_mut_slice()).await?;
+    crate::skip_items::fill_previous_skipped(tx, run.as_mut_slice()).await?;
     Ok(run)
 }
 
@@ -706,7 +716,9 @@ fn to_run(row: &sqlx::postgres::PgRow) -> Result<PayrollRun, sqlx::Error> {
         reopen_count: row.try_get("reopen_count")?,
         reopened_at: at("reopened_at")?,
         wps_exported_at: at("wps_exported_at")?,
+        is_trial: row.try_get("is_trial")?,
         payment: None,
+        previous_month_skipped: None,
     })
 }
 
@@ -1012,6 +1024,7 @@ pub(crate) async fn insert_entry(
     (code, name_ar, name_en): &StoredItem,
     source: EntrySource,
 ) -> Result<RunEntry, AppError> {
+    crate::trial::refuse_entries(tx, run_id).await?;
     let amount = input.amount.map(Money::halalas);
     let row = sqlx::query(concat!(
         "INSERT INTO payroll_run_entries (tenant_id, run_id, employee_id, kind, code, amount, overtime_minutes, \
@@ -1684,6 +1697,7 @@ pub async fn calculate_run(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    crate::trial::refuse_calculation(&mut tx, run_id).await?;
     reopen_returned(&mut tx, caller, meta, run_id).await?;
     crate::name_join::follow(&mut tx, caller, meta, run_id).await?;
     let run = calculate_in(module, &mut tx, run_id).await?;
@@ -2342,6 +2356,7 @@ async fn review_once(
             "NOT_CALCULATED",
         ));
     }
+    crate::trial::refuse_sending(&run)?;
     let mark = audit::trail::mark(&mut tx).await?;
     attendance_month::gate(&mut tx, &run).await?;
     if run.needs_recalculation {
@@ -2497,6 +2512,7 @@ async fn lock_once(
             "NOT_APPROVED",
         ));
     }
+    crate::trial::refuse_lock(&mut tx, &run).await?;
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).

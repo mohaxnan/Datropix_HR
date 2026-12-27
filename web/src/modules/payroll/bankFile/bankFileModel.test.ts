@@ -41,7 +41,7 @@ describe('bank file (WPS) rules (T-0244 S9a)', () => {
     expect(orderedGaps(['MHRSD_ESTABLISHMENT_NUMBER', 'PAYROLL_BANK'])).toEqual(['PAYROLL_BANK', 'MHRSD_ESTABLISHMENT_NUMBER']);
     expect(orderedGaps(undefined)).toEqual([]);
     expect(headerGapFix('BANK_ESTABLISHMENT_ID')).toBe('/admin/company?tab=entities');
-    expect(headerGapFix('ESTABLISHMENT_ACCOUNT')).toBeNull();
+    expect(headerGapFix('ESTABLISHMENT_ACCOUNT')).toBe('/admin/company?tab=entities');
   });
 
   it('each reason to leave someone out leads where it is put right, or nowhere when nothing is wrong', () => {

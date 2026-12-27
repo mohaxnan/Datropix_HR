@@ -707,7 +707,7 @@ pub async fn review_payroll_run(
         ("Prefer" = Option<String>, Header, description = "`respond-async` (with an `Idempotency-Key`): the action is queued and runs in the background as the caller, whose rights are checked again when it runs; the answer is 202 at once. Without it the action runs inside the request (to be removed once the web has moved, T-0244 S4).")
     ),
     responses(
-        (status = 200, description = "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again.", body = PayrollRun),
+        (status = 200, description = "The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` TRIAL_RUN_EXISTS while a trial run of the legal entity exists (delete it first, T-0244 S9); 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again.", body = PayrollRun),
         (status = 202, description = "Queued (`Prefer: respond-async`): the operation, with `Retry-After` (seconds), `Location` (getAsyncOperation) and `Preference-Applied: respond-async`. Its result is what this endpoint would have answered: SUCCEEDED with the run's new status, or FAILED with the same error code and details. PAYROLL_BUSY is tried again by the worker, never answered. The right is checked before it is queued (403) and again when it runs.", body = crate::routes::operations::AsyncOperation),
         (status = 422, description = "`idempotency_key` IDEMPOTENCY_KEY_REUSED: the key started another request (another run, other parameters or another person). Nothing was queued.", body = ErrorResponse),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
@@ -1262,6 +1262,53 @@ pub async fn get_payroll_run_summary(
     Ok(ApiJson(
         payroll::summary::summary(&module(&state), &caller, path.run_id).await?,
     ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/runs/{run_id}/summary/pdf",
+    tag = "payroll",
+    operation_id = "downloadPayrollRunSummaryPdf",
+    params(PayrollRunPath, crate::routes::me::PdfQuery),
+    responses(
+        (status = 200, description = "The run summary as a PDF (T-0244 S9; Arabic or English; A4, attachment, not cached): the totals by group, one line per item, the people and net per payment method, salary destination and kind of employment, the people left out per reason, and the latest LOCKED run of the same legal entity before this month with the change. Totals and counts only, no employee named. Any calculated run; a run not locked yet says DRAFT on every page, a trial run TRIAL. Needs payroll.run.export. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. Audited (`payroll.run.export_summary`).", content_type = "application/pdf", body = crate::routes::letters::PdfDocument),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn download_payroll_run_summary_pdf(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiPath(path): ApiPath<PayrollRunPath>,
+    ApiQuery(query): ApiQuery<crate::routes::me::PdfQuery>,
+) -> Result<Response, ApiError> {
+    let caller = caller(&state, principal);
+    let language = query.language.unwrap_or_default();
+    let pdf =
+        payroll::summary_pdf::pdf(&module(&state), &caller, &meta, path.run_id, language).await?;
+    crate::routes::me::pdf_response(pdf)
+}
+
+#[utoipa::path(
+    post,
+    path = "/v1/payroll/trial-runs",
+    tag = "payroll",
+    operation_id = "createTrialPayrollRun",
+    request_body = PayrollRunInput,
+    responses(
+        (status = 201, description = "A new DRAFT trial run (T-0244 S9, `is_trial` true): calculated and exported like any run (run table, payslip PDFs, summary PDF), never sent for approval (409 `status` TRIAL_RUN), so never locked or paid; deletable; employees never see its payslips. Only while no run of the legal entity was ever locked: 409 `legal_entity_id` LIVE_RUN_LOCKED (also for calculating it afterwards). It takes the month: 409 `month` DUPLICATE when the legal entity has a run of that month. Needs payroll.run.manage. Audited.", body = PayrollRun),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn create_trial_payroll_run(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    Meta(meta): Meta,
+    ApiJson(input): ApiJson<PayrollRunInput>,
+) -> Result<(StatusCode, ApiJson<PayrollRun>), ApiError> {
+    let caller = caller(&state, principal);
+    let created = payroll::trial::create(&module(&state), &caller, &meta, &input).await?;
+    Ok((StatusCode::CREATED, ApiJson(created)))
 }
 
 #[utoipa::path(

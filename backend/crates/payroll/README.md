@@ -253,6 +253,23 @@ take one advisory lock per legal entity. The trigger `payroll_runs_check_skip` (
 machine trigger fires only for rows that are not SKIPPED (WHEN clause), so a later body of `payroll_runs_check_status()`
 keeps this intact.
 
+### What a skip gives back (src/skip_items.rs, T-0244 S5 safeguards, migration 0105)
+Decided by claude-orch 2026-12-27 from knowledge/payroll-exports-and-part-time.md §13: warn, never refuse. The skip first
+calculates the month in its own transaction. When payslips have gross above zero it needs `wages_paid_outside: true`
+(409 `wages_paid_outside` WAGES_DUE_CONFIRM, detail `wages_due_count:<n>`); this system never pays a skipped month later.
+What the calculation held is stored in `payroll_skip_items` under the run's `skipped_at`: penalties, unpaid suspension days
+(`discipline::payroll::held_by_run`), custody charges (`custody::payroll::held_by_run`), attendance differences (the
+payslips' `facts.attendance.differences`) and the loan installments due that month (`loans::payroll::due_in_month`, they
+move as before). The response (`released`) and `GET …/runs/{id}/skip-items` list them with totals per kind and the note
+SKIPPED_WAGE_NOT_ADDED; on an open run the GET calculates and rolls back. `POST …/skip-items/{item_id}/close {outcome,
+reason}` closes a PENALTY, SUSPENSION or CUSTODY_CHARGE once: SETTLED_OUTSIDE adds the month's share to `deducted_total`
+as a lock does (whole = DEDUCTED with the skipped run, or RECOVERED), CANCELLED waives the rest (`discipline_violations.
+waived_at`, 0105, never held again; custody WAIVED, the employee told). Refused when a run deducted of it since
+(NOT_WAITING: `deducted_total` differs from `deducted_before`) or a sent run holds it (IN_RUN); a calculated run that holds
+it gives it up and is marked for recalculation. Attendance differences are settled outside on their sheet (0065 move),
+moved installments on their loan (409 `kind` NO_ACTION). A difference added to a skipped month's salary goes to the next
+run, as one of a locked month does (`attendance_difference::locked_months`). Each run shows `previous_month_skipped`.
+
 ## Entries from one Excel file (src/entry_import.rs + entry_import/workbook.rs, T-0170)
 Only for an open run, all with `payroll.run.edit_amounts`. No table and no file kept: the same file is sent for each step.
 1. `GET …/runs/{id}/entries-excel/template`: one row per employee of the run, the names in use as a list. Audited (a count).
@@ -363,7 +380,7 @@ each in `files` (`files::store_generated`: encrypted with the tenant key, CLEAN 
 `payroll_payslip_file`, owner id = the row's `owner_ref`) and records it in `payroll_payslip_files` with the run's `calculated_at`.
 `GET /v1/operations/{id}/files` lists them (`payroll.run.read`); a file opens through the files link (10 minutes, one membership)
 for a payroll reader while the run is as calculated then, and for the employee only his own file of a LOCKED run made while locked
-(trial runs: T-0116 s4f-1). Calculated again meanwhile: FAILED `run` RECALCULATED; afterwards the file is `current: false` and 409
+(never from a trial run). Calculated again meanwhile: FAILED `run` RECALCULATED; afterwards the file is `current: false` and 409
 RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was asked for (`payroll.run.payslip_files_expire`).
 
 ## Rules (src/calc.rs — pure, unit-tested)
@@ -396,3 +413,20 @@ People data only through `people::payroll` (contracts, bank details) and `people
 through `leave::payroll::sick_reduced_days`; legal-entity header through
 `tenancy::legal_entities::payroll_header`. The WPS file is returned, never sent; it carries IBANs and identity
 numbers and is never logged (the audit row holds counts only).
+
+## Run summary PDF and trial runs (src/summary_pdf.rs, src/trial.rs, T-0244 S9, migration 0104)
+- `GET /v1/payroll/runs/{id}/summary/pdf?language=AR|EN` (`payroll.run.export`): the summary of `summary.rs` (read by the same
+  `summary::build`, never a second sum) plus the people left out per reason (`exclusions::counts_by_reason`), typeset with
+  `summary.typ`. Totals and counts only, no employee named. DRAFT banner while not locked, TRIAL banner on a trial run.
+  Audited `payroll.run.export_summary` (format, language, status, is_trial), listed in `inputs::NO_INPUT_ACTIONS`.
+- `POST /v1/payroll/trial-runs` (`payroll.run.manage`, body = `PayrollRunInput`): a DRAFT run with `is_trial`. Calculated and
+  exported like any run; `review` refuses it (409 `status` TRIAL_RUN); only while no run of the legal entity was ever locked
+  (409 `legal_entity_id` LIVE_RUN_LOCKED, at create and at calculate); takes the month (delete it to make the live run);
+  `list_own` / `get_own` never show its payslips. Trigger `payroll_runs_check_trial` (0104) is the second layer.
+- No run is locked while a trial run of its legal entity exists (409 `run` TRIAL_RUN_EXISTS, detail `trial_month:<YYYY-MM>`;
+  trigger too, q821-2). The S5 month order (`month_order::refuse_unclosed`) never counts a trial run; a trial run is never
+  skipped (409 `status` TRIAL_RUN). Its payslip PDFs and the Excel table say TRIAL, not DRAFT.
+- A trial run takes no entries (#829 B1): entries are stored on the run and are deleted with it, so an addition, deduction,
+  overtime or day entry typed into it would never be paid. `runs::insert_entry` (one entry, bulk, Excel import) refuses it
+  with 409 `status` TRIAL_RUN (`trial::refuse_entries`). No move can target a trial run: carries and corrections come from
+  LOCKED runs only, and no run is locked while a trial run exists.

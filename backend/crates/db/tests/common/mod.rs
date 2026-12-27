@@ -710,6 +710,16 @@ pub const TENANT_TABLES: [TenantTable; 144] = [
                  INSERT INTO payroll_run_exclusions (tenant_id, run_id, employee_id, reason_code) \
                  SELECT tenant_id, run_id, employee_id, 'NET_ZERO' FROM p",
     },
+    // T-0244 S5 safeguards (0105): what a skipped month gave back, with its own run in the same statement.
+    TenantTable {
+        name: "payroll_skip_items",
+        insert: "WITH r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                 SELECT $1, id, DATE '2110-01-01' + (('x' || left(md5($2::text), 6))::bit(24)::int % 3000), DATE '2120-01-01' \
+                 FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+                 SELECT r.tenant_id, r.id, now(), 'LOAN_INSTALLMENT', gen_random_uuid(), e.id, 100 \
+                 FROM r, employees e LIMIT 1",
+    },
     TenantTable {
         name: "payroll_salary_holds",
         insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
@@ -1492,6 +1502,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          SELECT h.tenant_id, p.run_id, p.employee_id, 'SALARY_HELD', h.id FROM payroll_salary_holds h \
          JOIN payroll_payslips p ON p.tenant_id = h.tenant_id AND p.employee_id = h.employee_id \
          WHERE h.tenant_id = $1 LIMIT 1",
+        // T-0244 S5 safeguards: a penalty the skipped month gave back.
+        "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+         SELECT $1, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM payroll_runs r, employees e \
+         WHERE r.tenant_id = $1 AND e.tenant_id = $1 LIMIT 1",
         "INSERT INTO payroll_difference_consents (tenant_id, employee_id, month, amount, difference_ids, consent_on, \
          created_by_membership_id) SELECT $1, id, DATE '2026-01-01', -100, ARRAY[gen_random_uuid()], \
          DATE '2026-02-01', $3 FROM employees WHERE tenant_id = $1 LIMIT 1",

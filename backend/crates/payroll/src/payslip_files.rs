@@ -235,10 +235,10 @@ fn hidden_when_forbidden(error: AppError) -> AppError {
     }
 }
 
-/// An employee's file is shown to him only from a run that is his payslip's: LOCKED.
-// TODO(T-0116 s4f-1): and not a trial run (`is_trial`, T-0244 S9 #821) once that column is on main.
+/// An employee's file is shown to him only from a run that is his payslip's: LOCKED and never a trial run (T-0244 S9:
+/// 0104 keeps a trial run from being locked; this is the second check).
 fn shown_to_the_employee(run: &PayrollRun) -> bool {
-    run.status == RunStatus::Locked
+    run.status == RunStatus::Locked && !run.is_trial
 }
 
 /// Registered in `api::file_owners()`.

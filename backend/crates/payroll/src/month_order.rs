@@ -3,7 +3,8 @@
 //! - [`refuse_unclosed`] — a new run comes after the latest run of its legal entity (409 `month`
 //!   EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`, q799-2) and waits until every earlier run is LOCKED
 //!   or SKIPPED: 409 `month` PREVIOUS_UNCLOSED, with the oldest such month as the detail
-//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month.
+//!   `previous_month:<YYYY-MM>` (code = its status). A company's first run may be any month. A trial run
+//!   (T-0244 S9, [`crate::trial`]) never counts here, neither as the latest nor as an earlier open month.
 //! - [`skip`] — a month gets no salary run: a DRAFT or CALCULATED run that was never sent and has no
 //!   entry becomes SKIPPED with a reason, while the entity has no run of a later month. What a
 //!   calculation held for it (loan installments, penalties, refunds, custody charges) is free again and
@@ -11,6 +12,10 @@
 //!   installment due in that month moves that one and every later one one month on
 //!   ([`loans::postpone_month`], decided by claude-orch 2026-12-21), so the next month deducts only its own
 //!   installment; a loan with nothing due that month is untouched, so a second skip never moves it twice.
+//!   Before anything is freed the month is calculated: when people have a wage due, the skip needs the
+//!   confirmation that it was paid outside this system (409 `wages_paid_outside` WAGES_DUE_CONFIRM), and what the
+//!   calculation held is stored, so HR sees it and may close it before the next run ([`crate::skip_items`], migration
+//!   0105; decided by claude-orch 2026-12-27: warn, never refuse).
 //! - [`unskip`] — the skip is taken back (SKIPPED -> DRAFT), again only while no later run exists. The
 //!   moved installments stay where they are: an installment never moves to an earlier month (migration
 //!   0036); HR reschedules a loan by hand if wanted.
@@ -30,7 +35,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::run_delete::WAS_SENT;
-use crate::runs::{PayrollRun, RunStatus, load, lock_status, not_open};
+use crate::runs::{PayrollRun, RunStatus, calculate_in, load, lock_status, not_open};
+use crate::skip_items::{self, PayrollRunSkipResult, WAGES_DUE_CONFIRM};
 use crate::{Payroll, RUN_MANAGE, conflict, field_error, invalid, query_failed};
 
 pub const RUN_SKIPPED: Action = Action::new("payroll.run.skip");
@@ -58,6 +64,11 @@ const REASON: std::ops::RangeInclusive<usize> = 10..=300;
 pub struct PayrollRunSkipInput {
     /// 10-300 characters; shown on the run, stays under RLS, never logged.
     pub reason: String,
+    /// The wages of this month were paid outside this system (before go-live, by the HR system run beside it, or
+    /// history entered as records). Needed when the month's calculation has people with a wage due: this system never
+    /// pays a skipped month later. Kept in the audit row.
+    #[serde(default)]
+    pub wages_paid_outside: bool,
 }
 
 /// One lock per legal entity for the order of its months, held until the transaction ends.
@@ -87,7 +98,7 @@ pub(crate) async fn refuse_unclosed(
     hold_month_order(tx, legal_entity_id).await?;
     let latest: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
-         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3 AND NOT is_trial \
          ORDER BY period_start DESC LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -111,7 +122,7 @@ pub(crate) async fn refuse_unclosed(
     let open: Option<(NaiveDate, String)> = sqlx::query_as(
         "SELECT period_start, status FROM payroll_runs \
          WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start < $3 \
-           AND status NOT IN ('LOCKED', 'SKIPPED') \
+           AND status NOT IN ('LOCKED', 'SKIPPED') AND NOT is_trial \
          ORDER BY period_start LIMIT 1",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -161,7 +172,7 @@ async fn refuse_later(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppErro
 
 /// The run held for a caller who may skip or take back: right first, 404 unknown, then the month lock
 /// before the run's row lock (the order [`refuse_unclosed`] and a calculation keep too).
-async fn held(
+pub(crate) async fn held(
     module: &Payroll,
     caller: &Caller<'_>,
     run_id: Uuid,
@@ -181,14 +192,15 @@ async fn held(
 
 /// Skips the run's month. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run (also another
 /// company's); 409 `status` RUN_NOT_OPEN (sent, approved, locked or skipped already) or [`WAS_SENT`];
-/// 409 `run` [`HAS_ENTRIES`]; 409 `month` [`LATER_RUN_EXISTS`]. Audited with the reason and what moved.
+/// 409 `run` [`HAS_ENTRIES`]; 409 `month` [`LATER_RUN_EXISTS`]; 409 `wages_paid_outside` [`WAGES_DUE_CONFIRM`]
+/// (detail `wages_due_count:<n>`). Audited with the reason, the confirmation, the count and what moved (no amount).
 pub async fn skip(
     module: &Payroll,
     caller: &Caller<'_>,
     meta: &RequestMeta,
     run_id: Uuid,
     input: &PayrollRunSkipInput,
-) -> Result<PayrollRun, AppError> {
+) -> Result<PayrollRunSkipResult, AppError> {
     let reason = input.reason.trim();
     if !REASON.contains(&reason.chars().count()) {
         return Err(invalid("reason", "LENGTH"));
@@ -196,6 +208,14 @@ pub async fn skip(
     let (mut tx, run) = held(module, caller, run_id).await?;
     if !run.status.is_open() {
         return Err(not_open());
+    }
+    // T-0244 S9: a trial run is no month of the payroll; it is deleted, never skipped.
+    if run.is_trial {
+        return Err(conflict(
+            "A trial payroll run is never skipped: delete it instead.",
+            "status",
+            crate::trial::TRIAL_RUN,
+        ));
     }
     if run.reviewed_at.is_some() || run.approval_request_id.is_some() {
         return Err(conflict(
@@ -221,6 +241,22 @@ pub async fn skip(
         ));
     }
     refuse_later(&mut tx, &run).await?;
+    // The month as it would be paid now: who has a wage due, and what the calculation holds. Boxed: a large future.
+    let calculated = Box::pin(calculate_in(module, &mut tx, run.id)).await?;
+    let people = skip_items::people_of(&mut tx, &calculated).await?;
+    let found = skip_items::found_in(&mut tx, &calculated, &people).await?;
+    if found.wages_due > 0 && !input.wages_paid_outside {
+        let mut error = conflict(
+            "People have a wage due in this month. Skip it only when their wages were paid outside this system.",
+            "wages_paid_outside",
+            WAGES_DUE_CONFIRM,
+        );
+        error.details.push(field_error(
+            format!("wages_due_count:{}", found.wages_due),
+            "WAGES_DUE",
+        ));
+        return Err(error);
+    }
     // What a calculation held is free again, and its payslips go (as a deletion does).
     let installments = loans::payroll::release_run(&mut tx, run.id).await?;
     let penalties = discipline::payroll::release_run(&mut tx, run.id).await?;
@@ -232,13 +268,7 @@ pub async fn skip(
         .await
         .map_err(query_failed("delete the payslips of a skipped run"))?
         .rows_affected();
-    let (from, to) = (run.period_start.as_naive(), run.period_end.as_naive());
-    let people: Vec<Uuid> =
-        people::payroll::employees_for_period(&mut tx, run.legal_entity_id, from, to, None)
-            .await?
-            .into_iter()
-            .map(|person| person.id)
-            .collect();
+    let from = run.period_start.as_naive();
     let moved =
         loans::postpone_month(&mut tx, &people, from, Some(caller.principal.membership_id)).await?;
     sqlx::query(
@@ -252,6 +282,7 @@ pub async fn skip(
     .execute(&mut *tx)
     .await
     .map_err(query_failed("skip payroll run"))?;
+    skip_items::store(&mut tx, run.id, &found).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -270,6 +301,8 @@ pub async fn skip(
                 "disciplinary_penalties_released": penalties.penalties.len(),
                 "refunds_released": penalties.refunds.len(), "custody_charges_released": charges.len(),
                 "loans_moved": moved.loans, "loan_installments_moved": moved.installments,
+                "wages_due_count": found.wages_due, "wages_paid_outside": input.wages_paid_outside,
+                "items_given_back": found.counts(),
             })),
         },
     )
@@ -277,8 +310,12 @@ pub async fn skip(
     let after = load(&mut tx, run.id)
         .await?
         .ok_or_else(AppError::internal)?;
+    let released = skip_items::of_skipped(module, &mut tx, &after, Some(found.wages_due)).await?;
     tx.commit().await?;
-    Ok(after)
+    Ok(PayrollRunSkipResult {
+        run: after,
+        released,
+    })
 }
 
 /// Takes the skip back: the run is DRAFT again. Needs `payroll.run.manage`. 404 unknown run; 409 `status`

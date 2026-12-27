@@ -246,6 +246,7 @@ export function FormDialog({
   savingLabel,
   hideCancel = false,
   hideSubmit = false,
+  submitDisabled = false,
   denied,
   children,
 }: {
@@ -272,6 +273,8 @@ export function FormDialog({
   hideCancel?: boolean;
   /** Nothing can be sent yet, or at all: the dialog only tells. */
   hideSubmit?: boolean;
+  /** The action is refused as things stand; the form says why in one line. */
+  submitDisabled?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useApprovalsTranslation();
@@ -331,7 +334,7 @@ export function FormDialog({
                 </Button>
               )}
               {hideSubmit ? null : (
-                <Button type="submit" variant={submitVariant} disabled={saving}>
+                <Button type="submit" variant={submitVariant} disabled={saving || submitDisabled}>
                   {saving ? (savingLabel ?? t('common.saving')) : (submitLabel ?? t('common.save'))}
                 </Button>
               )}
@@ -418,12 +421,18 @@ export function CheckboxField({
   onChange,
   name,
   disabled = false,
+  invalid = false,
+  describedBy,
 }: {
   label: string;
   checked: boolean;
   onChange: (checked: boolean) => void;
   name: string;
   disabled?: boolean;
+  /** A required box left empty: FormDialog moves the focus to it (`aria-invalid`). */
+  invalid?: boolean;
+  /** The id of the message that explains the error. */
+  describedBy?: string;
 }) {
   return (
     <label className={`flex min-h-(--control-height) items-center gap-2 text-sm font-medium${disabled ? ' text-muted-foreground' : ''}`}>
@@ -432,6 +441,8 @@ export function CheckboxField({
         name={name}
         className="size-4 accent-primary"
         disabled={disabled}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
         checked={checked}
         onChange={(event) => onChange(event.target.checked)}
       />

@@ -10,6 +10,7 @@ import { formatHours, formatSar } from './payrollModel';
 import type { PayrollRun } from './payrollTypes';
 import { type EntryFile, type EntryFileCheck, type EntryFileRow, MAX_ENTRY_ROWS, useEntryFile } from './useEntryFile';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { trialRefusalOf } from './trial/trialModel';
 
 // The additions, deductions and overtime of many employees from one Excel file (T-0170): template →
 // choose the file → what would happen to every row → save the ready ones → calculate.
@@ -213,7 +214,14 @@ function Problem({ state: { refusal, failure, unsure, file, check, busy, again }
   if (failure) {
     return (
       <div className="flex flex-col items-start gap-2">
-        <SaveFailureMessage failure={failure} denied={t('amountsRight.denied')} />
+        {/* The commit into a trial run (T-0244 S9): it takes no entry. */}
+        {trialRefusalOf(failure) === 'TRIAL_RUN' ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('trial.noEntries')}
+          </InlineMessage>
+        ) : (
+          <SaveFailureMessage failure={failure} denied={t('amountsRight.denied')} />
+        )}
         {file && !check ? (
           <Button type="button" variant="outline" disabled={!!busy} onClick={() => void again()}>
             {t('excel.again')}
