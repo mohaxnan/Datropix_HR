@@ -213,7 +213,8 @@ Excel file, the files of an entry) and the names offered while typing need `payr
 deleting the run stay with `payroll.run.manage`. A company can give one without the other: who prepares the run is not always who may
 change money. 0099 gave the new right to every role that held `payroll.run.manage`, with the same reach. Each entry audit row has
 `source`: `TABLE_CELL` / `ENTRY_LIST` from the optional query `?source=` of POST / PATCH / DELETE (left out = ENTRY_LIST), `BULK`
-for `…/entries/bulk`, `EXCEL` for the file (in `after`; for a delete `after` holds only it).
+for `…/entries/bulk`, `EXCEL` for the file (in `after`; for a delete `after` holds only it). `source` is informational only, never used to
+decide who may do it. Payslip corrections (store, cancel), difference consents and court decisions need both rights (s775-1).
 
 ## Deleting a run (src/run_delete.rs, T-0226, migration 0058)
 `DELETE /v1/payroll/runs/{id}` (`payroll.run.manage`): only DRAFT or CALCULATED and never sent for approval, else 409 `status`

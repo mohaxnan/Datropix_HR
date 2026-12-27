@@ -31,7 +31,9 @@ use crate::calc::{
 use crate::corrections::refuse_own;
 use crate::payslips::{CarriedLine, CarryReason, PayslipFacts, payslips_of};
 use crate::runs::{PayrollRun, lock_status, mark_stale, not_open};
-use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed};
+use crate::{
+    Payroll, RUN_EDIT_AMOUNTS, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, query_failed,
+};
 
 pub const COURT_DECISION_CREATED: Action = Action::new("payroll.court_decision.create");
 pub const COURT_DECISION_ENDED: Action = Action::new("payroll.court_decision.end");
@@ -336,7 +338,7 @@ pub struct PayrollDifferenceConsentInput {
     pub consent_on: Option<CivilDate>,
 }
 
-/// Needs `payroll.run.manage`. Records the consent to a difference of the last calculation of an open run, which
+/// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Records the consent to a difference of the last calculation of an open run, which
 /// must then be calculated again. 404 unknown run; 403 `employee_id` OWN_PAYSLIP; 409 RUN_NOT_OPEN; 409 `amount`
 /// CHANGED when the run has no such difference with that amount; 400 `consent_on` IN_THE_FUTURE. The same date again
 /// changes nothing. Audited.
@@ -352,6 +354,8 @@ pub async fn record_consent(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // s775-1: it moves money, so the right to change amounts too (T-0244 S3).
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let (month, _) = attendance::report::parse_month(&input.month)
         .ok_or_else(|| invalid("month", "INVALID_FORMAT"))?;
     if input
@@ -601,7 +605,7 @@ fn audited(employee_id: Uuid, decision: &CourtDecision) -> serde_json::Value {
     })
 }
 
-/// Needs `payroll.run.manage`. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id`
+/// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id`
 /// DECISION_IN_FORCE: end that one first. Counts from the next time a run is sent or locked. Audited.
 pub async fn create_court_decision(
     module: &Payroll,
@@ -615,6 +619,8 @@ pub async fn create_court_decision(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // s775-1: it moves money, so the right to change amounts too (T-0244 S3).
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let reference = check_decision(input, module.today())?;
     ensure_employee(&mut tx, employee_id).await?;
     refuse_own(&mut tx, caller, employee_id).await?;
@@ -657,7 +663,7 @@ pub async fn create_court_decision(
     Ok(created)
 }
 
-/// Needs `payroll.run.manage`. Ends a decision for good; runs that are not locked yet keep to half the wage again.
+/// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Ends a decision for good; runs that are not locked yet keep to half the wage again.
 /// 404 unknown decision; 403 `employee_id` OWN_PAYSLIP. Ended already: nothing changes. Audited.
 pub async fn end_court_decision(
     module: &Payroll,
@@ -670,6 +676,8 @@ pub async fn end_court_decision(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // s775-1: it moves money, so the right to change amounts too (T-0244 S3).
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let employee_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT employee_id FROM payroll_court_decisions WHERE tenant_id = $1 AND id = $2 FOR UPDATE",
     )

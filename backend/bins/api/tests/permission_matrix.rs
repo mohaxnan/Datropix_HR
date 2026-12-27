@@ -1785,7 +1785,8 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
 /// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
 /// (owner, hr_admin); the entries (single, bulk, change, delete, Excel, the names offered while typing)
 /// `payroll.run.edit_amounts` (owner, hr_admin; T-0244 S3, a role with only one of the two is tested in
-/// crates/payroll tests/edit_amounts_db.rs). Order matters: the entry is deleted before the draft is calculated.
+/// crates/payroll tests/edit_amounts_db.rs); payslip corrections (store, cancel), difference consents
+/// and court decisions need both (s775-1). Order matters: the entry is deleted before the draft is calculated.
 fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;

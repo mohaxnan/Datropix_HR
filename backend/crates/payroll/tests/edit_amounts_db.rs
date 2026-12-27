@@ -11,11 +11,13 @@ use std::sync::Arc;
 use access::testing::{member, member_with_role, tenant_with_roles};
 use access::{Caller, DataScope, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
-use chrono::{TimeZone, Utc};
+use chrono::{NaiveDate, TimeZone, Utc};
 use db::Database;
 use db::testing::TestDb;
-use kernel::{AppError, ErrorCode, FakeClock, Money, TenantContext, TenantId};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext, TenantId};
 use payroll::Payroll;
+use payroll::corrections::PayslipCorrectionCancelReason;
+use payroll::deduction_limit::{CourtDecisionInput, PayrollDifferenceConsentInput};
 use payroll::runs::{
     EntryKind, EntrySource, PayrollRunInput, RunEntriesInput, RunEntry, RunEntryInput,
     RunEntryUpdate, RunStatus,
@@ -413,6 +415,66 @@ async fn amounts_need_their_own_right_and_say_where_they_were_changed() {
     ];
     expected.sort();
     assert_eq!(audited_sources(&w).await, expected);
+    w.db.drop_database().await;
+}
+
+/// s775-1: payslip corrections, the consent to take back a difference and court decisions move money, so they need
+/// both rights: the manage right alone and the amounts right alone are refused, before anything is read.
+#[tokio::test]
+async fn money_moving_payroll_writes_need_both_rights() {
+    let w = world().await;
+    let day = CivilDate::from_naive(NaiveDate::from_ymd_opt(2027, 3, 1).unwrap());
+    let decision = CourtDecisionInput {
+        reference: "SYNTHETIC-1".to_owned(),
+        decided_on: day,
+        month_amount: Some(Money::from_halalas(10_000)),
+        share_bp: None,
+    };
+    let consent = PayrollDifferenceConsentInput {
+        employee_id: w.people[0],
+        month: "2027-01".to_owned(),
+        amount: Money::from_halalas(10_000),
+        consent_on: Some(day),
+    };
+    for who in [&w.preparer, &w.editor] {
+        let as_him = caller(who);
+        let module = &w.module;
+        let errors: Vec<AppError> = vec![
+            payroll::deduction_limit::create_court_decision(
+                module,
+                &as_him,
+                &meta(),
+                w.people[0],
+                &decision,
+            )
+            .await
+            .unwrap_err(),
+            payroll::deduction_limit::end_court_decision(module, &as_him, &meta(), Uuid::now_v7())
+                .await
+                .unwrap_err(),
+            payroll::deduction_limit::record_consent(
+                module,
+                &as_him,
+                &meta(),
+                Uuid::now_v7(),
+                &consent,
+            )
+            .await
+            .unwrap_err(),
+            payroll::corrections::cancel(
+                module,
+                &as_him,
+                &meta(),
+                Uuid::now_v7(),
+                PayslipCorrectionCancelReason::Mistake,
+            )
+            .await
+            .unwrap_err(),
+        ];
+        for error in &errors {
+            assert_eq!(error.code, ErrorCode::Forbidden, "{error:?}");
+        }
+    }
     w.db.drop_database().await;
 }
 

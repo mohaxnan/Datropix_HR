@@ -444,7 +444,8 @@ pub async fn list_payroll_entries(
 #[serde(deny_unknown_fields)]
 pub struct EntrySourceQuery {
     /// TABLE_CELL: a cell of the run table; ENTRY_LIST (also when left out): the run's list of entries.
-    /// Written as `source` into the entry's audit row.
+    /// Written as `source` into the entry's audit row; informational only, never used to decide who may
+    /// do it.
     #[param(inline)]
     pub source: Option<EntryScreen>,
 }

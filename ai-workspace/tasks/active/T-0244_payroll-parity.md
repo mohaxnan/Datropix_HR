@@ -168,6 +168,10 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `entry_import_db.rs` (3 rows `source` EXCEL); permission matrix POST / PATCH / DELETE with `?source=` (roles unchanged:
   ADMINS); `catalog.rs` template test. Contract + client regenerated (node generator, junction, lint clean). Local
   compile / test: not run (no local cargo); CI is the build.
+- S3 review adds (claude-orch on #775): s775-1 payslip correction store / cancel, difference consent, court decision
+  create / end need `payroll.run.manage` AND `payroll.run.edit_amounts` (preview stays manage only; test
+  `money_moving_payroll_writes_need_both_rights`); s775-3 `source` is documented as informational only, never used for
+  authorization; s775-2 company names / name join stay on manage.
 
 ## Log
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7

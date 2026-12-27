@@ -45,7 +45,10 @@ use crate::runs::{
     self, EntryKind, PayrollRun, RunStatus, entries_of, free_names_of, lock_later_open,
     lock_status, mark_stale, months_of, name_lines,
 };
-use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, is_code, query_failed};
+use crate::{
+    Payroll, RUN_EDIT_AMOUNTS, RUN_MANAGE, RUN_READ, conflict, field_error, invalid, is_code,
+    query_failed,
+};
 
 pub const CORRECTION_CREATED: Action = Action::new("payroll.payslip_correction.create");
 pub const CORRECTION_CANCELLED: Action = Action::new("payroll.payslip_correction.cancel");
@@ -1173,7 +1176,7 @@ pub async fn preview(
     })
 }
 
-/// Needs `payroll.run.manage`. Stores the correction the caller saw; later runs that are calculated and not sent
+/// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Stores the correction the caller saw; later runs that are calculated and not sent
 /// are marked `needs_recalculation`. As [`preview`], and: 409 `check` CHANGED (something moved since the preview),
 /// `draft` NO_DIFFERENCE, `employee_id` TOO_MANY (100 corrections of one payslip); 400 `reason`, `consent_on`
 /// (REQUIRED, NOT_ALLOWED, IN_THE_FUTURE). Sent twice it is stored once: the second finds another check. Audited.
@@ -1191,6 +1194,8 @@ pub async fn create(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // s775-1: it moves money, so the right to change amounts too (T-0244 S3).
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     if !(10..=500).contains(&reason.chars().count()) {
         return Err(invalid("reason", "OUT_OF_RANGE"));
     }
@@ -1313,7 +1318,7 @@ async fn covers(tx: &mut TenantTx, run_id: Uuid, employee_id: Uuid) -> Result<bo
     .map_err(query_failed("check for a payslip in a run"))
 }
 
-/// Needs `payroll.run.manage`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
+/// Needs `payroll.run.manage` and `payroll.run.edit_amounts`. Closes a correction without a run. MISTAKE: only the last one of a payslip, and only
 /// while no sent, approved or locked run has a part of it. FINAL_SETTLEMENT: only when he has left and something is
 /// still owed; what locked runs settled stays settled. 404 unknown; 403 one's own payslip; 409 `status` CANCELLED
 /// (closed already) / IN_SENT_RUN, `seq` LATER_CORRECTION, `reason` NOT_LEFT / NOTHING_OWED. A calculated run that
@@ -1330,6 +1335,8 @@ pub async fn cancel(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, RUN_MANAGE).await?;
+    // s775-1: it moves money, so the right to change amounts too (T-0244 S3).
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let found = by_id(&mut tx, id).await?;
     refuse_own(&mut tx, caller, found.employee_id).await?;
     lock_status(&mut tx, found.run_id).await?;
