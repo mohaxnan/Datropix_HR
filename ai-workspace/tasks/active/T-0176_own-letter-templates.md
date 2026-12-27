@@ -282,7 +282,23 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
 
 ## Evidence (filled by owner before moving to review/)
 - Test command + result (S1, local, 2026-12-28, shared target, private throwaway PostgreSQL 17.12):
-  EVIDENCE_PLACEHOLDER
+  Own worktree target (`source ~/dev/BUILD-LIMITS.env`, no shared target):
+  - `cargo test -p kernel -p letters` → kernel 34 passed; letters unit 29 passed (1 ignored: writes sample PDFs);
+    `letters_db` 3 passed (`company_kinds_versions_and_preview`, `letters_end_to_end`,
+    `salary_letters_open_only_for_the_employee_and_pay_readers`).
+  - `cargo clippy -p letters -p kernel -p api --all-targets --all-features -- -D warnings` → clean.
+  - `npm --prefix contracts/tools run check -- --server-json <dump of this branch>` → "Contract check OK: lint clean,
+    server matches contracts/openapi.yaml, client up to date."
+  - Tests by acceptance line: L7 `typst_syntax_in_text_and_answers_prints_literally`; preview without a code
+    `a_preview_carries_the_watermark_and_no_verification_code`; built-in letters unchanged
+    `every_default_letter_renders_in_both_languages` (exact layout input keys) + `letters_end_to_end`; L6
+    `dates_print_in_three_forms_and_fall_back_to_gregorian_out_of_range` + kernel
+    `to_hijri_matches_the_umm_al_qura_table_of_the_web_package`; versions immutable, IN_USE, unknown token, 404 for
+    another company, rights: `company_kinds_versions_and_preview`.
+  - NOT counted (run on a target shared between worktrees before claude-orch forbade it; CI must confirm):
+    `cargo test -p db --test catalog --test isolation` (10 + 6 passed there). NOT run locally: the `isolation-tests`
+    crate, the restore drill, the web type check against the regenerated client, `permission_matrix` (see the PR checks).
+  - Local DB runs used untracked placeholder files for 0113–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
 
 ## Log
@@ -301,7 +317,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   built-in save), the versions list, the field catalog with classes and the three date forms, Hijri on the server
   (`kernel::dates::to_hijri`, icu_calendar 2.4.0, the 11 pairs of the web package), header and footer, the preview PDF
   for an invented employee with a watermark and no code, page 2+ header in the layout.
-  **Deviations from the S1 text above (each kept additive on purpose; S2 picks them up):**
+  **Deviations from the S1 text above (kept additive on purpose; S2 picks up 1, 2 and 7):**
   1. `letter_templates` and `hr_letters` are NOT altered (no FK swap, no new `hr_letters` columns). Reason: the four
      guard suites and the release before this one insert the built-in rows without a kind row, and S1 uses none of the
      new `hr_letters` columns. They belong to S2's migration, where a request by kind first needs them.
@@ -316,5 +332,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   5. The preview is not rate-limited: no PDF route has a limiter today (only the public verify route).
   6. Audience role codes are shape-checked only (`Audience::validate`); role existence is not checked.
   7. L5 (missing value) and L4 on company kinds apply at request / issue time: S2.
+  8. `versions` and `templates` use the keys `ar` / `en`, not `AR` / `EN`: the contract lint allows only snake_case
+     field names (ADR-0005 rule 8).
   Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
   `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.

@@ -780,11 +780,11 @@ fn training_kind(code: &str) -> letters::kinds::LetterKindInput {
         ],
         "date_style": "BOTH",
         "templates": {
-            "AR": {
+            "ar": {
                 "title": "خطاب تدريب",
                 "body": "يحضر {{employee.name}} ({{employee.job_title}}) دورة {{request.course}} بتاريخ {{letter.date.hijri}}."
             },
-            "EN": {
+            "en": {
                 "title": "Training letter",
                 "body": "{{employee.name}} ({{employee.job_title}}) attends {{request.course}} on {{letter.date.gregorian}}.",
                 "footer": "{{company.name}}"
@@ -929,7 +929,7 @@ async fn company_kinds_versions_and_preview() {
     let error = kinds::create(&w.letters, &hr, &meta(), &unknown)
         .await
         .unwrap_err();
-    assert_eq!(error.details[0].field, "templates.AR.body");
+    assert_eq!(error.details[0].field, "templates.ar.body");
     assert_eq!(error.details[0].code, "UNKNOWN_PLACEHOLDER");
 
     // --- versions: a save adds one, an old one never changes -----------------------------------

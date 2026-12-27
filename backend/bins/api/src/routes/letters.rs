@@ -376,7 +376,7 @@ pub async fn list_letter_kinds(
     operation_id = "createLetterKind",
     request_body = LetterKindInput,
     responses(
-        (status = 201, description = "The new company kind with version 1 of its Arabic and English wording. 409 `code` DUPLICATE. 422: `code` INVALID, names OUT_OF_RANGE, `answer_fields` TOO_MANY, `answer_fields[i].<part>` INVALID / DUPLICATE, `audience.<field>`, `templates.<AR|EN>.<title|body|header|footer>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited without the text.", body = LetterKind),
+        (status = 201, description = "The new company kind with version 1 of its Arabic and English wording. 409 `code` DUPLICATE. 422: `code` INVALID, names OUT_OF_RANGE, `answer_fields` TOO_MANY, `answer_fields[i].<part>` INVALID / DUPLICATE, `audience.<field>`, `templates.<ar|en>.<title|body|header|footer>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited without the text.", body = LetterKind),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

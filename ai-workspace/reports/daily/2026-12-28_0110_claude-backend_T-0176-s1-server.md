@@ -49,7 +49,7 @@ infra/monitoring/restore-drill/synthetic-seed-tenant.sql · contracts/openapi.ya
 the card, the notebook, this report.
 
 ## Decisions Made
-Seven deviations from the S1 text of the card, all recorded in the card log of 2026-12-28. The two that matter:
+Eight deviations from the S1 text of the card, all recorded in the card log of 2026-12-28. The two that matter:
 1. `letter_templates` / `hr_letters` are not altered and `LetterType` stays an enum: the slice is additive, today's web
    keeps compiling, the built-in letters are requested and issued exactly as before. S2's migration brings the FK swap
    and the `hr_letters` columns, where they are first used.

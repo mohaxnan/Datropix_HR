@@ -3280,8 +3280,8 @@ fn letters_cases(fixture: &Fixture) -> Vec<Case> {
                 "self_service": true, "needs_addressee": false, "needs_purpose": false,
                 "answer_fields": [], "date_style": "COMPANY",
                 "templates": {
-                    "AR": {"title": "خطاب", "body": "{{employee.name}}"},
-                    "EN": {"title": "Letter", "body": "{{employee.name}}"}
+                    "ar": {"title": "خطاب", "body": "{{employee.name}}"},
+                    "en": {"title": "Letter", "body": "{{employee.name}}"}
                 }
             })),
             ADMINS,

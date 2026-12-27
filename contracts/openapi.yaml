@@ -17310,6 +17310,201 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/kinds:
+    get:
+      tags:
+        - letters
+      operationId: listLetterKinds
+      responses:
+        "200":
+          description: "Every letter kind of the company: the five built-in ones first, then its own. Each with its questions, who may ask, the classes of the fields its current wording prints and the current version number per language. Needs letters.template.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterKindList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - letters
+      operationId: createLetterKind
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterKindInput"
+        required: true
+      responses:
+        "201":
+          description: "The new company kind with version 1 of its Arabic and English wording. 409 `code` DUPLICATE. 422: `code` INVALID, names OUT_OF_RANGE, `answer_fields` TOO_MANY, `answer_fields[i].<part>` INVALID / DUPLICATE, `audience.<field>`, `templates.<ar|en>.<title|body|header|footer>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited without the text."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterKind"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/kinds/{code}:
+    patch:
+      tags:
+        - letters
+      operationId: updateLetterKind
+      parameters:
+        - name: code
+          in: path
+          description: A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`.
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterKindPatch"
+        required: true
+      responses:
+        "200":
+          description: "The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` BUILTIN for a built-in kind, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterKind"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/kinds/{code}/templates/{language}:
+    put:
+      tags:
+        - letters
+      operationId: saveLetterKindTemplate
+      parameters:
+        - name: code
+          in: path
+          description: A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`.
+          required: true
+          schema:
+            type: string
+        - name: language
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The language variant of a letter.
+            enum:
+              - AR
+              - EN
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TemplateText"
+        required: true
+      responses:
+        "200":
+          description: "The NEW version of a company kind's wording in this language; earlier versions never change. 409 `code` BUILTIN: a built-in letter is edited through PUT /v1/letters/templates/{letter_type}/{language} (which also writes a version). 422: `title` / `body` / `header` / `footer` OUT_OF_RANGE or UNKNOWN_PLACEHOLDER. Needs letters.template.manage. Audited with the version number, without the text."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplateVersion"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/kinds/{code}/templates/{language}/versions:
+    get:
+      tags:
+        - letters
+      operationId: listLetterKindTemplateVersions
+      parameters:
+        - name: code
+          in: path
+          description: A built-in code (`SALARY_CERTIFICATE` …) or a company code `co_<slug>`.
+          required: true
+          schema:
+            type: string
+        - name: language
+          in: path
+          required: true
+          schema:
+            type: string
+            description: The language variant of a letter.
+            enum:
+              - AR
+              - EN
+      responses:
+        "200":
+          description: Every saved version of a kind's wording in this language, newest first (the first one is the current wording). Needs letters.template.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterTemplateVersionList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/placeholders:
+    get:
+      tags:
+        - letters
+      operationId: listLetterPlaceholders
+      parameters:
+        - name: kind
+          in: query
+          description: "A kind code: its request questions are listed as `request.<key>` fields."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: The merge fields a company letter may use, each with its class (PAY, ID and PERSONAL limit who besides the employee may open the letter) and whether it is a date. With `kind`, the kind's request questions follow as `request.<key>`. Needs letters.template.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LetterPlaceholderList"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/letters/preview:
+    post:
+      tags:
+        - letters
+      operationId: previewLetterTemplate
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LetterPreviewInput"
+        required: true
+      responses:
+        "200":
+          description: A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage.
+          content:
+            application/pdf:
+              schema:
+                $ref: "#/components/schemas/PdfDocument"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/letters/verify/{code}:
     get:
       tags:
@@ -20344,6 +20539,14 @@ components:
             - $ref: "#/components/schemas/Money"
               description: The value HR charges the employee for it (a settlement deduction); null = not charged.
             - type: "null"
+    DateStyle:
+      type: string
+      description: How a date field without a form prints.
+      enum:
+        - COMPANY
+        - GREGORIAN
+        - HIJRI
+        - BOTH
     DayCount:
       type: string
       description: Which days of a leave count.
@@ -35244,6 +35447,42 @@ components:
           description: Documents per type (expired + expiring within 90 days).
           items:
             $ref: "#/components/schemas/DocumentTypeCount"
+    AnswerField:
+      type: object
+      description: A question asked with the request of a kind; its answer prints as `{{request.<key>}}`.
+      required:
+        - key
+        - label_ar
+        - label_en
+        - type
+        - required
+      properties:
+        key:
+          type: string
+          description: "`^[a-z][a-z0-9_]{0,30}$`, unique in the kind."
+        label_ar:
+          type: string
+          description: 1–120 characters.
+        label_en:
+          type: string
+          description: 1–120 characters.
+        options:
+          type: array
+          items:
+            type: string
+          description: "For CHOICE: 1–20 options of 1–100 characters; empty otherwise."
+        required:
+          type: boolean
+        type:
+          $ref: "#/components/schemas/AnswerType"
+      additionalProperties: false
+    AnswerType:
+      type: string
+      description: The type of a request question.
+      enum:
+        - TEXT
+        - DATE
+        - CHOICE
     ApprovalCounts:
       type: object
       description: Requests waiting for you (your approvals inbox) and how many are past their step due time.
@@ -42842,6 +43081,17 @@ components:
         - BANK_TRANSFER
         - CASH
         - CHEQUE
+    PlaceholderClass:
+      type: string
+      description: What kind of data a merge field prints.
+      enum:
+        - EMPLOYEE
+        - PAY
+        - ID
+        - PERSONAL
+        - COMPANY
+        - LETTER
+        - REQUEST
     PlannedInstallment:
       type: object
       required:
@@ -43269,6 +43519,26 @@ components:
         - PENDING_APPROVAL
         - CONFIRMED
         - CANCELLED
+    TemplateText:
+      type: object
+      description: "The wording of a kind in one language: plain text with `{{placeholders}}`."
+      required:
+        - title
+        - body
+      properties:
+        body:
+          type: string
+          description: 1–8000 characters; paragraphs separated by blank lines.
+        footer:
+          type: string
+          description: At most 500 characters, printed under the signature line; may be empty.
+        header:
+          type: string
+          description: At most 500 characters, printed above the title; may be empty.
+        title:
+          type: string
+          description: 1–200 characters.
+      additionalProperties: false
     TerminationType:
       type: string
       description: Why the employment ends.
@@ -45628,6 +45898,41 @@ components:
             $ref: "#/components/schemas/Penalty"
           description: "Exactly 4 steps: 1st, 2nd, 3rd, 4th-and-later occurrence."
       additionalProperties: false
+    KindOrigin:
+      type: string
+      description: Where a kind comes from.
+      enum:
+        - BUILTIN
+        - COMPANY
+    KindTemplates:
+      type: object
+      description: The first wording of a new kind, both languages.
+      required:
+        - ar
+        - en
+      properties:
+        ar:
+          $ref: "#/components/schemas/TemplateText"
+        en:
+          $ref: "#/components/schemas/TemplateText"
+      additionalProperties: false
+    KindVersions:
+      type: object
+      description: The current version number of a kind's wording per language (`null` = no wording yet).
+      required:
+        - ar
+        - en
+      properties:
+        ar:
+          type:
+            - integer
+            - "null"
+          format: int32
+        en:
+          type:
+            - integer
+            - "null"
+          format: int32
     Language:
       type: string
       description: The language variant of a letter.
@@ -45728,6 +46033,162 @@ components:
             - "null"
           description: "Why (≤ 500 characters): required for NOC."
       additionalProperties: false
+    LetterKind:
+      type: object
+      description: A letter kind.
+      required:
+        - code
+        - origin
+        - name_ar
+        - name_en
+        - enabled
+        - self_service
+        - audience
+        - needs_addressee
+        - needs_purpose
+        - answer_fields
+        - date_style
+        - field_classes
+        - versions
+      properties:
+        answer_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerField"
+        audience:
+          oneOf:
+            - $ref: "#/components/schemas/Audience"
+              description: Who may ask; `null` = everyone.
+            - type: "null"
+        code:
+          type: string
+          description: A built-in code (`SALARY_CERTIFICATE` …) or `co_<slug>`.
+        date_style:
+          $ref: "#/components/schemas/DateStyle"
+        enabled:
+          type: boolean
+          description: Off = no new requests; a waiting request is still decided and issued.
+        field_classes:
+          type: array
+          items:
+            $ref: "#/components/schemas/PlaceholderClass"
+          description: |-
+            The classes of the fields the current wording prints (both languages). `PAY`, `ID` and
+            `PERSONAL` limit who besides the employee may open the letter.
+        name_ar:
+          type: string
+        name_en:
+          type: string
+        needs_addressee:
+          type: boolean
+        needs_purpose:
+          type: boolean
+        origin:
+          $ref: "#/components/schemas/KindOrigin"
+        self_service:
+          type: boolean
+          description: An employee may ask for it himself.
+        versions:
+          $ref: "#/components/schemas/KindVersions"
+    LetterKindInput:
+      type: object
+      description: A new company kind with version 1 of its wording.
+      required:
+        - code
+        - name_ar
+        - name_en
+        - self_service
+        - needs_addressee
+        - needs_purpose
+        - answer_fields
+        - date_style
+        - templates
+      properties:
+        answer_fields:
+          type: array
+          items:
+            $ref: "#/components/schemas/AnswerField"
+          description: At most 5.
+        audience:
+          oneOf:
+            - $ref: "#/components/schemas/Audience"
+              description: Who may ask; omit or `null` for everyone.
+            - type: "null"
+        code:
+          type: string
+          description: "`^co_[a-z0-9_]{1,27}$`."
+        date_style:
+          $ref: "#/components/schemas/DateStyle"
+        name_ar:
+          type: string
+          description: 1–120 characters.
+        name_en:
+          type: string
+          description: 1–120 characters.
+        needs_addressee:
+          type: boolean
+        needs_purpose:
+          type: boolean
+        self_service:
+          type: boolean
+        templates:
+          $ref: "#/components/schemas/KindTemplates"
+      additionalProperties: false
+    LetterKindList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LetterKind"
+    LetterKindPatch:
+      type: object
+      description: "Only the fields sent change. `audience: null` = everyone."
+      properties:
+        answer_fields:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/AnswerField"
+          description: Removing a question the current wording still prints is refused (`IN_USE`).
+        audience:
+          oneOf:
+            - $ref: "#/components/schemas/Audience"
+            - type: "null"
+        date_style:
+          oneOf:
+            - $ref: "#/components/schemas/DateStyle"
+            - type: "null"
+        enabled:
+          type:
+            - boolean
+            - "null"
+        name_ar:
+          type:
+            - string
+            - "null"
+          description: "Company kinds only (a built-in kind keeps its name: `BUILTIN`)."
+        name_en:
+          type:
+            - string
+            - "null"
+          description: Company kinds only.
+        needs_addressee:
+          type:
+            - boolean
+            - "null"
+        needs_purpose:
+          type:
+            - boolean
+            - "null"
+        self_service:
+          type:
+            - boolean
+            - "null"
+      additionalProperties: false
     LetterPage:
       type: object
       required:
@@ -45740,6 +46201,78 @@ components:
             $ref: "#/components/schemas/Letter"
         page:
           $ref: "#/components/schemas/PageInfo"
+    LetterPlaceholder:
+      type: object
+      description: One merge field a company letter may use.
+      required:
+        - key
+        - class
+        - date
+        - description_ar
+        - description_en
+      properties:
+        class:
+          $ref: "#/components/schemas/PlaceholderClass"
+        date:
+          type: boolean
+          description: "A date: `{{key.gregorian}}` and `{{key.hijri}}` exist too; `{{key}}` follows the kind's date style."
+        description_ar:
+          type: string
+        description_en:
+          type: string
+        key:
+          type: string
+          description: Written as `{{key}}` in a wording.
+    LetterPlaceholderList:
+      type: object
+      description: The merge-field catalog.
+      required:
+        - items
+        - gender_switch
+      properties:
+        gender_switch:
+          type: string
+          description: The wording switch by the employee's gender, written `{{gender:masculine|feminine}}`.
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LetterPlaceholder"
+    LetterPreviewInput:
+      type: object
+      description: A wording to preview.
+      required:
+        - language
+        - title
+        - body
+        - date_style
+      properties:
+        answer_fields:
+          type:
+            - array
+            - "null"
+          items:
+            $ref: "#/components/schemas/AnswerField"
+          description: The questions as they are in the editor (a kind not saved yet, or changed questions).
+        body:
+          type: string
+          description: 1–8000 characters.
+        date_style:
+          $ref: "#/components/schemas/DateStyle"
+        footer:
+          type: string
+        header:
+          type: string
+        kind_code:
+          type:
+            - string
+            - "null"
+          description: "An existing kind: its questions are used unless `answer_fields` is sent."
+        language:
+          $ref: "#/components/schemas/Language"
+        title:
+          type: string
+          description: 1–200 characters.
+      additionalProperties: false
     LetterStatus:
       type: string
       enum:
@@ -45809,6 +46342,58 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Placeholder"
+    LetterTemplateVersion:
+      type: object
+      description: One saved wording of a kind in a language. Never changes.
+      required:
+        - id
+        - kind_code
+        - language
+        - version_no
+        - title
+        - body
+        - header
+        - footer
+        - saved_by_membership_id
+        - saved_at
+      properties:
+        body:
+          type: string
+        footer:
+          type: string
+        header:
+          type: string
+        id:
+          type: string
+          format: uuid
+        kind_code:
+          type: string
+        language:
+          $ref: "#/components/schemas/Language"
+        saved_at:
+          $ref: "#/components/schemas/Timestamp"
+        saved_by_membership_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: "`null` = written by the system (version 1 of a built-in letter)."
+        title:
+          type: string
+        version_no:
+          type: integer
+          format: int32
+          description: 1, 2, 3 … per kind and language; the highest is the current wording.
+    LetterTemplateVersionList:
+      type: object
+      required:
+        - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LetterTemplateVersion"
+          description: Newest first.
     LetterType:
       type: string
       description: The letter types (wire value = DB value).

@@ -91,10 +91,8 @@ pub struct AnswerField {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct KindVersions {
-    #[serde(rename = "AR")]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub ar: Option<i32>,
-    #[serde(rename = "EN")]
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub en: Option<i32>,
 }
@@ -153,9 +151,7 @@ pub struct TemplateText {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct KindTemplates {
-    #[serde(rename = "AR")]
     pub ar: TemplateText,
-    #[serde(rename = "EN")]
     pub en: TemplateText,
 }
 
@@ -300,7 +296,7 @@ pub fn answer_field_problems(fields: &[AnswerField]) -> Vec<FieldError> {
     problems
 }
 
-/// The field errors of one wording, with `prefix` before each field name (`templates.AR.`).
+/// The field errors of one wording, with `prefix` before each field name (`templates.ar.`).
 pub fn text_problems(prefix: &str, text: &TemplateText, answer_keys: &[&str]) -> Vec<FieldError> {
     let mut problems = Vec::new();
     let at = |part: &str| format!("{prefix}{part}");
@@ -624,7 +620,7 @@ pub async fn list(module: &Letters, caller: &Caller<'_>) -> Result<LetterKindLis
 
 /// Needs `letters.template.manage` (company-wide). Creates a company kind with version 1 of both
 /// wordings. 409 `code` DUPLICATE; 422 `code` INVALID, names OUT_OF_RANGE, `answer_fields…`,
-/// `audience.…`, `templates.<AR|EN>.<part>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Audited (no text).
+/// `audience.…`, `templates.<ar|en>.<part>` OUT_OF_RANGE / UNKNOWN_PLACEHOLDER. Audited (no text).
 pub async fn create(
     module: &Letters,
     caller: &Caller<'_>,
@@ -643,8 +639,8 @@ pub async fn create(
     problems.extend(answer_field_problems(&input.answer_fields));
     problems.extend(audience_problems(input.audience.as_ref()));
     let keys = answer_keys(&input.answer_fields);
-    problems.extend(text_problems("templates.AR.", &input.templates.ar, &keys));
-    problems.extend(text_problems("templates.EN.", &input.templates.en, &keys));
+    problems.extend(text_problems("templates.ar.", &input.templates.ar, &keys));
+    problems.extend(text_problems("templates.en.", &input.templates.en, &keys));
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
@@ -1089,12 +1085,12 @@ mod tests {
             .is_empty()
         );
         let problems = text_problems(
-            "templates.AR.",
+            "templates.ar.",
             &text("{{employee.iban}}", "{{request.other}}"),
             &["course"],
         );
         let fields: Vec<&str> = problems.iter().map(|p| p.field.as_str()).collect();
-        assert_eq!(fields, vec!["templates.AR.body", "templates.AR.footer"]);
+        assert_eq!(fields, vec!["templates.ar.body", "templates.ar.footer"]);
         assert!(problems.iter().all(|p| p.code == "UNKNOWN_PLACEHOLDER"));
         let long = text(&"x".repeat(MAX_BODY + 1), &"y".repeat(MAX_EDGE_TEXT + 1));
         let codes: Vec<(String, String)> = text_problems("", &long, &[])
