@@ -978,8 +978,8 @@ pub const TENANT_TABLES: &[TenantTable] = &[
         insert: with_params!(
             employee_cte!(),
             " INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
-             reason, created_by_membership_id) \
-             SELECT e.tenant_id, e.id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', \
+             share_bp, reason, created_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, \
              left('Synthetic hold ' || p.marker, 300), p.membership_id FROM e, p"
         ),
     },
@@ -2633,15 +2633,15 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.payroll_salary_holds.payroll_salary_holds_employee_fk",
         target: FkTarget::Employee,
         statement: "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
-                    reason, created_by_membership_id) \
-                    VALUES ($2, $1::uuid, DATE '2026-01-01', 'COURT_ORDER', 'probe', 'Synthetic probe reason', $3)",
+                    share_bp, reason, created_by_membership_id) \
+                    VALUES ($2, $1::uuid, DATE '2026-01-01', 'COURT_ORDER', 'probe', 2500, 'Synthetic probe reason', $3)",
     },
     FkProbe {
         constraint: "public.payroll_salary_holds.payroll_salary_holds_created_by_fk",
         target: FkTarget::Membership,
         statement: "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
-                    reason, created_by_membership_id) \
-                    SELECT $2, e.id, DATE '2026-01-01', 'COURT_ORDER', 'probe', 'Synthetic probe reason', $1::uuid \
+                    share_bp, reason, created_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-01-01', 'COURT_ORDER', 'probe', 2500, 'Synthetic probe reason', $1::uuid \
                     FROM employees e WHERE e.tenant_id = $2 AND NOT EXISTS (SELECT 1 FROM payroll_salary_holds h \
                     WHERE h.tenant_id = e.tenant_id AND h.employee_id = e.id AND h.released_at IS NULL) \
                     ORDER BY e.id LIMIT 1",

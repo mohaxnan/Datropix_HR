@@ -1,32 +1,36 @@
-//! A salary held on a court order (card T-0244 slice 7, migration 0098). HR holds the salary of one employee from a
-//! month on; the system never does it by itself. Withholding a wage without a court instrument is a listed violation
-//! (claude-orch decision 2026-12-27 on claude-research D15), so the one ground is [`SalaryHoldReasonCode::CourtOrder`]
-//! with the reference of the court document; the database refuses any other ground.
+//! A part of a salary held on a court order (card T-0244 slice 7, migration 0098). HR records the hold of one
+//! employee from a month on; the system never does it by itself. Withholding a wage without a court instrument is a
+//! listed violation (claude-orch decision 2026-12-27 on claude-research D15), so the one ground is
+//! [`SalaryHoldReasonCode::CourtOrder`] with the reference of the court document; the database refuses any other.
 //!
-//! - While the hold is open, every run of that month or later that is calculated leaves him out with SALARY_HELD
-//!   ([`crate::exclusions`]). His payslip is still calculated, so insurance, limits and every total stay right and the
-//!   amount is known: it is the money that is kept back, nothing is lost.
-//! - A held salary of a locked run is not paid: recording a payment or putting it with the next salary is refused
-//!   (409 SALARY_HELD), and the bank file leaves him out (SALARY_HELD).
-//! - Releasing the hold: an open run of a held month is marked for a new calculation (it pays him again); the held
-//!   salary of every LOCKED month goes with the next salary, as a carried salary of its own month
-//!   ([`crate::carry::carry_released`]): a separate amount per month beside the net pay of the next run, in none of its
-//!   totals. When the next runs were all sent already, it stays due in its own month and HR pays it alone.
+//! - The hold stores what the document orders: a share of the wage due (`share_bp`) or an amount a month
+//!   (`month_amount`), exactly one, as a court decision of [`crate::deduction_limit`] does.
+//! - While it is open, every run of that month or later that is calculated keeps back only that part, as a deduction
+//!   line [`LINE_CODE`] ([`withhold`]), and pays the rest as usual: the bank file, payments and places see the net
+//!   that is left. The line counts in the half of the wage due (Art. 93): with everything else taken that month it
+//!   never goes past the half, or past what a recorded court decision allows. When the order asks for more, only what
+//!   fits is kept and the payslip says SALARY_HOLD_LIMITED. It never makes the net negative.
+//! - When it keeps the whole net, the run lists him as left out with SALARY_HELD ([`crate::exclusions`]).
+//! - Releasing the hold: an open run of a held month is marked for a new calculation (it no longer keeps anything
+//!   back); what was kept back of every LOCKED month comes back as a payslip correction of that month
+//!   ([`crate::corrections::give_back_held`]) that the next run pays (CORRECTION_ADDED naming the month), once.
 //!   A held month whose run was sent and is not locked yet stops the release (409 HELD_RUN_SENT): lock it first.
 //! - Rights: `payroll.run.manage` (as for every payment step), and nobody holds or releases his own salary. Every hold
-//!   and release is audited with ids, months and counts only: no reason text, no amount.
+//!   and release is audited with ids, months and amounts of the order only: no reason text, no document reference.
 
 use access::{Caller, Permission};
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, EmployeeRef, Timestamp};
+use kernel::{AppError, EmployeeRef, Money, Timestamp};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::corrections::refuse_own;
-use crate::payments::{month_of, require_tracked};
+use crate::calc::{Calculated, LineKind, line};
+use crate::corrections::{covers, give_back_held, refuse_own};
+use crate::deduction_limit::{Allowance, PayslipDeductionLimit};
+use crate::payments::month_of;
 use crate::runs::{RunStatus, lock_later_open, lock_status, mark_stale};
 use crate::{Payroll, RUN_MANAGE, RUN_READ, conflict, invalid, query_failed};
 
@@ -38,6 +42,15 @@ pub const SALARY_RELEASED: Action = Action::new("payroll.salary.release");
 
 /// Characters of a reason.
 const REASON: std::ops::RangeInclusive<usize> = 10..=300;
+
+/// The deduction line of what a hold keeps back of a payslip.
+pub(crate) const LINE_CODE: &str = "SALARY_HELD";
+
+/// Warning: the order asks for more than the half of the wage due leaves this month; only what fits is kept back.
+pub const LIMITED: &str = "SALARY_HOLD_LIMITED";
+
+const WHOLE_BP: i32 = 10_000;
+const MAX_AMOUNT: i64 = 100_000_000_000;
 
 /// The lawful ground of a hold. There is one: a wage is never held by the company's own choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +84,13 @@ pub struct SalaryHold {
     pub reason_code: SalaryHoldReasonCode,
     /// The number of the court document. For payroll staff only: in no notice and no audit row.
     pub document_reference: String,
+    /// What the document orders to keep back a month, as a share of the wage due in basis points; null when it names
+    /// an amount.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub share_bp: Option<i32>,
+    /// What the document orders to keep back a month, in halalas; null when it names a share.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub month_amount: Option<Money>,
     /// Why, as HR wrote it. For payroll staff only: in no notice and no audit row.
     pub reason: String,
     pub created_at: Timestamp,
@@ -93,7 +113,7 @@ pub struct SalaryHoldList {
     pub items: Vec<SalaryHold>,
 }
 
-/// Hold the salary of one employee from a month on, on a court order.
+/// Hold a part of the salary of one employee from a month on, as a court document orders.
 #[derive(Debug, Clone, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
@@ -105,6 +125,12 @@ pub struct SalaryHoldInput {
     pub reason_code: SalaryHoldReasonCode,
     /// The number of the court document, 1–120 characters (REQUIRED, TOO_LONG).
     pub document_reference: String,
+    /// The share of the wage due the document orders to keep back a month, 1–10000 basis points (OUT_OF_RANGE).
+    #[cfg_attr(feature = "openapi", schema(minimum = 1, maximum = 10000))]
+    pub share_bp: Option<i32>,
+    /// The amount the document orders to keep back a month, halalas, 1–100000000000 (OUT_OF_RANGE). Either this or
+    /// `share_bp` (`month_amount` ONE_OF_TWO).
+    pub month_amount: Option<Money>,
     /// 10–300 characters (LENGTH).
     pub reason: String,
 }
@@ -113,17 +139,19 @@ pub struct SalaryHoldInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SalaryHoldReleaseInput {
-    /// 10–300 characters (LENGTH). Also the reason of each held salary that goes with the next one.
+    /// 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back.
     pub reason: String,
 }
 
-/// A held month and its run.
+/// A held month, its run and what the hold kept back of it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SalaryHoldMonth {
     pub run_id: Uuid,
     /// `YYYY-MM`.
     pub month: String,
+    /// Halalas kept back of that payslip.
+    pub amount: Money,
 }
 
 /// What the release did with every month the hold kept back.
@@ -131,12 +159,10 @@ pub struct SalaryHoldMonth {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct SalaryHoldRelease {
     pub hold: SalaryHold,
-    /// Locked months whose salary now goes with the next salary (`/v1/payroll/runs/{run_id}/carried-salaries` of the
-    /// next open run).
-    pub carried: Vec<SalaryHoldMonth>,
-    /// Locked months whose salary is due in its own month again: the next runs were all sent. Pay them on their own.
-    pub due_now: Vec<SalaryHoldMonth>,
-    /// Open runs that must be calculated again; then they pay him.
+    /// Locked months: what they kept back is now a payslip correction of that month, paid by the next run that covers
+    /// him (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`).
+    pub given_back: Vec<SalaryHoldMonth>,
+    /// Open runs that must be calculated again; then they keep nothing back.
     pub recalculate: Vec<SalaryHoldMonth>,
 }
 
@@ -163,18 +189,59 @@ fn checked_reason(reason: &str, field: &str) -> Result<String, AppError> {
     }
 }
 
-/// The employees of `run_id` whose salary is held by a hold that is still open.
-pub(crate) async fn held_in(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, AppError> {
-    sqlx::query_scalar(
-        "SELECT x.employee_id FROM payroll_run_exclusions x \
-         JOIN payroll_salary_holds h ON h.tenant_id = x.tenant_id AND h.id = x.hold_id \
-         WHERE x.tenant_id = $1 AND x.run_id = $2 AND h.released_at IS NULL",
+/// The order of a hold: exactly one of a share (1–10000 bp) and an amount.
+fn checked_order(
+    share_bp: Option<i32>,
+    month_amount: Option<Money>,
+) -> Result<Allowance, AppError> {
+    match (share_bp, month_amount.map(Money::halalas)) {
+        (Some(share), None) if (1..=WHOLE_BP).contains(&share) => Ok(Allowance::Share(share)),
+        (Some(_), None) => Err(invalid("share_bp", "OUT_OF_RANGE")),
+        (None, Some(amount)) if (1..=MAX_AMOUNT).contains(&amount) => Ok(Allowance::Amount(amount)),
+        (None, Some(_)) => Err(invalid("month_amount", "OUT_OF_RANGE")),
+        _ => Err(invalid("month_amount", "ONE_OF_TWO")),
+    }
+}
+
+/// What the open holds of `employees` order for the month that starts on `month_start`.
+pub(crate) async fn orders_of(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+    month_start: NaiveDate,
+) -> Result<std::collections::HashMap<Uuid, Allowance>, AppError> {
+    let rows: Vec<(Uuid, Option<i64>, Option<i32>)> = sqlx::query_as(
+        "SELECT employee_id, month_amount, share_bp FROM payroll_salary_holds \
+         WHERE tenant_id = $1 AND employee_id = ANY($2) AND released_at IS NULL AND from_month <= $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(run_id)
+    .bind(employees)
+    .bind(month_start)
     .fetch_all(&mut **tx)
     .await
-    .map_err(query_failed("read the held salaries of a run"))
+    .map_err(query_failed("read the salary holds of a run"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(employee, amount, share)| (employee, Allowance::new(amount, share)))
+        .collect())
+}
+
+/// Keeps back of `result` what `order` asks for this month, within the half of the wage due (Art. 93) or what a court
+/// `decision` allows, after everything else deducted, and never more than the net. `own` = the month with the run's own
+/// entries only (the wage due, as [`PayslipDeductionLimit`] reads it). [`LIMITED`] when less than ordered is kept.
+pub(crate) fn withhold(
+    order: Allowance,
+    own: &Calculated,
+    result: &mut Calculated,
+    decision: Option<&Allowance>,
+) -> Option<&'static str> {
+    let limit = PayslipDeductionLimit::of(own, result);
+    let ordered = order.of(limit.wage_due);
+    let room = (limit.most(decision) - limit.taken).max(0);
+    let kept = ordered.min(room).min(result.net.max(0));
+    if kept > 0 {
+        result.add(line(LINE_CODE, LineKind::Deduction, kept));
+    }
+    (kept < ordered).then_some(LIMITED)
 }
 
 async fn holds_of(
@@ -188,6 +255,8 @@ async fn holds_of(
         NaiveDate,
         String,
         String,
+        Option<i32>,
+        Option<i64>,
         String,
         DateTime<Utc>,
         Uuid,
@@ -196,8 +265,8 @@ async fn holds_of(
         Option<String>,
     );
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT id, from_month, reason_code, document_reference, reason, created_at, created_by_membership_id, \
-                released_at, released_by_membership_id, release_reason FROM payroll_salary_holds \
+        "SELECT id, from_month, reason_code, document_reference, share_bp, month_amount, reason, created_at, \
+                created_by_membership_id, released_at, released_by_membership_id, release_reason FROM payroll_salary_holds \
          WHERE tenant_id = $1 AND employee_id = $2 AND ($3::uuid IS NULL OR id = $3) ORDER BY created_at DESC, id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -206,8 +275,8 @@ async fn holds_of(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list salary holds"))?;
-    let mut people: Vec<Uuid> = rows.iter().map(|row| row.6).collect();
-    people.extend(rows.iter().filter_map(|row| row.8));
+    let mut people: Vec<Uuid> = rows.iter().map(|row| row.8).collect();
+    people.extend(rows.iter().filter_map(|row| row.10));
     let org = module.attendance.approvals.org.clone();
     let names = org.names(tx, &people).await?;
     rows.into_iter()
@@ -217,6 +286,8 @@ async fn holds_of(
                 from,
                 code,
                 document_reference,
+                share_bp,
+                month_amount,
                 reason,
                 created_at,
                 by,
@@ -231,6 +302,8 @@ async fn holds_of(
                     reason_code: SalaryHoldReasonCode::from_db(&code)
                         .ok_or_else(AppError::internal)?,
                     document_reference,
+                    share_bp,
+                    month_amount: month_amount.map(Money::from_halalas),
                     reason,
                     created_at: Timestamp::from_datetime(created_at),
                     created_by: names.get(&by).cloned(),
@@ -281,8 +354,8 @@ pub async fn list(
     Ok(SalaryHoldList { items })
 }
 
-/// Needs `payroll.run.manage`. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `reason`
-/// LENGTH; 404 unknown employee; 403
+/// Needs `payroll.run.manage`. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp`
+/// OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403
 /// `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD (release that one first), `from_month` MONTH_SENT (the run
 /// of that month or of a later one was sent for approval or locked). Open runs of those months are marked for a new
 /// calculation. Audited without the reason.
@@ -301,6 +374,7 @@ pub async fn hold(
     let (from, _) = attendance::report::parse_month(&input.from_month)
         .ok_or_else(|| invalid("from_month", "INVALID_FORMAT"))?;
     let reference = checked_reference(&input.document_reference)?;
+    let order = checked_order(input.share_bp, input.month_amount)?;
     let reason = checked_reason(&input.reason, "reason")?;
     let legal_entity = legal_entity_of(&mut tx, employee_id).await?;
     refuse_own(&mut tx, caller, employee_id).await?;
@@ -334,14 +408,23 @@ pub async fn hold(
         ));
     }
     let id: Option<Uuid> = sqlx::query_scalar(
-        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, reason, \
-         created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING RETURNING id",
+        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, \
+         share_bp, month_amount, reason, created_by_membership_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) \
+         ON CONFLICT DO NOTHING RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
     .bind(from)
     .bind(input.reason_code.code())
     .bind(&reference)
+    .bind(match order {
+        Allowance::Share(share) => Some(share),
+        Allowance::Amount(_) => None,
+    })
+    .bind(match order {
+        Allowance::Amount(amount) => Some(amount),
+        Allowance::Share(_) => None,
+    })
     .bind(&reason)
     .bind(caller.principal.membership_id)
     .fetch_optional(&mut *tx)
@@ -366,7 +449,8 @@ pub async fn hold(
             before: None,
             after: Some(json!({
                 "employee_id": employee_id, "from_month": created.from_month, "held": true,
-                "reason_code": created.reason_code,
+                "reason_code": created.reason_code, "share_bp": created.share_bp,
+                "month_amount": created.month_amount,
             })),
         },
     )
@@ -375,18 +459,10 @@ pub async fn hold(
     Ok(created)
 }
 
-/// One month the hold kept back.
-struct HeldPayslip {
-    payslip_id: Uuid,
-    run_id: Uuid,
-    net: i64,
-    /// A place is open already (it cannot be while the hold is open; kept for safety).
-    placed: bool,
-}
-
 /// Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown hold of this employee (another company's too); 403
 /// `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is
-/// not locked yet: lock it first). See the module for what happens to each held month. Audited without the reason.
+/// not locked yet: lock it first), TOO_MANY_CORRECTIONS. See the module for what happens to each held month. Audited
+/// without the reason.
 pub async fn release(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -401,9 +477,9 @@ pub async fn release(
         .await?;
     caller.require(&mut tx, SALARY_HOLD).await?;
     let reason = checked_reason(&input.reason, "reason")?;
-    let released: Option<Option<DateTime<Utc>>> = sqlx::query_scalar(
-        "SELECT released_at FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 AND employee_id = $3 \
-         FOR UPDATE",
+    let found: Option<(Option<DateTime<Utc>>, NaiveDate)> = sqlx::query_as(
+        "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
+         AND employee_id = $3 FOR UPDATE",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(hold_id)
@@ -411,7 +487,7 @@ pub async fn release(
     .fetch_optional(&mut *tx)
     .await
     .map_err(query_failed("find a salary hold"))?;
-    let released = released.ok_or_else(AppError::not_found)?;
+    let (released, from) = found.ok_or_else(AppError::not_found)?;
     refuse_own(&mut tx, caller, employee_id).await?;
     if released.is_some() {
         return Err(conflict(
@@ -422,39 +498,30 @@ pub async fn release(
     }
     let before = one_hold(module, &mut tx, employee_id, hold_id).await?;
 
-    // The months it kept back, oldest first: their runs are locked in the order of the months, then the later open
-    // runs, as a carry does.
-    type Row = (Uuid, Uuid, NaiveDate, i64, bool);
-    let rows: Vec<Row> = sqlx::query_as(
-        "SELECT p.id, p.run_id, r.period_start, p.net_amount, \
-                EXISTS (SELECT 1 FROM payroll_salary_places s WHERE s.tenant_id = p.tenant_id AND s.run_id = p.run_id \
-                          AND s.employee_id = p.employee_id AND s.closed_at IS NULL) \
-         FROM payroll_run_exclusions x \
-         JOIN payroll_payslips p ON p.tenant_id = x.tenant_id AND p.run_id = x.run_id AND p.employee_id = x.employee_id \
-         JOIN payroll_runs r ON r.tenant_id = x.tenant_id AND r.id = x.run_id \
-         WHERE x.tenant_id = $1 AND x.hold_id = $2 ORDER BY r.period_start, r.id",
+    // The months it kept something back of, oldest first.
+    let rows: Vec<(Uuid, i64)> = sqlx::query_as(
+        "SELECT p.run_id, held.amount FROM payroll_payslips p \
+         JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
+         CROSS JOIN LATERAL (SELECT coalesce(sum((l.line->>'amount')::bigint), 0)::bigint AS amount \
+                             FROM jsonb_array_elements(p.lines) AS l(line) \
+                             WHERE l.line->>'code' = $4 AND l.line->>'kind' = 'DEDUCTION') AS held \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.period_start >= $3 AND held.amount > 0 \
+         ORDER BY r.period_start, r.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(hold_id)
+    .bind(employee_id)
+    .bind(from)
+    .bind(LINE_CODE)
     .fetch_all(&mut *tx)
     .await
     .map_err(query_failed("read the months of a salary hold"))?;
-    let held: Vec<HeldPayslip> = rows
-        .into_iter()
-        .map(|(payslip_id, run_id, _, net, placed)| HeldPayslip {
-            payslip_id,
-            run_id,
-            net,
-            placed,
-        })
-        .collect();
-    let mut runs = Vec::with_capacity(held.len());
-    for one in &held {
-        runs.push(lock_status(&mut tx, one.run_id).await?);
+    let mut runs = Vec::with_capacity(rows.len());
+    for (run_id, amount) in &rows {
+        runs.push((lock_status(&mut tx, *run_id).await?, *amount));
     }
-    if let Some(sent) = runs
+    if let Some((sent, _)) = runs
         .iter()
-        .find(|run| matches!(run.status, RunStatus::Reviewed | RunStatus::Approved))
+        .find(|(run, _)| matches!(run.status, RunStatus::Reviewed | RunStatus::Approved))
     {
         return Err(conflict(
             &format!(
@@ -465,54 +532,44 @@ pub async fn release(
             "HELD_RUN_SENT",
         ));
     }
+    // Held before the corrections are written: each later run that covers him is calculated again and pays them.
     let first_locked = runs
         .iter()
-        .filter(|run| run.status == RunStatus::Locked)
-        .map(|run| run.period_start.as_naive())
+        .filter(|(run, _)| run.status == RunStatus::Locked)
+        .map(|(run, _)| run.period_start.as_naive())
         .min();
-    let open = match first_locked {
+    let later = match first_locked {
         Some(start) => lock_later_open(&mut tx, start).await?,
         None => Vec::new(),
     };
-
-    let (mut carried, mut due_now, mut recalculate) = (Vec::new(), Vec::new(), Vec::new());
-    let mut to_carry = Vec::new();
-    for (one, run) in held.iter().zip(&runs) {
-        let month = SalaryHoldMonth {
-            run_id: run.id,
-            month: run.month.clone(),
-        };
+    let by = caller.principal.membership_id;
+    let (mut given_back, mut recalculate) = (Vec::new(), Vec::new());
+    for (run, amount) in &runs {
         if run.status.is_open() {
             mark_stale(&mut tx, run).await?;
-            recalculate.push(month);
+            recalculate.push(SalaryHoldMonth {
+                run_id: run.id,
+                month: run.month.clone(),
+                amount: Money::from_halalas(*amount),
+            });
             continue;
         }
-        // Locked. Nothing kept back, or already placed, or not tracked: nothing to move.
-        if one.net <= 0 || one.placed || require_tracked(run).is_err() {
-            continue;
-        }
-        let start = run.period_start.as_naive();
-        let next_open = open.iter().any(|later| {
-            later.legal_entity_id == run.legal_entity_id && later.period_start.as_naive() > start
-        });
-        let follows: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 AND period_start > $3)",
-        )
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .bind(run.legal_entity_id)
-        .bind(start)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(query_failed("look for a later run"))?;
-        if next_open || !follows {
-            to_carry.push(one.payslip_id);
-            carried.push(month);
-        } else {
-            due_now.push(month);
+        let back = give_back_held(&mut tx, run, employee_id, &reason, by).await?;
+        if back > 0 {
+            given_back.push(SalaryHoldMonth {
+                run_id: run.id,
+                month: run.month.clone(),
+                amount: Money::from_halalas(back),
+            });
         }
     }
-    let by = caller.principal.membership_id;
-    crate::carry::carry_released(&mut tx, &to_carry, &reason, by).await?;
+    if !given_back.is_empty() {
+        for run in &later {
+            if covers(&mut tx, run.id, employee_id).await? {
+                mark_stale(&mut tx, run).await?;
+            }
+        }
+    }
     sqlx::query(
         "UPDATE payroll_salary_holds SET released_at = now(), released_by_membership_id = $3, release_reason = $4 \
          WHERE tenant_id = $1 AND id = $2",
@@ -540,8 +597,7 @@ pub async fn release(
             })),
             after: Some(json!({
                 "employee_id": employee_id, "from_month": hold.from_month, "held": false,
-                "carried_months": months(&carried), "due_now_months": months(&due_now),
-                "recalculate_months": months(&recalculate),
+                "given_back_months": months(&given_back), "recalculate_months": months(&recalculate),
             })),
         },
     )
@@ -549,8 +605,128 @@ pub async fn release(
     tx.commit().await?;
     Ok(SalaryHoldRelease {
         hold,
-        carried,
-        due_now,
+        given_back,
         recalculate,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn month(gross: i64, deductions: &[(&str, i64)]) -> Calculated {
+        let mut result = Calculated {
+            lines: vec![line("BASIC", LineKind::Earning, gross)],
+            gross,
+            deductions: 0,
+            net: gross,
+            employer: 0,
+            warnings: Vec::new(),
+        };
+        for (code, amount) in deductions {
+            result.add(line(code, LineKind::Deduction, *amount));
+        }
+        result
+    }
+
+    fn kept(result: &Calculated) -> i64 {
+        result
+            .lines
+            .iter()
+            .filter(|l| l.code == LINE_CODE)
+            .map(|l| l.amount)
+            .sum()
+    }
+
+    #[test]
+    fn a_share_keeps_only_its_part_and_the_rest_is_paid() {
+        let own = month(1_000_000, &[]);
+        let mut result = month(1_000_000, &[("GOSI_EMPLOYEE", 97_500)]);
+        assert_eq!(
+            withhold(Allowance::Share(2_500), &own, &mut result, None),
+            None
+        );
+        assert_eq!(kept(&result), 250_000);
+        assert_eq!(result.net, 1_000_000 - 97_500 - 250_000);
+    }
+
+    #[test]
+    fn an_amount_is_kept_as_ordered() {
+        let own = month(1_000_000, &[]);
+        let mut result = month(1_000_000, &[]);
+        assert_eq!(
+            withhold(Allowance::Amount(120_000), &own, &mut result, None),
+            None
+        );
+        assert_eq!(kept(&result), 120_000);
+        assert_eq!(result.net, 880_000);
+    }
+
+    #[test]
+    fn never_past_the_half_of_the_wage_due_without_a_court_decision() {
+        let own = month(1_000_000, &[]);
+        let mut result = month(1_000_000, &[("GOSI_EMPLOYEE", 97_500), ("LOAN", 100_000)]);
+        // Half is 500 000; 197 500 is taken already.
+        assert_eq!(
+            withhold(Allowance::Share(8_000), &own, &mut result, None),
+            Some(LIMITED)
+        );
+        assert_eq!(kept(&result), 302_500);
+        // A court decision that allows 90 % lets the whole order through.
+        let mut result = month(1_000_000, &[("GOSI_EMPLOYEE", 97_500)]);
+        let decision = Allowance::Share(9_000);
+        assert_eq!(
+            withhold(Allowance::Share(8_000), &own, &mut result, Some(&decision)),
+            None
+        );
+        assert_eq!(kept(&result), 800_000);
+    }
+
+    #[test]
+    fn nothing_is_kept_when_there_is_no_room_and_the_net_never_goes_below_zero() {
+        let own = month(1_000_000, &[]);
+        let mut full = month(1_000_000, &[("MANUAL", 600_000)]);
+        assert_eq!(
+            withhold(Allowance::Amount(10_000), &own, &mut full, None),
+            Some(LIMITED)
+        );
+        assert_eq!(kept(&full), 0);
+        assert!(!full.lines.iter().any(|l| l.code == LINE_CODE));
+        let mut small = month(100_000, &[]);
+        let decision = Allowance::Share(WHOLE_BP);
+        withhold(
+            Allowance::Share(WHOLE_BP),
+            &own,
+            &mut small,
+            Some(&decision),
+        );
+        assert_eq!(small.net, 0);
+    }
+
+    #[test]
+    fn an_order_is_one_share_or_one_amount() {
+        let code = |share, amount: Option<i64>| {
+            checked_order(share, amount.map(Money::from_halalas))
+                .err()
+                .and_then(|e| e.details.into_iter().next())
+                .map(|f| (f.field, f.code))
+        };
+        assert_eq!(code(Some(2_500), None), None);
+        assert_eq!(code(None, Some(1)), None);
+        let one = Some(("month_amount".to_owned(), "ONE_OF_TWO".to_owned()));
+        assert_eq!(code(None, None), one);
+        assert_eq!(code(Some(2_500), Some(100)), one);
+        assert_eq!(
+            code(Some(0), None),
+            Some(("share_bp".to_owned(), "OUT_OF_RANGE".to_owned()))
+        );
+        assert_eq!(
+            code(Some(10_001), None),
+            Some(("share_bp".to_owned(), "OUT_OF_RANGE".to_owned()))
+        );
+        assert_eq!(
+            code(None, Some(0)),
+            Some(("month_amount".to_owned(), "OUT_OF_RANGE".to_owned()))
+        );
+    }
 }

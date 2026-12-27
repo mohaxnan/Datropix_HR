@@ -332,10 +332,8 @@ async fn salary_reasons(
             reasons.extend(match skipped {
                 SkipReason::NoIban => Some(stops("NO_IBAN", PayrollCheckPlace::BankAccount)),
                 SkipReason::NoIdNumber => Some(stops("NO_ID_NUMBER", PayrollCheckPlace::Identity)),
-                // Only after the lock or by a hold; [`skip_reasons`] never says it.
-                SkipReason::AlreadyPaid | SkipReason::WithLaterSalary | SkipReason::SalaryHeld => {
-                    None
-                }
+                // Only after the lock; [`skip_reasons`] never says it.
+                SkipReason::AlreadyPaid | SkipReason::WithLaterSalary => None,
                 // Without a contract there is nothing to pay anyway.
                 SkipReason::NetNotPositive => has_contract
                     .then(|| stops(net_code(payslip.net_amount), PayrollCheckPlace::Run)),

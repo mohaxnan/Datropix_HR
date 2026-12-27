@@ -39,7 +39,7 @@ pub struct SalaryHoldPath {
     operation_id = "listPayrollRunExclusions",
     params(PayrollRunPath),
     responses(
-        (status = 200, description = "Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a hold of HR), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = PayrollRunExclusions),
+        (status = 200, description = "Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a court hold kept the whole net), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run.", body = PayrollRunExclusions),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -84,7 +84,7 @@ pub async fn list_salary_holds(
     params(PayrollEmployeePath),
     request_body = SalaryHoldInput,
     responses(
-        (status = 201, description = "The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice). From `from_month` on, every run that is calculated leaves him out with SALARY_HELD: his payslip is calculated, but not paid, not put with the next salary and not in the bank file (409 `payslips[n]` SALARY_HELD) until the hold is released. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason.", body = SalaryHold),
+        (status = 201, description = "The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice), with what the document orders: `share_bp` of the wage due or `month_amount` a month, exactly one. From `from_month` on, every run that is calculated keeps back only that part, as a SALARY_HELD deduction line within the half of the wage due (Art. 93; more only with a court decision), and pays the rest; SALARY_HOLD_LIMITED on the payslip when less than ordered fits. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp` OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason.", body = SalaryHold),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]
@@ -109,7 +109,7 @@ pub async fn create_salary_hold(
     params(SalaryHoldPath),
     request_body = SalaryHoldReleaseInput,
     responses(
-        (status = 200, description = "Releases the hold for good. The held salary of each LOCKED month goes with the next salary, one amount per month beside its net pay (`carried`), or is due in its own month again when the next runs were all sent (`due_now`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet). Audited without the reason.", body = SalaryHoldRelease),
+        (status = 200, description = "Releases the hold for good. What it kept back of each LOCKED month becomes a payslip correction of that month that the next run covering him pays, once (`given_back`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet), TOO_MANY_CORRECTIONS. Audited without the reason.", body = SalaryHoldRelease),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

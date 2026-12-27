@@ -649,7 +649,12 @@ fn never_calculated_again(code: &str, from_sheet: bool) -> bool {
         || crate::inputs::is_penalty(code)
         || crate::custody_damage::is_line_code(code)
         || crate::attendance_difference::is_line_code(code)
-        || [CORRECTION_ADDED, CORRECTION_DEDUCTED].contains(&code)
+        || [
+            CORRECTION_ADDED,
+            CORRECTION_DEDUCTED,
+            crate::holds::LINE_CODE,
+        ]
+        .contains(&code)
         || (code == LATE && !from_sheet)
 }
 
@@ -1300,8 +1305,73 @@ async fn insert(
     .map_err(query_failed("insert payslip correction"))
 }
 
+/// A released court hold ([`crate::holds`], T-0244): what it kept back of the LOCKED payslip of `run` comes back as a
+/// correction of that payslip, its standing lines less the SALARY_HELD line. The next run pays it as any correction
+/// (CORRECTION_ADDED naming the month), once. Returns what is given back: 0 when nothing was kept, or when a correction
+/// gave it back already. The caller has held the later open runs ([`lock_later_open`]) and marks them afterwards.
+pub(crate) async fn give_back_held(
+    tx: &mut TenantTx,
+    run: &PayrollRun,
+    employee_id: Uuid,
+    reason: &str,
+    by: Uuid,
+) -> Result<i64, AppError> {
+    let Some(payslip) = payslip_of(tx, run.id, employee_id).await? else {
+        return Ok(0);
+    };
+    let before = of_payslip(tx, run.id, employee_id).await?;
+    let standing = before.iter().rfind(|c| c.stands());
+    let base: &[PayLine] = standing.map_or(payslip.lines.as_slice(), |c| c.right_lines.as_slice());
+    let is_held =
+        |line: &PayLine| line.code == crate::holds::LINE_CODE && line.kind == LineKind::Deduction;
+    let held: i64 = base.iter().filter(|l| is_held(l)).map(|l| l.amount).sum();
+    if held <= 0 {
+        return Ok(0);
+    }
+    let seq = before.last().map_or(1, |c| c.seq + 1);
+    if seq > MAX_CORRECTIONS {
+        return Err(conflict(
+            &format!("The payslip of {} has been corrected too often.", run.month),
+            "status",
+            "TOO_MANY_CORRECTIONS",
+        ));
+    }
+    let right: Vec<PayLine> = base.iter().filter(|l| !is_held(l)).cloned().collect();
+    let by_hand: Vec<String> = standing.map(|c| c.by_hand.clone()).unwrap_or_default();
+    let monthly_wage = match standing {
+        Some(correction) => correction.monthly_wage,
+        None => payslip.facts.employment.as_ref().map(|e| e.monthly_wage),
+    }
+    .filter(|wage| *wage > 0);
+    let json = |lines: &[PayLine]| serde_json::to_value(lines).map_err(|_| AppError::internal());
+    sqlx::query(
+        "INSERT INTO payroll_payslip_corrections (tenant_id, run_id, employee_id, seq, wrong_lines, right_lines, \
+         by_hand, monthly_wage, net_difference, employer_difference, reason, created_by_membership_id) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 0, $10, $11)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.id)
+    .bind(employee_id)
+    .bind(seq)
+    .bind(json(base)?)
+    .bind(json(&right)?)
+    .bind(by_hand)
+    .bind(monthly_wage)
+    .bind(held)
+    .bind(reason)
+    .bind(by)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("give back a held salary"))?;
+    Ok(held)
+}
+
 /// The run `run_id` has a payslip of the employee.
-async fn covers(tx: &mut TenantTx, run_id: Uuid, employee_id: Uuid) -> Result<bool, AppError> {
+pub(crate) async fn covers(
+    tx: &mut TenantTx,
+    run_id: Uuid,
+    employee_id: Uuid,
+) -> Result<bool, AppError> {
     sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM payroll_payslips WHERE tenant_id = $1 AND run_id = $2 AND employee_id = $3)",
     )

@@ -40,7 +40,7 @@
 //! - [`receipts`] — did the salary arrive: the employee's answer, the signed sheet, one reminder (T-0150);
 //! - [`carry`] — an unpaid salary is paid together with the next one, beside its net pay (T-0150);
 //! - [`exclusions`] — who a calculated run does not pay and why, stored by the calculation (T-0244);
-//! - [`holds`] — a salary held by hand, released into the next salary (T-0244);
+//! - [`holds`] — a part of a salary held on a court order, given back as a correction on release (T-0244);
 //! - [`payslip_pdf`] — the payslip as an Arabic / English PDF (Typst via `documents`);
 //! - [`wps`] — the bank transfer file (WPS SIF layout), export only: it is returned to the caller,
 //!   never sent anywhere;

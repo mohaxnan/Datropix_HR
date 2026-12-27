@@ -22,7 +22,9 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
-  reopen in parallel, gapless red until it merges; stripped hash `174ff7caa3cc91f4...`; claude-db sign-off + claude-qa asked).
+  reopen in parallel, gapless red until it merges; stripped hash now `b7fb441fb4805fb0...` after d779 (was 174ff7ca...); claude-db re-sign of the diff + claude-qa asked).
+  d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
+  release gives locked months back as payslip corrections (`corrections::give_back_held`); carry/payments/wps back to main.
   `payroll::exclusions` (calculation stores one row per unpaid payslip, typed reason from month.rs `ended_before` / `net_code`
   + wps `skip_reasons`; FK to payslip ON DELETE CASCADE so recalculation / delete need no code), `payroll::holds` (COURT_ORDER
   only + document reference = orch legal decision 2026-12-27 / claude-research D15; release carries locked held months via

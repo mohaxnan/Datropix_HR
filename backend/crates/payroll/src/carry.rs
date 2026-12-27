@@ -339,36 +339,13 @@ async fn refuse_leavers(
 /// New carried places of `amounts`. With which run they go is found out when it is sent.
 async fn place(tx: &mut TenantTx, amounts: &[Amount]) -> Result<Vec<Uuid>, AppError> {
     let payslips: Vec<Uuid> = amounts.iter().map(|a| a.payslip_id).collect();
-    place_payslips(tx, &payslips).await
-}
-
-/// T-0244: the held salaries of `payslips` go with the next one, because their hold was released by `by` for
-/// `reason`. Each is a payslip of a locked, tracked run with a net pay above zero and no open place; the caller holds
-/// the rows of those runs and of the later open ones, as [`carry`] does. Answers the new places.
-pub(crate) async fn carry_released(
-    tx: &mut TenantTx,
-    payslips: &[Uuid],
-    reason: &str,
-    by: Uuid,
-) -> Result<Vec<Uuid>, AppError> {
-    if payslips.is_empty() {
-        return Ok(Vec::new());
-    }
-    let places = place_payslips(tx, payslips).await?;
-    // A key of its own: a later carry of HR never matches it.
-    let key = Uuid::now_v7();
-    add_steps(tx, &places, step(CARRIED, Some((reason, key, by)))).await?;
-    Ok(places)
-}
-
-async fn place_payslips(tx: &mut TenantTx, payslips: &[Uuid]) -> Result<Vec<Uuid>, AppError> {
     sqlx::query_scalar(
         "INSERT INTO payroll_salary_places (tenant_id, run_id, employee_id, amount, state) \
          SELECT tenant_id, run_id, employee_id, net_amount, 'CARRIED' \
          FROM payroll_payslips WHERE tenant_id = $1 AND id = ANY($2) RETURNING id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(payslips)
+    .bind(&payslips)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("carry salaries"))

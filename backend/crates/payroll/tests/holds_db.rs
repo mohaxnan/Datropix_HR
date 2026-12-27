@@ -1,6 +1,7 @@
 //! T-0244 slice 7 against a real PostgreSQL: who a calculated run leaves out is stored with a typed reason and counted
-//! in the summary; a salary held on a court order is left out, never paid while held, and goes with the next salary
-//! when the hold is released (never lost); another company's employee or hold is never found. Synthetic data only.
+//! in the summary; a court hold keeps back only what the document orders (a share or an amount), within the half of
+//! the wage due, pays the rest, and gives the kept part back as a correction the next run pays when it is released
+//! (never lost, never twice); another company's employee or hold is never found. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::sync::Arc;
@@ -10,14 +11,14 @@ use access::{Caller, DefaultRole, Principal, Registry, RoleAccess};
 use audit::RequestMeta;
 use chrono::{TimeZone, Utc};
 use db::testing::TestDb;
-use kernel::{AppError, CivilDate, ErrorCode, FakeClock, TenantContext};
+use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use loans::loans::PayoutMethod;
 use payroll::Payroll;
+use payroll::deduction_limit::CourtDecisionInput;
 use payroll::exclusions::{self, PayrollExclusionReason};
 use payroll::holds::{self, SalaryHoldInput, SalaryHoldReasonCode, SalaryHoldReleaseInput};
 use payroll::payments::{self, SalaryPaymentInput, SalaryPaymentTarget};
 use payroll::runs::{PayrollRunInput, RunStatus};
-use payroll::wps::{SkipReason, WpsFileInput};
 use uuid::Uuid;
 
 static ACCESS: RoleAccess = RoleAccess;
@@ -182,13 +183,58 @@ async fn approve_and_lock(w: &World, run: Uuid) {
     assert_eq!(locked.status, RunStatus::Locked);
 }
 
+/// A quarter of the wage due a month.
 fn court_order(month: &str) -> SalaryHoldInput {
     SalaryHoldInput {
         from_month: month.into(),
         reason_code: SalaryHoldReasonCode::CourtOrder,
         document_reference: "SYN-COURT-1".into(),
+        share_bp: Some(2_500),
+        month_amount: None,
         reason: "Synthetic court order reason".into(),
     }
+}
+
+/// His payslip in `run`: net, what the hold kept back, the CORRECTION_ADDED amount, the warnings.
+struct Slip {
+    net: i64,
+    held: i64,
+    corrected: i64,
+    warnings: Vec<String>,
+}
+
+async fn slip(w: &World, run: Uuid) -> Slip {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let (net, lines, warnings): (i64, serde_json::Value, Vec<String>) = sqlx::query_as(
+        "SELECT net_amount, lines, warnings FROM payroll_payslips WHERE run_id = $1 AND employee_id = $2",
+    )
+    .bind(run)
+    .bind(w.paid)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    let sum = |code: &str| -> i64 {
+        lines
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|l| l["code"] == code)
+            .map(|l| l["amount"].as_i64().unwrap())
+            .sum()
+    };
+    Slip {
+        net,
+        held: sum("SALARY_HELD"),
+        corrected: sum("CORRECTION_ADDED"),
+        warnings,
+    }
+}
+
+async fn hold_of(w: &World, input: &SalaryHoldInput) -> holds::SalaryHold {
+    holds::hold(&w.module, &caller(&w.hr), &meta(), w.paid, input)
+        .await
+        .unwrap()
 }
 
 fn release_input() -> SalaryHoldReleaseInput {
@@ -268,18 +314,18 @@ async fn the_calculation_stores_who_is_left_out_with_a_typed_reason_and_the_summ
 }
 
 #[tokio::test]
-async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_released() {
+async fn a_hold_keeps_back_only_its_share_pays_the_rest_and_gives_it_back_when_released() {
     let w = world(false).await;
-    let hold = holds::hold(
-        &w.module,
-        &caller(&w.hr),
-        &meta(),
-        w.paid,
-        &court_order("2026-10"),
-    )
-    .await
-    .unwrap();
+    // Without a hold first: what he is paid.
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    let free = slip(&w, october).await;
+    assert_eq!(free.held, 0);
+    assert!(free.net > 150_000);
+
+    let hold = hold_of(&w, &court_order("2026-10")).await;
     assert_eq!(hold.from_month, "2026-10");
+    assert_eq!((hold.share_bp, hold.month_amount), (Some(2_500), None));
     assert!(hold.released_at.is_none());
     // One open hold per employee; another ground than a court order cannot even be sent (enum).
     let again = holds::hold(
@@ -295,15 +341,18 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
         (ErrorCode::Conflict, "employee_id ALREADY_HELD".into())
     );
 
-    let october = draft(&w, "2026-10").await;
+    // A quarter of the wage due (6 000.00) is kept back; the rest is paid and he is not left out.
+    let run = payroll::runs::get(&w.module, &caller(&w.hr), october)
+        .await
+        .unwrap();
+    assert!(run.needs_recalculation);
     calculate(&w, october).await;
-    let (groups, total) = left_out(&w, october).await;
-    assert_eq!(
-        groups[0],
-        (PayrollExclusionReason::SalaryHeld, vec![w.paid])
-    );
-    assert_eq!(total, 1);
-    assert_eq!(summary_left_out(&w, october).await, 1);
+    let held = slip(&w, october).await;
+    assert_eq!(held.held, 150_000);
+    assert_eq!(held.net, free.net - 150_000);
+    assert!(!held.warnings.iter().any(|code| code == holds::LIMITED));
+    assert_eq!(left_out(&w, october).await.1, 0);
+    assert_eq!(summary_left_out(&w, october).await, 0);
     send(&w, october).await;
     // Sent and not locked: the release waits for the lock.
     let early = holds::release(
@@ -321,7 +370,7 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
     );
     approve_and_lock(&w, october).await;
 
-    // Locked: his salary is due, but neither paid by hand nor in the bank file while it is held.
+    // Locked: the rest is due and paid as any salary.
     let page = payments::list(&w.module, &caller(&w.hr), october)
         .await
         .unwrap();
@@ -330,8 +379,7 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
         .iter()
         .find(|item| item.employee.employee_id == w.paid)
         .unwrap();
-    let net = row.amount;
-    assert!(net.halalas() > 0);
+    assert_eq!(row.amount, Money::from_halalas(held.net));
     let pay = SalaryPaymentInput {
         payslips: vec![SalaryPaymentTarget {
             payslip_id: row.payslip_id,
@@ -344,34 +392,15 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
         note: None,
         idempotency_key: Uuid::now_v7(),
     };
-    let result = payments::record(&w.module, &caller(&w.hr), &meta(), october, &pay).await;
-    assert_eq!(
-        code_of(result),
-        (ErrorCode::Conflict, "payslips[0] SALARY_HELD".into())
-    );
-    let file = payroll::wps::export(
-        &w.module,
-        &caller(&w.hr),
-        &meta(),
-        october,
-        &WpsFileInput::default(),
-    )
-    .await
-    .unwrap();
-    let skipped = file
-        .skipped
-        .iter()
-        .find(|s| s.employee_id == w.paid)
+    payments::record(&w.module, &caller(&w.hr), &meta(), october, &pay)
+        .await
         .unwrap();
-    assert_eq!(skipped.reason, SkipReason::SalaryHeld);
 
-    // Released while November is open: October's salary goes with November, beside its own pay.
+    // Released while November is open: October's kept part becomes a correction November pays.
     let november = draft(&w, "2026-11").await;
     calculate(&w, november).await;
-    assert_eq!(
-        left_out(&w, november).await.0[0].0,
-        PayrollExclusionReason::SalaryHeld
-    );
+    let november_held = slip(&w, november).await;
+    assert_eq!(november_held.held, 150_000);
     let released = holds::release(
         &w.module,
         &caller(&w.hr),
@@ -383,36 +412,27 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
     .await
     .unwrap();
     assert!(released.hold.released_at.is_some());
+    let months = |list: &[holds::SalaryHoldMonth]| {
+        list.iter()
+            .map(|m| (m.month.clone(), m.amount.halalas()))
+            .collect::<Vec<_>>()
+    };
     assert_eq!(
-        released
-            .carried
-            .iter()
-            .map(|m| m.month.as_str())
-            .collect::<Vec<_>>(),
-        ["2026-10"]
+        months(&released.given_back),
+        [("2026-10".to_owned(), 150_000)]
     );
-    assert!(released.due_now.is_empty());
     assert_eq!(
-        released
-            .recalculate
-            .iter()
-            .map(|m| m.month.as_str())
-            .collect::<Vec<_>>(),
-        ["2026-11"]
+        months(&released.recalculate),
+        [("2026-11".to_owned(), 150_000)]
     );
-    let shown = payroll::carry::of_run(&w.module, &caller(&w.hr), november)
-        .await
-        .unwrap();
-    assert_eq!((shown.people, shown.amount), (1, net));
-    assert_eq!(shown.items[0].month, "2026-10");
-    // November pays him again once calculated.
     calculate(&w, november).await;
-    let (groups, _) = left_out(&w, november).await;
-    assert!(
-        groups
-            .iter()
-            .all(|(reason, _)| *reason != PayrollExclusionReason::SalaryHeld)
-    );
+    let after = slip(&w, november).await;
+    assert_eq!(after.held, 0);
+    assert_eq!(after.corrected, 150_000);
+    assert_eq!(after.net, november_held.net + 150_000 + 150_000);
+    // Paid once: calculated again, November still pays it once.
+    calculate(&w, november).await;
+    assert_eq!(slip(&w, november).await.corrected, 150_000);
     // Released once.
     let twice = holds::release(
         &w.module,
@@ -441,6 +461,94 @@ async fn a_held_salary_is_left_out_never_paid_and_goes_with_the_next_one_when_re
     assert!(
         rows.iter()
             .all(|row| !row.contains("Synthetic") && !row.contains("SYN-COURT"))
+    );
+}
+
+#[tokio::test]
+async fn an_amount_stays_within_the_half_and_only_a_court_decision_lets_a_hold_take_the_whole_net()
+{
+    let w = world(false).await;
+    // 4 000.00 a month is more than the half of 6 000.00 leaves after social insurance: only what fits is kept.
+    let mut order = court_order("2026-10");
+    order.share_bp = None;
+    order.month_amount = Some(Money::from_halalas(400_000));
+    let hold = hold_of(&w, &order).await;
+    assert_eq!(hold.month_amount, Some(Money::from_halalas(400_000)));
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    let limited = slip(&w, october).await;
+    assert!(limited.held > 0 && limited.held <= 300_000);
+    assert!(limited.net > 0);
+    assert!(limited.warnings.iter().any(|code| code == holds::LIMITED));
+    assert_eq!(left_out(&w, october).await.1, 0);
+    // The month check finds nothing over the half: the run can be sent.
+    send(&w, october).await;
+    approve_and_lock(&w, october).await;
+    let released = holds::release(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        hold.id,
+        &release_input(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(released.given_back[0].amount.halalas(), limited.held);
+}
+
+#[tokio::test]
+async fn only_a_court_decision_lets_a_hold_take_the_whole_net_and_then_he_is_left_out() {
+    let w = world(false).await;
+    // The whole wage due on a court order, with a court decision that allows all of it: nothing is left to pay, and
+    // the run lists him as held.
+    let decision = CourtDecisionInput {
+        reference: "SYN-JUDGMENT-1".into(),
+        decided_on: CivilDate::from_ymd(2026, 9, 1).unwrap(),
+        month_amount: None,
+        share_bp: Some(10_000),
+    };
+    payroll::deduction_limit::create_court_decision(
+        &w.module,
+        &caller(&w.hr),
+        &meta(),
+        w.paid,
+        &decision,
+    )
+    .await
+    .unwrap();
+    let mut whole = court_order("2026-10");
+    whole.share_bp = Some(10_000);
+    let hold = hold_of(&w, &whole).await;
+    let october = draft(&w, "2026-10").await;
+    calculate(&w, october).await;
+    let all = slip(&w, october).await;
+    assert_eq!(all.net, 0);
+    assert!(all.held > 0);
+    let (groups, total) = left_out(&w, october).await;
+    assert_eq!(groups, [(PayrollExclusionReason::SalaryHeld, vec![w.paid])]);
+    assert_eq!(total, 1);
+    let read = exclusions::of_run(&w.module, &caller(&w.hr), october)
+        .await
+        .unwrap();
+    assert_eq!(read.groups[0].people[0].hold_id, Some(hold.id));
+    // One of the two, and within range.
+    let mut neither = court_order("2026-12");
+    neither.share_bp = None;
+    let other = holds::hold(&w.module, &caller(&w.hr), &meta(), w.paid, &neither).await;
+    assert_eq!(
+        code_of(other),
+        (
+            ErrorCode::ValidationFailed,
+            "month_amount ONE_OF_TWO".into()
+        )
+    );
+    let mut too_much = court_order("2026-12");
+    too_much.share_bp = Some(10_001);
+    let other = holds::hold(&w.module, &caller(&w.hr), &meta(), w.paid, &too_much).await;
+    assert_eq!(
+        code_of(other),
+        (ErrorCode::ValidationFailed, "share_bp OUT_OF_RANGE".into())
     );
 }
 
@@ -485,16 +593,13 @@ async fn a_hold_released_before_the_calculation_brings_him_back_and_refusals_hol
     )
     .await
     .unwrap();
-    // The calculated run is marked for a new calculation; calculated again, he is left out.
+    // The calculated run is marked for a new calculation; calculated again, it keeps a quarter back.
     let run = payroll::runs::get(&w.module, &caller(&w.hr), october)
         .await
         .unwrap();
     assert!(run.needs_recalculation);
     calculate(&w, october).await;
-    assert_eq!(
-        left_out(&w, october).await.0[0].0,
-        PayrollExclusionReason::SalaryHeld
-    );
+    assert_eq!(slip(&w, october).await.held, 150_000);
     let released = holds::release(
         &w.module,
         &caller(&w.hr),
@@ -505,9 +610,10 @@ async fn a_hold_released_before_the_calculation_brings_him_back_and_refusals_hol
     )
     .await
     .unwrap();
-    assert!(released.carried.is_empty());
+    assert!(released.given_back.is_empty());
     assert_eq!(released.recalculate.len(), 1);
     calculate(&w, october).await;
+    assert_eq!(slip(&w, october).await.held, 0);
     let (groups, total) = left_out(&w, october).await;
     assert!(groups.is_empty());
     assert_eq!(total, 0);

@@ -16134,7 +16134,8 @@ export interface components {
              *     UNPAID_LEAVE, SICK_LEAVE_REDUCED, LATE, EARLY_LEAVE, SHORT_HOURS, ATTENDANCE_DIFFERENCE_yyyy_mm (a day of
              *     that month changed after its sheet was confirmed; its name carries the month, T-0149), GOSI_EMPLOYEE,
              *     GOSI_EMPLOYER, WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED (days entered by hand, T-0198d), CORRECTION_ADDED,
-             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203), or the
+             *     CORRECTION_DEDUCTED (the difference of a corrected earlier payslip, one line per correction, T-0203),
+             *     SALARY_HELD (what a court hold keeps back, T-0244), or the
              *     code of a one-off
              *     entry. SICK_LEAVE_REDUCED comes once per sick-pay tier of the month (T-0169).
              */
@@ -16292,7 +16293,7 @@ export interface components {
             reason: components["schemas"]["PayrollExclusionReason"];
         };
         /**
-         * @description Why a run does not pay a person. SALARY_HELD: HR holds his salary (`hold_id`); it is paid with a later salary once the hold is released. NO_CONTRACT: No contract covers the month. CONTRACT_ENDED: His last contract ended before the month. NET_ZERO: Deductions take the whole pay. NET_NEGATIVE: Deductions are above the pay.
+         * @description Why a run does not pay a person. SALARY_HELD: A court hold (`hold_id`) kept back the whole net; it is given back once the hold is released. NO_CONTRACT: No contract covers the month. CONTRACT_ENDED: His last contract ended before the month. NET_ZERO: Deductions take the whole pay. NET_NEGATIVE: Deductions are above the pay.
          * @enum {string}
          */
         PayrollExclusionReason: "SALARY_HELD" | "NO_CONTRACT" | "CONTRACT_ENDED" | "NET_ZERO" | "NET_NEGATIVE";
@@ -16624,6 +16625,8 @@ export interface components {
              *     run cannot be sent, T-0229),
              *     ATTENDANCE_DIFFERENCE_NEEDS_CONSENT (a difference against him is not taken: the date of his written consent
              *     is not recorded, T-0229),
+             *     SALARY_HOLD_LIMITED (a court hold orders more than the half of the wage due leaves this month; only what fits
+             *     is kept back, T-0244),
              *     ATTENDANCE_NOT_PRICED (early leave, short hours, missing punches or overtime were counted but changed no
              *     pay; which ones is in `facts.attendance.not_priced`, T-0169),
              *     NO_ATTENDANCE_RECORDED (nobody in the run has a punch in the month, so attendance changed no
@@ -19301,14 +19304,21 @@ export interface components {
             from_month: string;
             /** Format: uuid */
             id: string;
+            month_amount: components["schemas"]["Money"] | null;
             /** @description Why, as HR wrote it. For payroll staff only: in no notice and no audit row. */
             reason: string;
             reason_code: components["schemas"]["SalaryHoldReasonCode"];
             release_reason: string | null;
             released_at: components["schemas"]["Timestamp"] | null;
             released_by: components["schemas"]["EmployeeRef"] | null;
+            /**
+             * Format: int32
+             * @description What the document orders to keep back a month, as a share of the wage due in basis points; null when it names
+             *     an amount.
+             */
+            share_bp: number | null;
         };
-        /** @description Hold the salary of one employee from a month on, on a court order. */
+        /** @description Hold a part of the salary of one employee from a month on, as a court document orders. */
         SalaryHoldInput: {
             /** @description The number of the court document, 1–120 characters (REQUIRED, TOO_LONG). */
             document_reference: string;
@@ -19317,17 +19327,25 @@ export interface components {
              *     not be sent for approval yet (409 MONTH_SENT).
              */
             from_month: string;
+            month_amount?: components["schemas"]["Money"] | null;
             /** @description 10–300 characters (LENGTH). */
             reason: string;
             /** @description The lawful ground: COURT_ORDER only (any other value is refused as a bad request). */
             reason_code: components["schemas"]["SalaryHoldReasonCode"];
+            /**
+             * Format: int32
+             * @description The share of the wage due the document orders to keep back a month, 1–10000 basis points (OUT_OF_RANGE).
+             */
+            share_bp?: number | null;
         };
         SalaryHoldList: {
             /** @description The newest first; at most one is open. */
             items: components["schemas"]["SalaryHold"][];
         };
-        /** @description A held month and its run. */
+        /** @description A held month, its run and what the hold kept back of it. */
         SalaryHoldMonth: {
+            /** @description Halalas kept back of that payslip. */
+            amount: components["schemas"]["Money"];
             /** @description `YYYY-MM`. */
             month: string;
             /** Format: uuid */
@@ -19341,18 +19359,16 @@ export interface components {
         /** @description What the release did with every month the hold kept back. */
         SalaryHoldRelease: {
             /**
-             * @description Locked months whose salary now goes with the next salary (`/v1/payroll/runs/{run_id}/carried-salaries` of the
-             *     next open run).
+             * @description Locked months: what they kept back is now a payslip correction of that month, paid by the next run that covers
+             *     him (`/v1/payroll/runs/{run_id}/payslips/{employee_id}/corrections`).
              */
-            carried: components["schemas"]["SalaryHoldMonth"][];
-            /** @description Locked months whose salary is due in its own month again: the next runs were all sent. Pay them on their own. */
-            due_now: components["schemas"]["SalaryHoldMonth"][];
+            given_back: components["schemas"]["SalaryHoldMonth"][];
             hold: components["schemas"]["SalaryHold"];
-            /** @description Open runs that must be calculated again; then they pay him. */
+            /** @description Open runs that must be calculated again; then they keep nothing back. */
             recalculate: components["schemas"]["SalaryHoldMonth"][];
         };
         SalaryHoldReleaseInput: {
-            /** @description 10–300 characters (LENGTH). Also the reason of each held salary that goes with the next one. */
+            /** @description 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back. */
             reason: string;
         };
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
@@ -20882,10 +20898,10 @@ export interface components {
             yes?: boolean | null;
         };
         /**
-         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150). SALARY_HELD: HR holds his salary (T-0244): it is paid with a later salary once the hold is released.
+         * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "SALARY_HELD";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY";
         /**
          * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
          * @enum {string}
@@ -30915,7 +30931,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice). From `from_month` on, every run that is calculated leaves him out with SALARY_HELD: his payslip is calculated, but not paid, not put with the next salary and not in the bank file (409 `payslips[n]` SALARY_HELD) until the hold is released. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason. */
+            /** @description The hold, on a court order only (`reason_code` COURT_ORDER with the reference of the court document: a wage is never held by the company's own choice), with what the document orders: `share_bp` of the wage due or `month_amount` a month, exactly one. From `from_month` on, every run that is calculated keeps back only that part, as a SALARY_HELD deduction line within the half of the wage due (Art. 93; more only with a court decision), and pays the rest; SALARY_HOLD_LIMITED on the payslip when less than ordered fits. Open runs of those months are marked for a new calculation. Needs payroll.run.manage. 400 `from_month` INVALID_FORMAT, `document_reference` REQUIRED / TOO_LONG, `share_bp` OUT_OF_RANGE, `month_amount` ONE_OF_TWO / OUT_OF_RANGE, `reason` LENGTH; 404 unknown employee; 403 `employee_id` OWN_PAYSLIP; 409 `employee_id` ALREADY_HELD, `from_month` MONTH_SENT (that run or a later one was sent for approval or locked). Audited without the reason. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -30951,7 +30967,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Releases the hold for good. The held salary of each LOCKED month goes with the next salary, one amount per month beside its net pay (`carried`), or is due in its own month again when the next runs were all sent (`due_now`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet). Audited without the reason. */
+            /** @description Releases the hold for good. What it kept back of each LOCKED month becomes a payslip correction of that month that the next run covering him pays, once (`given_back`); open runs of held months are marked for a new calculation (`recalculate`). Needs payroll.run.manage. 400 `reason` LENGTH; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED, HELD_RUN_SENT (a held month was sent for approval and is not locked yet), TOO_MANY_CORRECTIONS. Audited without the reason. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32047,7 +32063,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a hold of HR), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            /** @description Who the calculated run does not pay, grouped by reason with counts, as the calculation stored it (T-0244): SALARY_HELD (a court hold kept the whole net), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. Each of them still has his payslip; `total` is the summary's `counts.left_out`. Needs payroll.run.read. 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
             200: {
                 headers: {
                     [name: string]: unknown;

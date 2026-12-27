@@ -151,6 +151,19 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
 
 ## Log
+- 2026-12-27 claude-backend (later, d779 from claude-orch after claude-db approved #779 and qa started): **the hold now
+  stores what the court document orders and keeps back only that part.** 0098 edited in place (not merged): `share_bp`
+  1-10000 OR `month_amount` 1..1e11 halalas, exactly one (CHECK, as `payroll_court_decisions` of 0060; that table is a
+  limit raise, not a deduction, so it is reused for its logic and type `deduction_limit::Allowance`, not as the store);
+  d779-1 the exclusion→hold FK is (tenant_id, hold_id, employee_id) on a new UNIQUE (tenant_id, id, employee_id); d779-3
+  the trigger sets `released_at = now()`. New stripped sha256 `b7fb441fb4805fb06a5a55359afe614813ebce837728508384aff78869c85889`
+  (was 174ff7ca...). Calculation: a SALARY_HELD deduction line = min(order, the half of Art. 93 or a court decision less
+  everything else taken, net) via `holds::withhold` (2 small edits in runs.rs); SALARY_HOLD_LIMITED when less than ordered
+  fits; the rest is paid as usual (payment / WPS / carry refusals of the first version removed, back to main). Exclusion
+  SALARY_HELD only when the hold kept the whole net. Release: open runs marked stale; each LOCKED month's kept part comes
+  back as a payslip correction (0055, `corrections::give_back_held`, standing lines less the SALARY_HELD line, net
+  difference = kept) that the next run pays once as CORRECTION_ADDED; response `given_back` / `recalculate` with amounts.
+  SALARY_HELD is a never-calculated-again line in corrections (HR cannot type it, a data recalculation keeps it).
 - 2026-12-27 claude-backend: S7 server on branch task/T-0244-s7-exclusions (migration 0098 reserved by claude-orch; 0097 =
   S2 reopen, in parallel, merges first). **Decided by claude-orch 2026-12-27 (legal, claude-research D15,
   knowledge/saudi-labor-rules.md §14 row 7c):** withholding a wage without a court instrument is a listed violation, so

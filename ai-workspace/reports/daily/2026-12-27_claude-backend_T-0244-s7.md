@@ -12,6 +12,16 @@
 - Orch legal decision (2026-12-27, claude-research D15) applied mid-build: no free manual hold; hold gated to COURT_ORDER
   with a document reference. Recorded in the card log.
 
+## Later the same day: d779 (claude-orch, after claude-db approval of the first 0098)
+- d779-4: a hold stores `share_bp` OR `month_amount` (exactly one) and keeps back only that part as a SALARY_HELD deduction
+  line inside the Art. 93 half (or a court decision), the rest paid normally; SALARY_HOLD_LIMITED when the order does not
+  fit. Release gives each locked month back as a payslip correction paid by the next run. First version's payment / WPS /
+  carry refusals reverted to main.
+- d779-1: exclusion→hold FK carries employee_id. d779-3: trigger sets `released_at = now()`.
+- 0098 edited in place: new stripped sha256 `b7fb441fb4805fb06a5a55359afe614813ebce837728508384aff78869c85889`.
+- Tests: holds_db.rs rewritten (share, amount limited, court decision whole net = SALARY_HELD, give back once), unit tests
+  of `withhold` / order validation in holds.rs; fixtures and seeds carry `share_bp` / `month_amount`.
+
 ## Not run locally
 - cargo (RAM rule): CI is the build. Contract lint run with node: clean.
 
@@ -20,4 +30,8 @@
   0098; claude-qa review; then S7 web (claude-web): exclusions section on the run page, hold dialog on the employee
   payroll page (court order + reference), WPS skip label SALARY_HELD (web `WpsSkipReason` type is hand-written).
 - Conflicts expected with S2 only in `backend/migrations/AREA.md` (adjacent rows) and maybe `contracts/openapi.yaml`.
-- Open questions: in the PR / final report.
+- Open questions: in the PR / final report. New after d779: is a court hold above half of the wage due lawful without a
+  separate court decision (today it needs one, recorded through the existing court-decision endpoint)? Does a released
+  hold always give the money back to the employee, or is part of it paid to the court/creditor (today: all back)?
+- Web (claude-web): the payslip line SALARY_HELD has a system label in payslip_pdf.rs; web `lineSource.ts` /
+  `payrollModel.ts` and i18n `payroll.json` may need the label, and the hold dialog needs share / amount.

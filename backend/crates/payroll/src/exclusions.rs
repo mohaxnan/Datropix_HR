@@ -1,8 +1,9 @@
 //! Who a calculated run does not pay, and why (card T-0244 slice 7). The calculation stores one row per payslip it does
 //! not pay ([`store`], migration 0098), with the first reason that applies:
 //!
-//! 1. SALARY_HELD: HR holds his salary from this month or before ([`crate::holds`]). His payslip is calculated as for
-//!    everybody, so the amount is known; it is paid with a later salary once the hold is released.
+//! 1. SALARY_HELD: a court hold of this month or before ([`crate::holds`]) kept back his whole net. His payslip is
+//!    calculated as for everybody, with the kept part as a deduction line; a hold that keeps only a part leaves him
+//!    paid, so it is no reason here.
 //! 2. NO_CONTRACT / CONTRACT_ENDED: no contract covers the month; the code is the one [`crate::month::check`] gives.
 //! 3. NET_NEGATIVE / NET_ZERO: nothing to pay ([`crate::wps::SkipReason::NetNotPositive`]).
 //!
@@ -30,7 +31,7 @@ use crate::{Payroll, RUN_READ, conflict, query_failed};
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum PayrollExclusionReason {
-    /// HR holds his salary (`hold_id`); it is paid with a later salary once the hold is released.
+    /// A court hold (`hold_id`) kept back the whole net; it is given back once the hold is released.
     SalaryHeld,
     /// No contract covers the month.
     NoContract,
@@ -71,7 +72,7 @@ impl PayrollExclusionReason {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct PayrollExcludedPerson {
     pub employee: PayslipEmployee,
-    /// The net pay of his payslip in this run (what a hold keeps back; zero or below for NET_ZERO / NET_NEGATIVE).
+    /// The net pay of his payslip in this run: zero or below (what a hold kept is a deduction line of the payslip).
     pub net_amount: Money,
     /// SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -110,12 +111,15 @@ pub(crate) async fn store(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), App
     let rows: Vec<(Uuid, i64, bool, Option<Uuid>)> = sqlx::query_as(
         "SELECT p.employee_id, p.net_amount, 'NO_CONTRACT' = ANY(p.warnings), \
                 (SELECT h.id FROM payroll_salary_holds h WHERE h.tenant_id = p.tenant_id \
-                   AND h.employee_id = p.employee_id AND h.released_at IS NULL AND h.from_month <= $3) \
+                   AND h.employee_id = p.employee_id AND h.released_at IS NULL AND h.from_month <= $3 \
+                   AND EXISTS (SELECT 1 FROM jsonb_array_elements(p.lines) AS l(line) \
+                               WHERE l.line->>'code' = $4)) \
          FROM payroll_payslips p WHERE p.tenant_id = $1 AND p.run_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(run.id)
     .bind(from)
+    .bind(crate::holds::LINE_CODE)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("read the payslips left out of a run"))?;
@@ -132,7 +136,8 @@ pub(crate) async fn store(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), App
     let (mut held, mut holds) = (Vec::new(), Vec::new());
     let (mut others, mut codes) = (Vec::new(), Vec::new());
     for (employee, net, no_contract, hold) in rows {
-        if let Some(hold) = hold {
+        // Kept back whole: a part kept back leaves him paid.
+        if let Some(hold) = hold.filter(|_| net <= 0) {
             held.push(employee);
             holds.push(hold);
             continue;

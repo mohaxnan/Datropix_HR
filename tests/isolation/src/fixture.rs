@@ -1104,8 +1104,9 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .expect("contract review");
     // T-0244 S7: his salary held on a court order (the release probe closes it).
     tenant.salary_hold = sqlx::query_scalar(
-        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, reason, \
-         created_by_membership_id) VALUES ($1, $2, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', $3, $4) RETURNING id",
+        "INSERT INTO payroll_salary_holds (tenant_id, employee_id, from_month, reason_code, document_reference, share_bp, \
+         reason, created_by_membership_id) VALUES ($1, $2, DATE '2026-01-01', 'COURT_ORDER', 'SYN-COURT-1', 2500, $3, $4) \
+         RETURNING id",
     )
     .bind(id)
     .bind(tenant.employee)

@@ -1,19 +1,21 @@
 -- 0098 — T-0244 slice 7: who a calculated run does not pay and why, and a salary held on a court order.
 --
--- (1) payroll_salary_holds    HR holds the salary of one employee from a month on, ONLY on a lawful ground: withholding
---                             a wage without a court instrument is a listed violation (claude-research D15,
---                             knowledge/saudi-labor-rules.md §14 row 7c; claude-orch decision 2026-12-27), so the one ground is COURT_ORDER with the
---                             reference of the court document. The CHECK keeps any other ground out. While the hold is
---                             open, every run of that month or later that is calculated leaves him out (his payslip is
---                             still calculated, so the amount is known and nothing is lost). Released once, never
---                             edited, never deleted. One open hold per employee.
+-- (1) payroll_salary_holds    HR holds a part of the salary of one employee from a month on, ONLY on a lawful ground:
+--                             withholding a wage without a court instrument is a listed violation (claude-research D15,
+--                             knowledge/saudi-labor-rules.md §14 row 7c; claude-orch decision 2026-12-27), so the one
+--                             ground is COURT_ORDER with the reference of the court document. The CHECK keeps any other
+--                             ground out. The hold stores what the document orders, a share of the wage due OR an
+--                             amount a month (exactly one, as payroll_court_decisions of 0060). While it is open, every
+--                             run of that month or later that is calculated keeps back only that part, as a SALARY_HELD
+--                             deduction line inside the half of Art. 93 (more only with a court decision of 0060), and
+--                             pays the rest. Released once, never edited, never deleted. One open hold per employee.
 -- (2) payroll_run_exclusions  written by the calculation, one row per payslip the run does not pay, with one typed
---                             reason: SALARY_HELD (with its hold), NO_CONTRACT, CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE.
---                             The payslip is the parent: a new calculation deletes the payslips and so these rows
---                             (ON DELETE CASCADE), and writes them again.
+--                             reason: SALARY_HELD (the hold kept the whole net, with its hold), NO_CONTRACT,
+--                             CONTRACT_ENDED, NET_ZERO, NET_NEGATIVE. The payslip is the parent: a new calculation
+--                             deletes the payslips and so these rows (ON DELETE CASCADE), and writes them again.
 --
--- Releasing a hold puts every held salary of a locked month with the next salary (the CARRIED place of 0063): the
--- money of a held month is never lost and never paid twice (the one open place per payslip of 0056 still holds).
+-- Releasing a hold gives back what it kept of every locked month as a payslip correction (0055) that the next run pays:
+-- the money of a held month is never lost and never paid twice (a correction is paid once).
 --
 -- Works with the code of the release before it: two new tables, no row written, nothing else changes. The reasons are
 -- free texts under RLS: never logged, never audited.
@@ -33,6 +35,9 @@ CREATE TABLE payroll_salary_holds (
     reason_code                text        NOT NULL CHECK (reason_code IN ('COURT_ORDER')),
     -- The number of the court document. Free text under RLS: never logged, never audited.
     document_reference         text        NOT NULL CHECK (char_length(document_reference) BETWEEN 1 AND 120),
+    -- What the document orders to keep back a month: basis points of the wage due, or halalas.
+    share_bp                   integer     CHECK (share_bp BETWEEN 1 AND 10000),
+    month_amount               bigint      CHECK (month_amount BETWEEN 1 AND 100000000000),
     reason                     text        NOT NULL CHECK (char_length(reason) BETWEEN 10 AND 300),
     created_by_membership_id   uuid        NOT NULL,
     created_at                 timestamptz NOT NULL DEFAULT now(),
@@ -40,6 +45,9 @@ CREATE TABLE payroll_salary_holds (
     released_by_membership_id  uuid,
     release_reason             text        CHECK (char_length(release_reason) BETWEEN 10 AND 300),
     UNIQUE (tenant_id, id),
+    -- The key of the exclusions: a SALARY_HELD row names a hold of the same person.
+    UNIQUE (tenant_id, id, employee_id),
+    CONSTRAINT payroll_salary_holds_one_order CHECK ((share_bp IS NULL) <> (month_amount IS NULL)),
     CONSTRAINT payroll_salary_holds_released_by CHECK ((released_at IS NULL) = (released_by_membership_id IS NULL)),
     CONSTRAINT payroll_salary_holds_release_reason CHECK ((released_at IS NULL) = (release_reason IS NULL)),
     CONSTRAINT payroll_salary_holds_employee_fk FOREIGN KEY (tenant_id, employee_id)
@@ -53,9 +61,9 @@ CREATE UNIQUE INDEX payroll_salary_holds_open ON payroll_salary_holds (tenant_id
     WHERE released_at IS NULL;
 CREATE INDEX payroll_salary_holds_employee ON payroll_salary_holds (tenant_id, employee_id);
 COMMENT ON TABLE payroll_salary_holds IS
-    'Tenant-owned. A salary held by HR from a month on, with a reason; released once, never changed (T-0244).';
+    'Tenant-owned. A part of a salary held on a court order from a month on; released once, never changed (T-0244).';
 
--- Released once. Every other column has no UPDATE grant.
+-- Released once, at the time of the database. Every other column has no UPDATE grant.
 CREATE FUNCTION payroll_salary_holds_check_release() RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = pg_catalog, public, pg_temp
@@ -63,6 +71,9 @@ AS $fn$
 BEGIN
     IF OLD.released_at IS NOT NULL THEN
         RAISE EXCEPTION 'a released salary hold cannot change' USING ERRCODE = '23514';
+    END IF;
+    IF NEW.released_at IS NOT NULL THEN
+        NEW.released_at := now();
     END IF;
     RETURN NEW;
 END
@@ -88,8 +99,8 @@ CREATE TABLE payroll_run_exclusions (
     CONSTRAINT payroll_run_exclusions_hold CHECK ((reason_code = 'SALARY_HELD') = (hold_id IS NOT NULL)),
     CONSTRAINT payroll_run_exclusions_payslip_fk FOREIGN KEY (tenant_id, run_id, employee_id)
         REFERENCES payroll_payslips (tenant_id, run_id, employee_id) ON DELETE CASCADE,
-    CONSTRAINT payroll_run_exclusions_hold_fk FOREIGN KEY (tenant_id, hold_id)
-        REFERENCES payroll_salary_holds (tenant_id, id)
+    CONSTRAINT payroll_run_exclusions_hold_fk FOREIGN KEY (tenant_id, hold_id, employee_id)
+        REFERENCES payroll_salary_holds (tenant_id, id, employee_id)
 );
 CREATE INDEX payroll_run_exclusions_hold_idx ON payroll_run_exclusions (tenant_id, hold_id)
     WHERE hold_id IS NOT NULL;
@@ -114,7 +125,8 @@ CREATE POLICY tenant_isolation ON payroll_run_exclusions
 -- Nothing is deleted by hand: an exclusion goes with its payslip (cascade), a hold is released.
 
 GRANT SELECT ON payroll_salary_holds TO app_user, app_worker;
-GRANT INSERT (tenant_id, employee_id, from_month, reason_code, document_reference, reason, created_by_membership_id)
+GRANT INSERT (tenant_id, employee_id, from_month, reason_code, document_reference, share_bp, month_amount, reason,
+               created_by_membership_id)
     ON payroll_salary_holds TO app_user, app_worker;
 GRANT UPDATE (released_at, released_by_membership_id, release_reason) ON payroll_salary_holds TO app_user, app_worker;
 
