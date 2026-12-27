@@ -64,6 +64,15 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
     employee list are `/v1/people/employee-views`, bound to that list's filters, columns and sort). Needed: a per-reader preference store.
   - o-S5-4 the weekend in the grid is still the web's Friday + Saturday default, and the counters follow a request's first to last date
     like the marks of the grid do, not its `counted_dates`: a leave over a weekend counts the person as off on the weekend too.
+- S5 server, built 2026-12-28 (claude-backend, branch `task/T-0254-s5-server`): `GET /v1/leave/calendar?from=&to=` (`listLeaveCalendar`,
+  `leave::team_calendar`). The PENDING and APPROVED requests that touch the range (at most 62 days, first and last day included) of every
+  employee the reader's `leave.request.read` covers, and his own; earliest start first, paged like every list (`limit` 1–200, `cursor`,
+  `page.has_more`). Each entry: `request_id`, `employee` (`EmployeeRef`: id, code, full name ar / en), `leave_type_code`,
+  `leave_type_name_ar` / `_en`, `start_date`, `end_date`, `counted_dates` (when stored), `half_day` (part and clock times), `days_x100`,
+  `status`. No note, event date, paper, pay or balance. A private type reads `private` / "إجازة" / "Leave" by the rule of the list.
+  This answers o-S5-1 and o-S5-2 on the server, and gives the screen the `counted_dates` it needs for the counters of o-S5-4.
+  OPEN, the web follow-up: `TeamCalendarPage` still reads `GET /v1/leave/requests`; switching it to this read (page until `has_more` is
+  false, drop the "N+" state, mock handler, names from the entry) is not done here. o-S5-3 and the weekend of o-S5-4 stay open.
 
 ## Scope
 - In: the five slices; audit entry for every setting change.
@@ -166,9 +175,33 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   before it (same code but for the last fix) had 2 failures under a machine load above 150: `loans/loanPapers.test.tsx` (not in this
   change; alone: 4 passed) and `leave/leave.test.tsx` "shows who is off this month" (in this change, a real fault: the page title was
   mounted again when the data arrived; fixed, see the Log). CI result: on the PR. Not looked at in a browser: no screenshots.
+- S5 server (claude-backend, 2026-12-28, branch task/T-0254-s5-server with origin/main 582422d3 merged in), local run on the Mac, real
+  PostgreSQL 17 (throwaway, port 55437), all exit 0: `cargo fmt --all --check`; `cargo clippy -p leave -p api --all-targets --all-features
+  --locked -- -D warnings`; `cargo test -p leave --locked` (135 passed, 0 failed: 59 unit + 10 DB suites, incl. the new
+  `team_calendar_db` 7/7: `a_reader_sees_the_leave_of_the_people_he_reaches_and_his_own`, `another_company_never_appears`,
+  `a_private_type_is_masked_as_the_list_masks_it`, `the_range_takes_what_touches_it_and_only_open_or_approved_leave`,
+  `halves_and_counted_dates_are_sent`, `the_range_is_bounded_and_the_pages_are_complete`, `an_ended_employee_stays_as_in_the_list`);
+  `cargo test -p api --locked --test permission_matrix` (9 passed, incl. `every_default_role_against_every_endpoint` with the new row
+  and `the_matrix_lists_every_documented_operation`); `npm --prefix contracts/tools run check` ("lint clean, server matches
+  contracts/openapi.yaml, client up to date"). NOT run locally: the other crates and api test binaries, `cargo clippy --workspace`, the
+  force-warn check, the isolation suite, node, e2e. CI result: on the PR.
 - Screenshots / logs:
 
 ## Log
+- 2026-12-28 claude-backend: S5 server, branch task/T-0254-s5-server from origin/main 56a761e5 (then 582422d3 merged in). New read
+  `GET /v1/leave/calendar` (see S5 above). Reach: not a second scope logic: the employees with a leave in the range are read once, their
+  `access::Subject`s together (`people::directory::subjects_of`, three statements for all), and kept when `Grants::covers` says so, which
+  is the decision `require_on_employee` makes for one employee; a company-wide grant reads no subject; a grant on the holder himself
+  only reads nobody else. Masking: the rows go through `requests::hide_private` (the list's own function) before the type names are
+  read by type version, and a masked row has the nil version by then. Decisions: d-S5s-1 paged with the standard `page`, not one
+  unbounded answer and not a cut list; d-S5s-2 the reader's own leave is always there, as in the list without `employee_id` (a manager
+  is not in his own team, so the list by his own employee id refuses him: the one place the two differ, tested); d-S5s-3 the range
+  check comes before the permission check (400 before 403), like the cursor check of the list; d-S5s-4 an ended employee stays, as in
+  the list: neither reads the employment status; d-S5s-5 `days_x100`, the dates and the half of a masked leave are sent, as the list
+  sends them (a length can hint at a type; the list has the same); d-S5s-6 both range queries add `start_date >= from - 365 days` (a
+  request spans at most 366 days, CHECK of 0017), so the existing index `leave_requests_status (tenant_id, status, start_date)` bounds
+  them: no new index asked for. Open: q-S5s-1 `PrivateLeave::sees` still checks the circle once per employee WITH a private leave on
+  the page (the list does the same); q-S5s-2 the web follow-up above.
 - 2026-12-28 claude-web: S5 screen, branch task/T-0254-s5-web (from #880's head, origin/main merged after #880 landed). Web only, built
   from what `GET /v1/leave/requests` already sends. Decisions: d-S5-1 a half against a whole day overlaps (in that half); a first and a
   second half do not, judged by the half's name, not by clock times of different shifts; d-S5-2 the counters count people, once a day,

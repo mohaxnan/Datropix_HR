@@ -8,6 +8,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
@@ -29,6 +30,10 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW T-0254 S5 server (branch task/T-0254-s5-server, agent worktree, no migration): `GET /v1/leave/calendar?from=&to=`
+  (`leave::team_calendar`): PENDING + APPROVED requests touching a range (max 62 days) for everyone the reader's `leave.request.read`
+  covers + his own, paged, masked by the list's `hide_private` before type names are read. Reach = `people::directory::subjects_of`
+  (batched) + `Grants::covers`, the same decision as `require_on_employee`. Web follow-up open: the screen still reads the list.
 - 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
   open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
   An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
@@ -1375,6 +1380,11 @@
   it, lock in the order month lock -> skipped run -> holder run -> item row (same order as a calculation: run, then
   items), then mark the holder run for recalculation. Isolation FK probes run as BOTH app_user and app_worker, so a
   new table needs INSERT/UPDATE grants for both. `bool` decoded from SQL with a possibly-NULL side needs coalesce.
+
+- 2026-12-28 lesson (T-0254 S5): a list "within the reader's reach" over another table: read the DISTINCT employees of the candidate
+  rows, `people::directory::subjects_of` them (3 statements), keep those `Grants::covers`, then page in SQL with `employee_id = ANY`.
+  The reader's own employee is NOT covered by a TEAM grant: decide on purpose whether "own" is added. Killing a cargo test run leaves
+  its `TestDb` database behind on the throwaway server.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
