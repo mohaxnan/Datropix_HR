@@ -17,7 +17,7 @@ use uuid::Uuid;
 use crate::calc::{WORK_DAYS_ADDED, WORK_DAYS_DEDUCTED};
 use crate::payslip_pdf::{ENTRY_LABELS, SYSTEM_LABELS};
 use crate::runs::{EntryKind, OTHER_ADDITION, OTHER_DEDUCTION};
-use crate::{Payroll, RUN_MANAGE, field_error, invalid, is_code, query_failed};
+use crate::{Payroll, RUN_EDIT_AMOUNTS, field_error, invalid, is_code, query_failed};
 
 /// Longest name of an entry, in characters.
 pub const MAX_NAME: usize = 60;
@@ -360,7 +360,8 @@ fn remembered_entry(kind: EntryKind, (code, name_ar, name_en): Remembered) -> En
     }
 }
 
-/// Needs `payroll.run.manage`. The names offered while HR types: `q` = the letters so far.
+/// Needs `payroll.run.edit_amounts` (T-0244 S3: only who writes entries types their names). The names
+/// offered while HR types: `q` = the letters so far.
 pub async fn suggest(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -381,7 +382,7 @@ pub async fn suggest(
         .database()
         .begin_tenant(&caller.principal.tenant)
         .await?;
-    caller.require(&mut tx, RUN_MANAGE).await?;
+    caller.require(&mut tx, RUN_EDIT_AMOUNTS).await?;
     let mut items: Vec<EntryName> = listed(kind)
         .iter()
         .filter_map(|code| listed_entry(kind, code))

@@ -1,6 +1,12 @@
 //! Employment contracts: type, dates, probation end (max 180 days, Labor Law Art. 53), weekly
 //! hours, pay components in integer halalas. Never deleted. A create writes CONTRACT_CHANGE; an
 //! update writes SALARY_CHANGE when pay changes, else CONTRACT_CHANGE when anything changes.
+//!
+//! The kind of employment (T-0244 S8) is DECLARED as the written contract says: part-time = fewer hours than half
+//! of the establishment's usual daily hours (Labor Law Art. 2), always a written fixed-term contract (Implementing
+//! Regulation Art. 27 first (1): 400, and a table CHECK). The hours never decide the kind: they only give
+//! [`HoursWarning`] (knowledge/payroll-exports-and-part-time.md D3). Whether the contract grants the end-of-service
+//! award is its own flag, true for full-time and false for part-time unless HR says otherwise (D5).
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Days, NaiveDate, Utc};
@@ -20,11 +26,17 @@ pub const CONTRACT_UPDATE: Action = Action::new("people.contract.update");
 const ENTITY_TYPE: &str = "contract";
 /// Longest probation (Labor Law Art. 53: at most 180 days).
 pub const MAX_PROBATION_DAYS: u64 = 180;
+/// The usual working day when the establishment has not said otherwise (Labor Law Art. 98: eight hours).
+pub const DEFAULT_USUAL_DAILY_HOURS: i16 = 8;
 
 macro_rules! columns {
     () => {
         "id, employee_id, contract_type, start_date, end_date, probation_end_date, weekly_hours, \
-         basic_salary, housing_allowance, other_allowances, created_at, updated_at"
+         basic_salary, housing_allowance, other_allowances, employment_kind, work_days_per_week, eos_applies, \
+         (SELECT le.usual_daily_hours FROM employees e JOIN legal_entities le \
+            ON le.tenant_id = e.tenant_id AND le.id = e.legal_entity_id \
+          WHERE e.tenant_id = contracts.tenant_id AND e.id = contracts.employee_id) AS usual_daily_hours, \
+         created_at, updated_at"
     };
 }
 
@@ -53,6 +65,71 @@ impl ContractType {
     }
 }
 
+/// Full time or part time, as the written contract says (T-0244 S8).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum EmploymentKind {
+    #[default]
+    FullTime,
+    /// Fewer hours than half of the establishment's usual daily hours (Labor Law Art. 2); always a FIXED contract.
+    PartTime,
+}
+
+impl EmploymentKind {
+    pub fn db_value(self) -> &'static str {
+        match self {
+            EmploymentKind::FullTime => "FULL_TIME",
+            EmploymentKind::PartTime => "PART_TIME",
+        }
+    }
+
+    pub fn from_db(value: &str) -> Self {
+        if value == "PART_TIME" {
+            EmploymentKind::PartTime
+        } else {
+            EmploymentKind::FullTime
+        }
+    }
+
+    /// The end-of-service award a contract of this kind grants unless HR says otherwise (D5).
+    pub const fn default_eos_applies(self) -> bool {
+        matches!(self, EmploymentKind::FullTime)
+    }
+}
+
+/// The hours of a contract do not look like its declared kind (only a warning: the kind is what the contract says).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum HoursWarning {
+    /// PART_TIME, but the daily hours (weekly hours / work days) are at least half of the usual day.
+    PartTimeHoursNotBelowHalf,
+    /// FULL_TIME, but the daily hours are below half of the usual day.
+    FullTimeHoursBelowHalf,
+    /// PART_TIME without `work_days_per_week`: the daily hours cannot be checked.
+    WorkDaysMissing,
+}
+
+/// The warning of a contract's hours against the establishment's usual day (`usual_daily_hours`, 1–8). Compared in
+/// whole numbers: daily hours < half the usual day  ⇔  2 × weekly hours < usual day × work days.
+pub fn hours_warning(
+    kind: EmploymentKind,
+    weekly_hours: i32,
+    work_days_per_week: Option<i16>,
+    usual_daily_hours: i16,
+) -> Option<HoursWarning> {
+    let Some(days) = work_days_per_week.filter(|days| *days > 0) else {
+        return (kind == EmploymentKind::PartTime).then_some(HoursWarning::WorkDaysMissing);
+    };
+    let below_half = 2 * i64::from(weekly_hours) < i64::from(usual_daily_hours) * i64::from(days);
+    match kind {
+        EmploymentKind::PartTime if !below_half => Some(HoursWarning::PartTimeHoursNotBelowHalf),
+        EmploymentKind::FullTime if below_half => Some(HoursWarning::FullTimeHoursBelowHalf),
+        _ => None,
+    }
+}
+
 /// The writable fields of a contract (create and full replace).
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -73,6 +150,19 @@ pub struct ContractInput {
     pub housing_allowance: Money,
     /// Other monthly allowances in halalas, ≥ 0.
     pub other_allowances: Money,
+    /// FULL_TIME / PART_TIME as the written contract says (T-0244 S8). Omitted: FULL_TIME on create, unchanged on
+    /// update. PART_TIME needs a FIXED contract: 400 `contract_type` PART_TIME_FIXED_ONLY (also when an
+    /// update or a renewal keeps a PART_TIME kind).
+    #[serde(default)]
+    pub employment_kind: Option<EmploymentKind>,
+    /// Working days a week, 1–7 (OUT_OF_RANGE). Omitted: none on create, unchanged on update; null clears it.
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<i16>, minimum = 1, maximum = 7))]
+    #[serde(default, deserialize_with = "crate::common::present")]
+    pub work_days_per_week: Option<Option<i16>>,
+    /// The contract grants the end-of-service award. Omitted: true for FULL_TIME, false for PART_TIME on create and
+    /// whenever the kind changes; unchanged otherwise.
+    #[serde(default)]
+    pub eos_applies: Option<bool>,
 }
 
 /// A contract.
@@ -93,6 +183,19 @@ pub struct Contract {
     pub other_allowances: Money,
     /// basic + housing + other.
     pub total_salary: Money,
+    /// T-0244 S8. Always sent (not required in the contract so that older clients and mocks stay valid).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub employment_kind: EmploymentKind,
+    /// T-0244 S8, null when not recorded. Always sent (see `employment_kind`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub work_days_per_week: Option<i16>,
+    /// T-0244 S8: the contract grants the end-of-service award. Always sent (see `employment_kind`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub eos_applies: bool,
+    /// T-0244 S8: the hours do not look like the declared kind (a warning, never a refusal); null when they do.
+    /// Always sent (see `employment_kind`).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub hours_warning: Option<HoursWarning>,
     /// The line this save wrote into the employment history: the paper of the decision belongs to it
     /// (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -203,11 +306,12 @@ pub(crate) async fn insert_with(
     input: &ContractInput,
     renewal: Option<Renewal>,
 ) -> Result<Contract, AppError> {
+    let kind = input.employment_kind.unwrap_or_default();
     let row = sqlx::query(concat!(
         "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, probation_end_date, \
            weekly_hours, basic_salary, housing_allowance, other_allowances, renewed_from_contract_id, renewal_no, \
-           first_term_start_date, renewal_clause_months) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING ",
+           first_term_start_date, renewal_clause_months, employment_kind, work_days_per_week, eos_applies) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) RETURNING ",
         columns!()
     ))
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -224,6 +328,9 @@ pub(crate) async fn insert_with(
     .bind(renewal.map_or(0, |r| r.renewal_no))
     .bind(renewal.map(|r| r.first_term_start))
     .bind(renewal.and_then(|r| r.clause_months))
+    .bind(kind.db_value())
+    .bind(input.work_days_per_week.flatten())
+    .bind(input.eos_applies.unwrap_or(kind.default_eos_applies()))
     .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create contract", &[]))?;
@@ -260,9 +367,25 @@ pub async fn update(
         .await?
         .ok_or_else(AppError::not_found)?;
     refuse_open_ended_for_non_saudi(&mut tx, employee_id, input).await?;
+    let kind = input.employment_kind.unwrap_or(before.employment_kind);
+    if kind == EmploymentKind::PartTime && input.contract_type != ContractType::Fixed {
+        // A part-time contract kept as it was cannot become open-ended either (the table refuses it too).
+        let mut check = Check::default();
+        check.fail("contract_type", "PART_TIME_FIXED_ONLY");
+        check.finish()?;
+    }
+    let eos_applies = match input.eos_applies {
+        Some(applies) => applies,
+        None if kind != before.employment_kind => kind.default_eos_applies(),
+        None => before.eos_applies,
+    };
+    let work_days = input
+        .work_days_per_week
+        .unwrap_or(before.work_days_per_week);
     let row = sqlx::query(concat!(
         "UPDATE contracts SET contract_type = $3, start_date = $4, end_date = $5, probation_end_date = $6, \
            weekly_hours = $7, basic_salary = $8, housing_allowance = $9, other_allowances = $10, \
+           employment_kind = $11, work_days_per_week = $12, eos_applies = $13, \
            probation_periods = CASE WHEN start_date = $4 AND probation_end_date IS NOT DISTINCT FROM $6 \
                                     THEN probation_periods END \
          WHERE tenant_id = $1 AND id = $2 RETURNING ",
@@ -278,6 +401,9 @@ pub async fn update(
     .bind(input.basic_salary.halalas())
     .bind(input.housing_allowance.halalas())
     .bind(input.other_allowances.halalas())
+    .bind(kind.db_value())
+    .bind(work_days)
+    .bind(eos_applies)
     .fetch_one(&mut *tx)
     .await
     .map_err(write_failed("update contract", &[]))?;
@@ -380,6 +506,18 @@ pub(crate) fn validate(input: &ContractInput) -> Result<(), AppError> {
     if !(1..=72).contains(&input.weekly_hours) {
         check.fail("weekly_hours", "OUT_OF_RANGE");
     }
+    if input.employment_kind == Some(EmploymentKind::PartTime)
+        && input.contract_type != ContractType::Fixed
+    {
+        check.fail("contract_type", "PART_TIME_FIXED_ONLY");
+    }
+    if input
+        .work_days_per_week
+        .flatten()
+        .is_some_and(|days| !(1..=7).contains(&days))
+    {
+        check.fail("work_days_per_week", "OUT_OF_RANGE");
+    }
     for (field, amount) in [
         ("basic_salary", input.basic_salary),
         ("housing_allowance", input.housing_allowance),
@@ -464,6 +602,21 @@ fn terms_changes(before: &Contract, after: &Contract) -> Vec<FieldChange> {
             Some(before.weekly_hours.to_string()),
             Some(after.weekly_hours.to_string()),
         ),
+        change(
+            "employment_kind",
+            Some(before.employment_kind.db_value().to_owned()),
+            Some(after.employment_kind.db_value().to_owned()),
+        ),
+        change(
+            "work_days_per_week",
+            before.work_days_per_week.map(|days| days.to_string()),
+            after.work_days_per_week.map(|days| days.to_string()),
+        ),
+        change(
+            "eos_applies",
+            Some(before.eos_applies.to_string()),
+            Some(after.eos_applies.to_string()),
+        ),
     ]
     .into_iter()
     .flatten()
@@ -480,6 +633,11 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
     let other = Money::from_halalas(row.try_get("other_allowances")?);
     let created_at: DateTime<Utc> = row.try_get("created_at")?;
     let updated_at: DateTime<Utc> = row.try_get("updated_at")?;
+    let kind: String = row.try_get("employment_kind")?;
+    let employment_kind = EmploymentKind::from_db(&kind);
+    let weekly_hours: i32 = row.try_get("weekly_hours")?;
+    let work_days_per_week: Option<i16> = row.try_get("work_days_per_week")?;
+    let usual_daily_hours: Option<i16> = row.try_get("usual_daily_hours")?;
     Ok(Contract {
         id: row.try_get("id")?,
         employee_id: row.try_get("employee_id")?,
@@ -487,12 +645,21 @@ fn to_contract(row: &sqlx::postgres::PgRow) -> Result<Contract, sqlx::Error> {
         start_date: CivilDate::from_naive(start_date),
         end_date: end_date.map(CivilDate::from_naive),
         probation_end_date: probation_end_date.map(CivilDate::from_naive),
-        weekly_hours: row.try_get("weekly_hours")?,
+        weekly_hours,
         basic_salary: basic,
         housing_allowance: housing,
         other_allowances: other,
         total_salary: total(basic, housing, other)
             .ok_or_else(|| sqlx::Error::Decode("salary total overflows".into()))?,
+        employment_kind,
+        work_days_per_week,
+        eos_applies: row.try_get("eos_applies")?,
+        hours_warning: hours_warning(
+            employment_kind,
+            weekly_hours,
+            work_days_per_week,
+            usual_daily_hours.unwrap_or(DEFAULT_USUAL_DAILY_HOURS),
+        ),
         history_event_id: None,
         created_at: Timestamp::from(created_at),
         updated_at: Timestamp::from(updated_at),
@@ -510,6 +677,9 @@ pub(crate) fn snapshot(contract: &Contract) -> serde_json::Value {
         "basic_salary": contract.basic_salary,
         "housing_allowance": contract.housing_allowance,
         "other_allowances": contract.other_allowances,
+        "employment_kind": contract.employment_kind,
+        "work_days_per_week": contract.work_days_per_week,
+        "eos_applies": contract.eos_applies,
     })
 }
 
@@ -536,4 +706,73 @@ pub(crate) async fn record(
     )
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn input(kind: Option<EmploymentKind>, contract_type: ContractType) -> ContractInput {
+        ContractInput {
+            contract_type,
+            start_date: CivilDate::from_ymd(2026, 1, 1).unwrap(),
+            end_date: (contract_type == ContractType::Fixed)
+                .then(|| CivilDate::from_ymd(2026, 12, 31).unwrap()),
+            probation_end_date: None,
+            weekly_hours: 15,
+            basic_salary: Money::from_halalas(300_000),
+            housing_allowance: Money::ZERO,
+            other_allowances: Money::ZERO,
+            employment_kind: kind,
+            work_days_per_week: None,
+            eos_applies: None,
+        }
+    }
+
+    #[test]
+    fn a_part_time_contract_is_for_a_fixed_term() {
+        let part_time = Some(EmploymentKind::PartTime);
+        assert!(validate(&input(part_time, ContractType::Fixed)).is_ok());
+        let error = validate(&input(part_time, ContractType::Indefinite)).unwrap_err();
+        assert_eq!(error.details[0].field, "contract_type");
+        assert_eq!(error.details[0].code, "PART_TIME_FIXED_ONLY");
+        assert!(validate(&input(None, ContractType::Indefinite)).is_ok());
+        let days = ContractInput {
+            work_days_per_week: Some(Some(8)),
+            ..input(part_time, ContractType::Fixed)
+        };
+        assert_eq!(
+            validate(&days).unwrap_err().details[0].field,
+            "work_days_per_week"
+        );
+    }
+
+    #[test]
+    fn only_full_time_grants_the_award_by_default() {
+        assert!(EmploymentKind::FullTime.default_eos_applies());
+        assert!(!EmploymentKind::PartTime.default_eos_applies());
+    }
+
+    #[test]
+    fn the_hours_only_warn_against_half_of_the_usual_day() {
+        use EmploymentKind::{FullTime, PartTime};
+        // 8-hour day: half = 4 hours. 5 days x 3.8 h = 19 h a week is part time; 20 h (4 h a day) is not.
+        assert_eq!(hours_warning(PartTime, 19, Some(5), 8), None);
+        assert_eq!(
+            hours_warning(PartTime, 20, Some(5), 8),
+            Some(HoursWarning::PartTimeHoursNotBelowHalf)
+        );
+        assert_eq!(hours_warning(FullTime, 20, Some(5), 8), None);
+        assert_eq!(
+            hours_warning(FullTime, 19, Some(5), 8),
+            Some(HoursWarning::FullTimeHoursBelowHalf)
+        );
+        // A 6-hour usual day: half = 3 hours; 3 days x 2 h is part time.
+        assert_eq!(hours_warning(PartTime, 6, Some(3), 6), None);
+        assert_eq!(
+            hours_warning(PartTime, 15, None, 8),
+            Some(HoursWarning::WorkDaysMissing)
+        );
+        assert_eq!(hours_warning(FullTime, 48, None, 8), None);
+    }
 }

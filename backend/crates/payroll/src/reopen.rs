@@ -7,7 +7,8 @@
 //! Only while nothing has happened since the lock that the reopened run would make wrong (409, `run` detail):
 //! a payment of it was recorded ([`HAS_PAYMENTS`]), one of its payslips was corrected ([`HAS_CORRECTIONS`]), a
 //! later run of the legal entity was sent ([`LATER_RUN_SENT`]), or the lock settled a loan installment, a penalty or
-//! refund, or a custody charge ([`SETTLED_DEDUCTIONS`]): the lock marks those as deducted for good and keeps no record
+//! refund, a custody charge, or a court hold (SALARY_HELD, checked by the service only) ([`SETTLED_DEDUCTIONS`]): the
+//! lock marks those as deducted for good and keeps no record
 //! of which amount came from which run, so they could not be given back exactly. Migration 0097 refuses the same
 //! move in the database. A run whose bank (WPS) file was exported after its last lock is reopened only when the request
 //! says it knows (`acknowledge_bank_file`, d776-5); the export is recorded on the run (`wps_exported_at`, [`crate::wps`]).
@@ -358,7 +359,10 @@ struct InTheWay {
 
 async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
-    let settled_codes = settled_line_codes();
+    // A court hold kept part of the pay for the court or the creditor (T-0244 S7, q779): checked here only; the trigger
+    // of 0097 does not name it yet (claude-orch: a later migration, T-0116).
+    let mut settled_codes = settled_line_codes().to_vec();
+    settled_codes.push(crate::holds::LINE_CODE);
     let (paid, corrected, later_sent, settled, exported): (bool, bool, bool, bool, bool) = sqlx::query_as(
         "SELECT \
            EXISTS (SELECT 1 FROM payroll_salary_places p WHERE p.tenant_id = $1 \
@@ -396,7 +400,7 @@ async fn in_the_way(tx: &mut db::TenantTx, run: &PayrollRun) -> Result<InTheWay,
         ))
     } else if settled {
         Some((
-            "The lock of this payroll run deducted loan installments, penalties or custody charges for good: it stays locked. Correct a payslip instead.",
+            "The lock of this payroll run deducted loan installments, penalties, custody charges or a court hold for good: it stays locked. Correct a payslip instead.",
             SETTLED_DEDUCTIONS,
         ))
     } else {

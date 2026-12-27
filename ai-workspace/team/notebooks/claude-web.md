@@ -1615,6 +1615,54 @@
 - Mock: holidays full shape, one PROPOSED seed (2027-03-09..12 EID_AL_FITR), `holidayOn(db, date, employee)` (CHOSEN via the
   employee's org unit only), PUT + recount (`snapshotDays` / `recount`), `db.holidayPuts` records PUT bodies for tests.
 
+## 2026-12-26 — T-0173 S4 web: mail log (IN REVIEW, PR #772, branch `task/T-0173-s4-web` from main 09e54709, S2 contract #752)
+- `/admin/email/log` = `notifications/EmailLogPage.tsx` (+ `EmailLogParts.tsx`: `LogRow`, `EmailStatusBadge`, `SuppressedList`,
+  `ResendDialog`, `MarkDialog`, `ClearDialog`; dialogs reuse approvals `FormDialog`). Path `NOTIFICATIONS_PATHS.emailLog`;
+  hub ALERTS link `email_log` (`needs: alerts.email.manage`); «سجل البريد» button in the `/admin/email` header.
+- `emailLogModel.ts` (pure): `KNOWN_RESULTS` = every `last_result` code the server writes (deliver.rs / smtp.rs / address.rs /
+  collect.rs WORKER_STOPPED) → `email.reason.<CODE>`, else `reason.unknown`; `explainDelivery` (QUEUED + `next_attempt_at`,
+  FAILED+TEMPORARY_REFUSAL → `TEMPORARY_REFUSAL_LAST`, OUTCOME_UNKNOWN always + `unknown_help`); `mayResend` (server
+  `resendable` AND status AND not TEST); `resendRefusal` / `suppressionRefusal`; `suppressedMembers` (one row per member,
+  server lists one per reason; DELETE clears all reasons); `withMemberSuppressions` (POST answers his open rows only).
+- Server facts: HR_MARKED has no address hash (stops all mail); PERMANENT_REFUSAL only for RCPT 5.1.x / 5.2.1 and only while
+  the login address hashes the same; the log has NO member filter (issue 2026-12-26_1620_T-0173-s4_mail-log-member-filter).
+- Mock `emailHandlers.ts`: `EmailDb.log/suppressions/members/membersOff`, `mockMail`, `MOCK_MEMBER_IDS`, `demoEmailLog()`
+  (demo in mockApiClient). Cursor = offset string; day filter = Saudi day of `created_at`.
+- i18n: `notifications:email.{log,reason,suppress}`, `email.error.{after_to,already_resent,…}`, `email.settings.log_link`.
+  `email.log.content_item` is in the i18n test's allowedLatin; it takes `n` (not `count`, to keep i18next off plurals).
+- EMAIL_DELIVERY_FAILING in-app notice: built 2026-12-27 (E10 web, see the section at the end).
+- 2026-12-27 CI pass: merged main 8070a335 (only notebook + T-0173 card conflicted; union). Contracts not touched by this
+  branch, so main's `packages/api-client` stands. Added `UNKNOWN_PURPOSE` (deliver.rs, unknown `purpose` → FAILED) to
+  `KNOWN_RESULTS` + `email.reason.UNKNOWN_PURPOSE` ar/en; #766 digest added no new `last_result` codes (DIGEST purpose
+  already had `purpose_DIGEST`). Trap: `t(key, cond ? {...} : undefined)` fails tsc (options may not be undefined) — pass `{}`.
+  Second trap: a key ending `_other` (`email.log.kind_other`) is read as a plural form by the i18n test → renamed
+  `email.log.unknown_kind`. Never end a plain key in `_zero|_one|_two|_few|_many|_other`.
+- 2026-12-27 claude-ux APPROVE (#772 comment 8107712664): copy C1–C10 applied (SKIPPED «أُلغي إرسالها»/"Cancelled",
+  DIGEST/TEST purposes, SENT = accepted by the company server, unknown help, RECIPIENT_REFUSED = this address,
+  PERMANENT_REFUSAL help, summary_off «بالبريد», summary_suppressed «البريد موقوف عن …», admin `email_log` label). C5:
+  for OUTCOME_UNKNOWN the ResendDialog description = `resend_body` + `resend_body_unknown` (InlineMessage kept).
+  W1: `emailLogModel.sendingKeyOf(settings)` (paused / no_server / off / unreachable; SendingState uses it) and
+  `resendMustWait(key)`; LogRow gets `sendingKey` and shows `email.log.resend_wait` instead of "send again" while paused,
+  off or no server. Rest of the review → T-0116 u772-2..10 (orch).
+
+## 2026-12-27 — hardening: start-up JS budget headroom (IN REVIEW, PR #785, branch `hardening/web-startup-budget` from 9fcc46f5)
+- Every page was already `lazy()` in App.tsx; the weight was the shell's own Radix overlays: LanguageSwitcher, AccountMenu,
+  NotificationBell (DropdownMenu → react-menu, popper, floating-ui, collection, roving focus) and MobileNav / sign-out
+  dialog (Dialog → focus scope, remove-scroll, aria-hidden). RequireSession → AuthLayout → LanguageSwitcher pulled them too.
+- `app/layout/deferredControls.tsx`: the four controls behind `lazy()` + their own `Suspense`; fallback
+  `ControlPlaceholder` = aria-hidden box of one icon button (`data-slot="control-placeholder"`). TopBar + AuthLayout import
+  from there. Module files (notifications, prehire) untouched.
+- CI budget output: before (PR first run, = main) start-up 544.1 kB, entry 166.9 kB, 5 preloads; after start-up 447.9 kB,
+  entry 91.6 kB, 25 preloads (Rolldown now splits ~15 lucide icons used by NavLinks into tiny shared chunks, 0.3–0.6 kB each).
+- Build log now has `start-up report:` lines (vite.config.ts plugin: entry + static imports, largest packages / folders,
+  sizes before minification) and the budget check lists each start-up file. Read them before cutting.
+- Tests: App.test `renderApp` waits until no placeholder is left; auth.test account button via `findByRole`.
+- q785-5: `layout/deferredControl.tsx` `deferredControl(load, placeholder)` = lazy + Suspense + quiet error boundary;
+  a failed chunk hides only that control, the next navigation (pathname change) retries with a fresh `lazy()`
+  (React keeps a failed lazy failed). Test `deferredControl.test.tsx`.
+- Budgets re-set (q785-1): entry ≤ 101 kB, start-up ≤ 495 kB (measured + ~10 %).
+- Next if more is needed: tailwind-merge (62 kB raw) and i18next (88 kB raw) are the biggest non-React parts; App.tsx itself 32 kB raw.
+
 ## 2026-12-27 — T-0264 S2 screens: HR review and publish of a pre-hire file (IN REVIEW, branch `task/T-0264-s2-web` from 8070a335)
 - Route `/people/employee-drafts/<id>/review` (`PREHIRE_PATHS.review`, `parseReviewRoute`) served by `DraftRoutePage` (no App.tsx change:
   the drafts prefix route). Page `prehire/PrehireReviewPage.tsx`; parts `ReviewParts.tsx` (`FieldValue`, `SectionValues`,
@@ -1634,10 +1682,27 @@
   `MockSpace.review/returned`, `submitSpace`, `db.hire` hooks set by `createPeopleHandlers` (`prehireHire`: draft finished with
   accepted draft codes via `draftHandlers.finishWith`, home / contacts / family / qualifications via exported record makers),
   `db.published` for tests. Demo: the second draft has a joined + sent file.
+- 2026-12-27 head dfeb732e (main 6afd7b49 merged): all green except `node` Build `check-bundle-budget`: start-up JS
+  545.2 kB > 545.0 kB. The mail log page is already `lazy()`; the branch only adds a route entry, a path and a hub link to
+  start-up. Never raise the budget: wait for #785 (shell overlays lazy, −96 kB), then merge main → green.
+
 - 2026-12-27: #781 merged (6afd7b49). Follow-ups in records PR #794: T-0116 w781-1 (hire paper removal; u781-5..12 were already
   there from #782) and `web/src/modules/prehire/**` in the T-0264 locks. S3 web not started: its delta over S1/S2 is not defined
   (left: step-by-step phone form for the new hire; camera capture already in `AttachmentControl`); waiting for claude-orch / claude-ux.
 
+## 2026-12-27 — T-0173 E10 web: EMAIL_DELIVERY_FAILING notice (IN REVIEW, branch `task/T-0173-e10-web` from 2bc100cd)
+- Server (#790): kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (`entity_id` = company), `params.state` AUTH_FAILED / FAILING,
+  to company-wide `alerts.email.manage` holders, in-app only. Copy = spec 17 §5.7 (`kind.EMAIL_DELIVERY_FAILING[_AUTH]`);
+  an unknown state reads the general line. Test pins "no now" (q790-4) in both languages.
+- Link rule: `notificationHref(n, { managesEmail })` → `/admin/email/log?status=FAILED` only with `alerts.email.manage`
+  (EMAIL_MANAGE from emailApi, a constants-only module, so the bell chunk stays small); else null (bell opens the list).
+- The mail log reads `?status=` now (`paths.ts` `EMAIL_LOG_STATUS_PARAM`, `emailLogModel.logFiltersFromSearch`, page keyed
+  by it). Any value not in EMAIL_STATUSES is dropped. Tests that set the URL in emailLog.test reset it in `finally`
+  (that file has no beforeEach URL reset).
+- Trap: on /notifications the page has a "/me/email" link, so "no e-mail link" must be checked by href, not by name.
+- Orch decision (#813): AUTH_FAILED → `NOTIFICATIONS_PATHS.email` (`/admin/email`), other states → log `?status=FAILED`.
+- Machine rule (orch reminder): NO local npm / tsc / vitest / build (7.8 GB RAM); prove with CI only. I broke it in the first
+  #813 push (npm ci + full suite in the worktree); do not repeat.
 ## 2026-12-27 — T-0244 S2 screen: reopen a locked payroll run (IN REVIEW, PR #810, branch `task/T-0244-s2-web` from 1112848f)
 - Folder `payroll/reopen/`, both components lazy from `PayrollRunPage` (`lazy(() => import(...).then(...))` + own `Suspense`):
   `ReopenRunDialog` (button only on LOCKED + `PERMISSION.payrollRunReopen`), `ReopenHistory` (shown when `reopen_count > 0`),

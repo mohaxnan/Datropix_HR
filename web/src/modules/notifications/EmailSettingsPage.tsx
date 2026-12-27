@@ -1,7 +1,8 @@
 import { intlLocaleTag } from '@datropix/i18n';
-import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, LockIcon, RefreshCwIcon, SendIcon } from 'lucide-react';
+import { CircleAlertIcon, CircleCheckIcon, CircleDashedIcon, LockIcon, RefreshCwIcon, ScrollTextIcon, SendIcon } from 'lucide-react';
 import { type FormEvent, type ReactNode, useState } from 'react';
 import { currentLocale } from '@/app/i18n';
+import { Link } from '@/app/router';
 import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, DeniedState, LoadingState, SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,7 @@ import {
   passwordState,
   weekDayLabel,
 } from './emailModel';
+import { NOTIFICATIONS_PATHS } from './paths';
 import { useNotificationsTranslation } from './useNotificationsTranslation';
 
 /**
@@ -41,7 +43,20 @@ export function EmailSettingsPage() {
   const { can } = usePermissions();
   return (
     <>
-      <PageHeader title={t('email.settings.title')} subtitle={t('email.settings.subtitle')} />
+      <PageHeader
+        title={t('email.settings.title')}
+        subtitle={t('email.settings.subtitle')}
+        actions={
+          can(EMAIL_MANAGE) ? (
+            <Button asChild variant="outline">
+              <Link href={NOTIFICATIONS_PATHS.emailLog}>
+                <ScrollTextIcon aria-hidden="true" />
+                {t('email.settings.log_link')}
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
       {can(EMAIL_MANAGE) ? <LoadedEmailSettings /> : <DeniedState />}
     </>
   );

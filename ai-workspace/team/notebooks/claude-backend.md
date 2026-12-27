@@ -1,5 +1,8 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S3 server)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -20,6 +23,36 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
+  0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
+  Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional
+  query `?source=` (TABLE_CELL / ENTRY_LIST) + BULK / EXCEL by the server. `*_from` variants carry the source; the old fns =
+  ENTRY_LIST so ~60 test call sites stay. 0099 backfills the grant to every role holding manage (same reach) under NO FORCE.
+  LESSONS: a new permission that splits an old one needs a data backfill, because `sync_system_roles` runs only on tenant
+  create / demo and skips tuned roles; test it with `MIGRATOR.run_to(N-1)` + seed + `MIGRATOR.run`. A per-request "where from"
+  flag fits a query param when the body structs have many test literals and one verb (DELETE) has no body.
+- 2026-12-27 IN REVIEW T-0244 S7 server PR #779 (branch task/T-0244-s7-exclusions, agent worktree, migration 0098; 0097 = S2
+  reopen in parallel, gapless red until it merges; stripped hash now `e72d51d6a6215939...` (174ff7ca → b7fb441f d779 → 3ef30fd9 cancel_reference + debt_kind → e72d51d6 to_month, q779-B1); main merged (0097), head 11c65a7a all green; claude-db re-sign of the diff + claude-qa asked).
+  d779: hold = court order with `share_bp` OR `month_amount`; SALARY_HELD deduction line within Art. 93 half (`holds::withhold`),
+  release gives locked months back as payslip corrections (`corrections::give_back_held`); carry/payments/wps back to main.
+  Orch legal: plain release keeps what was held (court/creditor money); `give_back` + `cancel_reference` only on a
+  cancelled order. Enforcement Law Art. 26(3): `debt_kind` caps a hold at 1/2 (NAFAQA) or 1/3 (OTHER) of the wage.
+  `payroll::exclusions` (calculation stores one row per unpaid payslip, typed reason from month.rs `ended_before` / `net_code`
+  + wps `skip_reasons`; FK to payslip ON DELETE CASCADE so recalculation / delete need no code), `payroll::holds` (COURT_ORDER
+  only + document reference = orch legal decision 2026-12-27 / claude-research D15; release carries locked held months via
+  `carry::carry_released`; held runs sent but not locked block release). runs.rs touched by ONE line (store call).
+  LESSONS: legal check before building any "withhold pay" feature (orch stopped a free hold mid-build); the matrix needs 2xx
+  for allowed roles: a POST that creates must not collide with a fixture row (other employee, month no run covers).
+- 2026-12-27 IN REVIEW T-0173 E10 follow-up PR #790 (branch task/T-0173-e10-failing-notice from main 634a53d9, agent
+  worktree, NO migration). `alerts::email::failing`: kind `EMAIL_DELIVERY_FAILING`, entity `EMAIL_SENDING` (id = company),
+  param `state` AUTH_FAILED / FAILING. Delivery job calls `tell_if_failed` after a non-TEST row ended FAILED, in a
+  SEPARATE tx after the result commit (never undoes it). Paused -> AUTH_FAILED; else >= 5 non-TEST FAILED created in
+  24 h -> FAILING. Recipients `Holders::company_wide()` of `alerts.email.manage` (Target::Tenant needs scope ALL).
+  Dedupe `once_per(<Asia/Riyadh date>)`. Not an e-mail kind -> never mailed. Web not touched (claude-web: §5.7 lines +
+  link to the #772 log). LESSONS: `Caller::require` = Target::Tenant = only scope ALL covers it, so "holders" of a
+  company setting are `company_wide()`, not every grant; a side notice in a job goes in its own tx after the main
+  commit so a notice error cannot roll back an external-write result; kind/entity columns are regex CHECKs (no
+  migration for a new kind).
 - 2026-12-26 IN REVIEW T-0264 S2 server PR #750 (branch task/T-0264-s2, agent worktree, migration 0096 reserved by orch (renumbered from 0097); 0094/0095
   open PRs, gapless red until they merge; stripped hash `a8ffbb8d8165e96c...`; claude-db sign-off + claude-qa asked).
   `people::prehire::review`: get (submitted / reviewed / draft values + per-section decision), decide (accept, HR's own values sealed in
@@ -1587,6 +1620,17 @@
   rows are locked FOR UPDATE first, in a fixed order; test it with a second connection holding the write and pg_stat_activity
   showing the wait. A copy-before-change table is the cheap answer to "reopen loses data". Node generator: some worktrees'
   contracts/tools/node_modules are broken links; check `ls` of the target before the junction.
+
+- 2026-12-27 T-0244 S8 + S9a (PR #788, migration 0100): a new sealed value of another kind (payroll card, foreign account)
+  gets its own `_enc` column and a `SealedText` (no blind index) instead of reusing `iban_enc`, so the old field's
+  validation stays exact. A field edited with its own rules goes to a sub-resource (`/payroll-details`) instead of
+  widening a `deny_unknown_fields` input that every test literal names. A CHECK that ties two columns (PART_TIME =>
+  FIXED) also needs the service check on UPDATE when the input omits one of them (kind kept from the row). New wire
+  enum value with a digit: `Over30Days...` serializes as `OVER30_...`; give it `#[serde(rename = "OVER_30_...")]`.
+  New output fields on a type a web mock builds (`WpsFile` in `payrollHandlers.ts`, `carry.test.tsx`) stay
+  `schema(required = false)`. `contracts/tools/node_modules` of a worktree may be an empty folder: link one that has
+  31 packages (t0241) before `node src/cli.mjs generate` (run from `contracts/tools`). Migration hash: compute on LF.
+
 - 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken

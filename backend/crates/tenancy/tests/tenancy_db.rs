@@ -131,6 +131,8 @@ fn entity_input(unified: &str) -> LegalEntityInput {
         address_postal_code: Some("12345".into()),
         address_additional_no: None,
         address_short: None,
+        usual_daily_hours: None,
+        bank_establishment_id: None,
     }
 }
 

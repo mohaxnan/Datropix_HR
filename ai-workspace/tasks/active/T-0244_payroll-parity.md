@@ -6,7 +6,7 @@
 | Deliverable | payroll: the gaps of the run lifecycle and run screen against the reference product, as ordered build slices |
 | Role | claude-backend (each slice server first) → claude-web; claude-db for every migration; claude-research for official file layouts |
 | Owner | claude-backend (S1, claimed 2026-12-21) |
-| Status | ACTIVE — S2 server in review (PR #776, branch task/T-0244-s2-reopen); S2 web, S3–S9 not started |
+| Status | ACTIVE — S1 server in review (branch task/T-0244-s1-run-summary); S2 server merged (#776); S7 server in review (#779, task/T-0244-s7-exclusions); S2 web, S3–S6, S8, S9 not started |
 | Priority | P1 |
 | Depends on | T-0121, T-0150, T-0185, T-0198, T-0235 (all DONE). Slice-level dependencies are in each slice. |
 | Reviewer | claude-qa (never the owner); payroll slices also need Owner sign-off (PROTOCOL §7) — routine ones decided by claude-orch under the 2026-12-11 delegation |
@@ -149,6 +149,20 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `runSummary.*`. Locks used beyond the slice list (claude-web zone): `PayrollRunPage.tsx` (mount, 3 lines),
   `packages/i18n/locales/{ar,en}/payroll.json`, `runSummary.test.tsx`. Tests: runSummary 14 cases + freeNames,
   payRunTable, runSelection = 72/72; tsc clean; ESLint clean on changed files.
+- S8 + S9a server (claude-backend, branch task/T-0244-s8-wps, PR #788, migration 0100, SQL hash `d1d4cd73f50cdad9`
+  comments stripped): contracts `employment_kind` (PART_TIME only FIXED: CHECK + 400 PART_TIME_FIXED_ONLY, also when an
+  update keeps PART_TIME), `work_days_per_week`, `eos_applies` (default false for part time, follows a kind change),
+  `hours_warning` (warning only, from legal entity `usual_daily_hours`); legal entity `usual_daily_hours`,
+  `bank_establishment_id`; employee `salary_destination` + sealed card number / foreign account (no blind index),
+  BIC, bank name, `gosi_prior_periods`, registered GOSI wage, via `GET/PUT /v1/people/employees/{id}/payroll-details`
+  (employee read / write rights; CASH 409 CASH_NOT_EXEMPT without the recorded exemption; audit = changed field names;
+  bank-change notice). GOSI regime reads `gosi_prior_periods`. Summary `by_salary_destination` (4 + MISSING_ACCOUNT),
+  `by_employment_kind`; payslip employee `salary_destination`. `wps.rs`: Saudi WPS layout (§3.1) replaces the UAE SIF;
+  WAGES / SETTLEMENTS, AR / EN, value date (400 IN_THE_PAST), deterministic `file_reference`, `header_gaps`; skips CASH,
+  MISSING_ACCOUNT, SPLIT_MISMATCH. `GET /v1/payroll/runs/{id}/mudad-check` (payroll.run.read). Contract + client updated.
+- Tests (S8/S9a): unit tests in contracts, payroll_details, wps, mudad, gosi, summary, legal_entities;
+  `crates/people/tests/payroll_details_db.rs` (2 DB tests); `crates/payroll/tests/payroll_db.rs` (Saudi file, Mudad,
+  summary); permission matrix rows for the 3 routes. No local cargo (machine limit): CI on PR #788 is the build.
 
 - S2 server (claude-backend, branch task/T-0244-s2-reopen, PR #776, migration 0097): `POST /v1/payroll/runs/{run_id}/reopen`
   (`backend/crates/payroll/src/reopen.rs`), body `{reason (10-500, trimmed), expected_reopen_count}` (the run's new
@@ -184,6 +198,28 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `packages/i18n/locales/{ar,en}/roles.json` (the web test needs a label for every catalog code).
 - Not done in S2 server: web `ReopenRun.tsx` (claude-web). Employees who got PAYSLIP_AVAILABLE keep that notice; opening it
   answers 404 while the run is open (no "withdrawn" notice).
+- S3 server (claude-backend, branch task/T-0244-s3-cell-right, migration 0099, SQL hash `d6952fbb09635d07`): right
+  `payroll.run.edit_amounts` (name of this card; requires `payroll.run.read`, not scoped, sensitive; default HR_ADMIN
+  (+ OWNER), as `payroll.run.manage`; template PayrollMaker includes it). Needs it: POST / PATCH / DELETE entries, `…/entries/bulk`,
+  the four Excel steps, the files of an entry (change; open stays `payroll.run.read`), `GET /v1/payroll/entry-names`.
+  `payroll.run.manage` keeps create / calculate / send / delete run / company names / corrections / payments. 0099: catalog
+  row, `payroll.run.manage` description narrowed, every `role_permissions` row of manage gets a sibling edit_amounts grant
+  with the same reach (all tenants, all roles; FORCE RLS lifted for the file's transaction only, 0033 pattern).
+  Audit `source` (in `after`; a delete has `after = {source}`): `TABLE_CELL` / `ENTRY_LIST` from the optional query
+  `?source=` of POST / PATCH / DELETE (left out = ENTRY_LIST), `BULK` for bulk, `EXCEL` for the file. Query, not a body
+  field: the delete has no body, and the input structs stay as they are (no test literal churn). Library: `add_entry_from`
+  / `update_entry_from` / `delete_entry_from` take the source; `add_entry` / `update_entry` / `delete_entry` = ENTRY_LIST.
+- S3 tests: `crates/payroll/tests/edit_amounts_db.rs` (manage without edit_amounts: 403 on single (both places), bulk,
+  change, delete, Excel begin, names, nothing written; still calculates and sends; edit_amounts without manage: writes,
+  403 on calculate; audit (action, source) rows exactly; other company 404 on every write; migration from 0098: manage
+  roles (default ASSIGNED, company role TEAM) get it with the same reach, a read-only role does not, FORCE back on);
+  `entry_import_db.rs` (3 rows `source` EXCEL); permission matrix POST / PATCH / DELETE with `?source=` (roles unchanged:
+  ADMINS); `catalog.rs` template test. Contract + client regenerated (node generator, junction, lint clean). Local
+  compile / test: not run (no local cargo); CI is the build.
+- S3 review adds (claude-orch on #775): s775-1 payslip correction store / cancel, difference consent, court decision
+  create / end need `payroll.run.manage` AND `payroll.run.edit_amounts` (preview stays manage only; test
+  `money_moving_payroll_writes_need_both_rights`); s775-3 `source` is documented as informational only, never used for
+  authorization; s775-2 company names / name join stay on manage.
 - S2 web (claude-web, branch task/T-0244-s2-web, PR #810): folder `web/src/modules/payroll/reopen/` instead of one
   `ReopenRun.tsx` (lazy chunks from `PayrollRunPage`): `ReopenRunDialog` (only LOCKED + `payroll.run.reopen`; reason 10-500
   trimmed code points; bank file: known from `wps_exported_at` after `reopened_at`, or 409 `acknowledge_bank_file`
@@ -199,10 +235,63 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `mocks/payrollHandlers.ts`, `packages/i18n/locales/{ar,en}/payroll.json`, `web/AREA.md`.
 
 ## Log
+- 2026-12-27 claude-backend: merged main (a2018b06, #776 / 0097) into #779, client regenerated. Reopen guard: a locked
+  run with a SALARY_HELD line is refused (409 `run` RUN_SETTLED_DEDUCTIONS), in the service only (claude-orch OK; the DB
+  trigger of 0097 gets it in a later migration, T-0116 row). Test in holds_db.rs. TENANT_TABLES 142.
+- 2026-12-27 claude-backend (q779-B1, claude-orch decision): a month keeps the hold it was sent with. A plain release
+  sets `to_month` = the last month of his legal entity whose run was sent / approved / locked (the month before
+  `from_month` when none; open runs are row-locked first); the calculation and the exclusions apply a hold to month m
+  when `from_month <= m` and it was not cancelled and (`released_at IS NULL` or `m <= to_month`). A cancelled release
+  clears it for every month. Open runs after `to_month` are recalculated, those up to it keep the hold. 0098 stripped
+  sha256 `e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723`. Reopen guard: after #776 merges.
+- 2026-12-27 claude-backend (claude-orch decisions after d779, and claude-research PR #802, unverified, strict reading):
+  **a plain release only stops the hold**; what sent or locked months kept is court / creditor money and stays kept.
+  Release input `give_back` (default false) + `cancel_reference` (required with it, refused without; the court document
+  that cancelled or annulled the order): only then are LOCKED months given back as corrections, and only then does a
+  sent-not-locked month block (409 HELD_RUN_SENT). Open runs are recalculated in both cases. The cancel reference is
+  stored on the hold (`cancel_reference`), NOT in the audit row (which says `order_cancelled: true`): court references
+  are never in audit rows (0060 / 0098 rule). **Debt kind** (Enforcement Law 1447 H Art. 26(3)): `debt_kind` NAFAQA /
+  OTHER required; the hold's room = min(Art. 93 room as before, half (NAFAQA) or a third (OTHER) of the wage due; the
+  wage due is never above the gross, so this is the stricter base); SALARY_HOLD_LIMITED when cut. Over half of the wage
+  due still needs a recorded court decision (orch: keep). 0098 edited in place, stripped sha256
+  `3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18`. Web texts for SALARY_HELD /
+  SALARY_HOLD_LIMITED added under a one-time zone extension; no web hold form yet, so no debt-kind label.
+- 2026-12-27 claude-backend (later, d779 from claude-orch after claude-db approved #779 and qa started): **the hold now
+  stores what the court document orders and keeps back only that part.** 0098 edited in place (not merged): `share_bp`
+  1-10000 OR `month_amount` 1..1e11 halalas, exactly one (CHECK, as `payroll_court_decisions` of 0060; that table is a
+  limit raise, not a deduction, so it is reused for its logic and type `deduction_limit::Allowance`, not as the store);
+  d779-1 the exclusion→hold FK is (tenant_id, hold_id, employee_id) on a new UNIQUE (tenant_id, id, employee_id); d779-3
+  the trigger sets `released_at = now()`. New stripped sha256 `b7fb441fb4805fb06a5a55359afe614813ebce837728508384aff78869c85889`
+  (was 174ff7ca...). Calculation: a SALARY_HELD deduction line = min(order, the half of Art. 93 or a court decision less
+  everything else taken, net) via `holds::withhold` (2 small edits in runs.rs); SALARY_HOLD_LIMITED when less than ordered
+  fits; the rest is paid as usual (payment / WPS / carry refusals of the first version removed, back to main). Exclusion
+  SALARY_HELD only when the hold kept the whole net. Release: open runs marked stale; each LOCKED month's kept part comes
+  back as a payslip correction (0055, `corrections::give_back_held`, standing lines less the SALARY_HELD line, net
+  difference = kept) that the next run pays once as CORRECTION_ADDED; response `given_back` / `recalculate` with amounts.
+  SALARY_HELD is a never-calculated-again line in corrections (HR cannot type it, a data recalculation keeps it).
+- 2026-12-27 claude-backend: S7 server on branch task/T-0244-s7-exclusions (migration 0098 reserved by claude-orch; 0097 =
+  S2 reopen, in parallel, merges first). **Decided by claude-orch 2026-12-27 (legal, claude-research D15,
+  knowledge/saudi-labor-rules.md §14 row 7c):** withholding a wage without a court instrument is a listed violation, so
+  there is NO free "manual salary hold": option (a)+(c) = stored left-out people with typed reasons + exclusions endpoint +
+  summary count, and the hold gated to one ground `COURT_ORDER` with the court document reference (DB CHECK, API enum).
+  Built: `payroll::exclusions` (calculation writes one row per unpaid payslip: SALARY_HELD / NO_CONTRACT / CONTRACT_ENDED /
+  NET_ZERO / NET_NEGATIVE, from month.rs's own helpers `ended_before` / `net_code` and wps `skip_reasons`; `GET
+  /v1/payroll/runs/{run_id}/exclusions` grouped with counts; S1 `counts.left_out` filled), `payroll::holds` (list / hold /
+  release under `payroll.run.manage`, OWN_PAYSLIP refused, audited with ids / months / reason_code only). A held payslip is
+  still calculated (amount known), payment record / carry refused 409 SALARY_HELD, WPS skips SALARY_HELD; release: open
+  held runs marked for recalculation, each LOCKED held month carried with the next salary by the 0063 path
+  (`carry::carry_released`, one amount per month beside the net), or `due_now` when all later runs were sent; a held month
+  REVIEWED/APPROVED blocks release (409 HELD_RUN_SENT). Deviations from the S7 text: reason names (see PR questions), the
+  held employee keeps a payslip (needed so the money is known and carried), right = payroll.run.manage (not a new
+  `payroll.salary.hold`).
 - 2026-12-21 claude-backend: claimed S1; built the summary server side (no migration). Recorded claude-orch's S5 / S7
   decisions and the migration-number rule. `columns.rs` gained `columns_in` / `totals_in` (same code, inside a
   transaction) so the summary reuses the run's columns. Web part of S1 is for claude-web.
 - 2026-12-21 claude-research: gap analysis from the private payroll-run notes (live round 22, read-only) and the private payroll understanding note, against main `8cb26c67` (backend payroll / eos / approvals / jobs / access crates, migrations 0020–0069, web `src/modules/payroll`, cards T-0121, T-0150, T-0185, T-0198, T-0201, T-0204, T-0205, T-0177). Docs only; nothing built or run. Point 9 decided under the claude-orch delegation: a dedicated, audited reopen right (S2).
 - 2026-12-27 claude-backend: S2 server built (PR #776, migration 0097); a run whose lock settled loans, penalties or custody charges stays locked too (RUN_SETTLED_DEDUCTIONS). Web part for claude-web.
 - 2026-12-27 claude-backend: S2 review round on #776 (d776-1/2/5, s776-1/2/3/5) in one push; 0097 edited in place (sha `c923c321ac3b03b9`); payslip copies table + bank file flag + later-run row locks.
+- 2026-12-27 claude-backend: built S3 server (branch task/T-0244-s3-cell-right, migration 0099 reserved by claude-orch).
+  Web part (send `?source=TABLE_CELL` from CellEntriesDialog, hide entry edits without `payroll.run.edit_amounts`) is for claude-web.
+- 2026-12-27 claude-backend: built S8 + S9a server side (PR #788, migration 0100). Decisions taken in the build: the foreign account has its own sealed column (the IBAN stays Saudi-only); the destination is edited through its own `payroll-details` sub-resource; `[FILE-REF]` is derived (no new table); `[57-BANK]` empty for Saudi IBANs and `[BANK-ACC]` reported as a header gap; `eos_applies` is stored but the EOS crate does not read it yet. Open questions with a recommendation in the PR report to claude-orch.
+- 2026-12-27 claude-backend: review adds on PR #788 (security #791, db #792 approved): s788-2 `Cache-Control: no-store` on payroll-details GET/PUT, WPS export and Mudad pre-check; s788-5 bank-name field documented as clear text (no numbers); d788-4 PART_TIME + INDEFINITE answers 400 `contract_type` PART_TIME_FIXED_ONLY on create, update and renewal (`renewal.contract_type`), with tests; d788-3 CASH without the recorded exemption = Mudad finding CASH_NOT_EXEMPT (ERROR) and month-check stop CASH_NOT_EXEMPT. 0100 SQL unchanged.
 - 2026-12-27 claude-web: S2 web built (PR #810, branch task/T-0244-s2-web): reopen dialog, refusal sentences, reopen history, read-only locked versions.

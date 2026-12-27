@@ -759,6 +759,9 @@ struct PayrollIds {
     paid_payslip: Uuid,
     /// T-0229: a court decision of somebody else, to end.
     court_decision: Uuid,
+    /// T-0244 S7: an open salary hold of that other employee (from 2030-01, so no run is touched), to release.
+    salary_hold: Uuid,
+    salary_holder: Uuid,
     /// T-0244 S2: LOCKED (2026-01) for a second legal entity with nobody in it: nothing paid, corrected or settled,
     /// no later run of that entity, so it can be reopened.
     reopenable: Uuid,
@@ -1786,7 +1789,10 @@ fn roster_cases(fixture: &Fixture) -> Vec<Case> {
 
 /// T-0121: `/v1/payroll/*`. Company-wide (scope ALL): reads `payroll.run.read` (owner, hr_admin,
 /// hr_officer); every write `payroll.run.manage` / `.lock` / `.export` / `payroll.component.manage`
-/// (owner, hr_admin). Order matters: the entry is deleted before the draft is calculated.
+/// (owner, hr_admin); the entries (single, bulk, change, delete, Excel, the names offered while typing)
+/// `payroll.run.edit_amounts` (owner, hr_admin; T-0244 S3, a role with only one of the two is tested in
+/// crates/payroll tests/edit_amounts_db.rs); payslip corrections (store, cancel), difference consents
+/// and court decisions need both (s775-1). Order matters: the entry is deleted before the draft is calculated.
 fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let entity = fixture.legal_entity_id;
@@ -1808,6 +1814,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         paid,
         paid_payslip,
         court_decision,
+        salary_hold,
+        salary_holder,
         reopenable,
     } = fixture.payroll;
     let name = |digits: u64| format!("NAME_{digits:016X}");
@@ -1919,6 +1927,39 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             ADMINS,
         ),
+        // T-0244 S7: who a calculated run leaves out; a salary hold from a month no run covers, and the
+        // fixture's hold of another employee released.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/exclusions",
+            format!("/v1/payroll/runs/{calculated}/exclusions"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary-holds",
+            format!("/v1/payroll/employees/{employee}/salary-holds"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/salary-holds",
+            format!("/v1/payroll/employees/{employee}/salary-holds"),
+            Some(json!({
+                "from_month": "2030-01", "reason_code": "COURT_ORDER",
+                "document_reference": "SYN-COURT-2", "debt_kind": "OTHER", "share_bp": 2500, "reason": "Synthetic hold reason"
+            })),
+            ADMINS,
+        ),
+        case(
+            "POST",
+            "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release",
+            format!("/v1/payroll/employees/{salary_holder}/salary-holds/{salary_hold}/release"),
+            Some(json!({"reason": "Synthetic release reason"})),
+            ADMINS,
+        ),
         // T-0202: nobody has a run in 2026-03, so the check also calculates one and keeps nothing.
         case(
             "GET",
@@ -1951,7 +1992,8 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "POST",
             "/v1/payroll/runs/{run_id}/entries",
-            format!("/v1/payroll/runs/{draft}/entries"),
+            // T-0244 S3: the place on the screen goes into the audit row.
+            format!("/v1/payroll/runs/{draft}/entries?source=TABLE_CELL"),
             Some(json!({"employee_id": employee, "kind": "OVERTIME", "overtime_minutes": 60})),
             ADMINS,
         ),
@@ -1973,7 +2015,7 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "PATCH",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}"),
+            format!("/v1/payroll/runs/{draft}/entries/{entry}?source=TABLE_CELL"),
             Some(json!({"expected_version": 1, "note": "Corrected"})),
             ADMINS,
         ),
@@ -1981,7 +2023,9 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
         case(
             "DELETE",
             "/v1/payroll/runs/{run_id}/entries/{entry_id}",
-            format!("/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2"),
+            format!(
+                "/v1/payroll/runs/{draft}/entries/{entry}?expected_version=2&source=ENTRY_LIST"
+            ),
             None,
             ADMINS,
         ),
@@ -2102,6 +2146,14 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/payroll/runs/{run_id}/summary",
             format!("/v1/payroll/runs/{calculated}/summary"),
+            None,
+            HR,
+        ),
+        // T-0244 S9: the Mudad pre-check reads with the payroll right.
+        case(
+            "GET",
+            "/v1/payroll/runs/{run_id}/mudad-check",
+            format!("/v1/payroll/runs/{calculated}/mudad-check"),
             None,
             HR,
         ),
@@ -2561,6 +2613,20 @@ async fn payroll_ids(
     .await
     .unwrap()
     .id;
+    // T-0244 S7: his salary held from a month no run covers.
+    let hold = payroll::holds::SalaryHoldInput {
+        from_month: "2030-01".into(),
+        reason_code: payroll::holds::SalaryHoldReasonCode::CourtOrder,
+        document_reference: "SYN-COURT-1".into(),
+        debt_kind: payroll::holds::SalaryHoldDebtKind::Other,
+        share_bp: Some(2_500),
+        month_amount: None,
+        reason: "Synthetic hold reason".into(),
+    };
+    let salary_hold = payroll::holds::hold(&module, &as_owner, &meta, other, &hold)
+        .await
+        .unwrap()
+        .id;
     let component = payroll::components::create(
         &module,
         &as_owner,
@@ -2597,6 +2663,8 @@ async fn payroll_ids(
         paid,
         paid_payslip,
         court_decision,
+        salary_hold,
+        salary_holder: other,
         reopenable,
     }
 }
@@ -4032,6 +4100,19 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/people/employees/{employee_id}/contracts/{contract_id}",
             format!("/v1/people/employees/{employee}/contracts/{contract}"),
             Some(contract_body),
+        ),
+        // T-0244 S8: where the salary goes, with the rights of the IBAN.
+        case(
+            "GET",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            None,
+        ),
+        case(
+            "PUT",
+            "/v1/people/employees/{employee_id}/payroll-details",
+            format!("/v1/people/employees/{employee}/payroll-details"),
+            Some(json!({"salary_destination": "BANK_ACCOUNT_KSA", "gosi_prior_periods": true})),
         ),
     ];
     cases.extend(employee_file_cases(fixture));
@@ -5857,6 +5938,8 @@ fn the_matrix_lists_every_documented_operation() {
             paid: Uuid::nil(),
             paid_payslip: Uuid::nil(),
             court_decision: Uuid::nil(),
+            salary_hold: Uuid::nil(),
+            salary_holder: Uuid::nil(),
             reopenable: Uuid::nil(),
         },
         eos: EosIds {
