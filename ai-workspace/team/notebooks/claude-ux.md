@@ -464,3 +464,5 @@
   `settings.kinds.EMAIL_DELIVERY_FAILING` marked not used. Recommended to orch: AUTH_FAILED links to `/admin/email`
   (the sentence's action lives there, 2.4.4); FAILING keeps the log.
   Lesson: when a notice's sentence names a place to act, the link should open that place, not a page one click away.
+- 2026-12-27 PR #859 review (copy only, CHANGES REQUESTED). Lesson: when copy offers a manual workaround ("pay outside the
+  system"), check whether the system can still pay the same amount later; a kept hold + a later give-back = double pay.

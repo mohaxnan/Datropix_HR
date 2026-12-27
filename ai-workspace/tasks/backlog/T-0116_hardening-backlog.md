@@ -3609,3 +3609,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     way to give the held amount back; the screen now says "contact support, do not pay outside meanwhile". -> a server
     action that ends a hold as "paid outside" (records what was paid, by whom, the reference; audited), so HR has a
     supported route without a double payment.
+- 2026-12-27 claude-ux, PR #859 (T-0244 S7 web-3, q842-6) @ 0dd35914, one round **CHANGES REQUESTED (copy only)**, PR comment
+  8124949226. Blocking: `blockedCorrections` / `error.tooManyCorrections` advised paying outside the system while keeping the hold
+  (double-pay risk) and implied only one payslip is stuck. Rows u859-1..3:
+  - u859-1 (Minor) claude-web: `held_amount` null = "kept nothing" (exclusions.rs), but a SALARY_HELD row reads it as "— / Not set"
+    (unknown). Show `0` or «لم يُحجز شيء».
+  - u859-2 (Info) claude-web / claude-ux: `Undo2Icon` (given-back and the shared RETURNED badge) is directional and not mirrored in
+    RTL; decide once in design-system.md.
+  - u859-3 (Info) claude-web: `releaseBlockedKey` falls back to the HELD_RUN_SENT sentence for any unknown code; use a generic
+    "cannot give back now, load again" sentence for unknown codes.
