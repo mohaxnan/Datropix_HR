@@ -4,6 +4,7 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #772 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #800 review, spec 19 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -388,3 +389,10 @@
   T-0116 ux771-1..7. Stopped early (Owner shutdown): refusal mapping not re-checked key by key (left to QA).
   Lessons: (1) check every free input against the legal sentence above it: a correct sentence plus an unbounded field is a wrong
   legal effect. (2) in Arabic copy, «النظام» means the law to a Saudi HR reader; never use it for the software in the same sentence.
+- 2026-12-27 one-round review of PR #813 (T-0173 E10 web, EMAIL_DELIVERY_FAILING notice + `?status=` on the mail log,
+  claude-web) -> **APPROVE (UX)**, comment 8110778400; records branch `records/ux-pr813`. Copy matches §5.7 word for word
+  and has no "now"; AUTH_FAILED names the e-mail settings; no link without `alerts.email.manage` (bell opens the list);
+  the log keeps only a contract status from the URL. No copy fixes. Spec 17 v1.1: route `/admin/email/log` (§3, §5.7),
+  `settings.kinds.EMAIL_DELIVERY_FAILING` marked not used. Recommended to orch: AUTH_FAILED links to `/admin/email`
+  (the sentence's action lives there, 2.4.4); FAILING keeps the log.
+  Lesson: when a notice's sentence names a place to act, the link should open that place, not a page one click away.
