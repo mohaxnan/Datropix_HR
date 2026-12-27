@@ -158,7 +158,8 @@ export function defaultLeaveTypes(): LeaveType[] {
     }),
     type('MARRIAGE', 'إجازة زواج', 'Marriage leave', { max_days: 5, once_per_employment: true, event_rule: 'OPTIONAL', law_ref: 'Art. 113' }),
     type('BEREAVEMENT', 'إجازة وفاة', 'Bereavement leave', { max_days: 5, event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
-    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { max_days: 3, gender: 'MALE', event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
+    // Its own id: the one made from the code is the same as BEREAVEMENT's (q889-1).
+    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { id: uuid('50000000', 903), max_days: 3, gender: 'MALE', event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
     type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730, law_ref: 'Art. 114' }),
     type('EXAM', 'إجازة امتحان', 'Exam leave', { event_rule: 'OPTIONAL', law_ref: 'Art. 115' }),
     type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0, law_ref: 'Art. 116' }),

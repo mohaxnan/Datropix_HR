@@ -1079,3 +1079,124 @@ async fn who_is_still_due_names_a_carried_salary_apart() {
     assert_eq!(his(&due), None);
     w.db.drop_database().await;
 }
+
+/// q852-1 (T-0250): with two pay groups in the legal entity, a carried salary goes with the run of the employee's OWN
+/// group. E1 stays in the default group and E2 moves to the branch group from January; both December salaries are
+/// carried. The branch group's January shows, ties and pays only E2's; E1's is neither shown there nor sent back when
+/// the branch run is sent: it waits for the default group's January and is paid with it.
+#[tokio::test]
+async fn a_carried_salary_goes_with_the_run_of_the_employees_own_pay_group() {
+    use payroll::open_payments::{self, OpenSalaryFilter};
+    use payroll::pay_groups::{self, PayGroupInput, PayGroupMemberInput, PayGroupRunInput};
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let december = locked(&w, "2026-12").await;
+    let branch = pay_groups::create(
+        &w.module,
+        &hr,
+        &meta(),
+        &PayGroupInput {
+            legal_entity_id: w.entity,
+            name_ar: "مجموعة الفرع".into(),
+            name_en: None,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    let moved = PayGroupMemberInput {
+        employee_id: w.people[E2],
+        from_month: "2027-01".into(),
+    };
+    pay_groups::place(&w.module, &hr, &meta(), branch, &moved)
+        .await
+        .unwrap();
+    let start = page(&w, december).await;
+    let (net_1, net_2) = (start.items[E1].amount, start.items[E2].amount);
+    put(&w, &w.hr, december, &[&start.items[E1], &start.items[E2]])
+        .await
+        .unwrap();
+
+    // The branch group's January: E2's December goes with it, E1's does not.
+    let branch_january = pay_groups::create_run(
+        &w.module,
+        &hr,
+        &meta(),
+        branch,
+        &PayGroupRunInput {
+            month: "2027-01".into(),
+            is_trial: false,
+        },
+    )
+    .await
+    .unwrap()
+    .id;
+    assert_eq!(calculate(&w, branch_january).await.employee_count, 1);
+    let shown = async |run: Uuid| {
+        let found = carry::of_run(&w.module, &hr, run).await.unwrap();
+        let who: Vec<(Uuid, Option<bool>)> = found
+            .items
+            .iter()
+            .map(|item| (item.employee.employee_id, item.in_run))
+            .collect();
+        (found.people, found.amount, who)
+    };
+    assert_eq!(
+        shown(branch_january).await,
+        (1, net_2, vec![(w.people[E2], Some(true))])
+    );
+    // (the run it goes with, tied to it)
+    let goes = async |index: usize| {
+        let row = page(&w, december).await.items.remove(index);
+        row.carried.map(|carried| (carried.run_id, carried.fixed))
+    };
+    assert_eq!(goes(E1).await, Some((None, false)), "no run of his group");
+    assert_eq!(goes(E2).await, Some((Some(branch_january), false)));
+    let with_month = async || {
+        let everything = PageRequest::new(None, None).unwrap();
+        let filter = OpenSalaryFilter::default();
+        let listed = open_payments::list(&w.module, &hr, &filter, &everything)
+            .await
+            .unwrap();
+        let month = |index: usize| {
+            let row = listed
+                .items
+                .iter()
+                .find(|item| item.employee.employee_id == w.people[index]);
+            row.and_then(|item| item.with_month.clone())
+        };
+        (month(E1), month(E2))
+    };
+    assert_eq!(with_month().await, (None, Some("2027-01".to_owned())));
+
+    // Sending the branch run ties E2's and leaves E1's where it is: nothing is sent back, nobody is told.
+    send(&w, branch_january).await;
+    assert_eq!(goes(E2).await, Some((Some(branch_january), true)));
+    assert_eq!(goes(E1).await, Some((None, false)));
+    assert_eq!(open_places(&w, december, w.people[E1]).await, 1);
+    assert_eq!(told(&w, "SALARY_CARRY_FAILED").await, 0);
+
+    // The default group's January picks E1's up, and only his.
+    let january = draft(&w, "2027-01").await;
+    calculate(&w, january).await;
+    assert_eq!(
+        shown(january).await,
+        (1, net_1, vec![(w.people[E1], Some(true))])
+    );
+    assert_eq!(goes(E1).await, Some((Some(january), false)));
+    assert_eq!(
+        with_month().await,
+        (Some("2027-01".to_owned()), Some("2027-01".to_owned()))
+    );
+    send(&w, january).await;
+    approve_and_lock(&w, january).await;
+    approve_and_lock(&w, branch_january).await;
+    for (run, net) in [(january, net_1), (branch_january, net_2)] {
+        let paid_there = page(&w, run).await;
+        assert_sums(&paid_there);
+        assert_eq!(paid_there.earlier.len(), 1);
+        assert_eq!(sum(paid_there.summary.earlier.due), (1, net.halalas()));
+    }
+    assert_eq!(told(&w, "SALARY_CARRY_FAILED").await, 0);
+    w.db.drop_database().await;
+}

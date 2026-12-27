@@ -371,14 +371,14 @@
       "since": "In force from",
       "actions": "Actions",
       "audience": "Who can submit",
-      "law": "Law article",
+      "law": "Legal source",
       "state": "State"
     },
     "min": "at least {{days}}",
     "max": "at most {{days}}",
     "once": "once per employment",
     "service": "after {{days}} of service",
-    "paperAfter": "a paper is needed for more than {{n}} days",
+    "paperAfter": "a paper is needed for more than {{days}}",
     "paperAlways": "a paper is always needed",
     "paperRule": {
       "NEVER": "Not needed",
