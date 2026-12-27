@@ -12261,6 +12261,46 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview:
+    get:
+      tags:
+        - payroll
+      operationId: previewSalaryHoldRelease
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: hold_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: mode
+          in: query
+          description: "STOP (the hold only stops) or GIVE_BACK (the court order was cancelled: what locked months kept comes back)."
+          required: true
+          schema:
+            type: string
+            enum:
+              - STOP
+              - GIVE_BACK
+      responses:
+        "200":
+          description: "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SalaryHoldReleasePreview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/payroll/court-decisions/{decision_id}/end:
     post:
       tags:
@@ -36335,6 +36375,11 @@ components:
             - type: "null"
             - $ref: "#/components/schemas/PayslipPayment"
           description: "Whether this salary was paid, and when (T-0150). Sent when ONE payslip of a LOCKED run is read; left out in the list of a run, and for a month locked before payments were recorded."
+        held_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+          description: "Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything."
         run_id:
           type: string
           format: uuid
@@ -37282,6 +37327,11 @@ components:
       properties:
         employee:
           $ref: "#/components/schemas/PayslipEmployee"
+        held_amount:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "Halalas a court hold kept back of his payslip in this run (its SALARY_HELD lines); null when it kept nothing. Always sent."
         hold_id:
           type:
             - string
@@ -37488,6 +37538,81 @@ components:
           maximum: 10000
           minimum: 1
       additionalProperties: false
+    SalaryHoldReleaseMode:
+      type: string
+      description: "How a hold would be ended: as `give_back` false (STOP) or true (GIVE_BACK) of `SalaryHoldReleaseInput`. STOP: The hold only stops; what sent or locked months kept stays kept. GIVE_BACK: The court order was cancelled or annulled: what the locked months kept is given back."
+      enum:
+        - STOP
+        - GIVE_BACK
+    SalaryHoldNextRun:
+      type: object
+      description: The run that pays what is given back.
+      required:
+        - run_id
+        - month
+      properties:
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        run_id:
+          type: string
+          format: uuid
+    SalaryHoldReleasePreview:
+      type: object
+      description: "What ending the hold now would do, by the same rule as the release; nothing is changed."
+      required:
+        - hold_id
+        - mode
+        - to_month
+        - stops_from
+        - kept
+        - given_back
+        - given_back_total
+        - paid_in
+        - recalculate
+        - blocked_by
+      properties:
+        blocked_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SalaryHoldMonth"
+              description: "GIVE_BACK: the first held month whose run was sent for approval and is not locked yet. While it is set the release is refused (409 HELD_RUN_SENT): lock that run first. Always null for STOP."
+        given_back:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: "GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP."
+        given_back_total:
+          $ref: "#/components/schemas/Money"
+          description: "The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month)."
+        hold_id:
+          type: string
+          format: uuid
+        kept:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: "STOP: the months up to `to_month` the hold kept something back of; that stays for the court or the creditor. Empty for GIVE_BACK."
+        mode:
+          $ref: "#/components/schemas/SalaryHoldReleaseMode"
+        paid_in:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/SalaryHoldNextRun"
+              description: "GIVE_BACK with something given back: the first open run of his legal entity after those months (it pays them when calculated again); null when there is none yet (then the next run made for him pays them)."
+        recalculate:
+          type: array
+          items:
+            $ref: "#/components/schemas/SalaryHoldMonth"
+          description: "Open runs of held months that would be marked for a new calculation; then they keep nothing back."
+        stops_from:
+          type: string
+          description: "`YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK: `from_month`)."
+        to_month:
+          type:
+            - string
+            - "null"
+          description: "STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK."
     SalaryHoldReleaseInput:
       type: object
       required:
