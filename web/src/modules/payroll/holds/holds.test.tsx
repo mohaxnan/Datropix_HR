@@ -165,6 +165,11 @@ describe('holding a salary on a court order', () => {
     expect(api.held()).toBeLessThanOrEqual(Math.floor(api.slip().gross_amount / 2));
     renderScreen(<PayslipPage runId={api.run.id} employeeId={api.person.id} />, { client: api.client, permissions: ALL, locale: 'en' });
     expect(await screen.findByText(/asks for more than fits this month.*half for maintenance, a third for another debt/)).toBeVisible();
+    // What the hold kept back, under the net (u811-17).
+    const held = document.querySelector('[data-payslip-held]');
+    expect(held).toHaveTextContent('Kept back by a court-order hold (part of the deductions above)');
+    expect(held).toHaveTextContent(formatSar(api.held()));
+    expect(api.slip().held_amount).toBe(api.held());
   });
 });
 
@@ -183,6 +188,11 @@ describe('releasing a hold', () => {
     const again = await within(dialog).findByRole('list', { name: 'Calculated again without the hold' });
     expect(again).toHaveTextContent(monthLabel(MONTH));
     expect(again).toHaveTextContent(formatSar(kept));
+    // The server's preview: no month of his was sent since the hold began, so nothing stays held.
+    expect(within(dialog).getByText(`No run of his has been sent since the hold began. From ${monthLabel(MONTH)} on, no run keeps anything back.`)).toBeVisible();
+    expect(within(dialog).queryByRole('list', { name: 'Stays held for the court or the creditor' })).toBeNull();
+    // Read only: the preview marks nothing.
+    expect(api.run.needs_recalculation).toBeFalsy();
 
     await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The court lifted the order');
     await user.click(within(dialog).getByRole('button', { name: 'Stop the hold' }));
@@ -201,7 +211,15 @@ describe('releasing a hold', () => {
   });
 
   it('a cancelled order needs the cancelling document, shows what will be given back and what was', async () => {
-    const api = setup();
+    const modes: Array<string | null> = [];
+    const api = setup({
+      extra: [
+        http.get('*/v1/payroll/employees/:employeeId/salary-holds/:holdId/release-preview', ({ request }) => {
+          modes.push(new URL(request.url).searchParams.get('mode'));
+          return undefined;
+        }),
+      ],
+    });
     await api.order();
     await api.calculate();
     const kept = api.held();
@@ -211,6 +229,9 @@ describe('releasing a hold', () => {
     const back = await within(dialog).findByRole('list', { name: 'Will be given back' });
     expect(back).toHaveTextContent(monthLabel(MONTH));
     expect(back).toHaveTextContent(formatSar(kept));
+    // No open run follows the locked month yet.
+    expect(within(dialog).getByText('Paid back once in his next run, once that run exists.')).toBeVisible();
+    expect([...new Set(modes)]).toEqual(['STOP', 'GIVE_BACK']);
 
     await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The appeal court annulled it');
     await user.click(within(dialog).getByRole('button', { name: 'End and give back' }));
@@ -235,12 +256,63 @@ describe('releasing a hold', () => {
     Object.assign(api.run, { status: 'APPROVED' });
     const { user, dialog } = await openRelease(api);
     await user.click(within(dialog).getByRole('radio', { name: /^The order was cancelled/ }));
-    expect(await within(dialog).findByText(`The run of ${monthLabel(MONTH)} was sent for approval and is not locked: ending the hold will be refused until it is locked.`)).toBeVisible();
+    expect(await within(dialog).findByText(`The run of ${monthLabel(MONTH)} was sent for approval and is not locked yet: lock it first, then end the hold.`)).toBeVisible();
     await user.type(within(dialog).getByLabelText(/^Number of the cancelling court document/), '9/1448');
     await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The appeal court annulled it');
-    await user.click(within(dialog).getByRole('button', { name: 'End and give back' }));
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/A held month was sent for approval and is not locked yet.*Lock that run first/);
+    // The release would be refused (HELD_RUN_SENT): it is not offered.
+    expect(within(dialog).getByRole('button', { name: 'End and give back' })).toBeDisabled();
+    expect(holdsOf(api.db).releases).toHaveLength(0);
+    // Stopping is still possible.
+    await user.click(within(dialog).getByRole('radio', { name: /^Stop the hold/ }));
+    expect(await within(dialog).findByRole('button', { name: 'Stop the hold' })).toBeEnabled();
     expect(holdsOf(api.db).holds[0]!.released_at).toBeNull();
+  });
+
+  it('names the run that pays the given-back months, when one is open', async () => {
+    const api = setup();
+    await api.order();
+    await api.calculate();
+    const kept = api.held();
+    Object.assign(api.run, { status: 'LOCKED', locked_at: '2026-12-02T07:00:00Z' });
+    const next = shiftMonth(MONTH, 1);
+    api.db.runs.push({ ...api.run, id: '91000000-0000-4000-8000-000000009999', month: next, status: 'DRAFT', locked_at: null });
+    const { user, dialog } = await openRelease(api);
+    await user.click(within(dialog).getByRole('radio', { name: /^The order was cancelled/ }));
+    expect(await within(dialog).findByText(`Paid back once in the run of ${monthLabel(next)}.`)).toBeVisible();
+    expect(within(dialog).getByRole('list', { name: 'Will be given back' })).toHaveTextContent(formatSar(kept));
+  });
+
+  it('stopping after a sent month keeps that month for the court and stops from the month after it', async () => {
+    const api = setup();
+    await api.order();
+    await api.calculate();
+    const kept = api.held();
+    Object.assign(api.run, { status: 'APPROVED' });
+    const { dialog } = await openRelease(api);
+    expect(await within(dialog).findByText(`The hold stays up to ${monthLabel(MONTH)}, the last month whose run was sent. From ${monthLabel(shiftMonth(MONTH, 1))} on, no run keeps anything back.`)).toBeVisible();
+    const stays = within(dialog).getByRole('list', { name: 'Stays held for the court or the creditor' });
+    expect(stays).toHaveTextContent(monthLabel(MONTH));
+    expect(stays).toHaveTextContent(formatSar(kept));
+    expect(within(dialog).queryByRole('list', { name: 'Calculated again without the hold' })).toBeNull();
+  });
+
+  it('a preview that cannot be read says so and is read again on request; ending still works', async () => {
+    let fail = true;
+    const api = setup({
+      extra: [
+        http.get('*/v1/payroll/employees/:employeeId/salary-holds/:holdId/release-preview', () =>
+          fail ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: 'r-1', details: [] } }, { status: 500 }) : undefined,
+        ),
+      ],
+    });
+    await api.order();
+    await api.calculate();
+    const { user, dialog } = await openRelease(api);
+    expect(await within(dialog).findByText(/^What ending the hold would do could not be read\./)).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Stop the hold' })).toBeEnabled();
+    fail = false;
+    await user.click(within(dialog).getByRole('button', { name: 'Try again' }));
+    expect(await within(dialog).findByRole('list', { name: 'Calculated again without the hold' })).toHaveTextContent(monthLabel(MONTH));
   });
 
   it('released meanwhile by somebody else: says so', async () => {

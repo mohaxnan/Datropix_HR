@@ -2311,14 +2311,20 @@
       "reason": "Reason for ending the hold",
       "saveStop": "Stop the hold",
       "saveGiveBack": "End and give back",
-      "reading": "Reading the held months…",
-      "unread": "The held months could not be read here. The answer after ending the hold says what was done with each one.",
+      "reading": "Working out what ending the hold would do…",
+      "unread": "What ending the hold would do could not be read. The answer after ending it says what was done with each month.",
+      "retry": "Try again",
       "nothingHeld": "No payslip has held anything yet.",
-      "asNow": "From his payslips as they are now (the answer after ending the hold is what counts):",
-      "blocked": "The run of {{month}} was sent for approval and is not locked: ending the hold will be refused until it is locked.",
+      "asNow": "If the hold ends now:",
+      "toMonth": "The hold stays up to {{month}}, the last month whose run was sent.",
+      "noneSent": "No run of his has been sent since the hold began.",
+      "stopsFrom": "From {{month}} on, no run keeps anything back.",
+      "paidIn": "Paid back once in the run of {{month}}.",
+      "paidInNext": "Paid back once in his next run, once that run exists.",
+      "blocked": "The run of {{month}} was sent for approval and is not locked yet: lock it first, then end the hold.",
       "willGiveBack": "Will be given back",
       "noneToGiveBack": "No locked month held anything: nothing will be given back.",
-      "staysHeld": "Stays held for the court",
+      "staysHeld": "Stays held for the court or the creditor",
       "willRecalculate": "Calculated again without the hold",
       "total": "Total",
       "doneStop": "The hold is stopped. What sent months held stays for the court or the creditor, and nothing of it is given back.",
@@ -2332,7 +2338,8 @@
       "reasonHintGiveBack": "{{min}} to {{max}} characters. It is also the reason of each correction that pays a held month back.",
       "doneNoticeStop": "The hold has ended. What sent months held stays for the court.",
       "doneNoticeGiveBack": "The hold has ended. His next run pays back what locked months held."
-    }
+    },
+    "onPayslip": "Kept back by a court-order hold (part of the deductions above)"
   },
   "exclusions": {
     "loading": "Loading the employees this run does not pay…",
@@ -2358,6 +2365,7 @@
       "NET_NEGATIVE": "The deductions are more than his pay. Check the deductions on his payslip before sending."
     },
     "net": "Net:",
+    "held": "Kept back by the hold:",
     "fix": {
       "hold": "Open the hold",
       "contract": "Open the contracts",

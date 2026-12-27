@@ -43,7 +43,7 @@ import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import { type ApprovalsDb, submitMockRequest } from './approvalsHandlers';
 import type { FilesDb } from './filesHandlers';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb } from './peopleData';
-import { LIMITED as HOLD_LIMITED, createSalaryHoldHandlers, exclusionsOf, withhold } from './salaryHoldsMock';
+import { LIMITED as HOLD_LIMITED, createSalaryHoldHandlers, exclusionsOf, heldAmountField, withhold } from './salaryHoldsMock';
 
 /**
  * MSW handlers for the T-0121 payroll API (paths and shapes of `backend/bins/api/src/routes/payroll.rs`):
@@ -401,6 +401,7 @@ export function calculate(db: PayrollDb, run: PayrollRun) {
       deduction_amount: deductions,
       net_amount: gross - deductions,
       employer_contribution: employer,
+      ...heldAmountField(lines),
       lines,
       facts: { absent_days: 0, late_minutes: 0, unpaid_leave_days: 0, overtime_minutes: overtimeMinutes, attendance_computed_to: null, carried_forward: carried, attendance: attended.facts },
       work_days: {
