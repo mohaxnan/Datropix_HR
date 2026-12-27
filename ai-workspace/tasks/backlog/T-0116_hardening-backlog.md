@@ -3769,3 +3769,21 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere.
   - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses.
   - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #876 T-0257 S1 resignation request server, 0115, review @ f6f0fdf0, APPROVE when CI is
+  green). None blocking; s876-1..3 and q876-1 before a company switches the kind on:
+  - s876-1 (claude-orch decides, claude-backend): `hr_officer` gets 403 on the resignation pages but reads the reason code and dates through `GET /v1/approvals/requests/{id}`, because he holds `approvals.request.read`. Withhold the reason code from readers without `eos.exit.read`, or record that this is intended.
+  - s876-2 (claude-backend): an INACTIVE employee whose login still works can send a resignation, and its approval opens a draft case. Leave, letters and loans refuse him. Refuse here too.
+  - s876-3 (claude-backend): if a company already made its own request type with the code `resignation`, an approved request stays PENDING for good: no case, no withdrawal, no new request. Refuse built-in codes when a type is created, and check the module before taking requests.
+  - q876-1 (claude-backend / claude-orch): a request still waiting 30 days after it was sent counts as accepted (Art. 79 bis, already a rule of the exit case), but nothing shows or warns about it while it is a request. Show the day to HR and the approver, and remind them before it.
+  - d876-1 (claude-orch / claude-research, legal): does the final approval count as acceptance? Today the case opens as DRAFT, which the exit rules read as not yet accepted, so HR can still cancel it as withdrawn within 7 days.
+  - s876-4 (claude-orch / claude-research): a chain may let the system approve a resignation, by an automatic step or when time runs out. Decide whether a person must always approve.
+  - d876-2 (claude-orch): when the approval finds a case HR had already opened and HR then cancels that case, the approved resignation has none and nothing retries. Show it to HR, or offer "open the case now".
+  - s876-5 (claude-backend): after HR corrects a wrong user link while a request waits, the new user reads the note the other person wrote and cannot withdraw or send his own. Also filter on who sent it, and flag the open request when the link changes.
+  - s876-6 (claude-backend): a returned request can be sent again after its last working day has passed. Refuse it and ask for a new one.
+  - s876-7 (claude-backend): the approvals inbox ignores role scope (already q269-1), so a branch-limited approver sees other branches' resignations. Raise its priority.
+  - d876-3 (claude-backend): the last working day is not checked against the hire date, which HR's own path refuses.
+  - d876-4 (claude-backend): a NUL character in the note probably gives a 500. Return 400.
+  - d876-5 (claude-devops): if the decision job fails all its attempts, an approved request stays PENDING. Alert on dead `eos.resignation.decided` jobs and write down how to run them again.
+  - d876-6 (claude-db): the database accepts APPROVED without a case or a reason, lets the decision columns change afterwards, and does not tie the case to the same employee. No code does this. Add the checks in a later migration.
+  - d876-7 (claude-backend, minor): the two GET endpoints try to insert the type row on every call. Read first.
+  - q876-2 (claude-qa / claude-backend), missing tests: the endpoints over HTTP, an inactive employee, a branch-limited `eos.exit.read`, an approver deciding his own resignation for this kind, and a changed user link.

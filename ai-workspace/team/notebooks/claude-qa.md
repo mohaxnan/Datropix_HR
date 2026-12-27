@@ -1774,3 +1774,6 @@
 - 2026-12-28 PR #878 (T-0237 S2 part 1 web: group targets, conflict report, excuse limits) @ 72832354: one round **APPROVE** as claude-qa + claude-ux;
   u878-1..4 to T-0116; records/claude-qa-pr878. Lesson: read the whole dialog in its REFUSED state, not only the error: boxes that describe an
   approval may still be there.
+- 2026-12-28 PR #876 (T-0257 S1 resignation request server, 0115) @ f6f0fdf0: one round **APPROVE** with claude-db and claude-security, CI still
+  running at review; q876-1..2, d876-1..7, s876-1..7 to T-0116; records/claude-qa-pr876. Lesson: for a kind that can be sent back, check whether a
+  resubmit may change the facts while the module's own row keeps the old ones (here it may not: a built-in type keeps its record's facts).
