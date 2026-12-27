@@ -163,6 +163,16 @@ export function releaseServerErrors(failure: Pick<ApiFailure, 'code' | 'details'
 
 export type SalaryHoldReleasePreview = Schemas['SalaryHoldReleasePreview'];
 
+export type ReleaseBlockCode = Schemas['SalaryHoldReleaseBlockCode'];
+
+/**
+ * The sentence of a preview's `blocked_by`, by its code (the 409 the release would answer). HELD_RUN_SENT: lock that
+ * run first. TOO_MANY_CORRECTIONS: that payslip takes no more corrections, so the give-back is settled outside.
+ */
+export function releaseBlockedKey(code: ReleaseBlockCode): string {
+  return code === 'TOO_MANY_CORRECTIONS' ? 'holds.release.blockedCorrections' : 'holds.release.blocked';
+}
+
 export const totalOf = (months: ReadonlyArray<{ amount: number }>): number => months.reduce((sum, one) => sum + one.amount, 0);
 
 // --- left-out people --------------------------------------------------------------------------------

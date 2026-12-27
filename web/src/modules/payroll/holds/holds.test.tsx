@@ -270,6 +270,62 @@ describe('releasing a hold', () => {
     expect(holdsOf(api.db).holds[0]!.released_at).toBeNull();
   });
 
+  it('a held payslip with no corrections left stops a give-back, with its own sentence (#842)', async () => {
+    const runId = '91000000-0000-4000-8000-000000000001';
+    const api = setup({
+      extra: [
+        http.get('*/v1/payroll/employees/:employeeId/salary-holds/:holdId/release-preview', ({ request, params }) =>
+          new URL(request.url).searchParams.get('mode') === 'GIVE_BACK'
+            ? HttpResponse.json({
+                hold_id: params.holdId,
+                mode: 'GIVE_BACK',
+                blocked_by: { code: 'TOO_MANY_CORRECTIONS', month: MONTH, run_id: runId, amount: 120_000 },
+                given_back: [],
+                given_back_total: 0,
+                kept: [],
+                recalculate: [],
+                paid_in: null,
+                stops_from: MONTH,
+                to_month: null,
+              })
+            : undefined,
+        ),
+      ],
+    });
+    await api.order();
+    await api.calculate();
+    Object.assign(api.run, { status: 'LOCKED', locked_at: '2026-12-02T07:00:00Z' });
+    const { user, dialog } = await openRelease(api);
+    await user.click(within(dialog).getByRole('radio', { name: /^The order was cancelled/ }));
+    expect(
+      await within(dialog).findByText(new RegExp(`^The payslip of ${monthLabel(MONTH)} has the most corrections a payslip may have.*outside the system, or contact support\\.`)),
+    ).toBeVisible();
+    // Not the sentence of a run that waits for its lock.
+    expect(within(dialog).queryByText(/was sent for approval and is not locked yet/)).toBeNull();
+    await user.type(within(dialog).getByLabelText(/^Number of the cancelling court document/), '9/1448');
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The appeal court annulled it');
+    expect(within(dialog).getByRole('button', { name: 'End and give back' })).toBeDisabled();
+    expect(holdsOf(api.db).releases).toHaveLength(0);
+  });
+
+  it('a release the server refuses for too many corrections says what to do instead', async () => {
+    const api = setup({
+      extra: [
+        http.post('*/v1/payroll/employees/:employeeId/salary-holds/:holdId/release', () =>
+          HttpResponse.json(
+            { error: { code: 'CONFLICT', message: 'x', request_id: 'r-1', details: [{ field: 'status', code: 'TOO_MANY_CORRECTIONS' }] } },
+            { status: 409 },
+          ),
+        ),
+      ],
+    });
+    await api.order();
+    const { user, dialog } = await openRelease(api);
+    await user.type(within(dialog).getByLabelText(/^Reason for ending the hold/), 'The court lifted the order');
+    await user.click(await within(dialog).findByRole('button', { name: 'Stop the hold' }));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(/takes no more and what it held cannot be given back here\. Pay that amount to the employee outside the system, or contact support\./);
+  });
+
   it('names the run that pays the given-back months, when one is open', async () => {
     const api = setup();
     await api.order();
