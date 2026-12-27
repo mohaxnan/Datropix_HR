@@ -191,6 +191,12 @@ export function PayrollRunsPage() {
 const KNOWN_STATUSES: readonly RunStatus[] = ['DRAFT', 'CALCULATED', 'REVIEWED', 'APPROVED', 'LOCKED', 'SKIPPED'];
 const isRunStatus = (code: string): code is RunStatus => (KNOWN_STATUSES as readonly string[]).includes(code);
 
+/** A sent run in the way cannot be skipped (WAS_SENT): only its approval and lock lead on (u831-4). */
+function monthOrderKey(order: NonNullable<ReturnType<typeof monthOrderRefusal>>): string {
+  if (order.kind === 'earlier') return 'runs.error.earlier';
+  return order.status === 'REVIEWED' || order.status === 'APPROVED' ? 'runs.error.previousSent' : 'runs.error.previous';
+}
+
 /** Who is still due in a locked month, with the way there: an old month that is not finished stands out (T-0150). */
 function Payment({ run }: { run: PayrollRun }) {
   const { t } = usePayrollTranslation();
@@ -248,7 +254,7 @@ function NewRunDialog({
     const outOfOrder = monthOrderRefusal(outcome.failure);
     if (outOfOrder) {
       setOrder(outOfOrder);
-      setErrors({ month: outOfOrder.kind === 'earlier' ? 'runs.error.earlier' : 'runs.error.previous' });
+      setErrors({ month: monthOrderKey(outOfOrder) });
       return true;
     }
     if (outcome.failure.code === 'CONFLICT' || outcome.failure.details.some((detail) => detail.code === 'DUPLICATE')) {
@@ -293,7 +299,7 @@ function NewRunDialog({
         error={
           errors.month
             ? t(errors.month, {
-                month: order?.month ? monthLabel(order.month) : t('runs.error.anotherMonth'),
+                month: order?.month ? monthLabel(order.month) : t(order?.kind === 'earlier' ? 'runs.error.laterMonth' : 'runs.error.earlierMonth'),
                 status: order?.status && isRunStatus(order.status) ? t(`status.${order.status}`) : t('runs.error.notClosed'),
               })
             : undefined

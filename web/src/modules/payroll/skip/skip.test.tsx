@@ -24,6 +24,7 @@ const WHY = 'دُفعت رواتب هذا الشهر من النظام السا�
 const NOT_ADDED = 'أجر الشهر المتخطّى لا يُضاف إلى المسير التالي.';
 const UNDO = 'التراجع عن التخطّي';
 const UNDO_CONFIRM = 'تراجع عن التخطّي';
+const PAGE = 'هذا الشهر متخطّى: ليس له مسير رواتب';
 const LATER = 2_000;
 
 function setup({ extra = [] as RequestHandler[] } = {}) {
@@ -74,7 +75,9 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     const { user, dialog } = await openDialog(api);
     expect(dialog.getByText(NOT_ADDED)).toBeInTheDocument();
     expect(dialog.getByText(/تتأخر شهرًا واحدًا أقساطُ السلف/)).toBeInTheDocument();
-    expect(dialog.getByText(/دُفعت أجوره خارج هذا النظام/)).toBeInTheDocument();
+    expect(dialog.getByText(/ولو لموظف واحد/)).toBeInTheDocument();
+    // Attendance differences of the skipped month are taken by no other run today (B1).
+    expect(dialog.getByText(/فلا يأخذها أي مسير آخر/)).toBeInTheDocument();
 
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
     expect(dialog.getByText('اكتب سبب التخطّي.')).toBeInTheDocument();
@@ -87,14 +90,18 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     await user.type(dialog.getByRole('textbox', { name: REASON }), `  ${WHY} `);
     await user.click(dialog.getByRole('button', { name: CONFIRM }));
 
-    expect(await screen.findByText('تُخطّي الشهر. أجره لا يُضاف إلى المسير التالي.')).toBeInTheDocument();
+    expect(await screen.findByText('تم تخطّي الشهر. أجره لا يُضاف إلى المسير التالي.')).toBeInTheDocument();
     expect(api.draft).toMatchObject({ status: 'SKIPPED', skip_reason: WHY });
     expect(screen.queryByRole('dialog')).toBeNull();
-    const skipped = within(await screen.findByRole('region', { name: 'تُخطّي هذا الشهر: ليس له مسير رواتب' }, { timeout: LATER }));
+    const skipped = within(await screen.findByRole('region', { name: PAGE }, { timeout: LATER }));
     expect(skipped.getByText(WHY)).toBeInTheDocument();
     expect(skipped.getByText(NOT_ADDED)).toBeInTheDocument();
     expect(screen.getAllByText('متخطّى').length).toBeGreaterThan(0);
     expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+    // Only what the month is: no totals, no tabs, no steps (u831-6).
+    expect(screen.queryByRole('group', { name: 'أقسام المسير' })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'مراحل المسير' })).toBeNull();
+    expect(screen.queryByText(/احسب المسير/)).toBeNull();
   });
 
   it('a run with entries is refused by the mock: the sentence takes the focus, and nothing more can be sent', async () => {
@@ -136,7 +143,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     const api = setup();
     skipRun(api.payroll, api.draft, WHY);
     const { user } = await openPage(api);
-    const skipped = within(await screen.findByRole('region', { name: 'تُخطّي هذا الشهر: ليس له مسير رواتب' }, { timeout: LATER }));
+    const skipped = within(await screen.findByRole('region', { name: PAGE }, { timeout: LATER }));
     expect(skipped.getByText(WHY)).toBeInTheDocument();
 
     await user.click(skipped.getByRole('button', { name: UNDO }));
@@ -145,14 +152,14 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     await user.click(dialog.getByRole('button', { name: UNDO_CONFIRM }));
     expect(await screen.findByText('تم التراجع عن التخطّي. المسير مسودة من جديد: احسبه.')).toBeInTheDocument();
     expect(api.draft).toMatchObject({ status: 'DRAFT', skip_reason: null });
-    expect(screen.queryByRole('region', { name: 'تُخطّي هذا الشهر: ليس له مسير رواتب' })).toBeNull();
+    expect(screen.queryByRole('region', { name: PAGE })).toBeNull();
   });
 
   it('taking the skip back is refused once a later month has a run, and needs payroll.run.manage', async () => {
     const api = setup();
     skipRun(api.payroll, api.draft, WHY);
     const reader = await openPage(api, api.draft.id, grantedPermissions(READ));
-    await screen.findByRole('region', { name: 'تُخطّي هذا الشهر: ليس له مسير رواتب' }, { timeout: LATER });
+    await screen.findByRole('region', { name: PAGE }, { timeout: LATER });
     expect(screen.queryByRole('button', { name: UNDO })).toBeNull();
     reader.unmount();
 
@@ -200,7 +207,22 @@ describe('a new run out of month order (T-0244 S5)', () => {
       extra: [createRefused([{ field: 'month', code: 'PREVIOUS_UNCLOSED' }, { field: 'previous_month:2026-10', code: 'CALCULATED' }])],
     });
     const dialog = await create(api);
-    expect(await dialog.findByText(/run of this legal entity is not closed yet \(status: Calculated\)\. Lock it, or skip its month/)).toBeInTheDocument();
+    expect(await dialog.findByText(/is not locked yet \(status: Calculated\)\. Finish and lock it .* its month can be skipped from its page\./)).toBeInTheDocument();
+  });
+
+  it('PREVIOUS_UNCLOSED of a sent run does not offer the skip', async () => {
+    const api = setup({
+      extra: [createRefused([{ field: 'month', code: 'PREVIOUS_UNCLOSED' }, { field: 'previous_month:2026-10', code: 'APPROVED' }])],
+    });
+    const dialog = await create(api);
+    expect(await dialog.findByText(/is not locked yet \(status: Approved\)\. Finish its approval and lock it before creating a later run\./)).toBeInTheDocument();
+    expect(dialog.queryByText(/skipped/)).toBeNull();
+  });
+
+  it('without the month detail the sentence still reads', async () => {
+    const api = setup({ extra: [createRefused([{ field: 'month', code: 'EARLIER_THAN_LATEST' }])] });
+    const dialog = await create(api);
+    expect(await dialog.findByText('This legal entity already has a run of a later month. A new run must be for a later month.')).toBeInTheDocument();
   });
 
   it('EARLIER_THAN_LATEST says a new run must be for a later month', async () => {

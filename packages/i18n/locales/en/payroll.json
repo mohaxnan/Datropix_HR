@@ -34,8 +34,10 @@
       "future": "You can't create a run for a month that hasn't started.",
       "exists": "This legal entity already has a run for this month. Open it from the list.",
       "earlier": "This legal entity already has a run of {{month}}. A new run must be for a later month.",
-      "previous": "The {{month}} run of this legal entity is not closed yet (status: {{status}}). Lock it, or skip its month, before creating a later run.",
-      "anotherMonth": "another month",
+      "previous": "The run of {{month}} of this legal entity is not locked yet (status: {{status}}). Finish and lock it before creating a later run. If no wage was due that month, or its wages were paid outside this system, its month can be skipped from its page.",
+      "previousSent": "The run of {{month}} of this legal entity is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
+      "laterMonth": "a later month",
+      "earlierMonth": "an earlier month",
       "notClosed": "not locked"
     }
   },
@@ -2602,14 +2604,14 @@
     "noRun": "The run becomes Skipped: no payslips, no approval and no bank file for this month. The next month's run can then be created.",
     "payslipsGone": "The payslips of its calculation, if any, are removed.",
     "loansMove": "Loan installments due this month, and every later one, move one month on. Each employee concerned is told.",
-    "heldWait": "Penalties, custody charges and attendance differences this calculation had taken are free again and wait for the next run.",
+    "heldWait": "Penalties and custody charges this run's calculation had taken are free again, and the next run takes them. Attendance differences added to this month's salary are taken by no other run: they stay in the list of open differences.",
     "whenTitle": "When to skip a month",
-    "whenText": "Only for a month in which no wage is due (nobody employed, or everybody on unpaid leave the whole month), or whose wages were paid outside this system, for example before go-live or by the HR system still used beside this one. Leaving a wage that is due unpaid is a late wage.",
+    "whenText": "Skip a month in two cases only: (1) no wage is due to anyone, for example nobody is employed, or everybody is on unpaid leave the whole month; (2) its wages were already paid outside this system, for example before go-live, by the HR system still used beside this one, or months imported from history. Do not skip a month in which a wage is due and unpaid, even for one employee, to defer it or pay it with the next month: that is a late wage against the Labor Law, and this system never pays a skipped month's wage later.",
     "undoTitle": "Taking it back",
     "undoText": "The skip can be taken back while this legal entity has no run of a later month. Loan installments it moved stay where they are.",
     "notAdded": "The skipped month's wage is not added to the next run.",
     "reason": "Reason for skipping",
-    "reasonHint": "Say why this month has no salary run. The reason is shown on the run.",
+    "reasonHint": "Say which case applies: no wage was due for this month, or its wages were paid outside this system (and where). The reason is shown on the run.",
     "reasonCount": "({{n}} of {{max}} characters)",
     "reasonError": {
       "required": "Write the reason for skipping.",
@@ -2635,7 +2637,7 @@
       "reason": "Reason for skipping",
       "at": "Skipped on",
       "noReason": "No reason was kept.",
-      "next": "Loan installments due this month moved one month on. Penalties, custody charges and attendance differences wait for the next run."
+      "next": "Loan installments due this month moved one month on. The next run takes the penalties and custody charges. Attendance differences added to this month's salary are taken by no other run: they stay in the list of open differences."
     },
     "undo": {
       "button": "Take the skip back",

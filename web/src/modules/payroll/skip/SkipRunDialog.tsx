@@ -94,15 +94,15 @@ export function SkipRunDialog({
           <section aria-label={t('skip.effects')} className="flex flex-col gap-3 text-sm">
             <dl className="flex flex-col gap-3 rounded-card border border-border bg-muted p-3">
               <div>
+                <dt className="font-semibold">{t('skip.whenTitle')}</dt>
+                <dd>{t('skip.whenText')}</dd>
+              </div>
+              <div>
                 <dt className="font-semibold">{t('skip.whatHappens')}</dt>
                 <dd>{t('skip.noRun')}</dd>
                 <dd>{t('skip.payslipsGone')}</dd>
                 <dd>{t('skip.loansMove')}</dd>
                 <dd>{t('skip.heldWait')}</dd>
-              </div>
-              <div>
-                <dt className="font-semibold">{t('skip.whenTitle')}</dt>
-                <dd>{t('skip.whenText')}</dd>
               </div>
               <div>
                 <dt className="font-semibold">{t('skip.undoTitle')}</dt>
