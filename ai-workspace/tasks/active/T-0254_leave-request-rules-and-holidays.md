@@ -48,6 +48,22 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
 
 ### S5 — team calendar (P2)
 - An "overlap" tab (who is off at the same time in my team), counters per day, and a saved view per reader.
+- Built 2026-12-28 (claude-web, web only, branch `task/T-0254-s5-web`, on main after #880): the team calendar `/leave/calendar` has two
+  tabs, "Month" and "Overlap". Month: two counter rows under the grid, people off per day, approved and waiting apart. Overlap: the
+  days of the shown month on which two or more people are off in the same half of the day, joined into spans, each with the people,
+  their leave type (a private type stays "Leave" as the server sends it), their own dates, the half, and approved / waiting.
+  The tab is kept per membership in this browser (`localStorage`), not on the server.
+- OPEN after this slice (each needs a server change, so it was left out):
+  - o-S5-1 "my team" for a manager: `GET /v1/leave/requests` without `employee_id` answers the whole company to a company-wide
+    `leave.request.read` and ONLY the caller's own requests to everybody else (`leave::requests::list`). A manager with a team reach
+    therefore sees his own leave only, and no overlap. Needed: the list (or a calendar operation) answers the caller's reach.
+  - o-S5-2 a complete month: the calendar reads the newest 200 approved and 200 pending requests by start date, not the requests of a
+    month. When the server says there is more, the counters read "N+" and both tabs say the list is not complete. Needed: a filter by
+    date range on the list, or a calendar operation per month.
+  - o-S5-3 a view kept across browsers and devices: no server store exists for a reader's view of this screen (the saved views of the
+    employee list are `/v1/people/employee-views`, bound to that list's filters, columns and sort). Needed: a per-reader preference store.
+  - o-S5-4 the weekend in the grid is still the web's Friday + Saturday default, and the counters follow a request's first to last date
+    like the marks of the grid do, not its `counted_dates`: a leave over a weekend counts the person as off on the weekend too.
 
 ## Scope
 - In: the five slices; audit entry for every setting change.
@@ -95,6 +111,12 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `leaveApi`, `leaveTypes`, holiday part of `leaveModel` moved out), `web/src/mocks/leaveHandlers.ts`, `packages/i18n/locales/*/{leave,approvals}.json`;
   beyond the card's web list: `web/src/modules/approvals/standIn.ts` (one refusal line: 409 `request_id` INSUFFICIENT_BALANCE).
 
+- S5 screen (claude-web, 2026-12-28, branch task/T-0254-s5-web from #880's head 02bdb770, then origin/main 56a761e5 merged in after #880 landed):
+  `web/src/modules/leave/TeamCalendarPage.tsx`, new `teamCalendarModel.ts`, `TeamCalendarOverlap.tsx`, `teamCalendarModel.test.ts`,
+  `teamCalendar.test.tsx`; `packages/i18n/locales/*/leave.json` (new keys `calendar.tab.*`, `calendar.count.*`, `calendar.overlap.*`
+  only, at the end of `calendar`); `web/AREA.md` (one row). No backend, contract, client, mock or migration file. Added by the orch brief of 2026-12-28: rows q880-1 and
+  u880-3 of `tasks/backlog/T-0116_hardening-backlog.md` (the day cell of the same grid), marked DONE there.
+
 ## Acceptance criteria
 - [ ] S1: a start date outside the window is refused for the employee with the allowed range in the message; HR with the right and a reason passes, audited.
 - [ ] S2: an employee on a Sunday–Thursday roster and one on a six-day roster get different counts for the same dates; a roster change after approval does not alter the stored count.
@@ -134,9 +156,29 @@ counted, what is allowed in probation, and which holidays apply to whom. S3 take
   `leave/holidays.test.tsx` (5: proposed range + Hijri + confirm with the full body q736-7; name-only edit keeps range and
   places q736-7; recounted / approved lists; chosen departments + form refusals in English; reader without manage sees no
   action) and the updated `leave.test.tsx` run in CI on the PR; results on the PR.
+- S5 screen (claude-web, 2026-12-28, branch task/T-0254-s5-web with origin/main 56a761e5 merged in): local run on the Mac from the
+  worktree root after `npm ci`: `npm run lint --workspaces --if-present` exit 0; `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test --workspaces --if-present` exit 0 (web 215 files / 3299 tests, date-utils 44, design-tokens 25, i18n 32);
+  `npm run build --workspaces --if-present` exit 0 (largest chunk 488.4 kB of 500, entry 93.8 kB of 101, start-up 450.2 kB of 495;
+  the lazy `TeamCalendarPage` chunk 15.2 kB). New: `leave/teamCalendarModel.test.ts` + `leave/teamCalendar.test.tsx`, 57 tests together
+  (overlap edges, halves, month boundaries, approved / waiting, cut list and failed pending list, private type in ar and en, arrow keys in
+  both directions, 403, the kept tab per membership, unreadable stored data, q880-1 in both orders, u880-3 in ar and en). The run
+  before it (same code but for the last fix) had 2 failures under a machine load above 150: `loans/loanPapers.test.tsx` (not in this
+  change; alone: 4 passed) and `leave/leave.test.tsx` "shows who is off this month" (in this change, a real fault: the page title was
+  mounted again when the data arrived; fixed, see the Log). CI result: on the PR. Not looked at in a browser: no screenshots.
 - Screenshots / logs:
 
 ## Log
+- 2026-12-28 claude-web: S5 screen, branch task/T-0254-s5-web (from #880's head, origin/main merged after #880 landed). Web only, built
+  from what `GET /v1/leave/requests` already sends. Decisions: d-S5-1 a half against a whole day overlaps (in that half); a first and a
+  second half do not, judged by the half's name, not by clock times of different shifts; d-S5-2 the counters count people, once a day,
+  approved before waiting (a person with an approved and a waiting half is "approved"), so the two rows add up to everybody counted;
+  d-S5-3 counters and overlaps follow a request's first to last date like the grid's marks (not `counted_dates`); d-S5-4 the kept view is
+  the tab only, per membership, in this browser's `localStorage` (the employee list's saved views are a server store of that list alone);
+  the month is not kept (a returning reader gets today's month) and the screen has no other filter; d-S5-5 when a page is cut or the
+  pending list fails, counters read "N+" ("at least N") and both tabs say the list is not complete; the first page is still the only one
+  read; d-S5-6 days in a row with the same overlapping leaves are one span, cut at the month. Also q880-1 and u880-3 (T-0116) in the grid.
+  Fault found by an existing test and fixed: the title must keep its place in the tree in every state of the page. Open: o-S5-1..4 above.
 - 2026-12-26 claude-backend: S4 server, branch task/T-0254-s4 from origin/main 7fcbc6dd, PR #736. Holidays are ranges
   (`holiday_date` = first day kept under its name so every old writer, reader and fixture still works; `end_date` <= 60 days) with
   description, status PROPOSED / CONFIRMED and scope COMPANY / CHOSEN (work locations, areas, org units with their sub-units; uuid

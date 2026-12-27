@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 147] = [
+pub const TENANT_TABLES: [TenantTable; 148] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -1018,6 +1018,14 @@ pub const TENANT_TABLES: [TenantTable; 147] = [
                  INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
                  SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u",
     },
+    // T-0258 S1 (0113): an exit plan and the rule that holds its lines, in the same statement.
+    TenantTable {
+        name: "exit_plans",
+        insert: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                 VALUES ($1, 'EOS_CASE_OPENED', 'خطة', 'Fixture', '[{\"title\": \"Fixture\"}]', false) \
+                 RETURNING tenant_id, id) \
+                 INSERT INTO exit_plans (tenant_id, rule_id) SELECT tenant_id, id FROM r",
+    },
     TenantTable {
         name: "task_rules",
         insert: "INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
@@ -1666,6 +1674,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         "INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
          SELECT $1, r.id, 0, 'OPENED', t.id FROM task_rule_runs r JOIN tasks t ON t.tenant_id = r.tenant_id \
          WHERE r.tenant_id = $1",
+        // T-0258 S1 (0113): an exit plan on the seeded rule.
+        "INSERT INTO exit_plans (tenant_id, rule_id) SELECT $1, r.id FROM task_rules r WHERE r.tenant_id = $1 \
+         AND NOT EXISTS (SELECT 1 FROM exit_plans p WHERE p.tenant_id = r.tenant_id AND p.rule_id = r.id)",
         // T-0149 attendance month: the March sheet with one decision, opinion and exclusion, confirmed as version 1
         // with one day; then a late fact (an open difference) and the confirmation in the history.
         "INSERT INTO time_sheets (tenant_id, legal_entity_id, month) \

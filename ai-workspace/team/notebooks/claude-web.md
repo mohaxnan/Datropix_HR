@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0250 S1 web: pay groups, PR #866)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1907,3 +1907,40 @@
   builder's test log (its `RUN` line names the worktree).
 - Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
   `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
+
+## 2026-12-28 — T-0237 slice 2 part 1 web (DRAFT PR, WIP, branch `task/T-0237-s2-web` from main 77a66d60, worktree `.claude/worktrees/web-t0237-s2`)
+- Stopped early for the move to another computer: everything below is written and pushed, CI was NEVER seen (no local run). Next: read CI, fix, mark ready.
+- Policies: `PolicyForm.group_ids` (form, validate, input, `shownPaths`), group checkboxes in `PolicyDialog` `Audience` (`groupsApi.list`), `PolicyConflicts.tsx`
+  (report by winner + losers, `conflictLines`, `hidden`, first 200), shown under the list (`TimePolicyList.conflicts`) and in the dialog before a save:
+  Save asks `POST /v1/time/policies/conflicts` (`?policy_id=` when changing); news (count > 0, hidden, or the preview failed) → report + «احفظ مع ذلك»,
+  any change of the form drops the report. `employee_count_hidden` → «عدد الموظفين محجوب». The dialog is also the PUNCH_LOCATION form: it asks there too.
+- Short absence: `reason_kind` radio (PERSONAL default, always sent), preview with `reason_kind`; `EXCUSE_PROBLEM_PLACE` (field / kind of reason / with the figures),
+  `ExcuseProblemMessage` says what is left from `preview.policy.remaining` (`leftOfLimit`); a 409 on submit → `readRefusal().policy` → same message after the
+  preview is read again; `ExcusePolicyFacts` box; `DayEffectFigures` (before / after table + month) in the dialog (`day_effect`) and on the approval card (`effect`).
+- "Stored, not applied yet" on the excuse tab: main had NO such sentence there (only the overtime time-off one, still true). Added a true note instead:
+  the excuse policy is applied to requests; whole-day excuse and whole lateness are stored only (card "NOT built" 2 and 3).
+- Mocks: `timePoliciesHandlers` (`group_ids`, `db.groups` via `linkPolicyGroups`, `conflictsOf`, `/conflicts` route, hidden), `shortAbsenceHandlers` (kind, policy,
+  `policy_problem`, `day_effect`, the 400 / 409 refusals; rows keep kind / reason_kind / policy_id / effect).
+- Not written yet: component tests of the short-absence dialog and approval card for slice 2 (only model tests exist); `web/AREA.md` line; card Evidence.
+
+## 2026-12-28 (later) — T-0237 slice 2 part 1 web, PR #878 made green on the Mac and marked ready
+- Local runs are allowed on the Mac (`export PATH=/opt/homebrew/opt/node@24/bin:$PATH`, `npm ci` at the root, then the four commands of CI's node job).
+  Final: lint 0, typecheck 0, web 211 files / 3229 tests, i18n 32, build entry 93.8 kB / start-up 450.2 kB.
+- Server fact that changes the screen: `policies::conflicts` also reports a named policy BELOW a policy for everybody (it never applies), and a new
+  policy goes to the bottom (`new_position`; only PUNCH_LOCATION goes above a last catch-all). So in a company whose default policy covers everybody,
+  every new named policy shows the report first and saves on the second press. The copy says "named by a policy that does not apply to them".
+- i18n trap: a pure template such as «{{name}}» fails "Arabic strings contain Arabic letters". Put a word in it (سياسة «{{name}}»), do not add it to `allowedLatin`.
+- Test helpers: `limitPersonal(api, limits)` and `withFigures(api, after)` in `shortAbsence.test.tsx`; a 409 between preview and submit is made by
+  `api.store(...)` after the preview was read. punch places `writes` leaves `/v1/time/policies/conflicts` out.
+- Under load 110+ (three builders at once) `cancelLeave.test.tsx` and `fieldsCreate.test.tsx` failed once in a full run and pass alone: not from this card.
+## 2026-12-28 — T-0254 S5 web: team calendar overlaps, counters, kept tab (PR open, branch `task/T-0254-s5-web`)
+- `leave/teamCalendarModel.ts` (pure: `dayCounts`, `overlapOn`, `overlapSpans`, `loadCalendarView` / `saveCalendarView`),
+  `leave/TeamCalendarOverlap.tsx` (`CalendarTabs`, `CalendarPanel`, the overlap view). Keys `leave:calendar.tab|count|overlap.*`.
+- The list without `employee_id` answers the whole company only to a company-wide `leave.request.read`; everybody else gets his own
+  requests. A manager's "team" overlap needs a server change (card o-S5-1). The calendar reads one page of 200 per status (o-S5-2).
+- Trap: a page that returns a fragment while loading and a component at the root when ready mounts its title again; a test that
+  found the `h1` during loading then fails on `toBeInTheDocument`. Keep the title at the same place in the tree in every state.
+- Trap: calendar tests need a fixed month: `vi.useFakeTimers({ toFake: ['Date'], now })` at module level, and `createLeaveDb` then
+  seeds in that month. The two halves of one day arrive in list order (approved list first), not first half first.
+- Trap: `SessionProvider` renders its children while the session loads: a view read once in `useState` misses the membership.
+- Shared limits on the Mac: `source /Users/uq/dev/BUILD-LIMITS.env`, vitest `--maxWorkers=2`, changed files only while working.

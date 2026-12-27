@@ -2090,6 +2090,110 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/exit-plan-match": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. The plan an exit of this employee would get today: the most specific PUBLISHED plan that fits him (one that names him, then one whose audience rules admit him, then one for everyone), else the default; among equals the default, then the oldest plan. `plan` null = his exit opens no tasks. 404 unknown employee; 403 when a published plan names a group the caller may not read the members of. */
+        get: operations["getExitPlanMatch"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. Every exit plan of the company, archived ones included: the default first, then PUBLISHED, DRAFT, ARCHIVED, by name inside each. */
+        get: operations["listExitPlans"];
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. The new plan is a DRAFT: it is used only once it is PUBLISHED. 400 every problem of the lines (as for a task rule; a plan line carries no `after`, `condition`, `termination_reasons`, `contract_types` or `result_to` yet, and no LAST_APPROVER / REQUESTER assignee: NOT_ALLOWED) and of the audience (`audience.<field>`: TOO_MANY, OUT_OF_RANGE, INVALID_VALUE, NOT_FOUND). 403 when the audience names a group the caller may not read the members of. Audited. */
+        post: operations["createExitPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Needs `tasks.rule.manage`. 404 unknown. */
+        get: operations["getExitPlan"];
+        /** @description Needs `tasks.rule.manage`. New name, audience, lines and escalation of a DRAFT or PUBLISHED plan; state and default mark are changed by their own calls. `version` is required (400 `version` REQUIRED); 409 `version` STATE_CHANGED when it is stale, `status` ARCHIVED for an archived plan (restore it first). The checks of the create call apply. A published plan changes for the exits confirmed from now on: a case that is already confirmed keeps the tasks it has. Audited. */
+        put: operations["updateExitPlan"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/default": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Makes a PUBLISHED plan the company's default (used when no published plan fits the leaver) or takes the mark off. The plan that was the default loses the mark in the same step. 409 `version` STATE_CHANGED; `status` NOT_PUBLISHED; `is_default` NO_CHANGE. Audited. */
+        post: operations["setExitPlanDefault"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. A DRAFT copy of a plan in any state, with the same audience and lines; never the default. Its names start with «نسخة من» / "Copy of". Audited as a new plan. */
+        post: operations["duplicateExitPlan"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/exit-plans/{plan_id}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Needs `tasks.rule.manage`. Publishes a plan (DRAFT → PUBLISHED), takes it back (PUBLISHED → DRAFT), archives it (→ ARCHIVED) or restores it (ARCHIVED → DRAFT). 409 `version` STATE_CHANGED; `status` NO_CHANGE (it is in that state) or ARCHIVED (an archived plan is restored to DRAFT before it is published). Publishing checks the stored lines again (400, as on create: a template, role or person a line names may be gone). A plan that leaves PUBLISHED stops being the default. Cases already confirmed keep their tasks. Audited. */
+        post: operations["setExitPlanStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/files": {
         parameters: {
             query?: never;
@@ -12808,6 +12912,73 @@ export interface components {
          * @enum {string}
          */
         ExitNoticeSide: "EMPLOYEE" | "EMPLOYER" | "AGREED";
+        /** @description One exit plan: who it applies to (`audience`, all empty = everyone), its tasks in the company's order (`lines`, the lines of a task rule), its state and whether it is the default. */
+        ExitPlan: {
+            audience: components["schemas"]["Audience"];
+            /** Format: int32 */
+            escalation_days: number | null;
+            /** Format: uuid */
+            escalation_role_id: string | null;
+            /** Format: uuid */
+            id: string;
+            /** @description Used when no published plan fits the leaver. At most one plan, always a PUBLISHED one. */
+            is_default: boolean;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            published_at: null | components["schemas"]["Timestamp"];
+            reassign_allowed: boolean;
+            status: components["schemas"]["ExitPlanStatus"];
+            updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            version: number;
+        };
+        ExitPlanDefaultInput: {
+            is_default: boolean;
+            /** Format: int32 */
+            version: number;
+        };
+        /** @description A new plan (always a DRAFT) or the new content of one. Names 1–200 characters; 1–20 lines; escalation days 1–60; `audience` left out = everyone; `version` is required on update. */
+        ExitPlanInput: {
+            audience?: components["schemas"]["Audience"];
+            /** Format: int32 */
+            escalation_days?: number | null;
+            /** Format: uuid */
+            escalation_role_id?: string | null;
+            lines: components["schemas"]["TaskRuleLine"][];
+            name_ar: string;
+            name_en: string;
+            reassign_allowed?: boolean | null;
+            /** Format: int32 */
+            version?: number | null;
+        };
+        ExitPlanList: {
+            items: components["schemas"]["ExitPlan"][];
+        };
+        ExitPlanMatch: {
+            matched_by: null | components["schemas"]["ExitPlanMatchedBy"];
+            /**
+             * Format: int32
+             * @description The other published plans that fit him too and were not chosen.
+             */
+            other_matches: number;
+            plan: null | components["schemas"]["ExitPlan"];
+        };
+        /**
+         * @description Why a plan is the one a leaver gets, most specific first: NAMED = the plan names him; AUDIENCE = its rules (entity, unit, role, group, months of service) admit him; EVERYONE = the plan is for everyone; DEFAULT = no published plan fits him, so the company's default is used. A plan that only names people (no rule) is for them alone.
+         * @enum {string}
+         */
+        ExitPlanMatchedBy: "NAMED" | "AUDIENCE" | "EVERYONE" | "DEFAULT";
+        /**
+         * @description DRAFT = being written, not used. PUBLISHED = used for the exits confirmed from now on. ARCHIVED = kept for the cases that ran on it (a plan is never deleted).
+         * @enum {string}
+         */
+        ExitPlanStatus: "DRAFT" | "PUBLISHED" | "ARCHIVED";
+        ExitPlanStatusInput: {
+            status: components["schemas"]["ExitPlanStatus"];
+            /** Format: int32 */
+            version: number;
+        };
         /** @description A document in the expiry list (no number). */
         ExpiringDocument: {
             /**
@@ -28849,6 +29020,267 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExitPlanMatch: {
+        parameters: {
+            query: {
+                /** @description The employee whose exit is asked about. */
+                employee_id: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan his exit would get today, and why. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlanMatch"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listExitPlans: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Every exit plan of the company. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlanList"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanInput"];
+            };
+        };
+        responses: {
+            /** @description The new plan, a draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanInput"];
+            };
+        };
+        responses: {
+            /** @description The edited plan. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setExitPlanDefault: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanDefaultInput"];
+            };
+        };
+        responses: {
+            /** @description The plan with its new default mark. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    duplicateExitPlan: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The copy, a draft. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    setExitPlanStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                plan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExitPlanStatusInput"];
+            };
+        };
+        responses: {
+            /** @description The plan in its new state. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ExitPlan"];
                 };
             };
             /** @description Any error, in the standard error format. */
