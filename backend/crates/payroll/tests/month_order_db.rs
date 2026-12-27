@@ -194,7 +194,7 @@ async fn installments(w: &World, loan: Uuid) -> Vec<(NaiveDate, Option<Uuid>)> {
     rows
 }
 
-async fn scalar_i64(w: &World, sql: &str, id: Uuid) -> i64 {
+async fn scalar_i64(w: &World, sql: &'static str, id: Uuid) -> i64 {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let value: i64 = sqlx::query_scalar(sql)
         .bind(id)
@@ -267,7 +267,7 @@ fn assert_conflict(error: &AppError, field: &str, code: &str) {
 }
 
 /// `sql` as the api's own role on `run`: the database must refuse it (23514).
-async fn assert_refused(w: &World, sql: &str, run: Uuid) {
+async fn assert_refused(w: &World, sql: &'static str, run: Uuid) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let refused = sqlx::query(sql)
         .bind(run)

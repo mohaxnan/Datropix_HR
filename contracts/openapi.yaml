@@ -11709,6 +11709,7 @@ paths:
               - REVIEWED
               - APPROVED
               - LOCKED
+              - SKIPPED
         - name: limit
           in: query
           description: Page size, 1–200 (default 50).

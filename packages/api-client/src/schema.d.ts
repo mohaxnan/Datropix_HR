@@ -31183,7 +31183,7 @@ export interface operations {
                 legal_entity_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED";
+                status?: "DRAFT" | "CALCULATED" | "REVIEWED" | "APPROVED" | "LOCKED" | "SKIPPED";
             };
             header?: never;
             path?: never;
