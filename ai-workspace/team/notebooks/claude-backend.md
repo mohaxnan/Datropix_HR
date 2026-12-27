@@ -1821,3 +1821,23 @@
   an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
   believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
   `npm --prefix contracts/tools run check -- --server-json file`.
+- 2026-12-28 T-0265 S1a (branch task/T-0265-s1, no migration; Attendance operations area on the Mac): punch reminders =
+  four tenancy settings (`time.punch_reminder.*_minutes`, 0 = off; a key in `tenancy::settings::SETTINGS` needs no migration,
+  only the array length and the contract text) + `attendance::punch_reminders` (per-minute job, 10-minute look-back, dedupe
+  key `PUNCH_REMINDER:<employee>:<date>.<STATE>`) + the schedule kept in step by a hook in the api settings route
+  (`routes/tenancy.rs`, beside `leave::years::settings_changed`). A new NotificationKind needs no migration and no web edit
+  (the web shows `kind.UNKNOWN` + a bell); it needs the enum line in the contract and `generate`. Cut a slice so the part
+  without a migration merges alone: reserved numbers behind 9 open PRs keep the gapless test red for days. Mac rules of
+  claude-orch: `CARGO_TARGET_DIR=~/dev/_target-shared CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0`, `cargo check/clippy -p`
+  only while the disk is under 25 GB, never `--workspace`; `npm ci` in `contracts/tools` works on the Mac (no junction trick).
+  NEXT: S1b = own mute of reminders 1 and 3 (migration 0122, one table, `/v1/me/punch-reminders`); S2 = claude-web.
+  Other cards of the area: T-0256 S4/S5 need `sheet/**` (locked by other sessions), T-0262 S3/S4 free, T-0266 waits for the
+  Owner's device decision + ADR.
+- 2026-12-28 T-0265 S1a = PR #883, green on 4f4c5827. A new ATTENDANCE setting key must also be added to the two ordered key
+  lists of `tenancy/tests/tenancy_db.rs` (`setting_rights_follow_the_key_group...`): run `cargo test -p tenancy` for any new key.
+  Rules of claude-orch on the Mac (final): `source ~/dev/BUILD-LIMITS.env`, own target per worktree (never a shared
+  `CARGO_TARGET_DIR`: another branch's binary gives a false green), `-p` tests only, `rm -rf backend/target` after the push;
+  a full `--workspace` run only under `mkdir ~/dev/_fulltest.lock`. DB tests: no compose server on the Mac; start an own
+  throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
+  after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
+  notification kind).
