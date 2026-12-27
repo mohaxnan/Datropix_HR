@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
@@ -23,6 +24,16 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 follow-ups PR #827 (branch task/T-0244-s7-preview from main 0e6a491d, agent worktree, NO
+  migration; T-0116 u811-16 / u811-17). `holds::release_preview` (GET `.../release-preview?mode=STOP|GIVE_BACK`) and
+  `holds::release` share `fate()` + `held_months()` + `last_sent()`; `corrections::held_to_give_back` = the read-only half
+  of `give_back_held`. `held_amount` on `PayrollExcludedPerson` (required=false, always sent) and `Payslip` (skip if None;
+  8 Payslip literals got `held_amount: None`). LESSONS: a "preview" of a locking write = split each helper into the lock
+  step and a lock-free read, and move the decision into one pure fn both call (no second copy of the rule). In the matrix,
+  a read of a resource that a later row ends must come BEFORE that row (cases run in order on one tenant per role).
+  PowerShell `node` resolves to a stray `C:\Windows\system32\node` file: call `/c/Program Files/nodejs/node.exe` from bash,
+  junction via `cmd //c mklink //J`, remove with `cmd //c rmdir`. `tests/isolation` registry is table / FK only: an endpoint
+  without a new table needs no entry there.
 - 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
   0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
   Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional

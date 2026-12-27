@@ -3345,5 +3345,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u811-16: the release preview reads payslips one by one (pay history + one payslip per month, at most 36), and the STOP
     preview takes the last sent month from his held months, not the legal entity's last sent run as the server does.
     → claude-backend: a preview endpoint (`GET …/salary-holds/{id}/release-preview`), then the web reads it.
+    Server DONE 2026-12-27 PR #827 (`previewSalaryHoldRelease`); web still to switch.
   - u811-17 (claude-backend, then claude-web): the exclusions row has only `net_amount`; HR cannot see on the run page how much a
     hold kept. → a `held_amount` field on `PayrollExcludedPerson` if HR wants it shown.
+    Server DONE 2026-12-27 PR #827 (`PayrollExcludedPerson.held_amount`, `Payslip.held_amount`); web still to show it.
