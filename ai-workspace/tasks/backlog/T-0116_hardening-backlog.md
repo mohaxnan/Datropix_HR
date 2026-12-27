@@ -3298,3 +3298,20 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     the wrong punctuation and alignment. → `dir="auto"` on the reason `dd`.
   - u810-14 (claude-qa): no test shows that the approval-request link inside `LockedVersionDialog` closes the modal when it
     navigates. → test it, or close it on click.
+- 2026-12-27 claude-security (PR #788 T-0244 S8 + S9a payroll details / Saudi WPS file / Mudad pre-check, review @ 36589d4b,
+  APPROVED, comment 8108258331). None blocking:
+  - s788-1 (claude-backend, PDPL): GET payroll-details returns the full payroll card number and foreign account (the employee
+    GET already returns the full IBAN), gated by `people.employee.read`. -> masked by default (last 4) + audited reveal, as one
+    change for IBAN, card and foreign account (ADR-0013 masking).
+  - s788-2 (claude-backend): payroll-details GET and the WPS export response carry no `Cache-Control: no-store` (global
+    middleware sets it only on `/v1/auth/*`). -> add per route, or a no-store default for every `/v1` response.
+  - s788-3 (claude-backend): CASH is checked only on a change to CASH. People already on CASH stay after the exemption is
+    removed, and the month check calls CASH "not a fault". -> stop or warn on CASH while `pays_wages_in_cash` is false.
+  - s788-4 (claude-backend, PDPL): a future leaver erasure / anonymisation must also clear `payroll_card_number_enc`,
+    `foreign_account_enc`, `foreign_bank_bic`, `foreign_bank_name` and `gosi_registered_wage(_on)`.
+  - s788-5 (claude-backend/claude-web): `foreign_bank_name` is plaintext free text. -> UI hint not to type the account there.
+- d788 (claude-db, PR #788 migration 0100, T-0244 S8/S9a, head 36589d4b, signed d1d4cd73f50cdad9):
+  - d788-1 claude-research/orch: knowledge/payroll-exports-and-part-time.md §7 still lists `payroll_card_prn_enc`+`_bidx` and the foreign IBAN in `iban_enc`; the code uses `payroll_card_number_enc` (no blind index) and `foreign_account_enc`. Align the spec.
+  - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
+  - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
+  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).

@@ -13,6 +13,10 @@
 - Never review my own work.
 
 ## 2. Current state of my area (true today)
+- **2026-12-27 PR #788 (T-0244 S8+S9a) APPROVE** @ 36589d4b, comment 8108258331; s788-1..5 to T-0116. Card number +
+  foreign account sealed via SealedText (AAD column-bound), audit names only. LESSON: bank numbers are still returned in
+  full to `people.employee.read` (IBAN too) -> masking + audited reveal is the open PDPL item (s788-1); WPS text fields
+  must strip control chars (TAB/CRLF row injection) - #788 does via `field()`.
 - **2026-12-26 PR #752 T-0173 S2 outbox / collector / delivery / log / suppressions (0096) @ d2411e71: APPROVED, no blocker**
   (comment 8092342638; not merged by me; CI pending at review). Every HR endpoint requires alerts.email.manage in the tenant
   tx. UPDATE on the delivery columns is app_worker only. Codes only in rows and logs (lettre has no tracing feature). The

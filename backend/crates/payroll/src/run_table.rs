@@ -418,10 +418,15 @@ fn row(slip: &Payslip, columns: &[RunTableColumn], source: &Source<'_>) -> Vec<C
                 text(facts.map(|f| people::countries::country_name(&f.nationality, source.ar)))
             }
             RunTableColumnName::PaymentMethod => text(facts.map(|f| {
-                if f.has_iban {
-                    word("تحويل بنكي", "Bank transfer")
-                } else {
-                    word("لا حساب بنكي مسجل", "No bank account on file")
+                use crate::payslips::PaymentDestination as To;
+                match To::of(f.salary_destination, f.account_complete) {
+                    To::BankAccountKsa => word("تحويل بنكي", "Bank transfer"),
+                    To::PayrollCard => word("بطاقة رواتب", "Payroll card"),
+                    To::ForeignBankAccount => {
+                        word("حساب في بنك خارج المملكة", "Foreign bank account")
+                    }
+                    To::Cash => word("نقدًا", "Cash"),
+                    To::MissingAccount => word("لا حساب بنكي مسجل", "No bank account on file"),
                 }
             })),
             RunTableColumnName::WorkDays => Cell::Int(slip.work_days.days_paid),

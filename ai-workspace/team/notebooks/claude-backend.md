@@ -1629,6 +1629,17 @@
   rows are locked FOR UPDATE first, in a fixed order; test it with a second connection holding the write and pg_stat_activity
   showing the wait. A copy-before-change table is the cheap answer to "reopen loses data". Node generator: some worktrees'
   contracts/tools/node_modules are broken links; check `ls` of the target before the junction.
+
+- 2026-12-27 T-0244 S8 + S9a (PR #788, migration 0100): a new sealed value of another kind (payroll card, foreign account)
+  gets its own `_enc` column and a `SealedText` (no blind index) instead of reusing `iban_enc`, so the old field's
+  validation stays exact. A field edited with its own rules goes to a sub-resource (`/payroll-details`) instead of
+  widening a `deny_unknown_fields` input that every test literal names. A CHECK that ties two columns (PART_TIME =>
+  FIXED) also needs the service check on UPDATE when the input omits one of them (kind kept from the row). New wire
+  enum value with a digit: `Over30Days...` serializes as `OVER30_...`; give it `#[serde(rename = "OVER_30_...")]`.
+  New output fields on a type a web mock builds (`WpsFile` in `payrollHandlers.ts`, `carry.test.tsx`) stay
+  `schema(required = false)`. `contracts/tools/node_modules` of a worktree may be an empty folder: link one that has
+  31 packages (t0241) before `node src/cli.mjs generate` (run from `contracts/tools`). Migration hash: compute on LF.
+
 - 2026-12-27 hardening/t0211-not-renew-cap (T-0116 ux771-1, no migration): a server rule the web already enforces gets the
   web's exact code chain checked first (validator key + `decisionRefusal` mapping + MSW mock); an unknown code falls to a
   generic message, so a new code needs the one-line mapping too. Some worktrees' `contracts/tools/node_modules` are broken

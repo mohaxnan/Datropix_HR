@@ -4014,6 +4014,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/runs/{run_id}/mudad-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getPayrollMudadCheck"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/runs/{run_id}/payments": {
         parameters: {
             query?: never;
@@ -5181,6 +5197,22 @@ export interface paths {
          */
         get: operations["getEmployeeOverview"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/{employee_id}/payroll-details": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getEmployeePayrollDetails"];
+        put: operations["updateEmployeePayrollDetails"];
         post?: never;
         delete?: never;
         options?: never;
@@ -9396,12 +9428,15 @@ export interface components {
             created_at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             employee_id: string;
+            employment_kind?: components["schemas"]["EmploymentKind"];
             end_date: components["schemas"]["CivilDate"] | null;
+            eos_applies?: boolean;
             /**
              * Format: uuid
              * @description The line this save wrote into the employment history: the paper of the decision belongs to it (`/v1/files`, owner type `employment_event_paper`). Left out when nothing changed, and in lists.
              */
             history_event_id?: string | null;
+            hours_warning?: null | components["schemas"]["HoursWarning"];
             housing_allowance: components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -9413,6 +9448,8 @@ export interface components {
             updated_at: components["schemas"]["Timestamp"];
             /** Format: int32 */
             weekly_hours: number;
+            /** Format: int32 */
+            work_days_per_week?: number | null;
         };
         /** @description The contract components in force today. */
         ContractComponents: {
@@ -9502,7 +9539,9 @@ export interface components {
             /** @description Monthly basic salary in halalas, ≥ 0. */
             basic_salary: components["schemas"]["Money"];
             contract_type: components["schemas"]["ContractType"];
+            employment_kind?: null | components["schemas"]["EmploymentKind"];
             end_date?: components["schemas"]["CivilDate"] | null;
+            eos_applies?: boolean | null;
             /** @description Monthly housing allowance in halalas, ≥ 0. */
             housing_allowance: components["schemas"]["Money"];
             /** @description Other monthly allowances in halalas, ≥ 0. */
@@ -9514,6 +9553,8 @@ export interface components {
              * @description 1–72.
              */
             weekly_hours: number;
+            /** Format: int32 */
+            work_days_per_week?: number | null;
         };
         /** @description An employee's contracts, newest start first. */
         ContractList: {
@@ -11718,6 +11759,11 @@ export interface components {
              */
             value: string | null;
         };
+        /**
+         * @description Full time or part time, as the written contract says (T-0244 S8).
+         * @enum {string}
+         */
+        EmploymentKind: "FULL_TIME" | "PART_TIME";
         /** @description Where an employee is placed today. */
         EmploymentPlacement: {
             /**
@@ -12438,6 +12484,11 @@ export interface components {
          * @enum {string}
          */
         FileGap: "NATIONAL_ID" | "IQAMA_NUMBER" | "IDENTITY_DOCUMENT" | "CONTRACT" | "IBAN" | "MOBILE" | "BIRTH_DATE" | "ORG_UNIT" | "POSITION" | "MANAGER" | "MANAGER_INACTIVE" | "WORK_LOCATION" | "EMERGENCY_CONTACT" | "NATIONAL_ADDRESS";
+        /**
+         * @description The one language of the names and the description in the file.
+         * @enum {string}
+         */
+        FileLanguage: "AR" | "EN";
         FileLink: {
             expires_at: components["schemas"]["Timestamp"];
             /** @description Path on this API, `/v1/files/links/{token}`. Only the signed-in person who asked for it can open it. */
@@ -13118,6 +13169,11 @@ export interface components {
             /** @description ISO 3166-1 alpha-3. */
             country: string;
         };
+        /**
+         * @description The hours of a contract do not look like its declared kind (only a warning).
+         * @enum {string}
+         */
+        HoursWarning: "PART_TIME_HOURS_NOT_BELOW_HALF" | "FULL_TIME_HOURS_BELOW_HALF" | "WORK_DAYS_MISSING";
         /** @description One section card the caller may open. */
         HubSection: {
             /** @description True when the caller holds the section's change permission. */
@@ -14150,6 +14206,7 @@ export interface components {
             address_postal_code: string | null;
             address_short: string | null;
             address_street: string | null;
+            bank_establishment_id?: string | null;
             cr_confirmed_on: null | components["schemas"]["CivilDate"];
             cr_number: string | null;
             created_at: components["schemas"]["Timestamp"];
@@ -14169,6 +14226,8 @@ export interface components {
             status: components["schemas"]["LegalEntityStatus"];
             unified_number: string | null;
             updated_at: components["schemas"]["Timestamp"];
+            /** Format: int32 */
+            usual_daily_hours?: number;
         };
         LegalEntityHeadcount: {
             /** Format: int64 */
@@ -14194,6 +14253,7 @@ export interface components {
             address_short?: string | null;
             /** @description 1–200 characters. */
             address_street?: string | null;
+            bank_establishment_id?: string | null;
             /** @description Date of the latest annual CR confirmation. */
             cr_confirmed_on?: null | components["schemas"]["CivilDate"];
             /** @description Commercial registration number (legacy). */
@@ -14211,6 +14271,8 @@ export interface components {
             status: components["schemas"]["LegalEntityStatus"];
             /** @description Unified National Number (700). Unique within the company. */
             unified_number?: string | null;
+            /** Format: int32 */
+            usual_daily_hours?: number | null;
         };
         LegalEntityPage: {
             items: components["schemas"]["LegalEntity"][];
@@ -14918,6 +14980,45 @@ export interface components {
             date: components["schemas"]["CivilDate"];
             reason: components["schemas"]["ProbationPause"];
         };
+        /** @description The pre-check of one run. */
+        MudadCheck: {
+            counts: components["schemas"]["MudadCount"][];
+            findings: components["schemas"]["MudadFinding"][];
+            month: string;
+            /** Format: int64 */
+            people_in_file: number;
+            /** Format: uuid */
+            run_id: string;
+            wage_type: components["schemas"]["WageType"];
+        };
+        /** @description The people per finding code. */
+        MudadCount: {
+            code: components["schemas"]["MudadFindingCode"];
+            level: components["schemas"]["MudadLevel"];
+            /** Format: int64 */
+            people: number;
+        };
+        /** @description One finding about one person. */
+        MudadFinding: {
+            code: components["schemas"]["MudadFindingCode"];
+            employee_code: string;
+            /** Format: uuid */
+            employee_id: string;
+            level: components["schemas"]["MudadLevel"];
+            limit: null | components["schemas"]["Money"];
+            skip_reason: null | components["schemas"]["SkipReason"];
+            value: null | components["schemas"]["Money"];
+        };
+        /**
+         * @description What Mudad will say of a row.
+         * @enum {string}
+         */
+        MudadFindingCode: "NOT_SPLIT" | "DEDUCTIONS_OVER_HALF" | "BASIC_ABOVE_GOSI_WAGE" | "BASIC_BELOW_HALF_GOSI_WAGE" | "GOSI_WAGE_UNKNOWN" | "NOT_IN_FILE" | "PAID_TWICE" | "OVER_30_DAYS_SINCE_LAST_WAGE" | "CASH_NOT_EXEMPT";
+        /**
+         * @description How Mudad treats it.
+         * @enum {string}
+         */
+        MudadLevel: "ERROR" | "VIOLATION" | "ALERT" | "UNCHECKED";
         /** @description A day of this month that changed after the confirmation and was added to a later salary. */
         MyAttendanceDifference: {
             /** @description `YYYY-MM`. */
@@ -16248,6 +16349,11 @@ export interface components {
             unit: components["schemas"]["LineUnit"] | null;
         };
         /**
+         * @description Where a person's salary goes as the payroll reads it (T-0244 S8).
+         * @enum {string}
+         */
+        PaymentDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH" | "MISSING_ACCOUNT";
+        /**
          * @description Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
          *     was entered; there is no bank verification to filter by (yet).
          * @enum {string}
@@ -16342,6 +16448,33 @@ export interface components {
              * @description Null: employees without a department.
              */
             org_unit_id: string | null;
+        };
+        /** @description Where the salary goes and the GOSI facts of one employee (numbers decrypted for the reader). */
+        PayrollDetails: {
+            account_complete: boolean;
+            /** Format: uuid */
+            employee_id: string;
+            foreign_account: string | null;
+            foreign_bank_bic: string | null;
+            foreign_bank_name: string | null;
+            gosi_prior_periods: boolean | null;
+            gosi_registered_wage: null | components["schemas"]["Money"];
+            gosi_registered_wage_on: null | components["schemas"]["CivilDate"];
+            has_iban: boolean;
+            payroll_card_number: string | null;
+            salary_destination: components["schemas"]["SalaryDestination"];
+        };
+        /** @description The new payroll details of an employee (full replace). Optional fields may be omitted or null. */
+        PayrollDetailsInput: {
+            foreign_account?: string | null;
+            foreign_bank_bic?: string | null;
+            /** @description FOREIGN_BANK_ACCOUNT only: the bank and branch, 1-140 characters. Stored and shown in clear: never put an account, card or identity number here (they go in `foreign_account`, which is sealed). */
+            foreign_bank_name?: string | null;
+            gosi_prior_periods?: boolean | null;
+            gosi_registered_wage?: null | components["schemas"]["Money"];
+            gosi_registered_wage_on?: null | components["schemas"]["CivilDate"];
+            payroll_card_number?: string | null;
+            salary_destination: components["schemas"]["SalaryDestination"];
         };
         /** @description The employee's written consent to take back one attendance difference. */
         PayrollDifferenceConsentInput: {
@@ -17052,6 +17185,7 @@ export interface components {
             org_unit_name_en: string | null;
             /** @description Never with a bank number. */
             payment_method: components["schemas"]["PaymentMethod"];
+            salary_destination?: components["schemas"]["PaymentDestination"];
         };
         /** @description What a payslip was calculated from. */
         PayslipFacts: {
@@ -19253,6 +19387,7 @@ export interface components {
              *     few people would show what one person is paid. `totals` and `counts` are always sent.
              */
             breakdown_withheld: boolean;
+            by_employment_kind?: components["schemas"]["RunSummaryEmploymentKind"][];
             /**
              * @description One line per item (code and kind) of the run, as the run's columns: the amounts of a group add up to
              *     that group's total; `employee_count` = the people with the item.
@@ -19263,6 +19398,7 @@ export interface components {
              *     net to `totals.net`.
              */
             by_payment_method: components["schemas"]["RunSummaryPaymentMethod"][];
+            by_salary_destination?: components["schemas"]["RunSummaryDestination"][];
             change: components["schemas"]["RunSummaryChange"] | null;
             counts: components["schemas"]["RunSummaryCounts"];
             /** @description `YYYY-MM`. */
@@ -19316,6 +19452,20 @@ export interface components {
              *     (T-0244 slice 7).
              */
             left_out: number;
+        };
+        /** @description The people of a run and the net paid to them by one salary destination (T-0244 S8). */
+        RunSummaryDestination: {
+            destination: components["schemas"]["PaymentDestination"];
+            net: components["schemas"]["Money"];
+            /** Format: int64 */
+            people: number;
+        };
+        /** @description The people of a run and the net paid to them by kind of employment (T-0244 S8). */
+        RunSummaryEmploymentKind: {
+            kind: components["schemas"]["EmploymentKind"];
+            net: components["schemas"]["Money"];
+            /** Format: int64 */
+            people: number;
         };
         /** @description The people of a run and the net paid to them by one payment method. */
         RunSummaryPaymentMethod: {
@@ -19447,6 +19597,11 @@ export interface components {
          * @enum {string}
          */
         SalaryCarryStepKind: "CARRIED" | "UNDONE" | "NOT_IN_RUN";
+        /**
+         * @description Where the salary of an employee is paid (T-0244 S8).
+         * @enum {string}
+         */
+        SalaryDestination: "BANK_ACCOUNT_KSA" | "PAYROLL_CARD" | "FOREIGN_BANK_ACCOUNT" | "CASH";
         /** @description A salary held by HR on a court order. */
         SalaryHold: {
             /**
@@ -21084,7 +21239,7 @@ export interface components {
          * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
          * @enum {string}
          */
-        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY";
+        SkipReason: "NET_NOT_POSITIVE" | "NO_IBAN" | "NO_ID_NUMBER" | "ALREADY_PAID" | "WITH_LATER_SALARY" | "CASH" | "MISSING_ACCOUNT" | "SPLIT_MISMATCH";
         /**
          * @description STARTTLS = connect, then upgrade (ports 587, 25, 2525); TLS = TLS from the first byte (port 465). Plain SMTP is never a choice.
          * @enum {string}
@@ -22496,6 +22651,11 @@ export interface components {
          * @enum {string}
          */
         WageComponent: "BASIC" | "HOUSING" | "OTHER";
+        /**
+         * @description The kind of money in the file (the Mudad upload asks the same).
+         * @enum {string}
+         */
+        WageType: "WAGES" | "SETTLEMENTS";
         /** @description A difference against the employee that this payslip does not take: it stays owed (T-0229). */
         WaitingDifference: {
             difference: components["schemas"]["PaidDifference"];
@@ -22821,6 +22981,8 @@ export interface components {
             content_type: string;
             /** @description e.g. `WPS_<establishment>_2026-11.csv`. */
             file_name: string;
+            file_reference?: string;
+            header_gaps?: components["schemas"]["WpsHeaderGap"][];
             /**
              * Format: int32
              * @description EDR records in the file.
@@ -22830,12 +22992,22 @@ export interface components {
             skipped: components["schemas"]["WpsSkipped"][];
             /** @description Sum of the EDR amounts (halalas). */
             total_amount: components["schemas"]["Money"];
+            value_date?: components["schemas"]["CivilDate"];
+            wage_type?: components["schemas"]["WageType"];
         };
         /** @description Whom the bank file is for. */
         WpsFileInput: {
             /** @description Employees of the run; omit for everyone. 400 `employee_ids` REQUIRED (an empty list); `employee_ids[n]` NOT_IN_RUN. */
             employee_ids?: string[] | null;
+            language?: null | components["schemas"]["FileLanguage"];
+            value_date?: null | components["schemas"]["CivilDate"];
+            wage_type?: null | components["schemas"]["WageType"];
         };
+        /**
+         * @description A header field of the file the establishment has not recorded.
+         * @enum {string}
+         */
+        WpsHeaderGap: "PAYROLL_BANK" | "BANK_ESTABLISHMENT_ID" | "ESTABLISHMENT_ACCOUNT" | "MHRSD_ESTABLISHMENT_NUMBER";
         WpsSkipped: {
             employee_code: string;
             /** Format: uuid */
@@ -32305,6 +32477,40 @@ export interface operations {
             };
         };
     };
+    getPayrollMudadCheck: {
+        parameters: {
+            query?: {
+                /** @description The file to check: WAGES (default) or SETTLEMENTS. */
+                wage_type?: "WAGES" | "SETTLEMENTS";
+            };
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The Mudad pre-check of a calculated run (T-0244 S9). Read only, nothing sent, no account or identity number. Needs payroll.run.read; 404 unknown run; 409 `status` NOT_CALCULATED for a DRAFT run. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MudadCheck"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listRunPayments: {
         parameters: {
             query?: never;
@@ -35601,6 +35807,72 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeOverview"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getEmployeePayrollDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the employee's salary is paid and his GOSI facts (T-0244 S8). Needs people.employee.read; 404 unknown employee. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollDetails"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateEmployeePayrollDetails: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                employee_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PayrollDetailsInput"];
+            };
+        };
+        responses: {
+            /** @description The replaced payroll details. Needs people.employee.write. 400 NOT_FOR_DESTINATION or a wrong number; 409 `salary_destination` CASH_NOT_EXEMPT. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PayrollDetails"];
                 };
             };
             /** @description Any error, in the standard error format. */
