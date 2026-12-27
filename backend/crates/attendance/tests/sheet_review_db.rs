@@ -12,7 +12,11 @@ use access::Principal;
 use approvals::chain::{OnTimeout, StepActor, StepSpec};
 use approvals::config::ChainInput;
 use approvals::requests::{CancelInput, Decision, DecisionInput};
-use attendance::sheet::{self, SheetEventKind, SheetPayRunState, SheetStatus};
+use attendance::compute::PunchDirection;
+use attendance::sheet::{
+    self, SheetDifference, SheetDifferenceAction, SheetDifferenceStatus, SheetEventKind,
+    SheetPayRunState, SheetStatus,
+};
 use audit::RequestMeta;
 use chrono::NaiveDate;
 use jobs::{Registry as JobRegistry, Retry, Worker, WorkerConfig};
@@ -316,9 +320,11 @@ async fn a_review_that_is_not_approved_opens_the_sheet_again() {
 }
 
 /// The pay run of the month was sent while the sheet waited (possible only when pay does not read the confirmed
-/// sheet): a sheet that is then rejected is not opened, because its days would count twice. It stays confirmed.
+/// sheet): a sheet that is then rejected cannot be opened, because its days would count twice. It keeps its
+/// numbers and its mark: only an approval confirms, so pay never reads it as confirmed and nobody is told that it
+/// is. Once the run is back, HR opens it by hand.
 #[tokio::test]
-async fn a_review_that_ends_after_the_pay_run_was_sent_keeps_the_sheet() {
+async fn a_review_that_ends_after_the_pay_run_was_sent_never_confirms_the_sheet() {
     let w = world().await;
     set(&w, SHEET_REVIEW_BY_CHAIN, json!(true)).await;
     settle(&w).await;
@@ -330,9 +336,178 @@ async fn a_review_that_ends_after_the_pay_run_was_sent_keeps_the_sheet() {
     drain(&w).await;
     let read = header(&w, &w.owner).await;
     assert_eq!(read.status, SheetStatus::Confirmed);
-    assert_eq!(read.review_request_id, None);
-    assert!(confirmed_for_pay(&w).await);
+    assert_eq!(read.review_request_id, Some(request));
+    assert!(!confirmed_for_pay(&w).await);
+    assert_eq!(count(&w, CONFIRMED_NOTICES).await, 0);
     assert_eq!(last_event(&w).await.0, SheetEventKind::Confirmed);
+    assert_eq!(count(&w, REVIEW_AUDITS).await, 1);
+    // While the run is with its approver the sheet stays as it is.
+    let error = reopen(&w, &w.owner).await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "PAYROLL_SENT");
+
+    // The run came back: the request is decided and holds the sheet no more.
+    *w.runs.state.lock().unwrap() = SheetPayRunState::Calculated;
+    assert_eq!(
+        reopen(&w, &w.owner).await.unwrap().status,
+        SheetStatus::Open
+    );
+    let read = header(&w, &w.owner).await;
+    assert_eq!(read.status, SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    assert!(!confirmed_for_pay(&w).await);
+    w.db.drop_database().await;
+}
+
+/// The staff member was absent on the 1st; his punches of that day arrive after the confirmation.
+async fn late_punch(w: &World, employee: Uuid) -> SheetDifference {
+    manual_punch(w, employee, PunchDirection::In, instant(1, 8, 0)).await;
+    manual_punch(w, employee, PunchDirection::Out, instant(1, 17, 0)).await;
+    let found = waiting(w).await;
+    assert_eq!(found.len(), 1, "{found:?}");
+    found.into_iter().next().unwrap()
+}
+
+/// Nothing about the differences of November is decided.
+async fn nothing_settled(w: &World) {
+    const SETTLED: &str = "SELECT count(*) FROM time_sheet_differences \
+         WHERE tenant_id = $1 AND status NOT IN ('PENDING', 'VOID')";
+    assert_eq!(count(w, SETTLED).await, 0);
+}
+
+/// PR #879 review, blocking point: while the sheet waits for its chain no difference against it is settled, in
+/// any of the three ways. So a rejected sheet has no settled difference, is opened, and pay does not read it.
+/// After it is confirmed and approved again, a late day is a difference that is settled once.
+#[tokio::test]
+async fn a_difference_is_not_settled_while_its_sheet_is_in_review_and_a_reject_opens_it() {
+    use SheetDifferenceAction::{Add, Ignore, SettleOutside};
+    let w = world().await;
+    set(&w, SHEET_REVIEW_BY_CHAIN, json!(true)).await;
+    settle(&w).await;
+    let request = confirm(&w, &w.owner)
+        .await
+        .unwrap()
+        .review_request_id
+        .unwrap();
+    let difference = late_punch(&w, w.staff_employee).await;
+    for way in [Add, Ignore, SettleOutside] {
+        let error = settle_difference(&w, &w.owner, difference.id, &action(&difference, way))
+            .await
+            .unwrap_err();
+        refused(&error, ErrorCode::Conflict, "IN_REVIEW");
+        assert_eq!(error.details[0].field, "difference_id");
+    }
+    nothing_settled(&w).await;
+    assert_eq!(waiting(&w).await.len(), 1);
+
+    answer(&w, &w.hr, request, Decision::Reject).await;
+    drain(&w).await;
+    let read = header(&w, &w.owner).await;
+    assert_eq!(read.status, SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    assert!(!confirmed_for_pay(&w).await);
+    assert_eq!(count(&w, CONFIRMED_NOTICES).await, 0);
+    // The day counts in the open sheet again: nothing waits about it.
+    assert!(waiting(&w).await.is_empty());
+    nothing_settled(&w).await;
+
+    // Confirmed and approved again; the next late day is settled, once.
+    settle(&w).await;
+    let again = confirm(&w, &w.owner)
+        .await
+        .unwrap()
+        .review_request_id
+        .unwrap();
+    answer(&w, &w.hr, again, Decision::Approve).await;
+    drain(&w).await;
+    assert!(confirmed_for_pay(&w).await);
+    let later = late_punch(&w, w.hr_employee).await;
+    let settled = settle_difference(&w, &w.owner, later.id, &action(&later, Ignore))
+        .await
+        .unwrap();
+    assert_eq!(settled.status, SheetDifferenceStatus::Ignored);
+    let error = settle_difference(&w, &w.owner, later.id, &action(&later, Ignore))
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "ALREADY_DECIDED");
+    w.db.drop_database().await;
+}
+
+/// The same when the person who sent the sheet takes the request back before anybody looked: alone, he cannot
+/// make pay read the sheet.
+#[tokio::test]
+async fn the_sender_cannot_confirm_a_sheet_by_settling_a_difference_and_cancelling() {
+    let w = world().await;
+    set(&w, SHEET_REVIEW_BY_CHAIN, json!(true)).await;
+    settle(&w).await;
+    let request = confirm(&w, &w.owner)
+        .await
+        .unwrap()
+        .review_request_id
+        .unwrap();
+    let difference = late_punch(&w, w.staff_employee).await;
+    let outside = action(&difference, SheetDifferenceAction::SettleOutside);
+    let error = settle_difference(&w, &w.owner, difference.id, &outside)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "IN_REVIEW");
+    approvals::requests::cancel(
+        &w.module.approvals,
+        &caller(&w.owner),
+        &RequestMeta::default(),
+        request,
+        &CancelInput { comment: None },
+    )
+    .await
+    .unwrap();
+    drain(&w).await;
+    let read = header(&w, &w.owner).await;
+    assert_eq!(read.status, SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    assert!(!confirmed_for_pay(&w).await);
+    assert_eq!(count(&w, CONFIRMED_NOTICES).await, 0);
+    assert!(waiting(&w).await.is_empty());
+    nothing_settled(&w).await;
+    w.db.drop_database().await;
+}
+
+/// A difference settled around the rule (written by hand here) never confirms a sheet that was not approved:
+/// the sheet keeps its mark and pay does not read it.
+#[tokio::test]
+async fn a_settled_difference_never_confirms_a_sheet_that_was_not_approved() {
+    let w = world().await;
+    set(&w, SHEET_REVIEW_BY_CHAIN, json!(true)).await;
+    settle(&w).await;
+    let request = confirm(&w, &w.owner)
+        .await
+        .unwrap()
+        .review_request_id
+        .unwrap();
+    let difference = late_punch(&w, w.staff_employee).await;
+    let mut tx = w.db.migrator().begin().await.unwrap();
+    sqlx::query("SELECT set_config('app.tenant_id', $1, true)")
+        .bind(w.tenant.tenant_id.as_uuid().to_string())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let written = sqlx::query(
+        "UPDATE time_sheet_differences SET status = 'SETTLED_OUTSIDE', reason = 'Synthetic reason', \
+         decided_by_membership_id = $3, decided_at = now() WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(difference.id)
+    .bind(w.owner.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(written.rows_affected(), 1);
+    tx.commit().await.unwrap();
+
+    answer(&w, &w.hr, request, Decision::Reject).await;
+    drain(&w).await;
+    let read = header(&w, &w.owner).await;
+    assert_eq!(read.review_request_id, Some(request));
+    assert!(!confirmed_for_pay(&w).await);
+    assert_eq!(count(&w, CONFIRMED_NOTICES).await, 0);
     assert_eq!(count(&w, REVIEW_AUDITS).await, 1);
     w.db.drop_database().await;
 }

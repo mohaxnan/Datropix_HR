@@ -35,6 +35,10 @@ pub struct RequestKindDescriptor {
     /// Approving it moves money (T-0160): a person confirms, never the clock. A money kind makes its
     /// whole module a money module ([`crate::money::is_money_type`]).
     pub money: bool,
+    /// A person approves it, never the system or the clock, although it is not money: the same rules as a
+    /// money kind ([`crate::money::needs_person`]), for this kind only and not for its whole module. For a
+    /// kind whose approval opens a gate (the monthly sheet as the pay gate, T-0244 S6).
+    pub needs_person: bool,
     /// The right that shows its amounts, and which facts are amounts (T-0206).
     pub pay_facts: Option<PayFacts>,
     /// (exact share of the wage, its band): the band is what a reader without the payroll right sees
@@ -119,6 +123,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "leave",
         module: "leave",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["leave_type_code", "days"],
@@ -137,6 +142,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "attendance_correction",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date"],
@@ -148,6 +154,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "short_absence",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -167,6 +174,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "overtime_request",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["work_date", "minutes", "worked_minutes"],
@@ -179,6 +187,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "time.device_binding",
         module: "time",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["platform", "label"],
@@ -187,11 +196,13 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         decision: TIME_DECISION,
     },
     // The monthly sheet sent for review (T-0244 S6): approved, pay reads it as confirmed; returned, rejected or
-    // cancelled, it is open again. Nothing in it is an amount.
+    // cancelled, it is open again. Nothing in it is an amount, but its approval is the pay gate: a person
+    // approves it (s879-1). Not `money`: that would make every kind of `time` a money kind.
     RequestKindDescriptor {
         code: "attendance_review",
         module: "time",
         money: false,
+        needs_person: true,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -208,6 +219,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "payroll_run",
         module: "payroll",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "payroll.run.read",
             true,
@@ -245,6 +257,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "loan",
         module: "loans",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -274,6 +287,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "loan_change",
         module: "loans",
         money: true,
+        needs_person: false,
         pay_facts: pay(
             "loans.loan.read",
             false,
@@ -302,6 +316,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "eos_settlement",
         module: "eos",
         money: true,
+        needs_person: false,
         pay_facts: pay("eos.settlement.read", true, &["net_amount"]),
         share_fact: None,
         condition_facts: &["termination_type", "service_days", "net_amount"],
@@ -314,6 +329,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "custody_request",
         module: "custody",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["kind", "category"],
@@ -325,6 +341,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "letter",
         module: "letters",
         money: false,
+        needs_person: false,
         pay_facts: None,
         share_fact: None,
         condition_facts: &["letter_type", "language"],
@@ -343,6 +360,7 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
         code: "discipline_penalty",
         module: "discipline",
         money: false,
+        needs_person: false,
         pay_facts: pay("discipline.violation.read", false, &["deduction_amount"]),
         share_fact: None,
         condition_facts: &[

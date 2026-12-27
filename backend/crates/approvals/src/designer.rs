@@ -739,7 +739,8 @@ async fn check(
             ));
         }
         // A path stored before T-0160 may still let the clock approve a money request: block.
-        if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+        // The same for a kind a person must approve (s879-1).
+        if crate::money::needs_person(&request_type.code, request_type.module.as_deref()) {
             for problem in crate::money::step_problems(&chain.steps) {
                 errors.push(issue(
                     crate::money::NOT_ALLOWED_FOR_MONEY,
@@ -1147,7 +1148,7 @@ pub async fn dry_run(
             .and_then(|subject| subject.membership_id);
         let parties: Parties =
             engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
-        let money = crate::money::is_money_type(&request_type.code, request_type.module.as_deref());
+        let money = crate::money::needs_person(&request_type.code, request_type.module.as_deref());
         for (index, step) in chain.steps.iter().enumerate() {
             // T-0236: the system decides; a money type never lets it approve (then `auto_held`).
             // The owning module's rules are not asked here: at run time one may still hold a step.

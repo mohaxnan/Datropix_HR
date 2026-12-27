@@ -1816,3 +1816,9 @@
   `app_worker`. (2) `tests/static_scan.rs` wants the query text AT the sqlx call to be a literal, `concat!` or an UPPER_CASE
   constant: `query_as(if x { A } else { B })` fails; call `query_as` in each branch. Both are found only by the isolation
   suite (`cargo test --manifest-path tests/isolation/Cargo.toml`), never by the crate tests: run it before the first push.
+- 2026-12-28 lesson (T-0244 S6, review of #879): a new "waiting" state of a record must be checked by EVERY writer that
+  treats the record as final, not only by the readers of the gate: here `decide_difference` settled a day of a sheet in
+  review, and the fallback "cannot open -> keep as confirmed" turned that into a confirmation without approval. Rule
+  kept: only an approval confirms; any other end either opens the record or holds it WITH its mark. For "a person must
+  approve" on a kind that is not money use `RequestKindDescriptor.needs_person` (`approvals::money::needs_person`),
+  never `money: true` (it makes the whole module money).

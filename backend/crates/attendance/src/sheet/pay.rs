@@ -242,7 +242,9 @@ pub async fn differences_of(
 }
 
 /// What HR added to the salaries of `entity` up to the month that starts on `until`, for `employees`,
-/// in the order it was decided.
+/// in the order it was decided. A difference measured against a version that its approval chain has not
+/// approved (T-0244 S6) is left out: that sheet is not confirmed for pay. Settling refuses such a difference,
+/// so this only guards a row written around that rule.
 pub async fn added_differences(
     tx: &mut TenantTx,
     entity: Uuid,
@@ -257,7 +259,9 @@ pub async fn added_differences(
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          WHERE d.tenant_id = $1 AND d.status = 'ADDED' AND t.legal_entity_id = $2 AND t.month <= $3 \
-           AND d.employee_id = ANY($4) ORDER BY d.decided_at, d.id",
+           AND d.employee_id = ANY($4) \
+           AND NOT (s.review_pending AND s.current_version_id IS NOT DISTINCT FROM d.version_id) \
+         ORDER BY d.decided_at, d.id",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(entity)

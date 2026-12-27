@@ -404,6 +404,37 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   `-p reports` 72/72 (2 skipped by the suite); `npm --prefix contracts/tools run ci` exit 0; client regenerated, no diff.
   Not run locally: the full workspace suite, `bootstrap_master`, the other payroll test binaries (CI runs them).
 
+### Evidence — S6 server, review answer (claude-backend, 2026-12-28) — WRITTEN, NOT COMPILED, NOT PUSHED
+Review of PR #879 at `0d8c0b752`: changes requested, one blocker (a rejected or cancelled review could leave the sheet
+confirmed for pay when a difference had been settled meanwhile). Written without a build slot; local commit only.
+- Blocker: `sheet/differences.rs` `decide_difference` answers 409 `difference_id` IN_REVIEW while the sheet of the
+  difference is in review, under the legal entity's lock (the lock the decision job takes too); `move_difference` has the
+  same guard; the pay reader `sheet/pay.rs` `added_differences` leaves out a difference measured against a version in
+  review. Other writers of `time_sheet_differences` (`reconcile.rs`, `confirm.rs` `open_again`) only open, change or
+  void a waiting difference; payroll has no writer of its own.
+- `sheet/review.rs` `apply`: only an approval confirms. A decision that is not an approval either opens the sheet or
+  holds it (`ReviewApplied::Held`, audit status `NOT_APPROVED_HELD`): the mark `review_pending` stays, pay does not read
+  the sheet, nobody is told it is confirmed. Held when the pay run was sent meanwhile (q879-1, done without SQL: the
+  mark is `review_pending` itself) and when a settled difference is met all the same (error logged).
+  `sheet/confirm.rs` `reopen`: 409 IN_REVIEW only while the request still waits (`approvals::requests::status_of`); a
+  sheet whose request is decided is opened by hand under the usual rules (PAYROLL_SENT, DIFFERENCE_SETTLED).
+- s879-1: `RequestKindDescriptor.needs_person` (true for `attendance_review` only); `approvals::money::needs_person`
+  (money type, or the kind's own code) now decides the step rules when a chain is saved, created with the type,
+  published, tried, at an automatic step and at a timeout. `is_money_type` is unchanged, so money types and pay facts
+  behave as before. The field code stays `NOT_ALLOWED_FOR_MONEY` (no contract or web change; wording for the web card).
+- Contract: text of `decideTimeSheetDifference` and `reopenTimeSheet` only; client regenerated.
+- Tests written: `attendance/tests/sheet_review_db.rs` (+3, one rewritten: run sent then rejected never confirms and is
+  opened by hand later; settling refused in review in three ways + reject; sender settles + cancels; a difference
+  settled around the rule never confirms), `payroll/tests/sheet_pay_db.rs` (+1: cancelled review never lets the run
+  through, the day is paid once), `approvals/tests/approvals_db.rs` (+1) and a unit test in `approvals/src/money.rs`.
+- 0116 SQL not changed (signed `175f59b5...`).
+- Open point for q879-1: a sheet held after a rejection while the run is sent AND later locked has no way out today
+  (reopen answers PAYROLL_SENT; its differences answer IN_REVIEW). Before this change it counted as confirmed. Needs a
+  product decision; d879-1 and q879-2 stay as their T-0116 rows.
+- Waiting: the merge of main (after #881 and #876) with the `BUILTIN_FACTS` row in `approvals/src/fact_catalog.rs`
+  (`month`, `legal_entity_name_ar`, `legal_entity_name_en`, `employee_count`, equal to `kind.condition_facts`), and the
+  new descriptor field `needs_person: false` on any kind those PRs add (`resignation` will say `true` in its own PR).
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -570,3 +601,5 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
   crates green locally; remaining checks stopped by the disk limit. See "Evidence — S6 server, first compile and tests".
 - 2026-12-28 claude-backend: two isolation-job defects of S6 fixed (grant of `review_request_id` to `app_worker` in 0116,
   new sha256 `175f59b5...`; one `query_as` per branch in `sheet/review.rs`). See "Evidence — S6 server, CI isolation fixes".
+- 2026-12-28 claude-backend: answer to the review of PR #879 written (blocker + s879-1 + q879-1), local commit, not
+  compiled and not pushed (no build slot yet). See "Evidence — S6 server, review answer".

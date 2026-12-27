@@ -621,8 +621,17 @@ pub async fn reopen(
             "This attendance sheet is not confirmed.",
         ));
     };
-    // T-0244 S6: the chain decides a sheet it holds; cancelling the request opens the sheet.
-    if stored.review.is_some() {
+    // T-0244 S6: the chain decides a sheet it holds; cancelling the request opens the sheet. A request that is
+    // decided holds nothing any more: its sheet is still marked only when the decision could not open it (the
+    // pay run was sent then) or was never applied, and HR opens it here once the rules below allow it.
+    let waits = match stored.review {
+        Some(request) => {
+            approvals::requests::status_of(&mut tx, request).await?
+                == Some(approvals::requests::RequestStatus::InApproval)
+        }
+        None => false,
+    };
+    if waits {
         return Err(conflict(
             "month",
             "IN_REVIEW",

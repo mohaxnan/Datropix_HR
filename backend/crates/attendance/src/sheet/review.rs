@@ -14,9 +14,14 @@
 //! - RETURNED, REJECTED, CANCELLED: the sheet is open again, as after a reopening, with the reason code
 //!   `REVIEW_RETURNED` / `REVIEW_REJECTED` / `REVIEW_CANCELLED` in its history. HR corrects it and confirms
 //!   again, which sends a new request; the old one stays as history and is never sent again.
-//! - If the sheet may not be opened any more (the pay run of the month was sent meanwhile, which is possible
-//!   only when pay does not read the confirmed sheet, or one of its differences was settled), it stays
-//!   confirmed: opening it would count its days twice. The audit row says that it was kept.
+//! - Only an approval confirms. If a sheet that was not approved may not be opened (the pay run of the month
+//!   was sent meanwhile, which is possible only when pay does not read the confirmed sheet), it keeps its
+//!   numbers AND its mark `review_pending`: pay never reads it as confirmed, nobody is told that it is, and
+//!   no difference against it is settled. HR opens it by hand once the run is back ([`super::reopen`] lets a
+//!   sheet go whose request is decided). The audit row says that it was held.
+//! - A settled difference cannot be met here: settling is refused while the sheet is in review
+//!   ([`super::decide_difference`], under the same lock). If one is found all the same, the sheet is held as
+//!   above and an error is logged; it is never confirmed because of it.
 //!
 //! Idempotent: a sheet that no longer waits for this request is left alone (the row is locked while the job
 //! decides).
@@ -130,8 +135,9 @@ pub enum ReviewApplied {
     Confirmed,
     /// The chain returned or rejected it, or the request was cancelled: the sheet is open again.
     Opened,
-    /// Not approved, but the sheet could not be opened any more: it stays confirmed.
-    Kept,
+    /// Not approved, and the sheet could not be opened: it keeps its numbers and its mark. Pay does not read
+    /// it as confirmed.
+    Held,
     /// Not the review of a sheet, or a sheet that no longer waits for this request.
     Ignored,
 }
@@ -141,7 +147,7 @@ impl ReviewApplied {
         match self {
             ReviewApplied::Confirmed => "CONFIRMED",
             ReviewApplied::Opened => "OPEN",
-            ReviewApplied::Kept => "CONFIRMED_KEPT",
+            ReviewApplied::Held => "NOT_APPROVED_HELD",
             ReviewApplied::Ignored => "IN_REVIEW",
         }
     }
@@ -255,8 +261,15 @@ pub async fn apply(
             let settled = difference_settled(&mut tx, version)
                 .await
                 .map_err(retry("the differences of a reviewed sheet were not read"))?;
-            if run.closed() || settled {
-                ReviewApplied::Kept
+            if settled {
+                // Settling is refused while a sheet is in review, so this row was written around that rule.
+                tracing::error!(
+                    sheet_id = %sheet,
+                    "a difference of an attendance sheet in review was settled; the sheet stays out of pay"
+                );
+                ReviewApplied::Held
+            } else if run.closed() {
+                ReviewApplied::Held
             } else {
                 open_again(&mut tx, sheet, version, sent_by, reason)
                     .await
@@ -265,7 +278,7 @@ pub async fn apply(
             }
         }
     };
-    if applied != ReviewApplied::Opened {
+    if applied == ReviewApplied::Confirmed {
         sqlx::query(
             "UPDATE time_sheets SET review_pending = false WHERE tenant_id = $1 AND id = $2",
         )
@@ -331,6 +344,8 @@ mod tests {
         let kind = approvals::kinds::kind(APPROVAL_TYPE_CODE).unwrap();
         assert_eq!(kind.module, MODULE);
         assert!(!kind.money);
+        // The pay gate: a person approves it, never the system or the clock (s879-1).
+        assert!(kind.needs_person);
         // It hears a returned request: a returned sheet is open again.
         assert!(kind.decision.on_returned);
         assert_eq!(kind.decision.job, crate::decision::DECISION_JOB.as_str());

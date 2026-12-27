@@ -2489,3 +2489,92 @@ async fn a_two_step_chain_lets_the_run_through_after_its_last_step_only() {
     assert_eq!(sent.status, RunStatus::Reviewed);
     w.db.drop_database().await;
 }
+
+/// PR #879 review, blocking point: the person who sent the sheet cannot get it past the pay gate alone. A late
+/// day of a sheet in review is not settled (409 IN_REVIEW), so nothing of it is added to a salary; after he
+/// takes his request back the sheet is open and the run stays a trial. Confirmed and approved again, the day
+/// is in the sheet itself and is paid once: no absence, and no difference in any salary.
+#[tokio::test]
+async fn a_cancelled_review_never_lets_the_run_through_whatever_was_tried_meanwhile() {
+    let w = world().await;
+    review_by_chain(&w).await;
+    let run = run_of(&w, MONTH).await;
+    confirm(&w).await;
+    let request = review_of(&w).await.expect("sent for review");
+
+    // He was there on Sun 8 after all: a difference against the version under review.
+    let (difference, facts_key) = he_was_there(&w).await;
+    for action in [
+        SheetDifferenceAction::Add,
+        SheetDifferenceAction::SettleOutside,
+    ] {
+        let input = SheetDifferenceInput {
+            action,
+            accepted_minutes: None,
+            reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
+            facts_key: facts_key.clone(),
+            salary_month: None,
+        };
+        let error =
+            sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), difference, &input)
+                .await
+                .unwrap_err();
+        assert_eq!(refusal(&error), [("difference_id", "IN_REVIEW")]);
+    }
+
+    // The sender takes the request back before anybody looked.
+    let cancel = approvals::requests::CancelInput { comment: None };
+    approvals::requests::cancel(
+        &w.time.approvals,
+        &caller(&w.owner),
+        &meta(),
+        request,
+        &cancel,
+    )
+    .await
+    .unwrap();
+    decisions_applied(&w).await;
+    let read = sheet::sheet(&w.time, &caller(&w.owner), w.entity, MONTH)
+        .await
+        .unwrap();
+    assert_eq!(read.status, sheet::SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    stays_a_trial(&w, run, "cancelled by the sender").await;
+
+    // Confirmed again and approved by the chain: the day is in the sheet.
+    confirm(&w).await;
+    let second = review_of(&w).await.expect("sent for review again");
+    stays_a_trial(&w, run, "in review again").await;
+    answer(&w, &w.hr, second, Decision::Approve).await;
+    decisions_applied(&w).await;
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    calculate(&w, run).await;
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Used);
+    let absent = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&absent, "ABSENCE"), None);
+    assert_eq!(line(&absent, DIFFERENCE), None);
+    assert!(!warns(&absent, "ATTENDANCE_NOT_CONFIRMED"));
+    // Nothing of November was added to a salary or waits.
+    for status in [
+        SheetDifferenceStatus::Added,
+        SheetDifferenceStatus::SettledOutside,
+        SheetDifferenceStatus::Pending,
+    ] {
+        let filter = DifferenceFilter {
+            legal_entity_id: w.entity,
+            status,
+            month: None,
+            added_to_month: None,
+        };
+        let page = PageRequest::new(None, None).unwrap();
+        let found = sheet::differences(&w.time, &caller(&w.owner), &filter, &page)
+            .await
+            .unwrap()
+            .items;
+        assert!(found.is_empty(), "{status:?}: {found:?}");
+    }
+    let sent = send(&w, run).await.unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}

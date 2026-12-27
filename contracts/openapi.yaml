@@ -8525,7 +8525,8 @@ paths:
         `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
         payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
         409 `month` IN_REVIEW while the sheet waits for its approval chain (`review_request_id`): cancelling that request
-        opens the sheet. Audited without the reason.
+        opens the sheet. A sheet whose request was decided without an approval while the pay run was sent keeps
+        `review_request_id` and is opened here once the run is back. Audited without the reason.
       parameters:
         - name: legal_entity_id
           in: path
@@ -8787,7 +8788,8 @@ paths:
         that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
-        by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+        by the same version, or IN_REVIEW while that sheet waits for its approval chain (settle it after the approval);
+        409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
         NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
         not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
         400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
