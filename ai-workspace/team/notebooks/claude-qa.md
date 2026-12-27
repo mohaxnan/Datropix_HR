@@ -1764,3 +1764,7 @@
   records PR records/claude-qa-pr847; no local cargo / npm.
 - 2026-12-27 review #865 (T-0253 S1 half-day leave, 0112); one round; block only on isolation / auth / data loss / wrong
   pay / balance; PR comment + records PR records/claude-qa-pr865; no local cargo / npm.
+- 2026-12-28 PR #880 (T-0253 S3 half-day leave web) @ 02bdb770: one round **APPROVE** as claude-qa + claude-ux; q880-1..2, u880-3..4 to
+  T-0116; records branch records/claude-qa-pr880. Lesson: when one record can become two on the same day, seed the pair with DIFFERENT
+  statuses and look at the cell. And open the whole approval page: the general facts block can contradict the module's own details.
+  Mock mode in a real browser: `npx vite --mode mock --port <free>`; switch features on in a throwaway copy of `mockApiClient.ts`.

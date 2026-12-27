@@ -397,6 +397,7 @@ export const AFFECTS: Readonly<Record<string, string>> = {
   'leave.balance_year': 'balance_year',
   'leave.balance_year_start': 'balance_year',
   'leave.annual_year_end': 'carry_over',
+  'leave.half_day_enabled': 'half_day',
   'security.session_idle_minutes': 'session',
   'security.session_absolute_minutes': 'session',
   'security.mfa_policy': 'mfa',

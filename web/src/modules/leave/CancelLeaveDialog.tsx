@@ -158,7 +158,8 @@ function Effect({ effect, typeName, accrual }: { effect: LeaveCancellationPrevie
   const shown = effect.refusal ? null : balance;
   const rows: Array<{ label: string; value: ReactNode }> = [
     { label: t('col.type'), value: typeName },
-    { label: t('col.days'), value: <Days value={days} /> },
+    // What the leave took from the balance: half a day for a half-day leave (T-0253).
+    { label: t('col.days'), value: <Days x100={effect.days_x100 ?? days * 100} /> },
     { label: t('col.from'), value: dates.civil(effect.start_date) },
     { label: t('col.to'), value: dates.civil(effect.end_date) },
     ...(shown

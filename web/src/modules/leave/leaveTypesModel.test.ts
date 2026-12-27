@@ -126,6 +126,8 @@ describe('the company own type (T-0248 R10)', () => {
       // T-0254 S1: a new type follows the company's request window.
       request_max_past_days: null,
       request_max_future_days: null,
+      // T-0253: whole days only unless ticked.
+      half_day_allowed: false,
       audience: null,
     });
   });
