@@ -42,6 +42,7 @@ dependencies = [
  "audit",
  "chrono",
  "db",
+ "jiff 0.2.46",
  "jobs",
  "kernel",
  "lettre",

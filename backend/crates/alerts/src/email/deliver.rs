@@ -34,8 +34,8 @@ use super::address::{self, AddressRefusal};
 use super::outbox::{
     EmailPurpose, EmailStatus, enqueue_delivery, finish, kind_counts_from_db, retry_delay,
 };
-use super::preferences::of_member;
-use super::render::{self, MailPurpose, MailRequest};
+use super::preferences::{EmailMode, of_member};
+use super::render::{self, DigestPeriod, MailPurpose, MailRequest, PersonMode};
 use super::settings::{
     EmailTransportKind, SmtpSecurity, TransportRow, TransportState, company_keys, transport,
 };
@@ -237,16 +237,12 @@ impl DeliverHandler {
             MailLanguage::Ar => name_ar.as_str(),
             MailLanguage::En => name_en.as_str(),
         };
-        let mail_purpose = match purpose {
-            EmailPurpose::Test => MailPurpose::Test,
-            // Slice 3 builds digests with their period; until then a digest row reads as a notice mail.
-            EmailPurpose::Notice | EmailPurpose::Digest => MailPurpose::Notice,
-        };
+        let (mail_purpose, mode) = mail_shape(purpose, preferences.mode);
         let Ok(rendered) = render::render(&MailRequest {
             purpose: mail_purpose,
             kinds,
             notification_id: claimed.notification_id,
-            mode: preferences.mode.person_mode(),
+            mode,
             language,
             company_name: Some(company_name),
             has_reply_to: server.reply_to.is_some(),
@@ -362,6 +358,21 @@ impl DeliverHandler {
             outcome: self.transport.send(&target, &prepared.mail).await,
             refused_address: None,
         }
+    }
+}
+
+/// The mail's shape and the mode its footer names. A digest row does not store its period: it is the
+/// member's mode, read when the mail goes out (seconds after the digest was built); a member who left
+/// DAILY / WEEKLY in between reads "daily". The footer of a digest always names its own period.
+pub fn mail_shape(purpose: EmailPurpose, mode: EmailMode) -> (MailPurpose, PersonMode) {
+    match (purpose, mode) {
+        (EmailPurpose::Test, _) => (MailPurpose::Test, mode.person_mode()),
+        (EmailPurpose::Notice, _) => (MailPurpose::Notice, mode.person_mode()),
+        (EmailPurpose::Digest, EmailMode::Weekly) => (
+            MailPurpose::Digest(DigestPeriod::Weekly),
+            PersonMode::Weekly,
+        ),
+        (EmailPurpose::Digest, _) => (MailPurpose::Digest(DigestPeriod::Daily), PersonMode::Daily),
     }
 }
 
@@ -496,6 +507,33 @@ mod tests {
         let keys: Vec<&String> = payload.as_object().unwrap().keys().collect();
         assert_eq!(keys, ["outbox_id"]);
         assert_eq!(DELIVER_JOB.as_str(), "alerts.email.deliver");
+    }
+
+    #[test]
+    fn a_digest_row_is_mailed_as_a_digest_of_its_period() {
+        assert_eq!(
+            mail_shape(EmailPurpose::Digest, EmailMode::Daily),
+            (MailPurpose::Digest(DigestPeriod::Daily), PersonMode::Daily)
+        );
+        assert_eq!(
+            mail_shape(EmailPurpose::Digest, EmailMode::Weekly),
+            (
+                MailPurpose::Digest(DigestPeriod::Weekly),
+                PersonMode::Weekly
+            )
+        );
+        assert_eq!(
+            mail_shape(EmailPurpose::Digest, EmailMode::Instant),
+            (MailPurpose::Digest(DigestPeriod::Daily), PersonMode::Daily)
+        );
+        assert_eq!(
+            mail_shape(EmailPurpose::Notice, EmailMode::Off),
+            (MailPurpose::Notice, PersonMode::Off)
+        );
+        assert_eq!(
+            mail_shape(EmailPurpose::Test, EmailMode::Instant),
+            (MailPurpose::Test, PersonMode::Instant)
+        );
     }
 
     #[test]

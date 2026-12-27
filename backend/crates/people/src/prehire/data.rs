@@ -98,6 +98,29 @@ pub(crate) fn changed_codes(
         .collect())
 }
 
+/// `base` with the fields named in `codes` taken from `from` (empty there = empty here).
+pub(crate) fn overlay(
+    base: &PrehireData,
+    from: &PrehireData,
+    codes: &[&str],
+) -> Result<PrehireData, AppError> {
+    let object = |data: &PrehireData| match serde_json::to_value(data) {
+        Ok(Value::Object(object)) => Ok(object),
+        _ => Err(AppError::internal()),
+    };
+    let (mut merged, from) = (object(base)?, object(from)?);
+    for code in codes {
+        let value = from.get(*code).cloned().unwrap_or(Value::Null);
+        merged.insert((*code).to_owned(), value);
+    }
+    serde_json::from_value(Value::Object(merged)).map_err(|_| AppError::internal())
+}
+
+/// Only the fields named in `codes`; every other field empty.
+pub(crate) fn only(data: &PrehireData, codes: &[&str]) -> Result<PrehireData, AppError> {
+    overlay(&PrehireData::default(), data, codes)
+}
+
 /// The data as stored: every field on `form_codes` checked and normalised, every other field
 /// refused (`<code>` NOT_ON_FORM). Field errors of a list carry its index
 /// (`emergency_contacts[0].phone`).
@@ -361,6 +384,26 @@ mod tests {
             missing(&data, &required).unwrap(),
             ["first_name_ar", "emergency_contacts"]
         );
+    }
+
+    #[test]
+    fn an_overlay_takes_exactly_the_named_fields() {
+        let his = PrehireData {
+            iban: Some("SA0380000000608010167519".into()),
+            mobile: Some("0500000000".into()),
+            ..PrehireData::default()
+        };
+        let hr = PrehireData {
+            mobile: Some("0500000009".into()),
+            ..PrehireData::default()
+        };
+        let merged = overlay(&his, &hr, &["mobile", "first_name_ar"]).unwrap();
+        assert_eq!(merged.mobile.as_deref(), Some("0500000009"));
+        assert_eq!(merged.iban, his.iban);
+        assert_eq!(merged.first_name_ar, None);
+        let kept = only(&his, &["iban"]).unwrap();
+        assert_eq!(kept.iban, his.iban);
+        assert_eq!(kept.mobile, None);
     }
 
     #[test]

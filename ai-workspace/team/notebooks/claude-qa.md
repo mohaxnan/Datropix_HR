@@ -1649,3 +1649,9 @@
   stall). Records branch records/qa-pr752. Lesson: when a poller filters "not yet handled" in SQL but decides "skip" in
   code without recording it, the skipped rows stay in the window. With a LIMIT they can starve new rows, so ask for the
   skip rule in the SQL or a cursor.
+- 2026-12-26 PR #766 (T-0173 S3 server: daily / weekly e-mail digest, no migration) @ e3547213 (S3 + the q752-1 collector fix): one round **APPROVE**, not
+  merged. Reviewed only the S3 delta over S2 (#752). The period guard has three parts: items UNIQUE + a "DIGEST row created
+  at or after the period end" check + a shared advisory lock. q766-1..6 → T-0116 (q766-1: the period end comes from the app
+  clock and `created_at` from the DB clock; q766-3: a test assertion behind a wall-clock `if`). Records branch
+  records/qa-pr766. Lesson: when a "done for this period" check compares a computed instant with a DEFAULT now() column,
+  ask whether both come from the same clock. Also grep tests for `if now` branches that silently skip assertions.

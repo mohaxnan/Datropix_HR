@@ -111,9 +111,22 @@ pub async fn update(
     input: &EmployeeHomeInput,
 ) -> Result<EmployeeHome, AppError> {
     let mut tx = ctx.begin(PERSONAL_WRITE).await?;
+    let after = update_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`update`] in the caller's transaction, after his check of `people.personal.write` (T-0264 S2: publishing a new hire's file).
+pub(crate) async fn update_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &EmployeeHomeInput,
+) -> Result<EmployeeHome, AppError> {
     let after = validate(input)?;
-    lock(&mut tx, employee_id).await?;
-    let stored = find(&mut tx, ctx.keyring, employee_id).await?;
+    lock(tx, employee_id).await?;
+    let stored = find(tx, ctx.keyring, employee_id).await?;
     let (row, before) = match stored {
         Some((row, home)) => (Some(row), home),
         None => (None, EmployeeHome::default()),
@@ -135,18 +148,18 @@ pub async fn update(
     if !fields.is_empty() {
         let row = match row {
             Some(row) => row,
-            None => insert(&mut tx, employee_id).await?,
+            None => insert(tx, employee_id).await?,
         };
         let email = PERSONAL_EMAIL
-            .seal_opt(ctx.keyring, &mut tx, row, after.personal_email.as_deref())
+            .seal_opt(ctx.keyring, tx, row, after.personal_email.as_deref())
             .await?;
         let national = to_json(after.national_address.as_ref())?;
         let national = NATIONAL_ADDRESS
-            .seal_opt(ctx.keyring, &mut tx, row, national.as_deref())
+            .seal_opt(ctx.keyring, tx, row, national.as_deref())
             .await?;
         let abroad = to_json(after.home_country_address.as_ref())?;
         let abroad = HOME_COUNTRY_ADDRESS
-            .seal_opt(ctx.keyring, &mut tx, row, abroad.as_deref())
+            .seal_opt(ctx.keyring, tx, row, abroad.as_deref())
             .await?;
         sqlx::query(
             "UPDATE employee_private_details SET personal_email_enc = $3, national_address_enc = $4, \
@@ -157,11 +170,11 @@ pub async fn update(
         .bind(email)
         .bind(national)
         .bind(abroad)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(write_failed("write home data", &[]))?;
         personal::record(
-            &mut tx,
+            tx,
             ctx,
             meta,
             employee_id,
@@ -174,7 +187,6 @@ pub async fn update(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(after)
 }
 

@@ -46,6 +46,8 @@ means that no address of the storage is ever public, and that every opening is c
 2. A form that sends files with a new record: `files::lifecycle::set_of_record` (see above). It returns the files that
    cannot go; refuse the request then, and the transaction leaves them where they were.
 3. When the record is deleted: `files::lifecycle::remove_of_record` in the same transaction.
+   When the papers change hands (T-0264: a new hire's paper becomes a paper of his employee file):
+   `files::lifecycle::move_of_record`; usable files move, links end, each move audited (`files.file.attach`).
    For a list that shows which records have files: `lifecycle::count_of_records` (usable and unusable files apart).
 4. Retention and hold: `lifecycle::set_retention`, `lifecycle::set_legal_hold`. The period is not decided (counsel).
 

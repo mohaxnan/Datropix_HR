@@ -1035,3 +1035,19 @@
 - Concurrency: roles.sql under advisory lock and only converges to the hardened state, so per-process bootstrap is safe beside other tests.
 - Backlog s739-1..3: assert exactly 1 binary filtered per shard; repo guard "only bootstrap_master changes cluster-wide roles"; release watch for hand-pinned nextest/cargo-deny.
 - Lesson: when a test runner moves from serial binaries to parallel processes, list every test that touches state shared outside its own database (roles, memberships, ALTER SYSTEM). An RLS test that races a moment of BYPASSRLS proves nothing.
+
+## 7o. 2026-12-26 — PR #750 T-0264 S2 pre-hire review and publish (0097)
+- CHANGES @ 3c6eb1e1 (comment 8092240646).
+- Blocker s750-1: the review (get and decide) returns the personal-group fields with `people.employee.write` only. Since T-0200
+  they need `people.personal.read`, with every opening audited.
+- Passes:
+  - tenant isolation tested on every new path;
+  - `refuse_joined` (s720-5);
+  - HR's edits sealed apart and never shown to the new hire; his papers frozen while SUBMITTED;
+  - the paper move ends the download links and is audited;
+  - LINK leaves him with no role; DROP suspends him and ends his sessions;
+  - the draft-delete trigger closes the space.
+- Backlog s750-2..6: decide's edits without personal write, CheckAgain with read only, a status floor in the trigger for the
+  paper move, QUARANTINED and left-behind papers, tests.
+- Lesson: when a new screen shows data that already has a split read right (T-0200 personal), check the new path against that
+  right and its view audit, not only against the right of the screen's owner (drafts = employee.write).

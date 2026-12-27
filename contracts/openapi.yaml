@@ -3330,7 +3330,7 @@ paths:
       tags:
         - people
       operationId: finishEmployeeDraft
-      description: "Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. Audited."
+      description: "Needs `people.employee.write` for the whole company. Makes the employee, and his first contract when `contract` is filled in, and deletes the draft: all or nothing. 400 names every missing (REQUIRED) or wrong field; those of the contract begin with `contract.`. The other refusals are those of `createEmployee`. 409 `space` JOINED while a new hire has joined the draft's pre-hire space: publish his file (`publishPrehire`) or cancel his invitation first. Audited."
       parameters:
         - name: draft_id
           in: path
@@ -3461,6 +3461,161 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PrehireInviteResponse"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/review:
+    get:
+      tags:
+        - people
+      operationId: getPrehireReview
+      description: "Needs `people.employee.write` for the whole company (T-0264 S2), and `people.personal.read` when his form has a private field (personal e-mail, addresses, emergency contacts, dependants; 403 otherwise; each opening is audited as `people.personal.view` on the space, field codes only). Saving HR's own values of a private field also needs `people.personal.write`. The sent file per section: what he sent (`submitted`), what publishing writes for an accepted section (`reviewed`: his values with HR's edits), the draft's values of the same fields (`draft`), and HR's decisions. 404 without a live space; 409 `space` NOT_SUBMITTED while he has not sent it."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The sent file per section: his values, HR's reviewed values, the draft's values, and HR's decisions. Not sent yet: 409 NOT_SUBMITTED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireReview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/review/{section}:
+    put:
+      tags:
+        - people
+      operationId: decidePrehireSection
+      description: "Needs `people.employee.write` for the whole company. Accepts the section (as sent, or with HR's own values of it, checked like his and never shown to him) or takes the acceptance back. 400 `section` NOT_ASKED, `data` NOT_EDITABLE (PAPERS), `<code>` NOT_ON_FORM and the field errors of his own checks; 409 `version` CHANGED, `space` NOT_SUBMITTED. Audited (section, accepted, changed field codes)."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: section
+          in: path
+          description: The section decided.
+          required: true
+          schema:
+            type: string
+            enum: [PERSONAL, ADDRESS, BANK, EMERGENCY_CONTACTS, DEPENDANTS, EDUCATION, PAPERS]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireSectionInput"
+        required: true
+      responses:
+        "200":
+          description: "The review with this section's decision (accepted or not, HR's values or his)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireReview"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/return:
+    post:
+      tags:
+        - people
+      operationId: returnPrehire
+      description: "Needs `people.employee.write` for the whole company. Sends the whole file back to the new hire with HR's reason: the space is OPEN again, HR's review is dropped, he sees the reason (`PrehireOwn.returned`), changes and sends again. 400 `reason` REQUIRED / TOO_LONG (1000 characters). Audited, never the reason."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehireReturnInput"
+        required: true
+      responses:
+        "200":
+          description: "The file is back with the new hire (OPEN): he sees the reason, changes and sends again. HR's review is dropped."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehireSpace"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employee-drafts/{draft_id}/prehire/publish:
+    post:
+      tags:
+        - people
+      operationId: publishPrehire
+      description: "Needs `people.employee.write` for the whole company, and `people.personal.write` when an accepted section holds home data, emergency contacts or dependants (403). In ONE change: the draft is finished with the accepted values (the refusals of `finishEmployeeDraft`), the other accepted values are written to the new employee (home data, emergency contacts, dependants, qualifications), the files of the accepted papers move to his file (`listEmployeeHirePapers`), and the person's sign-in becomes the employee's user (LINK) or ends (DROP). A section that was not accepted is not written. 409 `version` CHANGED / DRAFT_CHANGED, `space` NOT_SUBMITTED. Audited, naming the space."
+      parameters:
+        - name: draft_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PrehirePublishInput"
+        required: true
+      responses:
+        "201":
+          description: "The new employee: the draft finished with the accepted values, the rest of them and the accepted papers on his file; the draft is gone."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Employee"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/{employee_id}/hire-papers:
+    get:
+      tags:
+        - people
+      operationId: listEmployeeHirePapers
+      description: "Needs `people.employee.read`. The papers the employee brought with his pre-hire file (T-0264 S2), with the files on his file: `/v1/files` with `owner_type` `employee_hire_paper` and `owner_id` the paper id (open: `people.employee.read`; remove: `people.employee.write`, never on one's own record; nothing is added). Empty when he brought none. 404 for an unknown employee."
+      parameters:
+        - name: employee_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The papers the employee brought with his pre-hire file, with their files on his file; empty when none."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PrehirePaperList"
         default:
           description: Any error, in the standard error format.
           content:
@@ -25941,7 +26096,7 @@ components:
       enum: [PERSONAL, ADDRESS, BANK, EMERGENCY_CONTACTS, DEPENDANTS, EDUCATION, PAPERS]
     PrehireStatus:
       type: string
-      description: "OPEN = invited, he fills · SUBMITTED = he sent his file · HIRED = the draft was finished · CLOSED = cancelled or the draft discarded; his access has ended."
+      description: "OPEN = invited, he fills (again after HR sent it back) · SUBMITTED = he sent his file; HR reviews it · HIRED = the draft was finished (published, or nobody had joined) · CLOSED = cancelled or the draft discarded; his access has ended. HIRED and CLOSED are final."
       enum: [OPEN, SUBMITTED, HIRED, CLOSED]
     PrehireFormField:
       type: object
@@ -26099,10 +26254,20 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/Timestamp"
+        returned_at:
+          description: "When HR last sent the file back (T-0264 S2); null = never."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        published_at:
+          description: "When HR published the file into the employee file (status HIRED); null otherwise."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
         version:
           type: integer
           format: int32
-          description: "+1 on every save of his submission; send it back with the next save."
+          description: "+1 on every save of his submission and every step of HR's review; send it back with the next change."
         created_at:
           $ref: "#/components/schemas/Timestamp"
         updated_at:
@@ -26217,6 +26382,11 @@ components:
           $ref: "#/components/schemas/PrehireSpace"
         data:
           $ref: "#/components/schemas/PrehireData"
+        returned:
+          description: "HR sent his file back (T-0264 S2): the reason, while he may change it again; null otherwise."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PrehireReturned"
         company_name_ar:
           type: [string, "null"]
           description: The company's display name (`company.display_name_ar`) that the privacy notice names as the
@@ -26224,6 +26394,16 @@ components:
         company_name_en:
           type: [string, "null"]
           description: "`company.display_name_en`; null while the company has not set it."
+    PrehireReturned:
+      type: object
+      description: Why HR sent the file back.
+      required: [reason, returned_at]
+      properties:
+        reason:
+          type: string
+          description: "HR's words, as written."
+        returned_at:
+          $ref: "#/components/schemas/Timestamp"
     PrehirePrivacyInput:
       type: object
       description: '"I have read the privacy notice" for the version shown.'
@@ -26255,6 +26435,108 @@ components:
           format: int32
           description: "`space.version` as read."
       additionalProperties: false
+    # --- HR's review of a sent pre-hire file (T-0264 S2) -----------------------------------------------
+    PrehireSectionReview:
+      type: object
+      description: One section as HR reviews it.
+      required: [section, accepted, edited, changed_fields]
+      properties:
+        section:
+          $ref: "#/components/schemas/PrehireSection"
+        accepted:
+          type: boolean
+          description: Publishing writes this section.
+        edited:
+          type: boolean
+          description: HR replaced his values of this section with its own.
+        changed_fields:
+          type: array
+          description: "The codes whose value HR changed (in `reviewed`, against `submitted`)."
+          items:
+            type: string
+    PrehireReview:
+      type: object
+      description: A sent file with HR's review.
+      required: [space, draft_version, submitted, reviewed, draft, sections]
+      properties:
+        space:
+          $ref: "#/components/schemas/PrehireSpace"
+        draft_version:
+          type: integer
+          format: int32
+          description: "The draft's version: send it with `publish`."
+        submitted:
+          $ref: "#/components/schemas/PrehireData"
+        reviewed:
+          $ref: "#/components/schemas/PrehireData"
+        draft:
+          $ref: "#/components/schemas/PrehireData"
+        sections:
+          type: array
+          description: Every section asked, in form order.
+          items:
+            $ref: "#/components/schemas/PrehireSectionReview"
+    PrehireSectionInput:
+      type: object
+      description: "HR's decision on one section."
+      required: [version, accepted]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "`space.version` as read; 409 `version` CHANGED when it moved meanwhile."
+        accepted:
+          type: boolean
+          description: Publishing writes this section.
+        data:
+          description: "HR's values of this section's fields (every field of the section is replaced; only the fields of the section on his form); null = his values as sent. Not for PAPERS."
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/PrehireData"
+      additionalProperties: false
+    PrehireReturnInput:
+      type: object
+      description: Send the whole file back to the new hire.
+      required: [version, reason]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "`space.version` as read."
+        reason:
+          type: string
+          description: "What he should change: 1–1000 characters; he reads it as written."
+      additionalProperties: false
+    PrehireSignIn:
+      type: string
+      description: "What happens to the sign-in the person used for his space. LINK: it becomes the new employee's user (no role until somebody gives him one). DROP: its access ends; the employee gets a user later, by an ordinary invitation."
+      enum: [LINK, DROP]
+    PrehirePublishInput:
+      type: object
+      description: Publish the reviewed file and finish the draft.
+      required: [version, draft_version, sign_in]
+      properties:
+        version:
+          type: integer
+          format: int32
+          description: "`space.version` as read."
+        draft_version:
+          type: integer
+          format: int32
+          description: "`draft_version` as read; 409 `version` DRAFT_CHANGED when somebody saved the draft meanwhile."
+        sign_in:
+          $ref: "#/components/schemas/PrehireSignIn"
+      additionalProperties: false
+    PrehirePaperList:
+      type: object
+      description: The papers an employee brought with his pre-hire file.
+      required: [items]
+      properties:
+        items:
+          type: array
+          description: "Their files: `/v1/files` with `owner_type` `employee_hire_paper` and `owner_id` the paper id."
+          items:
+            $ref: "#/components/schemas/PrehirePaper"
     SummaryPart:
       type: string
       description: "A part of the printed summary. HOME, EMERGENCY and DEPENDANTS need `people.personal.read`. `PERSONAL`: Names, nationality, gender, birth date, mobile. `IDENTITY_NUMBERS`: National ID, iqama and passport number. `JOB`: Company, unit, position, manager, work location, dates of service. `CONTACT`: Work e-mail and phone. `CONTRACT`: The contracts without pay. `PAY`: Salary and allowances of the latest contract, and the IBAN. `DOCUMENTS`: Identity documents with their dates, without numbers."

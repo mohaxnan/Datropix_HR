@@ -111,14 +111,27 @@ pub async fn create(
     input: &EmergencyContactInput,
 ) -> Result<EmergencyContact, AppError> {
     let mut tx = ctx.begin(PERSONAL_WRITE).await?;
+    let contact = create_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(contact)
+}
+
+/// [`create`] in the caller's transaction, after his check of `people.personal.write` (T-0264 S2: publishing a new hire's file).
+pub(crate) async fn create_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &EmergencyContactInput,
+) -> Result<EmergencyContact, AppError> {
     let input = validate(input)?;
-    lock(&mut tx, employee_id).await?;
+    lock(tx, employee_id).await?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM employee_emergency_contacts WHERE tenant_id = $1 AND employee_id = $2",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(employee_id)
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(query_failed("count emergency contacts"))?;
     if count >= MAX_CONTACTS {
@@ -136,18 +149,17 @@ pub async fn create(
     .bind(employee_id)
     .bind(input.call_order)
     .bind(input.relationship.db_value())
-    .fetch_one(&mut *tx)
+    .fetch_one(&mut **tx)
     .await
     .map_err(write_failed("create emergency contact", &[]))?;
-    let contact = write(&mut tx, ctx.keyring, id, input).await?;
+    let contact = write(tx, ctx.keyring, id, input).await?;
     let touch = Touch {
         action: personal::CREATE,
         section: Section::Emergency,
         row: Some(id),
         changed: &[],
     };
-    personal::record(&mut tx, ctx, meta, employee_id, touch).await?;
-    tx.commit().await?;
+    personal::record(tx, ctx, meta, employee_id, touch).await?;
     Ok(contact)
 }
 

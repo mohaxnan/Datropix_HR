@@ -353,6 +353,27 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
 - S2 NOT done: the in-app `EMAIL_DELIVERY_FAILING` notice of E10 (a new notification kind changes the web model and i18n,
   outside this lock) -> orch decides (S4 or a follow-up); DIGEST rows render as notice mails until S3; demo acceptance with
   Mailpit (devops issue of S1 still open); a log-capture test (s727-2).
+- S3 (claude-backend, 2026-12-26, branch `task/T-0173-s3-digest` on top of S2 / PR #752, **no migration**):
+  - New `alerts::email::digest`: job `alerts.email.digest` (per-company schedule every 15 min, created / disabled with
+    the collector by `ensure_setup`; a company switched on before S3 gets it from the collector). A run finds the last
+    digest time (`digest_hour`:00, on `weekly_day` for WEEKLY) in the company's `general.timezone` (jiff, bundled tz
+    database; unknown id = Asia/Riyadh) and builds, per DAILY / WEEKLY member, ONE outbox row `purpose = DIGEST` with the
+    counts of the not-yet-mailed notices created before that time (window reaches two periods back for stragglers).
+    One per member and period: items UNIQUE + no second non-resend DIGEST row created after the period's time. Empty
+    period = no row, no mail. Mode, muted kinds and company kinds read at build time; same lock as the collector.
+  - Collector: DAILY / WEEKLY members now get the mandatory kinds at once (E3), optional ones wait for the digest.
+  - Delivery: a DIGEST row renders as the digest of the member's period (S0 templates, ar / en, list link only), same
+    E2 / E10 / D1 path; `OUTCOME_UNKNOWN` never sent again.
+  - Tests (CI only, no local cargo): unit — digest time in Riyadh / London (DST) / unknown zone, weekly day, windows,
+    muted / mandatory, mail shape per purpose + mode, collector modes; DB (`alerts/tests/email_outbox_db.rs`) —
+    `one_digest_per_member_and_period` (daily + weekly counts, approval at once, re-run and late notice add nothing,
+    next period mails the straggler, subject / link per period, marker values absent, SENT once),
+    `the_digest_follows_the_choices_at_build_time` (muted, OFF, back to INSTANT -> next collect, current-period notice
+    waits, member who left -> SKIPPED, paused company builds nothing), schedule on / off + self-heal; S2
+    `who_gets_which_mail` updated (DAILY member's approval now goes at once).
+  - Libraries: none new; `jiff` 0.2.46 (workspace dependency already used by tasks / people / attendance) added to alerts.
+  - Deviations: (1) the time zone is the company's `general.timezone` (orch brief), not a fixed +03:00; (2) the period
+    of a digest row is not stored (no migration): delivery reads it from the member's mode at send time.
 - S4 + S5 web (claude-web, 2026-12-26, PR #746, branch `task/T-0173-s4-s5-web` from main 3e56a07c):
   - Screens: `/admin/email` (`EmailSettingsPage`, `alerts.email.manage`; reached from the settings hub ALERTS section link
     «الإشعارات بالبريد الإلكتروني»), `/me/email` (`MyEmailPage`; «خدماتي» → «إشعارات البريد» and a link on `/notifications`).
@@ -395,3 +416,12 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   5.2.1; 5.7.x relaying denied or no enhanced status fails the mail without suppressing; tests), s752-2 comment fixed
   (hash = pseudonymous personal data; HMAC on T-0116). Orch decisions: EMAIL_DELIVERY_FAILING -> S4; HR_MARKED / hash
   split confirmed; digest rows as notices until S3; s727-2 open; dropping `alerts.email.test` OK.
+- 2026-12-26 claude-backend: S3 built (orch brief: branch on S2, no migration). Digest per member and period in the
+  company time zone, mandatory kinds instant for digest members, DIGEST rows rendered as digests. PR opened (see daily
+  report); waits for #752.
+- 2026-12-26 claude-backend: q752-1 (QA Major on #752) folded into S3 / PR #766 per orch, no migration: the collector
+  selects only notices that go now (the `mailed_now` rule in SQL: mandatory kinds, or INSTANT and not muted), so the
+  5 000 run limit counts mail-bound notices only and each is linked to its mail (read once); digest-waiting, OFF-optional
+  and muted notices are never selected. Test `skipped_notices_never_block_a_new_instant_one` (> limit skipped, a new
+  INSTANT notice still goes). Orch decided the four S3 questions: no `digest_period` column now (T-0116), company hour,
+  contract wording later, older notices after a mode change accepted.

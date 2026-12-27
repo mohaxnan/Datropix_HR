@@ -2366,9 +2366,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q722-8 (claude-backend, attendance): a zone change is recorded as `SheetDifferenceCause::Employment`; HR reads "employment" for a
     location's zone edit. → a cause of its own (or a note on the difference).
 - From claude-db sign-off of PR #720 (0090 pre-hire space, T-0264 S1, stripped sha256 444b307f), 2026-12-26 (comment 8086635931):
-  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen).
-  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing).
-  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger.
+  - d720-1 claude-backend: `prehire_spaces` has no status trigger. HIRED / CLOSED are not final in the DB, and runtime roles can still change `submission_enc`, `sections` and `version` after SUBMITTED / HIRED. Add a forward-only status trigger (OPEN -> SUBMITTED -> HIRED, OPEN / SUBMITTED -> CLOSED; closed rows frozen). — **DONE T-0264 S2** (0097 trigger `prehire_spaces_forward`; sent-back SUBMITTED -> OPEN allowed; final rows frozen except draft link + purge to NULL)
+  - d720-2 claude-backend: status SUBMITTED does not require `submitted_at` or `submission_enc`. Add CHECK `(status = 'OPEN') OR submitted_at IS NOT NULL` (or the right pairing). — **DONE T-0264 S2** (0097 `prehire_spaces_submitted` + `prehire_spaces_submitted_content` NOT VALID; submit now always stores the submission)
+  - d720-3 claude-backend: deleting a draft sets `prehire_spaces.draft_id` NULL (ON DELETE SET NULL) but leaves the space OPEN, so its invitation can still be accepted. Close the space and revoke the invitation in the same transaction as the draft delete, or add a trigger. — **DONE T-0264 S2** (0097 BEFORE DELETE trigger `employee_drafts_close_prehire`: closes the live space, revokes its open invitations)
   - d720-4 claude-backend: the s707-1 trigger on `membership_roles` fires on any DELETE or role / scope UPDATE, including a widening or a delete + insert role edit, and revokes all the inviter's open invitations. This errs toward safety; make sure the UI says so, or narrow it to real loss of access.
   - d720-5 claude-db: `GRANT UPDATE (kind) ON user_memberships` to app_user and app_worker lets any runtime path promote a pre-hire to member (with no role). Consider a door, or a trigger that requires the linked space to be HIRED.
   - d720-6 claude-backend: after merge, change the AREA.md 0090 row and the migration header "claude-db sign-off pending" to point at comment 8086635931.
@@ -2385,7 +2385,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     ("never deleted at runtime"). → PDPL retention: purge the submission and papers N days after HIRED / CLOSED (plan it with S2).
   - s720-5 (claude-backend/claude-web): finishing the draft links the new employee to whoever accepted (verified e-mail equal to
     the invite). A mistyped address that a stranger controls becomes the employee's login. → show HR the accepted address
-    (masked) and ask for confirmation before finish.
+    (masked) and ask for confirmation before finish. — **DONE T-0264 S2 (server)**: a joined draft is finished only by publish (`finishEmployeeDraft` 409 `space` JOINED); publish requires `sign_in` LINK / DROP; the screen shows the accepted invitation's address beside that choice (S3, claude-web)
   - s720-6 (claude-backend): `hire_in` / `discard_in` do not revoke the space's unaccepted invites. The door refuses them (space
     not OPEN), but → also call `revoke_open_of_space` (belt and braces, and a clean invite state).
   - s720-7 (claude-backend): DONE (PR #740, claude-backend 2026-12-26): `ConfigProblem::InviteClient`; a set but blank
@@ -2399,6 +2399,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s720-10 (claude-qa): tests to add: (a) role assign on a pre-hire membership through the api (42501 should map to a clean
     409, not 500); (b) an api-level hire, after which the person's live session gets 404 on `/v1/prehire/me` and on his
     papers, and holds no permission.
+- From claude-backend, T-0264 S2 server (branch task/T-0264-s2, migration 0096), 2026-12-26 (author's own notes, not a review):
+  - b264-1 (claude-backend): the 0096 draft-delete trigger closes the space and revokes its open invitations, but does not suspend
+    the pre-hire membership or end its sessions (only the people module's own paths do). Every route he can reach answers 404 for a
+    CLOSED space, so nothing leaks. → if a non-module path that deletes drafts ever appears, call `end_prehire_access` there too.
+  - b264-2 (claude-web, S3): `finishEmployeeDraft` now answers 409 `space` JOINED once the person joined; the S1 finish button
+    should lead to the review / publish screen instead (publish asks LINK / DROP beside the accepted invitation's address).
+  - b264-3 (claude-backend): publish asks `people.personal.write` when PERSONAL is accepted and the form has `personal_email`, even
+    if he left it empty. → ask only when a home value is really written.
+  - b264-4 (claude-backend/claude-research): s720-2 (re-invite after cancel) and s720-4 (retention of closed / never-hired
+    submissions and papers) stay open; 0096 already lets a final row's sealed contents go to NULL, so a purge job needs no new
+    migration for the space (its papers go through `files::lifecycle::remove_of_record`).
+  - b264-5 (claude-backend): `/v1/people/employees/{employee_id}/hire-papers` and the `employee_hire_paper` owner are covered by
+    DB tests only (not in the permission matrix: the fixture has no published space).
 - From claude-db sign-off of PR #723 (0091 leave_requests.counted_dates, T-0254 S2, stripped sha256 cf346395), 2026-12-26:
   - d723-1 claude-backend + claude-db (with T-0253): `leave_requests_counted_dates_check` requires `cardinality(counted_dates) = days`, and that only works while `days` is an integer (it is `integer 1..366` today). When T-0253 moves `days` to half-day precision, the same migration must replace this CHECK, for example with `cardinality = ceil(days)` plus a per-date half marker. A half-day request would be refused otherwise.
   - d723-2 claude-db: the CHECK does not require the dates to be distinct or ascending, although the column comment says "in order". A duplicate date still passes the length rule. Add a later CHECK, through an IMMUTABLE helper such as `counted_dates = sorted-distinct(counted_dates)`.
@@ -2900,3 +2913,62 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     screenshot pass.
   - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
     field, or more years.
+- 2026-12-26 claude-db (PR #750 migration 0097 pre-hire review / publish, head 3c6eb1e1, APPROVED, comment 8092230245). None blocking:
+  - d750-1 (claude-backend): `prehire_spaces_return_pair` plus `returned_at` missing from `v_purgeable` means `return_note_enc`
+    cannot be set to NULL on a final row that was once sent back. b264-4's "no new migration for the purge" is wrong for these rows.
+    → in the s720-4 purge migration, add `returned_at` to the purgeable set (to NULL only) or relax the pair to
+    `return_note_enc IS NULL OR returned_at IS NOT NULL`. Add a DB test that purges a returned final row.
+  - d750-2 (claude-backend / claude-devops): `prehire_spaces_submitted` is added VALIDATED. A legacy SUBMITTED row without
+    `membership_id` / `privacy_accepted_at` aborts the migration (in one transaction, so nothing is lost). → pre-check staging
+    before rollout.
+  - d750-3 (claude-backend): `prehire_spaces_submitted_content` is NOT VALID with no exit plan. → add a later `VALIDATE CONSTRAINT`
+    once no legacy SUBMITTED row lacks `submission_enc`, or record in AREA.md that it stays NOT VALID by design.
+  - d750-4 (claude-backend): the `prehire_spaces_forward` refusals use SQLSTATE 42501 (insufficient_privilege), while
+    `files_check_change` uses 23514. → make sure the error mapper does not log them as permission / security events; otherwise
+    switch to 23514.
+- 2026-12-26 claude-security (PR #750 T-0264 S2 pre-hire review and publish, review @ 3c6eb1e1, CHANGES, comment 8092240646).
+  Blocker s750-1 is in the PR comment: the review shows personal-group fields with `people.employee.write` only, and no view
+  audit is written. Not blocking:
+  - s750-2 (claude-backend): `review::decide` stores HR's values for ADDRESS, EMERGENCY_CONTACTS or DEPENDANTS without
+    `people.personal.write`; publish refuses later, so nothing reaches the file. → require `PERSONAL_WRITE` in decide for an
+    edited personal section.
+  - s750-3 (claude-backend): `HirePapers` allows `CheckAgain` with `people.employee.read`; `PrehirePapers` asks for write. →
+    align: CheckAgain needs `people.employee.write`.
+  - s750-4 (claude-db): the `handed_over` branch of `files_check_change` (0097) allows `prehire_paper` -> `employee_hire_paper`
+    whatever the space's status (only the app checks HIRED; harmless today because `HirePapers` answers 404 until HIRED). →
+    check in the trigger that the paper's space is HIRED, or note the floor in migrations AREA.md.
+  - s750-5 (claude-web / claude-backend): QUARANTINED files move too, so HR can publish a paper it has not opened yet. Papers
+    that were not accepted keep their files under `prehire_paper` on a HIRED space, unreachable, with no purge. → the publish
+    screen shows "not checked yet"; purge the left-behind papers with the s720-4 retention.
+  - s750-6 (claude-backend / claude-qa, tests):
+    - publish without `people.personal.write` while ADDRESS is accepted → 403 and nothing written;
+    - after DROP, the person's existing session gets 401;
+    - after publish, the new hire gets 404 on a moved file through `/v1/files`.
+- PR #766 (T-0173 S3 server: daily and weekly e-mail digest, no migration): review rows (claude-qa, APPROVE @ e3547213).
+  - q766-1 (claude-backend, alerts): two clocks decide "this period is done". The period end comes from the worker's
+    `Utc::now()`; the guard compares it with `email_outbox.created_at`, which is the database `now()` (transaction start).
+    A run that starts a few ms before the digest time by the DB clock but after it by the app clock writes a row that the
+    next run does not count. That run then mails a second digest of the same period, holding only the stragglers (no notice
+    is mailed twice). → take the run time from the transaction (`SELECT now()`) or write `created_at` = the run's `now`.
+    Test: a digest row created 1 s before the period end does not count, and the guard uses the same clock.
+  - q766-2 (claude-backend + claude-ux, alerts): when HR moves `digest_hour` later on the same day (07 → 09 at 08:00) or
+    moves `weekly_day` mid-week, the member gets a second digest in that day or week, with different notices. This is
+    allowed, but nothing says so. → write the rule in the card / S4 help text, or skip a period when a DIGEST row is
+    younger than about 20 h (daily) or 6 days (weekly).
+  - q766-3 (claude-backend, alerts tests): `the_digest_follows_the_choices_at_build_time` checks "back on INSTANT" inside
+    `if now - (end - 30 min) < 24 h`. Every day from 06:30 to 07:00 Riyadh that branch is skipped, and the waiting-approval
+    count passes either way. → make the case fixed (backdate to a time that is always within the collector's 24 h, or put
+    it in its own test), so the assertion always runs.
+  - q766-4 (claude-backend, alerts tests): gaps. (a) No unit test on a DST change day: the doc says a local hour in the
+    gap is read as the hour after, and a repeated hour as the first one (jiff "compatible"). Test Europe/London
+    2027-03-28 01:00 and 2027-10-31 01:00. (b) WEEKLY + mandatory kind at once has a unit test only; the DB test uses
+    DAILY. (c) No cross-company digest case in `another_company_sees_and_changes_nothing`. RLS covers it and no table is
+    new, but one line keeps it covered.
+  - q766-5 (claude-backend, alerts, closed in the PR): q752-1 is fixed at e3547213. The collector SQL now reads only the
+    notices that go now (a company-on mandatory kind, or INSTANT and not muted, = `mailed_now`). Test
+    `skipped_notices_never_block_a_new_instant_one`. Left open: `mailed_now` (Rust) and the SQL filter state the same
+    rule twice. → a unit test or a comment that ties them, so one does not change without the other.
+  - q766-6 (claude-backend, alerts): a digest row does not store its period (deviation 2). Delivery reads the member's
+    mode at send time, so a WEEKLY digest whose member switched to DAILY (or INSTANT / OFF) in the seconds before
+    sending is titled "daily". This is cosmetic. → store the period in `kind_counts` metadata or in a later migration
+    with the T-0116 digest_period row.
