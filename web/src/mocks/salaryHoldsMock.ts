@@ -87,6 +87,12 @@ export function withhold(db: PayrollDb, run: Pick<PayrollRun, 'month'>, employee
 
 const heldOf = (slip: Pick<Payslip, 'lines'>) => slip.lines.reduce((sum, line) => sum + (line.code === LINE && line.kind === 'DEDUCTION' ? line.amount : 0), 0);
 
+/** `Payslip.held_amount`: what a hold kept back of the payslip; left out when nothing was kept (as the server). */
+export function heldAmountField(lines: Payslip['lines']): { held_amount?: number } {
+  const held = heldOf({ lines });
+  return held > 0 ? { held_amount: held } : {};
+}
+
 /** `exclusions::list`: who the calculated run does not pay, by reason in the server's order. */
 export function exclusionsOf(db: PayrollDb, run: PayrollRun, facts: (slip: Payslip) => PayslipEmployee): Schemas['PayrollRunExclusions'] {
   const slips = db.payslips.get(run.id) ?? [];
@@ -101,7 +107,7 @@ export function exclusionsOf(db: PayrollDb, run: PayrollRun, facts: (slip: Paysl
     const hold = reason === 'SALARY_HELD' ? holdFor(db, slip.employee_id, run.month) : undefined;
     const list = people.get(reason) ?? [];
     // The net of the payslip for every reason, as exclusions.rs (zero when a hold kept it all).
-    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: slip.net_amount });
+    list.push({ employee: facts(slip), hold_id: hold?.id ?? null, net_amount: slip.net_amount, held_amount: held > 0 ? held : null });
     people.set(reason, list);
   }
   const groups = REASONS.flatMap((reason) => {
@@ -128,6 +134,41 @@ const reasonRefused = (reason: string) => {
   return count < 10 || count > 300 ? invalid('reason', 'LENGTH') : null;
 };
 
+interface Fate {
+  /** STOP: the last month that keeps the hold; null for GIVE_BACK. */
+  toMonth: string | null;
+  kept: HoldMonth[];
+  given_back: HoldMonth[];
+  recalculate: HoldMonth[];
+  /** GIVE_BACK: a held month sent and not locked (HELD_RUN_SENT). */
+  blocked: HoldMonth | null;
+}
+
+/**
+ * `holds::fate`, shared by the release and its preview: every month the hold kept something back of, and what ending
+ * it now does with each. STOP keeps every month up to the legal entity's last sent month; GIVE_BACK gives the LOCKED
+ * months back and is refused by a REVIEWED / APPROVED one.
+ */
+function fateOf(db: PayrollDb, hold: Hold, sentMonths: readonly string[], giveBack: boolean): Fate & { held: Array<{ run: PayrollRun; month: HoldMonth }> } {
+  const held = db.runs
+    .filter((run) => run.month >= hold.from_month)
+    .flatMap((run) => {
+      const slip = db.payslips.get(run.id)?.find((one) => one.employee_id === hold.employee_id);
+      const amount = slip ? heldOf(slip) : 0;
+      return amount > 0 ? [{ run, month: { run_id: run.id, month: run.month, amount } }] : [];
+    })
+    .sort((a, b) => a.run.month.localeCompare(b.run.month));
+  const toMonth = giveBack ? null : (sentMonths.at(-1) ?? shiftMonth(hold.from_month, -1));
+  const fate: Fate = { toMonth, kept: [], given_back: [], recalculate: [], blocked: null };
+  for (const { run, month } of held) {
+    if (isOpen(run) && !(toMonth !== null && run.month <= toMonth)) fate.recalculate.push(month);
+    else if (!giveBack) fate.kept.push(month);
+    else if (run.status === 'LOCKED') fate.given_back.push(month);
+    else if (run.status === 'REVIEWED' || run.status === 'APPROVED') fate.blocked ??= month;
+  }
+  return { ...fate, held };
+}
+
 export function createSalaryHoldHandlers(db: PayrollDb, { facts }: { facts: (slip: Payslip) => PayslipEmployee }): RequestHandler[] {
   const store = holdsOf(db);
   /** The signed-in user is the first employee (as `sendingStopsMock`); he never holds or releases his own salary. */
@@ -136,6 +177,17 @@ export function createSalaryHoldHandlers(db: PayrollDb, { facts }: { facts: (sli
   const runsOf = (employeeId: string) => db.runs.filter((run) => run.legal_entity_id === employeeOf(employeeId)?.legal_entity_id);
   const stale = (run: PayrollRun) => {
     if (isOpen(run) && db.payslips.has(run.id)) run.needs_recalculation = true;
+  };
+  const sentMonthsOf = (id: string, hold: Hold) =>
+    runsOf(id)
+      .filter((run) => run.month >= hold.from_month && !isOpen(run))
+      .map((run) => run.month)
+      .sort();
+  /** The checks the release and the preview share after the hold is found, in the server's order: 403, then 409. */
+  const refusalFor = (id: string, hold: Hold) => {
+    if (own(id)) return error(403, 'FORBIDDEN', [{ field: 'employee_id', code: 'OWN_PAYSLIP' }]);
+    if (hold.released_at !== null) return conflict('status', 'ALREADY_RELEASED');
+    return null;
   };
 
   return [
@@ -199,33 +251,14 @@ export function createSalaryHoldHandlers(db: PayrollDb, { facts }: { facts: (sli
       } else if (input.cancel_reference != null) return invalid('cancel_reference', 'NOT_ALLOWED');
       const hold = store.holds.find((one) => one.id === params.holdId && one.employee_id === id);
       if (!hold) return error(404, 'NOT_FOUND');
-      if (own(id)) return error(403, 'FORBIDDEN', [{ field: 'employee_id', code: 'OWN_PAYSLIP' }]);
-      if (hold.released_at !== null) return conflict('status', 'ALREADY_RELEASED');
-      const held = db.runs
-        .filter((run) => run.month >= hold.from_month)
-        .flatMap((run) => {
-          const slip = db.payslips.get(run.id)?.find((one) => one.employee_id === id);
-          const amount = slip ? heldOf(slip) : 0;
-          return amount > 0 ? [{ run, amount }] : [];
-        })
-        .sort((a, b) => a.run.month.localeCompare(b.run.month));
-      if (giveBack && held.some(({ run }) => run.status === 'REVIEWED' || run.status === 'APPROVED')) return conflict('status', 'HELD_RUN_SENT');
-      const sent = runsOf(id)
-        .filter((run) => run.month >= hold.from_month && !isOpen(run))
-        .map((run) => run.month)
-        .sort();
-      const toMonth = giveBack ? null : (sent.at(-1) ?? shiftMonth(hold.from_month, -1));
-      const given_back: HoldMonth[] = [];
-      const recalculate: HoldMonth[] = [];
-      for (const { run, amount } of held) {
-        const month = { run_id: run.id, month: run.month, amount };
-        if (isOpen(run) && !(toMonth !== null && run.month <= toMonth)) {
-          run.needs_recalculation = true;
-          recalculate.push(month);
-        } else if (giveBack && run.status === 'LOCKED') {
-          given_back.push(month);
-          store.givenBack.push({ ...month, employee_id: id });
-        }
+      const refusal = refusalFor(id, hold);
+      if (refusal) return refusal;
+      const fate = fateOf(db, hold, sentMonthsOf(id, hold), giveBack);
+      if (fate.blocked) return conflict('status', 'HELD_RUN_SENT');
+      const { toMonth, given_back, recalculate } = fate;
+      for (const { run, month } of fate.held) {
+        if (recalculate.includes(month)) run.needs_recalculation = true;
+        if (given_back.includes(month)) store.givenBack.push({ ...month, employee_id: id });
       }
       if (given_back.length > 0) runsOf(id).filter((run) => run.month > given_back[0]!.month).forEach(stale);
       Object.assign(hold, {
@@ -236,6 +269,36 @@ export function createSalaryHoldHandlers(db: PayrollDb, { facts }: { facts: (sli
         to_month: toMonth,
       } satisfies Partial<Hold>);
       return HttpResponse.json({ hold, given_back, recalculate } satisfies Schemas['SalaryHoldRelease']);
+    }),
+    // Read only, as `holds::preview`: the release's own rule, nothing marked, stored or audited.
+    http.get('*/v1/payroll/employees/:employeeId/salary-holds/:holdId/release-preview', ({ params, request }) => {
+      const id = String(params.employeeId);
+      const mode = new URL(request.url).searchParams.get('mode');
+      if (mode !== 'STOP' && mode !== 'GIVE_BACK') return invalid('mode', 'INVALID');
+      const hold = store.holds.find((one) => one.id === params.holdId && one.employee_id === id);
+      if (!hold) return error(404, 'NOT_FOUND');
+      const refusal = refusalFor(id, hold);
+      if (refusal) return refusal;
+      const giveBack = mode === 'GIVE_BACK';
+      const fate = fateOf(db, hold, sentMonthsOf(id, hold), giveBack);
+      const lastGiven = fate.given_back.at(-1)?.month;
+      const next = lastGiven
+        ? runsOf(id)
+            .filter((run) => isOpen(run) && run.month > lastGiven)
+            .sort((a, b) => a.month.localeCompare(b.month))[0]
+        : undefined;
+      return HttpResponse.json({
+        hold_id: hold.id,
+        mode,
+        to_month: fate.toMonth,
+        stops_from: fate.toMonth === null ? hold.from_month : shiftMonth(fate.toMonth, 1),
+        kept: fate.kept,
+        given_back: fate.given_back,
+        given_back_total: fate.given_back.reduce((sum, one) => sum + one.amount, 0),
+        paid_in: next ? { run_id: next.id, month: next.month } : null,
+        recalculate: fate.recalculate,
+        blocked_by: fate.blocked,
+      } satisfies Schemas['SalaryHoldReleasePreview']);
     }),
     http.get('*/v1/payroll/runs/:runId/exclusions', ({ params }) => {
       const run = db.runs.find((one) => one.id === params.runId);

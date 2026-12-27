@@ -8,6 +8,8 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+# The permission check of the payroll run actions, run as the member who asked (T-0244 S4).
+access = { workspace = true }
 alerts = { workspace = true }
 approvals = { workspace = true }
 attendance = { workspace = true }

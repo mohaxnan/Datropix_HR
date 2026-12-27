@@ -228,6 +228,14 @@ export function PayslipPage({ runId, employeeId }: { runId: string; employeeId: 
           </span>
         </div>
 
+        {/* What a court-order hold kept back of this payslip (u811-17): one of the deductions, said once more under the net. */}
+        {slip.held_amount ? (
+          <p className="flex flex-wrap items-center justify-between gap-2 px-4 text-sm text-muted-foreground" data-payslip-held="">
+            <span>{t('holds.onPayslip')}</span>
+            <Sar halalas={slip.held_amount} unit />
+          </p>
+        ) : null}
+
         {/* Under the net and not part of it: unpaid salaries of earlier months that are handed over with this one. */}
         <EarlierSalaries net={slip.net_amount} earlier={slip.payment?.earlier} />
 

@@ -371,9 +371,14 @@ pub fn reference(id: Uuid) -> String {
     format!("PS-{}", &simple[..8])
 }
 
-/// What every page of a payslip says while its run is not locked; empty afterwards.
+/// What every page of a payslip says while its run is not locked; empty afterwards. A trial run (T-0244 S9) says
+/// TRIAL: it is never locked.
 fn draft_note(run: &PayrollRun, language: PayslipLanguage) -> &'static str {
     match (run.status, language) {
+        (_, PayslipLanguage::Ar) if run.is_trial => "مسير تجريبي — لا يُرسل للاعتماد ولا يُقفل ولا يُصرف",
+        (_, PayslipLanguage::En) if run.is_trial => {
+            "TRIAL RUN — never sent for approval, locked or paid"
+        }
         (RunStatus::Locked, _) => "",
         (_, PayslipLanguage::Ar) => "مسودة — مسير الرواتب لم يُقفل بعد، والمبالغ قابلة للتغيير",
         (_, PayslipLanguage::En) => "DRAFT — the payroll run is not locked yet; amounts may change",
@@ -907,7 +912,9 @@ mod tests {
             reopen_count: 0,
             reopened_at: None,
             wps_exported_at: None,
+            is_trial: false,
             payment: None,
+            previous_month_skipped: None,
         }
     }
 
@@ -963,6 +970,7 @@ mod tests {
             warnings: vec![],
             component_names: vec![],
             payment: None,
+            held_amount: None,
         }
     }
 
@@ -1358,6 +1366,19 @@ mod tests {
             assert_eq!(locked["draft"], "");
         }
         assert!(LAYOUT.contains("header: if sys.inputs.draft != \"\""));
+    }
+
+    /// T-0244 S9 (q821-3): a trial run is never locked, so its pages say TRIAL, not DRAFT.
+    #[test]
+    fn a_trial_run_says_trial_on_every_page() {
+        let mut trial = run(RunStatus::Calculated);
+        trial.is_trial = true;
+        assert_eq!(
+            draft_note(&trial, PayslipLanguage::En),
+            "TRIAL RUN — never sent for approval, locked or paid"
+        );
+        assert!(draft_note(&trial, PayslipLanguage::Ar).starts_with("مسير تجريبي"));
+        assert!(draft_note(&run(RunStatus::Calculated), PayslipLanguage::En).starts_with("DRAFT"));
     }
 
     #[test]

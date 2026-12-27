@@ -10,6 +10,7 @@ import { ENTRY_KINDS, type EntryKind, type PayrollRun } from './payrollTypes';
 import type { RunReturn } from './ReturnedRun';
 import type { Entered, UncalculatedChanges } from './runEntries';
 import { usePayrollTranslation } from './usePayrollTranslation';
+import { trialRefusalOf } from './trial/trialModel';
 
 // Adding to a run from its table (T-0197): the buttons of a row, what is not calculated yet, the bar.
 
@@ -213,9 +214,11 @@ export function UncalculatedBar({
 export function CalculateFailure({ failure }: { failure: ApiFailure | null }) {
   const { t } = usePayrollTranslation();
   if (!failure) return null;
-  return entryRefusalOf(failure.details) === 'closed' ? (
+  // A trial run whose legal entity locked a live run since (T-0244 S9).
+  const trial = trialRefusalOf(failure);
+  return entryRefusalOf(failure.details) === 'closed' || trial ? (
     <InlineMessage tone="danger" role="alert">
-      {t('err.recalcClosed')}
+      {trial === 'LIVE_RUN_LOCKED' ? t('trial.err.calcLocked') : trial ? t(`trial.err.${trial}`) : t('err.recalcClosed')}
     </InlineMessage>
   ) : (
     <SaveFailureMessage failure={failure} />

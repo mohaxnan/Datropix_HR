@@ -1,8 +1,9 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 preview #827)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S9 server #821)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S3 server)
-> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S7 server #779)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (pre-hire follow-ups)
@@ -23,6 +24,40 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-27 IN REVIEW T-0244 S7 follow-ups PR #827 (branch task/T-0244-s7-preview from main 0e6a491d, agent worktree, NO
+  migration; T-0116 u811-16 / u811-17). `holds::release_preview` (GET `.../release-preview?mode=STOP|GIVE_BACK`) and
+  `holds::release` share `fate()` + `held_months()` + `last_sent()`; `corrections::held_to_give_back` = the read-only half
+  of `give_back_held`. `held_amount` on `PayrollExcludedPerson` (required=false, always sent) and `Payslip` (skip if None;
+  8 Payslip literals got `held_amount: None`). LESSONS: a "preview" of a locking write = split each helper into the lock
+  step and a lock-free read, and move the decision into one pure fn both call (no second copy of the rule). In the matrix,
+  a read of a resource that a later row ends must come BEFORE that row (cases run in order on one tenant per role).
+  PowerShell `node` resolves to a stray `C:\Windows\system32\node` file: call `/c/Program Files/nodejs/node.exe` from bash,
+  junction via `cmd //c mklink //J`, remove with `cmd //c rmdir`. `tests/isolation` registry is table / FK only: an endpoint
+  without a new table needs no entry there.
+- 2026-12-27 IN REVIEW T-0244 S4 server PR #801 (branch task/T-0244-s4-operations, agent worktree, migration 0102 given by orch;
+  0097-0101 open PRs, gapless red until they merge; claude-db sign-off + claude-qa asked). `async_operations` + `jobs::operations`
+  (start under an advisory lock keyed tenant/kind/key, read folds the job state in: an ended job with an open operation =
+  FAILED JOB_FAILED), `payroll::run_operations` (start / read / `RunActionHandler` for payroll.run.calculate|review|lock, run as
+  the requester through `access::RoleAccess`, PAYROLL_BUSY + 5xx = job retry, attempt > 1 checks "move already made after the
+  operation was asked" by calculated_at / reviewed_at / locked_at >= created_at), api `routes/operations.rs` (`queued_key`,
+  `accepted` = 202 + Retry-After / Location / Preference-Applied, 422 by overriding the status of the standard error),
+  `GET /v1/operations/{operation_id}`. Open: reopen after #776; payslips/pdf (where the bytes live); web polling.
+  LESSONS: the worker runs as app_worker — any API function moved into a job needs app_worker grants on every column it
+  writes (script: GRANT statements to app_user without app_worker); a second 2xx response in the contract turns the typed
+  client's `data` into a union, so web calls on that path break unless typed (draft client); `cargo` cannot run here, but
+  `rustfmt --edition 2024 <file>` and the node contract tools can.
+- 2026-12-27 IN REVIEW T-0244 S9 server PR #821 (branch task/T-0244-s9-summary-trial, agent worktree, migration 0104 reserved by
+  orch; 0101-0103 open PRs, gapless red until they merge; stripped sha256 `2475329ab7f2ac8d...`; claude-db sign-off needed). GOSI
+  file NOT built (no official upload file, knowledge §12). `summary_pdf.rs` + `summary.typ` (right payroll.run.export reused,
+  `summary::build` split out of `summary()`, `exclusions::counts_by_reason`, audit `payroll.run.export_summary` in NO_INPUT_ACTIONS).
+  `trial.rs`: `POST /v1/payroll/trial-runs` (own route: PayrollRunInput has 43 test literals), `is_trial`, TRIAL_RUN on review,
+  LIVE_RUN_LOCKED at create + calculate (ever locked = LOCKED or reopen_count > 0), own payslips exclude trial; trigger
+  `payroll_runs_check_trial` (insert-only lock rule: month check / input check calculate open runs in rolled-back tx).
+  OPEN: S5 rule (trial never counts for PREVIOUS_UNCLOSED / EARLIER_THAN_LATEST) after #799 merges; web part for claude-web.
+  LESSONS: `node contracts/tools/src/cli.mjs check` runs `cargo run` (dump-openapi): never run it locally on this machine,
+  only `generate`; it left a 1.1 GB backend/target that I deleted. A field added to a widely-built input struct = many test
+  literals + conflicts with open PRs: a separate route keeps the change local. A DB rule that the rolled-back "what if"
+  calculations also hit must not raise on UPDATE, or those reads 500.
 - 2026-12-27 IN REVIEW T-0244 S3 server (branch task/T-0244-s3-cell-right, agent worktree, migration 0099 reserved by orch;
   0097 S2 / 0098 S7 open in parallel, gapless red until they merge; stripped hash `d6952fbb09635d07`; claude-db sign-off asked).
   Right `payroll.run.edit_amounts` on every entry write + entry files + entry-name suggestions; audit `source` via optional
@@ -1042,6 +1077,10 @@
   new layer-4 crate `reports` (8 reports JSON + xlsx via rust_xlsxwriter 0.105, `xlsx.rs` = only workbook writer),
   `reporting.rs` read modules in people/leave/payroll/loans/eos/discipline, `/v1/reports/*` (17 ops), migration 0028
   (permission catalog only). Scope = intersection of report grant and module read grant (payroll/eos/loans/discipline).
+- 2026-12-27 T-0244 S5 safeguards (branch task/T-0244-s5-safeguards, migration 0105): skip needs `wages_paid_outside`
+  when the month has gross > 0 (409 WAGES_DUE_CONFIRM); `payroll_skip_items` records what the skip gave back; close action
+  SETTLED_OUTSIDE / CANCELLED for penalties and custody; `previous_month_skipped` on the next run. Code in
+  `crates/payroll/src/skip_items.rs`; module helpers in discipline/custody/loans `payroll.rs`.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
 
@@ -1260,6 +1299,11 @@
   `now + 1 day`. Changing a schema doc comment changes the contract: leave it and note it when the yaml is not locked.
   State at shutdown: #766 APPROVED, CI green at b948215a, waits for orch merge. q752-1 lesson: a capped "read new rows"
   query must filter out in SQL the rows it will skip, else skipped rows fill the cap forever.
+
+- 2026-12-27 T-0244 S5 safeguards: to act on an item that an earlier (skipped) run released while a LATER run may hold
+  it, lock in the order month lock -> skipped run -> holder run -> item row (same order as a calculation: run, then
+  items), then mark the holder run for recalculation. Isolation FK probes run as BOTH app_user and app_worker, so a
+  new table needs INSERT/UPDATE grants for both. `bool` decoded from SQL with a possibly-NULL side needs coalesce.
 
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
@@ -1649,3 +1693,11 @@
   from the row), else a PART_TIME update without the kind is refused by mistake. No migration writes audit entries: a data fix
   counts its rows with GET DIAGNOSTICS + RAISE NOTICE inside a DO block. Test a data fix with `MIGRATOR.run_to(N-1)`, write
   the old shape with raw SQL, then `MIGRATOR.run`.
+
+- 2026-12-27 T-0244 S8 follow-ups (PR #818, migration 0103): masking a sealed number on a full-replace PUT needs "omitted =
+  keep" (`common::present` + a `Change { Keep, Clear, Set }` + `CASE WHEN $keep THEN col ELSE $new END`), else a masked read
+  cannot be saved back. A reveal is its own right + audit (field + recorded, never the value) and goes on payroll
+  `NO_INPUT_ACTIONS` with every new read-only/bank-header action, or runs get marked as changed. A new right needs: people
+  `PermissionDef`, access `METADATA`, migration catalog row, both `roles.json`. tenancy may depend on `secrets` (no cycle);
+  hand-edit one line of Cargo.lock for a new path dependency (CI is `--locked`). Run rustfmt AFTER every sed edit of a test.
+- 2026-12-27 (#829 B1): a trial run takes no entries (`trial::refuse_entries` in `runs::insert_entry`, 409 `status` TRIAL_RUN), head 29ea903f. Lesson: a PR in conflict with main gets no pull_request CI at all; ask orch for the merge word before expecting checks.

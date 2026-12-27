@@ -34,6 +34,7 @@ import {
   qualificationRecord,
 } from './employeeFileHandlers';
 import { createGroupsHandlers } from './groupsHandlers';
+import { createPayrollDetailsHandlers } from './payrollDetailsMock';
 import { type FileDecision, type FilesDb, fileCounts } from './filesHandlers';
 import { overviewHandlers } from './employeeOverviewMock';
 import { createJobHandlers } from './jobChangeHandlers';
@@ -232,12 +233,42 @@ function toDocument(employeeId: string, id: string, input: IdentityDocumentInput
   };
 }
 
-function toContract(employeeId: string, id: string, input: ContractInput, created?: string): Contract | Response {
+/** The legal entity's usual day in the mock (the server's default, Art. 98). */
+const MOCK_USUAL_DAILY_HOURS = 8;
+
+/** `contracts::hours_warning` (T-0244 S8): the hours against half the usual day, a warning only. */
+export function mockHoursWarning(kind: string, weeklyHours: number, workDays: number | null | undefined, usual = MOCK_USUAL_DAILY_HOURS) {
+  if (!workDays) return kind === 'PART_TIME' ? ('WORK_DAYS_MISSING' as const) : null;
+  const belowHalf = 2 * weeklyHours < usual * workDays;
+  if (kind === 'PART_TIME' && !belowHalf) return 'PART_TIME_HOURS_NOT_BELOW_HALF' as const;
+  if (kind === 'FULL_TIME' && belowHalf) return 'FULL_TIME_HOURS_BELOW_HALF' as const;
+  return null;
+}
+
+function toContract(employeeId: string, id: string, input: ContractInput, created?: string, before?: Contract): Contract | Response {
   if (input.contract_type === 'FIXED' && !input.end_date) {
     return errorBody(400, 'VALIDATION_FAILED', [{ field: 'end_date', code: 'REQUIRED' }]);
   }
+  // T-0244 S8, as `contracts.rs`: omitted kind = FULL_TIME on create, unchanged on update; part time only for a fixed term.
+  const kind = input.employment_kind ?? before?.employment_kind ?? 'FULL_TIME';
+  if (input.work_days_per_week != null && (input.work_days_per_week < 1 || input.work_days_per_week > 7)) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'work_days_per_week', code: 'OUT_OF_RANGE' }]);
+  }
+  if (kind === 'PART_TIME' && input.contract_type !== 'FIXED') {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'PART_TIME_FIXED_ONLY' }]);
+  }
+  // Coming server rule (orch decision on u822-21): the award can't be switched off for full time.
+  if (kind === 'FULL_TIME' && input.eos_applies === false) {
+    return errorBody(400, 'VALIDATION_FAILED', [{ field: 'eos_applies', code: 'EOS_REQUIRED_FULL_TIME' }]);
+  }
+  const eos = input.eos_applies ?? (before && kind === before.employment_kind ? before.eos_applies : kind === 'FULL_TIME');
+  const workDays = input.work_days_per_week ?? null;
   const now = new Date().toISOString();
   return {
+    employment_kind: kind,
+    work_days_per_week: workDays,
+    eos_applies: eos,
+    hours_warning: mockHoursWarning(kind, input.weekly_hours, workDays),
     id,
     employee_id: employeeId,
     contract_type: input.contract_type,
@@ -384,6 +415,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createCatalogueHandlers(db),
     ...createAreaHandlers(db),
     ...createGroupsHandlers(db),
+    ...createPayrollDetailsHandlers(db),
     ...createDraftHandlers(db, add),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
@@ -505,7 +537,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
       if (!employee || !base) return notFound();
       const input = (await request.json()) as ContractInput;
       if (input.contract_type === 'INDEFINITE' && employee.nationality !== 'SAU') return errorBody(400, 'VALIDATION_FAILED', [{ field: 'contract_type', code: 'NON_SAUDI_FIXED_ONLY' }]);
-      const contract = toContract(base.employee_id, base.id, input, base.created_at);
+      const contract = toContract(base.employee_id, base.id, input, base.created_at, base);
       if (contract instanceof Response) return contract;
       db.contracts.set(base.employee_id, list.map((c) => (c.id === base.id ? contract : c)));
       // `contracts::update` forgets the named probation periods when the start or the probation end changes.

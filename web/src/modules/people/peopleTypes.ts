@@ -18,6 +18,9 @@ export type DeactivateInput = Schemas['DeactivateInput'];
 export type IdentityDocumentInput = Schemas['IdentityDocumentInput'];
 export type ContractInput = Schemas['ContractInput'];
 export type ContractType = Schemas['ContractType'];
+/** T-0244 S8: full or part time, and the hours warning the server works out from the legal entity's usual day. */
+export type EmploymentKind = Schemas['EmploymentKind'];
+export type HoursWarning = Schemas['HoursWarning'];
 export type OrgUnitInput = Schemas['OrgUnitInput'];
 /** T-0171: the head of an org unit, and why a unit's own head cannot approve. */
 export type OrgUnitHead = Schemas['OrgUnitHead'];

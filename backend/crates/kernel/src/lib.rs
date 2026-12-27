@@ -9,6 +9,7 @@ pub mod clock;
 pub mod context;
 pub mod dates;
 pub mod error;
+pub mod iban;
 pub mod ids;
 pub mod instant;
 pub mod money;

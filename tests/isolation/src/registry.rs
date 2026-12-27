@@ -209,6 +209,19 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     jsonb_build_object('marker', p.marker) FROM t, p"
         ),
     },
+    // T-0244 S4 (0102): a queued operation needs a job of the same tenant (composite FK): the fixture creates it first.
+    TenantTable {
+        name: "public.async_operations",
+        insert: with_params!(
+            ", j AS (INSERT INTO jobs (tenant_id, kind, payload) \
+                    SELECT tenant_id, 'demo.echo', jsonb_build_object('marker', marker) FROM p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, request, \
+                    requested_by_membership_id, job_id) \
+             SELECT j.tenant_id, 'demo.echo', gen_random_uuid(), gen_random_uuid(), jsonb_build_object('marker', p.marker), \
+                    p.membership_id, j.id FROM j, p"
+        ),
+    },
     TenantTable {
         name: "public.audit_events",
         insert: with_params!(
@@ -955,6 +968,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              INSERT INTO payroll_payment_events (tenant_id, place_id, run_id, employee_id, seq, kind, reason, \
              by_membership_id) SELECT s.tenant_id, s.id, s.run_id, s.employee_id, 1, 'RECORDED', \
              'Synthetic ' || p.marker, p.membership_id FROM s, p"
+        ),
+    },
+    // T-0244 S5 safeguards (0105): a penalty a skipped month of its own run gave back, not closed yet.
+    TenantTable {
+        name: "public.payroll_skip_items",
+        insert: with_params!(
+            employee_cte!(),
+            ", r AS (INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end) \
+                    SELECT tenant_id, id, DATE '2026-01-01', DATE '2026-01-31' FROM l RETURNING tenant_id, id) \
+             INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+             SELECT r.tenant_id, r.id, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM r, e"
         ),
     },
     // T-0244 S7 (0098): a payslip of its own run left out (NET_ZERO), and a salary held on a court order of an
@@ -2641,6 +2665,30 @@ pub const FK_PROBES: &[FkProbe] = &[
                     WHERE x.tenant_id = s.tenant_id AND x.run_id = s.run_id AND x.employee_id = s.employee_id) \
                     ORDER BY s.run_id, s.employee_id LIMIT 1",
     },
+    // T-0244 S5 safeguards (0105): an item of a run, of an employee, or closed by a member of another company. The
+    // closing probe takes the own open PENALTY row of the fixture (a closed row never changes).
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_run_fk",
+        target: FkTarget::PayrollRun,
+        statement: "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+                    SELECT $2, $1::uuid, now(), 'PENALTY', gen_random_uuid(), e.id, 100 FROM employees e \
+                    WHERE e.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY e.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO payroll_skip_items (tenant_id, run_id, skipped_at, kind, item_id, employee_id, amount) \
+                    SELECT $2, r.id, now(), 'PENALTY', gen_random_uuid(), $1::uuid, 100 FROM payroll_runs r \
+                    WHERE r.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY r.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.payroll_skip_items.payroll_skip_items_decided_by_fk",
+        target: FkTarget::Membership,
+        statement: "UPDATE payroll_skip_items SET outcome = 'CANCELLED', outcome_reason = 'Synthetic probe reason', \
+                    decided_at = now(), decided_by_membership_id = $1::uuid WHERE tenant_id = $2 AND $3::uuid IS NOT NULL \
+                    AND id = (SELECT id FROM payroll_skip_items WHERE tenant_id = $2 AND outcome IS NULL \
+                    AND kind = 'PENALTY' ORDER BY id LIMIT 1)",
+    },
     FkProbe {
         constraint: "public.payroll_salary_holds.payroll_salary_holds_employee_fk",
         target: FkTarget::Employee,
@@ -2957,6 +3005,21 @@ pub const FK_PROBES: &[FkProbe] = &[
         constraint: "public.demo_notes.demo_notes_tenant_id_author_membership_id_fkey",
         target: FkTarget::Membership,
         statement: "INSERT INTO demo_notes (tenant_id, author_membership_id, body) VALUES ($2, $1::uuid, 'probe')",
+    },
+    FkProbe {
+        constraint: "public.async_operations.async_operations_job_fk",
+        target: FkTarget::Job,
+        statement: "INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    VALUES ($2, 'demo.echo', gen_random_uuid(), gen_random_uuid(), $3, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.async_operations.async_operations_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH j AS (INSERT INTO jobs (tenant_id, kind) VALUES ($2, 'demo.echo') RETURNING id) \
+                    INSERT INTO async_operations (tenant_id, kind, idempotency_key, subject_id, \
+                    requested_by_membership_id, job_id) \
+                    SELECT $2, 'demo.echo', gen_random_uuid(), gen_random_uuid(), $1::uuid, j.id FROM j",
     },
     FkProbe {
         constraint: "public.job_external_actions.job_external_actions_tenant_id_job_id_fkey",

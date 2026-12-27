@@ -105,7 +105,10 @@ export function MoveEntryDialog({
     }
     setError('error' in typed ? typed.error : undefined);
     if ('error' in typed) return true;
-    if (!target) return false;
+    if (!target) {
+      setRefused(t('add.needMonth'));
+      return false;
+    }
     setSaving(true);
     const source = await unfinishedSourceNow();
     if (source !== null) {
@@ -120,7 +123,7 @@ export function MoveEntryDialog({
       setSaving(false);
       const refusal = entryRefusalOf(outcome.failure.details);
       const named = Object.values(entryServerErrors(outcome.failure.details))[0];
-      if (refusal) setRefused(t(refusal === 'closed' ? 'err.closedRun' : 'err.notInRun', { month: monthLabel(target.month) }));
+      if (refusal) setRefused(t(refusal === 'closed' ? 'err.closedRun' : refusal === 'trial' ? 'trial.noEntries' : 'err.notInRun', { month: monthLabel(target.month) }));
       else if (named) setRefused(t(named));
       else setFailure(outcome.failure);
       if (refusal === 'closed') runs.reload();

@@ -6,6 +6,9 @@
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #810 review)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #813 review, spec 17 v1.1)
 > Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #816 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #831 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #838 review)
+> Role: UX + Arabic product language: flows, text wireframes, UI copy, usability/accessibility review. Writes no production code. (team/ROSTER.md) · Last updated: 2026-12-27 (PR #829 review)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `ai-workspace/specs/ux/**`, `docs/user-guide/**`.
@@ -90,6 +93,42 @@
   `closed.noRight` and `fix.refused.OWN_PAYSLIP`; role label; the bar asks an amounts-only user to recalculate). u816-6..8 → T-0116.
   Record `reports/reviews/2026-12-27_claude-ux_PR816_T-0244-s3-web.md` on `records/ux-pr816`. Lesson: when a right is split,
   check every screen the newly allowed user can now reach (here the "uncalculated" bar) for instructions he cannot follow.
+- 2026-12-27: UX review PR #822 (T-0244 S8 + S9a web: payroll details, contract kind, bank file (WPS) dialog, Mudad pre-check)
+  @ bd671dfe → CHANGES REQUESTED, 2 copy-only blockers: B1 the EOS «تُستحق / لا تُستحق» display while the EOS calculation
+  ignores `eos_applies` (q788-5), plus a full-time untick with no Art. 84 / Art. 8 warning; B2 `mudad.nothing` promised that
+  Mudad accepts every row. Builder fixes u822-1..11, including u822-1, which turns CI red: `{ count }` is passed to `{{n}}` strings.
+  Also u822-2: card / foreign numbers are unmasked until #818, and u822-3: after the rebase onto #818, sending null erases the stored
+  number. u822-12..22 → T-0116. Record `reports/reviews/2026-12-27_claude-ux_PR822_T-0244-s8-web.md` on `records/ux-pr822`.
+  Lesson: read the CI log (`gh run view <id> --log-failed`) before writing the review: it confirmed the interpolation bug.
+  And check every open server PR that changes the same endpoint (#818 keep/clear), because the web's "send null" was safe
+  only before it.
+- 2026-12-27: UX review PR #831 (T-0244 S5 web, skip a payroll month / take it back / month-order 409 sentences / u810-8)
+  @ da1b8bcb → CHANGES REQUESTED, 1 copy-only blocker B1: `skip.heldWait` + `skip.page.next` said attendance differences wait
+  for the next run, but `attendance_difference::locked_months` counts LOCKED only, so a difference added to the skipped month
+  is taken by no run (true only after #828). Interim copy given. Lawful-cases text matches §13 (a–c), no unlawful invitation;
+  u831-2/3 make (d) import, (e) "do not defer" and (f) one employee explicit, and ask for the case in the reason. u831-4: the
+  PREVIOUS_UNCLOSED sentence pointed HR to "skip" as a way on, also for sent runs that cannot be skipped. u831-5 «لشهر شهر آخر»;
+  u831-6 skipped page still says «احسب المسير». u831-9..14 → T-0116; u810-8 marked DONE in #831. Merge-order note: #828 changes
+  the skip answer to `{run, released}`. Record `reports/reviews/2026-12-27_claude-ux_PR831_T-0244-s5-web.md` on `records/ux-pr831`.
+  Lesson: for every "X waits for the next run" sentence, read the next run's pick-up query (here `locked_months`), not the
+  release code; and check open server PRs on the same endpoint for a changed answer shape.
+- 2026-12-27: UX review PR #838 (T-0244 S7 web 2: release preview from the server `previewSalaryHoldRelease`, held amount on the
+  run row and the payslip; u811-16/17) @ 0cafd2d0 → APPROVE, no blocker. Every preview field checked against `holds.rs`
+  (`release_preview`, `fate`, `next_open_run`). Builder fixes u838-1..7: u838-1 (High) the blocked line tells HR not to switch to
+  STOP on a cancelled order (a stopped hold cannot be ended again); `paidIn` "when that run is calculated"; one wording for the
+  held amount; `unread` no longer invites ending blind; disable submit on a refused preview. u838-8..12 → T-0116. Record
+  `reports/reviews/2026-12-27_claude-ux_PR838_T-0244-s7-web-2.md` on `records/ux-pr838`.
+  Lesson: when a PR disables the action the user came for, check which other action is now one click away and what it
+  does that cannot be undone.
+- 2026-12-27: UX review PR #829 (T-0244 S9 web: run summary PDF, trial runs) @ a8a5ca19 → CHANGES REQUESTED, 1 small blocker.
+  B1: existing pickers treat a trial run as an open run: `planEntryMonth` preselects it (employee "add addition / deduction"),
+  `laterMonths` makes it the default move target, and `CurrentMonthCard` shows its net unmarked, so a real amount lands in it
+  and is deleted with it. Fix = never preselect / default to a trial run, mark it, warn when chosen. u829-1..10 to the builder
+  (newHint said "before the first real run", the limit is the first lock; print.draft said «مسودة» where the server prints
+  «مسير تجريبي»; RunSteps on a trial run; 403 pattern; focus loss on the PDF trigger). u829-11..16 → T-0116.
+  Record `reports/reviews/2026-12-27_claude-ux_PR829_T-0244-s9-web.md` on `records/ux-pr829`.
+  Lesson: when a new kind of record keeps the old status values (a trial run is DRAFT / CALCULATED), grep every helper that
+  filters on those statuses (`isOpenRun`) — the new screens may be right while old pickers silently take the new kind.
 ## 3. Decisions that bind my area (links + one-line why)
 - `architecture/design-system.md` v1.0 APPROVED: teal, light first, IBM Plex Sans Arabic, Western digits; tokens only.
 - CONSTRAINTS rule 9: Hijri + Gregorian, ar + en, RTL from day one. Rule 20: never copy Jisr screens/wording.

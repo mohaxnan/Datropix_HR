@@ -55,6 +55,13 @@ describe('a part now, the rest later', () => {
     expect(laterMonths(now, [now, run('2027-01'), run('2026-12', 'LOCKED'), run('2027-02', 'DRAFT', 'b'), run('2026-10')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
     expect(laterMonths(now, [now]).next).toBe('2026-12');
   });
+
+  it('a moved amount never goes to a trial run, which still holds its month (T-0244 S9)', () => {
+    const run = (month: string, is_trial = false) => ({ id: month, month, status: 'DRAFT', legal_entity_id: 'a', is_trial }) as PayrollRun;
+    const now = run('2026-11');
+    expect(laterMonths(now, [now, run('2026-12', true), run('2027-01')])).toEqual({ open: [run('2027-01')], next: '2027-02' });
+    expect(laterMonths(now, [now, run('2026-12', true)])).toEqual({ open: [], next: '2027-01' });
+  });
 });
 
 describe('a split or move left half-way (q546-1)', () => {

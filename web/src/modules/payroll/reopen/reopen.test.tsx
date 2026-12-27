@@ -144,6 +144,8 @@ describe('reopening a locked run (T-0244 S2)', () => {
     expect(alert.getByText('يبقى المسير مقفلًا')).toBeInTheDocument();
     expect(alert.getByText(sentence)).toBeInTheDocument();
     expect(alert.getByText(/صحّح القسيمة الخاطئة بدلًا من ذلك/)).toBeInTheDocument();
+    // The submit button is gone with the form: its focus moves to the refusal (u810-8, WCAG 2.4.3).
+    await waitFor(() => expect(dialog.getByRole('alert').closest('[tabindex="-1"]')).toHaveFocus());
     expect(dialog.queryByRole('button', { name: CONFIRM })).toBeNull();
     expect(dialog.queryByRole('textbox', { name: REASON })).toBeNull();
   });

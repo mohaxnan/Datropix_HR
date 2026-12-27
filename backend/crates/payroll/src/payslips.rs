@@ -200,6 +200,10 @@ pub struct Payslip {
     /// in the list of a run, and for a month locked before payments were recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<PayslipPayment>,
+    /// Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold
+    /// kept anything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_amount: Option<Money>,
 }
 
 /// The company's name of a pay component code.
@@ -540,6 +544,12 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         &lines,
         facts.employment.as_ref(),
     );
+    let held: i64 = lines
+        .iter()
+        .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
+        .map(|l| l.amount)
+        .sum();
+    let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
@@ -558,6 +568,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         warnings,
         component_names: Vec::new(),
         payment: None,
+        held_amount,
     })
 }
 
@@ -601,8 +612,8 @@ async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<Option<U
     people::directory::employee_of_membership(tx, caller.principal.membership_id).await
 }
 
-/// Needs `payroll.payslip.read_own`. The caller's payslips of LOCKED runs, newest month first;
-/// an empty page when the caller is not linked to an employee. Never another employee's.
+/// Needs `payroll.payslip.read_own`. The caller's payslips of LOCKED runs (never of a trial run, T-0244 S9),
+/// newest month first; an empty page when the caller is not linked to an employee. Never another employee's.
 pub async fn list_own(
     module: &Payroll,
     caller: &Caller<'_>,
@@ -626,7 +637,7 @@ pub async fn list_own(
                 p.deduction_amount, p.net_amount, r.locked_at \
          FROM payroll_payslips p \
          JOIN payroll_runs r ON r.tenant_id = p.tenant_id AND r.id = p.run_id \
-         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' \
+         WHERE p.tenant_id = $1 AND p.employee_id = $2 AND r.status = 'LOCKED' AND NOT r.is_trial \
            AND r.locked_at IS NOT NULL \
            AND ($3::date IS NULL OR (r.period_start, p.id) < ($3, $4)) \
          ORDER BY r.period_start DESC, p.id DESC LIMIT $5",
@@ -707,7 +718,7 @@ pub(crate) async fn own_payslip(
         .ok_or_else(AppError::not_found)?;
     let run = load(tx, run_id)
         .await?
-        .filter(|run| run.status == RunStatus::Locked)
+        .filter(|run| run.status == RunStatus::Locked && !run.is_trial)
         .ok_or_else(AppError::not_found)?;
     let payslip = payslips_of(tx, run_id, Some(employee))
         .await?
@@ -1179,7 +1190,9 @@ mod tests {
             reopen_count: 0,
             reopened_at: None,
             wps_exported_at: None,
+            is_trial: false,
             payment: None,
+            previous_month_skipped: None,
         }
     }
 
@@ -1241,6 +1254,7 @@ mod tests {
             warnings: vec![],
             component_names: vec![],
             payment: None,
+            held_amount: None,
         }
     }
 

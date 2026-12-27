@@ -13,7 +13,9 @@ use people::Ctx;
 use people::contracts::{self, ContractInput, ContractType, EmploymentKind, HoursWarning};
 use people::employees::{self, EmployeeInput, Gender};
 use people::payroll::PayAccount;
-use people::payroll_details::{self, PayrollDetailsInput, SalaryDestination};
+use people::payroll_details::{
+    self, PayrollDetailsInput, PayrollNumberField, PayrollNumberRevealInput, SalaryDestination,
+};
 use secrets::{Keyring, LocalKek};
 use uuid::Uuid;
 
@@ -27,6 +29,27 @@ impl AccessControl for AllowAll {
         _permission: Permission,
     ) -> GrantsFuture<'a> {
         Box::pin(async { Ok(Grants::new([DataScope::All])) })
+    }
+}
+
+/// Grants everything but `people.payroll_details.reveal`.
+struct NoReveal;
+
+impl AccessControl for NoReveal {
+    fn grants<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _principal: &'a Principal,
+        permission: Permission,
+    ) -> GrantsFuture<'a> {
+        let allowed = permission != people::PAYROLL_DETAILS_REVEAL;
+        Box::pin(async move {
+            Ok(if allowed {
+                Grants::new([DataScope::All])
+            } else {
+                Grants::none()
+            })
+        })
     }
 }
 
@@ -133,9 +156,16 @@ fn details(destination: SalaryDestination) -> PayrollDetailsInput {
         foreign_bank_bic: None,
         foreign_bank_name: None,
         gosi_prior_periods: None,
+        gosi_registered_basic: None,
+        gosi_registered_housing: None,
+        gosi_registered_commission: None,
         gosi_registered_wage: None,
         gosi_registered_wage_on: None,
     }
+}
+
+fn reveal_of(field: PayrollNumberField) -> PayrollNumberRevealInput {
+    PayrollNumberRevealInput { field }
 }
 
 fn field_code(error: &kernel::AppError) -> (String, String) {
@@ -161,17 +191,22 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
         .await
         .unwrap();
 
-    // A new employee is paid into his IBAN, his GOSI history unknown.
+    // A new employee is paid into his IBAN, his GOSI history unknown; the IBAN is shown masked.
     let start = payroll_details::get(&ctx, person.id).await.unwrap();
     assert_eq!(start.salary_destination, SalaryDestination::BankAccountKsa);
     assert!(start.has_iban && start.account_complete);
+    assert_eq!(
+        start.iban_masked.as_deref(),
+        Some("********************7519")
+    );
     assert_eq!(start.gosi_prior_periods, None);
 
-    // A payroll card: sealed, read back, never in clear in the row.
+    // A payroll card: sealed, shown masked, never in clear in the row; the GOSI wage by part.
     let card = PayrollDetailsInput {
-        payroll_card_number: Some("1234 5678 9012 3456 7890".into()),
+        payroll_card_number: Some(Some("1234 5678 9012 3456 7890".into())),
         gosi_prior_periods: Some(true),
-        gosi_registered_wage: Some(Money::from_halalas(700_000)),
+        gosi_registered_basic: Some(Money::from_halalas(600_000)),
+        gosi_registered_housing: Some(Money::from_halalas(100_000)),
         gosi_registered_wage_on: Some(date(2026, 1, 1)),
         ..details(SalaryDestination::PayrollCard)
     };
@@ -179,13 +214,48 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
         .await
         .unwrap();
     assert_eq!(
-        saved.payroll_card_number.as_deref(),
-        Some("12345678901234567890")
+        saved.payroll_card_number_masked.as_deref(),
+        Some("****************7890")
     );
     assert!(saved.account_complete);
     assert_eq!(
-        saved.gosi_registered_wage,
-        Some(Money::from_halalas(700_000))
+        (
+            saved.gosi_registered_basic,
+            saved.gosi_registered_housing,
+            saved.gosi_registered_commission,
+            saved.gosi_registered_wage,
+        ),
+        (
+            Some(Money::from_halalas(600_000)),
+            Some(Money::from_halalas(100_000)),
+            None,
+            Some(Money::from_halalas(700_000)),
+        )
+    );
+    // The same details again with the number omitted: it is kept, no change is audited.
+    let again = PayrollDetailsInput {
+        payroll_card_number: None,
+        ..card.clone()
+    };
+    let kept = payroll_details::update(&ctx, &meta(), person.id, &again)
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.payroll_card_number_masked,
+        saved.payroll_card_number_masked
+    );
+    // The masked number of the read sent back (what a form echoes): kept as well, no change audited; the bank file
+    // below still reads the whole number.
+    let echoed = PayrollDetailsInput {
+        payroll_card_number: Some(kept.payroll_card_number_masked.clone()),
+        ..card.clone()
+    };
+    let kept = payroll_details::update(&ctx, &meta(), person.id, &echoed)
+        .await
+        .unwrap();
+    assert_eq!(
+        kept.payroll_card_number_masked,
+        saved.payroll_card_number_masked
     );
     let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
     let sealed: Vec<u8> =
@@ -243,11 +313,128 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
     .await
     .unwrap();
     assert_eq!(month[0].gosi_prior_periods, Some(true));
+    let facts = people::payroll::pay_facts(&mut tx, &[person.id], date(2026, 11, 30).as_naive())
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            facts[&person.id].gosi_registered_basic,
+            facts[&person.id].gosi_registered_wage
+        ),
+        (Some(600_000), Some(700_000))
+    );
+    // The table keeps the total equal to the parts and the parts together (23514).
+    for broken in [
+        "UPDATE employees SET gosi_registered_wage = 650000 WHERE id = $1",
+        "UPDATE employees SET gosi_registered_housing = NULL WHERE id = $1",
+        "UPDATE employees SET gosi_registered_basic = NULL, gosi_registered_housing = NULL, \
+         gosi_registered_commission = 5 WHERE id = $1",
+    ] {
+        sqlx::query("SAVEPOINT attempt")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        let refused = sqlx::query(broken)
+            .bind(person.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            refused
+                .as_database_error()
+                .and_then(|e| e.code())
+                .as_deref(),
+            Some("23514"),
+            "{broken}"
+        );
+        sqlx::query("ROLLBACK TO SAVEPOINT attempt")
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
     tx.rollback().await.unwrap();
+
+    // The whole number: only with its own right, audited with who, whom and which field, never the value.
+    let revealed = payroll_details::reveal(
+        &ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::PayrollCardNumber),
+    )
+    .await
+    .unwrap();
+    assert_eq!(revealed.value.as_deref(), Some("12345678901234567890"));
+    let iban = payroll_details::reveal(
+        &ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::Iban),
+    )
+    .await
+    .unwrap();
+    assert_eq!(iban.value.as_deref(), Some("SA0380000000608010167519"));
+    let none = payroll_details::reveal(
+        &ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::ForeignAccount),
+    )
+    .await
+    .unwrap();
+    assert_eq!(none.value, None);
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let reveals: Vec<(Option<Uuid>, serde_json::Value)> = sqlx::query_as(
+        "SELECT actor_membership_id, after_data FROM audit_events \
+         WHERE entity_id = $1 AND action = 'people.employee.payroll_details.reveal' ORDER BY occurred_at, id",
+    )
+    .bind(person.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(reveals.len(), 3);
+    assert_eq!(reveals[0].0, Some(a.principal.membership_id));
+    assert_eq!(
+        reveals
+            .iter()
+            .map(|(_, after)| after["field"].clone())
+            .collect::<Vec<_>>(),
+        [
+            serde_json::json!("PAYROLL_CARD_NUMBER"),
+            serde_json::json!("IBAN"),
+            serde_json::json!("FOREIGN_ACCOUNT")
+        ]
+    );
+    for (_, after) in &reveals {
+        let text = after.to_string();
+        assert!(
+            !text.contains("1234567890") && !text.contains("SA038"),
+            "{text}"
+        );
+    }
+    tx.rollback().await.unwrap();
+    // Without the right: 403, also when every other right is held; nothing audited.
+    let no_reveal = Caller {
+        principal: a.principal,
+        access: &NoReveal,
+    };
+    let no_reveal_ctx = Ctx {
+        database: db.app_user(),
+        keyring: Some(&keys),
+        caller: &no_reveal,
+    };
+    let error = payroll_details::reveal(
+        &no_reveal_ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::Iban),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
 
     // Fields of another destination, a Saudi IBAN as a foreign account: refused.
     let mixed = PayrollDetailsInput {
-        payroll_card_number: Some("12345678901234567890".into()),
+        payroll_card_number: Some(Some("12345678901234567890".into())),
         ..details(SalaryDestination::ForeignBankAccount)
     };
     let error = payroll_details::update(&ctx, &meta(), person.id, &mixed)
@@ -260,21 +447,27 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
 
     // A foreign account without its bank is incomplete: the bank file has no account for him.
     let foreign = PayrollDetailsInput {
-        foreign_account: Some("GB82WEST12345698765432".into()),
+        foreign_account: Some(Some("GB82WEST12345698765432".into())),
         ..details(SalaryDestination::ForeignBankAccount)
     };
     let saved = payroll_details::update(&ctx, &meta(), person.id, &foreign)
         .await
         .unwrap();
     assert!(!saved.account_complete);
-    assert_eq!(saved.payroll_card_number, None);
+    assert_eq!(saved.payroll_card_number_masked, None);
+    assert_eq!(
+        saved.foreign_account_masked.as_deref(),
+        Some("******************5432")
+    );
     let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
     let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[person.id])
         .await
         .unwrap();
     assert!(bank[&person.id].account.is_none());
     tx.rollback().await.unwrap();
+    // The bank added with the masked account sent back: the whole account is kept.
     let with_bank = PayrollDetailsInput {
+        foreign_account: Some(saved.foreign_account_masked.clone()),
         foreign_bank_bic: Some("WESTGB2L".into()),
         ..foreign.clone()
     };
@@ -284,6 +477,15 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
             .unwrap()
             .account_complete
     );
+    let mut tx = db.app_user().begin_tenant(&a.tenant).await.unwrap();
+    let bank = people::payroll::bank_details(&mut tx, Some(&keys), &[person.id])
+        .await
+        .unwrap();
+    assert!(matches!(
+        &bank[&person.id].account,
+        Some(PayAccount::Foreign { account, .. }) if account == "GB82WEST12345698765432"
+    ));
+    tx.rollback().await.unwrap();
 
     // Cash only with the company's recorded exemption (Art. 90).
     let cash = details(SalaryDestination::Cash);
@@ -316,7 +518,7 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
         .unwrap();
     assert_eq!(saved.salary_destination, SalaryDestination::Cash);
     assert!(!saved.account_complete);
-    assert_eq!(saved.foreign_account, None);
+    assert_eq!(saved.foreign_account_masked, None);
 
     // A reader may read and not change.
     let reader = Caller {
@@ -352,6 +554,15 @@ async fn the_salary_destination_is_sealed_checked_audited_and_read_by_payroll() 
     let error = payroll_details::update(&other_ctx, &meta(), person.id, &cash)
         .await
         .unwrap_err();
+    assert_eq!(error.code, ErrorCode::NotFound);
+    let error = payroll_details::reveal(
+        &other_ctx,
+        &meta(),
+        person.id,
+        &reveal_of(PayrollNumberField::Iban),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
 }
 
