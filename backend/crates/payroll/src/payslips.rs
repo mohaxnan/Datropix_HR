@@ -200,8 +200,8 @@ pub struct Payslip {
     /// in the list of a run, and for a month locked before payments were recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<PayslipPayment>,
-    /// Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold
-    /// kept anything.
+    /// Halalas a court hold kept back of this payslip: what this run kept (its SALARY_HELD deduction lines, T-0244), also
+    /// after the release of a cancelled order gave it back as a correction. Left out when no hold kept anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub held_amount: Option<Money>,
 }

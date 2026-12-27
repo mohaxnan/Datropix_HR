@@ -16902,7 +16902,9 @@ export interface components {
         /** @description One person a run does not pay. */
         PayrollExcludedPerson: {
             employee: components["schemas"]["PayslipEmployee"];
-            held_amount?: null | components["schemas"]["Money"];
+            /** @description True when the release of a cancelled court order gave `held_amount` back (a payslip correction of this month that the next run pays); false otherwise. */
+            given_back: boolean;
+            held_amount: null | components["schemas"]["Money"];
             /**
              * Format: uuid
              * @description SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
@@ -17410,7 +17412,7 @@ export interface components {
             facts: components["schemas"]["PayslipFacts"];
             gosi_regime: components["schemas"]["GosiRegime"] | null;
             gross_amount: components["schemas"]["Money"];
-            /** @description Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything. */
+            /** @description Halalas a court hold kept back of this payslip: what this run kept (its SALARY_HELD deduction lines, T-0244), also after the release of a cancelled order gave it back as a correction. Left out when no hold kept anything. */
             held_amount?: null | components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
@@ -20279,6 +20281,21 @@ export interface components {
             /** @description Open runs that must be calculated again; then they keep nothing back. */
             recalculate: components["schemas"]["SalaryHoldMonth"][];
         };
+        /** @description A held month that would make the release refuse now, and why. */
+        SalaryHoldReleaseBlock: {
+            /** @description Halalas the hold kept back of that payslip. */
+            amount: components["schemas"]["Money"];
+            code: components["schemas"]["SalaryHoldReleaseBlockCode"];
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
+        /**
+         * @description Why a release would be refused now: the 409 `status` code the release answers. HELD_RUN_SENT: The run of that month was sent for approval and is not locked yet: lock it first. TOO_MANY_CORRECTIONS: The payslip of that month has the most corrections a payslip may have: nothing more can be given back of it.
+         * @enum {string}
+         */
+        SalaryHoldReleaseBlockCode: "HELD_RUN_SENT" | "TOO_MANY_CORRECTIONS";
         SalaryHoldReleaseInput: {
             /**
              * @description With `give_back` only (`cancel_reference` REQUIRED / NOT_ALLOWED): the reference of the court document that
@@ -20300,7 +20317,7 @@ export interface components {
         SalaryHoldReleaseMode: "STOP" | "GIVE_BACK";
         /** @description What ending the hold now would do, by the same rule as the release; nothing is changed. */
         SalaryHoldReleasePreview: {
-            blocked_by: null | components["schemas"]["SalaryHoldMonth"];
+            blocked_by: null | components["schemas"]["SalaryHoldReleaseBlock"];
             /** @description GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP. */
             given_back: components["schemas"]["SalaryHoldMonth"][];
             /** @description The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month). */
@@ -32033,7 +32050,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
+            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` the month that makes the release refuse now, with its 409 `code`: a sent month that is not locked yet (HELD_RUN_SENT) first, else a locked month whose payslip cannot take another correction (TOO_MANY_CORRECTIONS). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
             200: {
                 headers: {
                     [name: string]: unknown;

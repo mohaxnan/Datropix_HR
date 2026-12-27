@@ -280,10 +280,45 @@ pub struct SalaryHoldReleasePreview {
     pub paid_in: Option<SalaryHoldNextRun>,
     /// Open runs of held months that would be marked for a new calculation; then they keep nothing back.
     pub recalculate: Vec<SalaryHoldMonth>,
-    /// GIVE_BACK: the first held month whose run was sent for approval and is not locked yet. While it is set the
-    /// release is refused (409 HELD_RUN_SENT): lock that run first. Always null for STOP.
+    /// GIVE_BACK: the month that makes the release refuse now, with the 409 code it would answer (`code`): the first
+    /// held month whose run was sent and is not locked yet (HELD_RUN_SENT), else the first locked month whose payslip
+    /// cannot take another correction (TOO_MANY_CORRECTIONS). That month is in no other list. Always null for STOP.
     #[cfg_attr(feature = "openapi", schema(required = true))]
-    pub blocked_by: Option<SalaryHoldMonth>,
+    pub blocked_by: Option<SalaryHoldReleaseBlock>,
+}
+
+/// Why a release would be refused now: the 409 `status` code the release answers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum SalaryHoldReleaseBlockCode {
+    /// The run of that month was sent for approval and is not locked yet: lock it first.
+    HeldRunSent,
+    /// The payslip of that month has the most corrections a payslip may have: nothing more can be given back of it.
+    TooManyCorrections,
+}
+
+/// A held month that would make the release refuse now, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct SalaryHoldReleaseBlock {
+    pub run_id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    /// Halalas the hold kept back of that payslip.
+    pub amount: Money,
+    pub code: SalaryHoldReleaseBlockCode,
+}
+
+impl SalaryHoldReleaseBlock {
+    fn of(month: SalaryHoldMonth, code: SalaryHoldReleaseBlockCode) -> Self {
+        SalaryHoldReleaseBlock {
+            run_id: month.run_id,
+            month: month.month,
+            amount: month.amount,
+            code,
+        }
+    }
 }
 
 /// Characters of a court document reference.
@@ -477,6 +512,47 @@ async fn one_hold(
         .into_iter()
         .next()
         .ok_or_else(AppError::not_found)
+}
+
+/// The first month of the open hold `hold_id` of the employee: the one read of [`release`] (`lock`: FOR UPDATE, so two
+/// releases never both pass) and [`release_preview`] (no lock). 404 unknown hold of this employee (another company's
+/// too); 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED.
+async fn open_hold(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    employee_id: Uuid,
+    hold_id: Uuid,
+    lock: bool,
+) -> Result<NaiveDate, AppError> {
+    type Found = (Option<DateTime<Utc>>, NaiveDate);
+    let query = if lock {
+        sqlx::query_as::<_, Found>(
+            "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
+             AND employee_id = $3 FOR UPDATE",
+        )
+    } else {
+        sqlx::query_as::<_, Found>(
+            "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
+             AND employee_id = $3",
+        )
+    };
+    let found = query
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(hold_id)
+        .bind(employee_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query_failed("find a salary hold"))?;
+    let (released, from) = found.ok_or_else(AppError::not_found)?;
+    refuse_own(tx, caller, employee_id).await?;
+    if released.is_some() {
+        return Err(conflict(
+            "This hold was released already.",
+            "status",
+            "ALREADY_RELEASED",
+        ));
+    }
+    Ok(from)
 }
 
 /// The legal entity of an employee of this company; 404 otherwise.
@@ -754,25 +830,7 @@ pub async fn release(
     let reason = checked_reason(&input.reason, "reason")?;
     let cancel_reference = checked_cancel(input)?;
     let give_back = cancel_reference.is_some();
-    let found: Option<(Option<DateTime<Utc>>, NaiveDate)> = sqlx::query_as(
-        "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
-         AND employee_id = $3 FOR UPDATE",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(hold_id)
-    .bind(employee_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find a salary hold"))?;
-    let (released, from) = found.ok_or_else(AppError::not_found)?;
-    refuse_own(&mut tx, caller, employee_id).await?;
-    if released.is_some() {
-        return Err(conflict(
-            "This hold was released already.",
-            "status",
-            "ALREADY_RELEASED",
-        ));
-    }
+    let from = open_hold(&mut tx, caller, employee_id, hold_id, true).await?;
     let before = one_hold(module, &mut tx, employee_id, hold_id).await?;
 
     // The months it kept something back of, oldest first.
@@ -889,7 +947,8 @@ pub async fn release(
 
 /// Needs `payroll.run.manage` (the right to end a hold). What [`release`] would do now with `mode`, read only: no row
 /// is locked, marked or written, nothing is audited. 404 unknown hold of this employee (another company's too); 403
-/// `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. A month sent meanwhile can change the answer: the release
+/// `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. A refusal the release would answer (HELD_RUN_SENT,
+/// TOO_MANY_CORRECTIONS) is a 200 with `blocked_by`. A month sent meanwhile can change the answer: the release
 /// itself decides under its locks.
 pub async fn release_preview(
     module: &Payroll,
@@ -903,25 +962,7 @@ pub async fn release_preview(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SALARY_HOLD).await?;
-    let found: Option<(Option<DateTime<Utc>>, NaiveDate)> = sqlx::query_as(
-        "SELECT released_at, from_month FROM payroll_salary_holds WHERE tenant_id = $1 AND id = $2 \
-         AND employee_id = $3",
-    )
-    .bind(tx.tenant().tenant_id.as_uuid())
-    .bind(hold_id)
-    .bind(employee_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(query_failed("find a salary hold"))?;
-    let (released, from) = found.ok_or_else(AppError::not_found)?;
-    refuse_own(&mut tx, caller, employee_id).await?;
-    if released.is_some() {
-        return Err(conflict(
-            "This hold was released already.",
-            "status",
-            "ALREADY_RELEASED",
-        ));
-    }
+    let from = open_hold(&mut tx, caller, employee_id, hold_id, false).await?;
     let give_back = mode == SalaryHoldReleaseMode::GiveBack;
     let legal_entity = legal_entity_of(&mut tx, employee_id).await?;
     let to_month = if give_back {
@@ -930,7 +971,8 @@ pub async fn release_preview(
         Some(last_sent(&mut tx, employee_id, legal_entity, from).await?)
     };
     let (mut kept, mut given_back, mut recalculate) = (Vec::new(), Vec::new(), Vec::new());
-    let mut blocked_by = None;
+    // The release refuses a sent month before it writes anything, and a full payslip while it gives back.
+    let (mut sent, mut full) = (None, None);
     let mut last_given_back = None;
     for (run_id, amount) in held_months(&mut tx, employee_id, from).await? {
         let run = load(&mut tx, run_id)
@@ -944,20 +986,31 @@ pub async fn release_preview(
         };
         match fate(run.status, start, to_month, give_back) {
             MonthFate::Blocked => {
-                blocked_by.get_or_insert(month);
+                sent.get_or_insert(SalaryHoldReleaseBlock::of(
+                    month,
+                    SalaryHoldReleaseBlockCode::HeldRunSent,
+                ));
             }
             MonthFate::Recalculate => recalculate.push(month),
             MonthFate::Kept => kept.push(month),
             MonthFate::GiveBack => {
                 let back = held_to_give_back(&mut tx, run_id, employee_id).await?;
-                if back > 0 {
-                    month.amount = Money::from_halalas(back);
-                    given_back.push(month);
-                    last_given_back = Some(start);
+                if back.amount > 0 {
+                    month.amount = Money::from_halalas(back.amount);
+                    if back.too_many {
+                        full.get_or_insert(SalaryHoldReleaseBlock::of(
+                            month,
+                            SalaryHoldReleaseBlockCode::TooManyCorrections,
+                        ));
+                    } else {
+                        given_back.push(month);
+                        last_given_back = Some(start);
+                    }
                 }
             }
         }
     }
+    let blocked_by = sent.or(full);
     let given_back_total = given_back.iter().map(|m| m.amount.halalas()).sum::<i64>();
     let paid_in = match last_given_back {
         Some(after) => next_open_run(&mut tx, employee_id, legal_entity, after).await?,

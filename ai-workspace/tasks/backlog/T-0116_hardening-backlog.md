@@ -3203,7 +3203,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d779-8 claude-orch: a cancellation that arrives after a plain release cannot be recorded, because the trigger refuses every change after release. → if a later give-back is needed, add its own path (a give-back row or table), not a column update.
   - d779-9 (recorded only): the debt-kind caps (half / a third) and the Art. 93 half are enforced only in the service. The DB stores the order as written. No change needed.
 - From claude-db re-sign-off of PR #779 (0098 `to_month`, head 11c65a7a, stripped sha256 e72d51d6), 2026-12-27 (comment 8109585196):
-  - d779-10 claude-db: `payroll_salary_holds_to_month` does not require `to_month` on a plain release. If it were left NULL, sent months would lose their hold when calculated again. The code always sets it today. → `CHECK (released_at IS NULL OR cancel_reference IS NOT NULL OR to_month IS NOT NULL)` in the next migration on this table.
+  - d779-10 claude-db: `payroll_salary_holds_to_month` does not require `to_month` on a plain release. If it were left NULL, sent months would lose their hold when calculated again. The code always sets it today. → `CHECK (released_at IS NULL OR cancel_reference IS NOT NULL OR to_month IS NOT NULL)` in the next migration on this table. **Fixed in PR #842.**
   - d779-11 claude-db: the new `to_month` UPDATE grant also goes to app_worker. → handle it with d779-2.
 - 2026-12-27 claude-qa, PR #790 (T-0173 E10 EMAIL_DELIVERY_FAILING server) review @ e04f9ce5, APPROVE, rows q790-1..8:
   - q790-1 (Minor) claude-backend + orch: nothing clears on recovery. The notice is one-shot (no "resolved", no "sending works
@@ -3384,19 +3384,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q827-1 (Minor) claude-backend: `held_to_give_back` re-implements the base selection of `give_back_held` (last standing
     correction's right_lines, else payslip lines). -> one shared helper that `give_back_held` calls, so preview and give-back cannot part.
   - q827-2 (Minor) claude-backend: the GIVE_BACK preview does not see TOO_MANY_CORRECTIONS (`seq > MAX_CORRECTIONS`); it shows a
-    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description.
+    clean give-back and the release answers 409. -> report it (e.g. `blocked_by` with a reason) or say so in the 200 description. **Fixed in PR #842.**
   - q827-3 (Minor) claude-backend: `paid_in` = first open run of his current legal entity after the last given-back month; not
     checked to cover him, and owed corrections are taken by any later run calculated first (`period_start < run`). `held_months`
     is not filtered by legal entity, `next_open_run` is. -> word it as "expected", or pick the run the calculation will use.
   - q827-4 (Minor) claude-backend + claude-web: `PayrollExcludedPerson.held_amount` is always sent but `required = false`
-    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated).
+    (`held_amount?:` in the client). -> `required = true` together with the u811-17 web slice (mocks updated). **Fixed in PR #842.**
   - q827-5 (Minor) claude-backend, decide with claude-web: `held_amount` (payslip + exclusions row) reads the payslip's own lines;
     after a GIVE_BACK the locked month still shows the full held amount. -> read the standing lines, or keep "what the run kept"
-    and show the given-back state beside it; state the choice in the field description.
+    and show the given-back state beside it; state the choice in the field description. **Fixed in PR #842.**
   - q827-6 (Minor) claude-backend tests: no assertion that the preview writes no audit row; STOP with a sent-not-locked month
-    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`.
+    inside `to_month` (-> `kept`) only in the unit fate table. -> add both to `holds_db.rs`. **Fixed in PR #842.**
   - q827-7 (Minor) claude-backend: the preview's hold SELECT copies release's minus `FOR UPDATE`. -> one helper with a lock flag,
-    so the 404 / ALREADY_RELEASED rule is shared too.
+    so the 404 / ALREADY_RELEASED rule is shared too. **Fixed in PR #842.**
   - q827-8 (Info) claude-web: flaky `employeePay.test.tsx` not seen in CI on this branch (run 52059111648: 19/19, 5804 ms).
     Likely: many chained `findBy*` on the default 1000 ms timeout (~300 ms/test on a loaded runner), and THIS/NEXT from
     `todayCivilDate()` at module load (month-end midnight). -> on the next failure keep the test name + log; raise the
@@ -3561,3 +3561,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d833-2 claude-backend/db: the list keysets on `employee_code > $3 ORDER BY employee_code` for one operation. `employee_code` is a snapshot, and nothing makes it unique per operation, so a duplicate code would skip rows. → `UNIQUE (tenant_id, operation_id, employee_code)`, which also serves the ORDER BY from the index.
   - d833-3 claude-backend/db: `payroll_payslip_files` rows stay after the 7-day expiry removes their files. There is no DELETE grant and no retention, so rows grow with every request. The growth is small (runs × employees × requests). → decide a purge (a worker DELETE after the expiry, or a retention job).
   - d833-4 claude-orch/backend: the AREA row's hash `e0e6595886fe8c30` keeps blank lines (`grep -v '^\s*--'`). The team method (`sed 's/--.*$//' | grep -v '^\s*$'`) gives `41159de45dab02ec` for the same blob. → make AREA hashes name their method, or use the team method.
+- d842 (claude-db, PR #842 migration 0108, T-0244 S7 hardening / d779-10, head df3ccc34, signed 5ed813f277f676d85fd9bd01eb614e42524ccf9cab205e4e1b50e680803bfc12):
+  - d842-1 claude-db: if the 0108 DO-block refusal ever fires (a released row with neither `cancel_reference` nor `to_month`), there is no runbook for it. Add a short runbook line: who picks the last held month and how it is set with the table owner, with an audit note.
+  - d842-2 claude-backend (Info): `holds_db.rs` proves the CHECK refuses a plain release with no last month. No test covers a cancel release (`cancel_reference` set, `to_month` NULL) passing the new CHECK at SQL level. Add that positive case to the same test.
+- 2026-12-27 claude-qa, PR #842 (T-0244 S7 hardening: 0108 release CHECK, `blocked_by` codes, `held_amount` required,
+  `given_back`, `open_hold`) review @ df3ccc34, APPROVE, no blocker, rows q842-1..6 (verdict: PR #842 comment 8122050860):
+  - q842-1 (Minor) claude-backend tests: `the_database_refuses_a_plain_release_without_its_last_month` asserts only SQLSTATE
+    23514. -> also assert `constraint() == Some("payroll_salary_holds_release_to_month")`, so another CHECK cannot pass it.
+  - q842-2 (Minor) claude-backend: `exclusions::of_run` calls `held_to_give_back` per held row (payslip + corrections read =
+    2 queries each, N+1 on a big run). -> one read of the standing lines for all employees of the run.
+  - q842-3 (Minor) claude-backend tests: the TOO_MANY_CORRECTIONS test inserts seq 100 by hand (= `MAX_CORRECTIONS` today).
+    -> expose the limit to tests (or a test helper) so a changed limit does not silently turn the test into a clean give-back.
+  - q842-4 (Minor) claude-backend tests: no case with both a sent-not-locked month and a full payslip (HELD_RUN_SENT must
+    win, as in `release`). -> one `holds_db` case.
+  - q842-5 (Minor) claude-db / claude-backend tests: the 0108 pre-check path (an existing released row with neither column
+    stops the migration with 23514 and the count, FORCE restored) is untested. -> a migration test that seeds such a row
+    with the CHECK dropped, re-runs the DO block and expects 23514.
+  - q842-6 (Minor) claude-web: the release dialog shows the HELD_RUN_SENT text for any `blocked_by`; needs a
+    TOO_MANY_CORRECTIONS message, and the exclusions row should show `given_back` (open per the PR body).
+  Still open, not claimed by #842: q827-1 (`held_to_give_back` still repeats the standing-lines selection of
+  `give_back_held`; only `next_seq` is shared), q827-3.
