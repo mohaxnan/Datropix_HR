@@ -14,12 +14,14 @@
 use std::collections::BTreeSet;
 
 use attendance::book::{ScheduleSource, ShiftBook};
+use attendance::compute::DayPlan;
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
 use people::directory::EmployeeFacts;
 use uuid::Uuid;
 
+use crate::half_day::{self, DayPart, HalfWindow, NoHalf};
 use crate::holidays::{HolidayRanges, Place};
 use crate::law::{self, DayCount};
 
@@ -66,6 +68,17 @@ impl WorkSchedule {
         }
         resolved.pattern.map(|pattern| pattern.rule.works_on(date))
     }
+
+    /// His day plan of `date` as attendance reads it (Ramadan times when they apply to him); `None` = no schedule
+    /// covers the date.
+    fn plan_on(&self, date: NaiveDate) -> Option<DayPlan> {
+        let resolved = self.book.resolve(self.employee, &self.units, date, false);
+        if resolved.source == ScheduleSource::None {
+            return None;
+        }
+        self.book
+            .plan(&resolved, date, self.book.ramadan(self.employee, date))
+    }
 }
 
 /// Counts the days of leaves of one employee (or of none): the company weekend, his schedule and his place, read once.
@@ -95,6 +108,16 @@ impl DayCounter {
             schedule,
             place,
         })
+    }
+
+    /// The clock window of `part` of his shift on `date` (T-0253, [`half_day::window_of`]); without an employee, or on
+    /// a date no published schedule covers, there is no shift to cut.
+    pub fn half_window(&self, date: NaiveDate, part: DayPart) -> Result<HalfWindow, NoHalf> {
+        let plan = self
+            .schedule
+            .as_ref()
+            .and_then(|schedule| schedule.plan_on(date));
+        half_day::window_of(plan.as_ref(), part)
     }
 
     /// Counted days of `start..=end` (the holidays that apply to him, from the table).

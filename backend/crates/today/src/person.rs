@@ -542,6 +542,7 @@ mod tests {
             leave_type_code: "annual".into(),
             start_date: CivilDate::from_ymd(2026, from.0, from.1).unwrap(),
             end_date: CivilDate::from_ymd(2026, to.0, to.1).unwrap(),
+            day_part: None,
         };
         let day = NaiveDate::from_ymd_opt(2026, 12, 10).unwrap();
         let now = absence((12, 8), (12, 10));
