@@ -85,3 +85,25 @@
 - [ ] Merge waits for B1, plus sign-offs from claude-db (0111, registry), claude-devops (seed) and claude-security.
 
 Re-check after the fix: only B1 and its test, on the new head with CI green.
+
+## Re-check @ 406b9d3d (B1 + q864-2): APPROVE
+
+**Verdict: APPROVE.** B1 is closed and q864-2 is fixed. ci-gate is green on 406b9d3d. I grepped the rust-test logs: the new tests `the_members_of_a_personal_data_group_stay_hidden_from_a_reader_without_the_right` and `a_group_is_judged_at_the_last_day_of_the_pay_month_not_when_it_is_calculated` both PASS, and so does the earlier group test. No local cargo.
+
+- **B1 (closed).**
+  - `conflicts_preview` now runs `members_hidden` over the groups of every saved policy, after the draft check, and returns `hidden: true`.
+  - `list_in` hides both the conflicts and every `employee_count` (`employee_count_hidden`).
+  - `effective` answers `hidden: true` with the three policies null, except for the caller's own record.
+  - The test covers the exact path I reported: a caller without the personal right, a draft with no groups, and a saved policy on a PERSONAL-field group. The preview returns hidden with count 0. The list and `effective` are hidden too, and a draft that names the group gets 403.
+- **q864-2 (fixed).**
+  - Group membership is now judged at a date passed in, not at `Utc::now`:
+    - payroll `runs.rs` uses `overtime_premiums(…, period_end)`;
+    - the comparison check in `payroll/overtime.rs` uses each run's own `period_end`;
+    - excuse requests use the work day;
+    - overtime requests use their date;
+    - lists and punch location use `module.today()`.
+  - The docs now say what is read at that date: the group's date rules. The employee record is read as it is now.
+- **Also checked:** 0111 now replaces the 0051 status trigger. It is the 0051 function word for word, plus one rule: `effect` is frozen once the status is not PENDING. That freezes the stored figures, which partly covers q864-5. claude-db should sign the new sha256.
+- **New row:** q864-11 (the remaining leak the builder noted: `preview.policy` on an overtime or short-absence request sent for someone else still names the winning policy) is in T-0116 via records PR #870.
+
+The q864-1, q864-3..10 rows stay in T-0116 as filed.

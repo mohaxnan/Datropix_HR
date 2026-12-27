@@ -3687,3 +3687,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q864-9 (claude-backend): `month_excuse_minutes` mixes reason kinds while limits do not -> say so in the contract; `usage` and
     `effect_of` month queries could be one.
   - q864-10 (claude-web): Arabic/English messages for the new refusal codes and `policy_problem`; excuse tab "stored, not applied yet" text.
+  - 2026-12-27 re-check @ 406b9d3d: B1 closed and q864-2 fixed (groups judged at the work day / run period_end), APPROVE. q864-1 done in
+    the same round (`employee_count_hidden`, `effective.hidden`).
+  - q864-11 (claude-backend/security): remaining leak noted by the builder: `preview.policy` of an overtime request or a short-absence
+    request sent FOR SOMEONE ELSE (HR / manager) still names the winning policy (id + name), which can tell whether that employee is in a
+    personal-data group named by a policy. -> apply `members_hidden` over the kind's groups when the caller is not the employee
+    (null `policy` / name, keep the verdict), and add a DB test.
