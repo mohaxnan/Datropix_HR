@@ -16,10 +16,13 @@ Short Title: #771 red node fixed; claude-ux u771-1..6 applied; main merged
   `review.opinion.changeFor` as the button name when an opinion exists; u771-6 `review.terms.months`. Texts exactly as
   in the claude-ux comment.
 - origin/main merged (clean; contract + api-client come from main together).
+- Second CI round: tests green, `node` Build red on the start-up budget (545.3 kB > 545.0 kB; main sits at the line,
+  this PR's route + menu entry tipped it). Remedy as the budget script says: `PrehireShell` is now a lazy chunk (only a
+  pre-hire session uses it), so the start-up JS drops; budget unchanged.
 
 ## Files Changed
 - `web/src/modules/people/reviews/{reviewsModel.ts,DecideDialog.tsx,ContractReviewsPage.tsx,reviewsModel.test.ts,contractReviews.test.tsx}`
-- `packages/i18n/locales/{ar,en}/people.json`, my notebook, this report.
+- `web/src/app/App.tsx` (lazy PrehireShell), `packages/i18n/locales/{ar,en}/people.json`, my notebook, this report.
 
 ## Decisions Made
 - After the end passed there is no cap (the NOT_RENEW_late warning stays the rule there, R-CT-04/06).
@@ -32,8 +35,9 @@ Short Title: #771 red node fixed; claude-ux u771-1..6 applied; main merged
 - None.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: fixes pushed to PR #771 in one push; nothing run locally (no npm, machine rule); CI decides.
+- Current state: fixes pushed to PR #771 (second push for the bundle budget); nothing run locally (no npm, machine rule); CI decides.
 - Next concrete step: `gh pr checks 771` to ci-gate green; then orch may merge (claude-ux: no re-review needed).
 - Run / open first: `gh pr checks 771`; `web/src/modules/people/reviews/contractReviews.test.tsx`.
 - Traps / gotchas found: buttons of the shared paper control have the description inside the accessible name — match
-  with a `^` regex. Majed (employee 8) is the fixed contract ending today + 40 (2027-02-04) in the seed.
+  with a `^` regex. Start-up JS is at its 545 kB budget on main: the next eager addition anywhere fails Build
+  (tell orch; lazy-load, do not raise the budget). Majed (employee 8) is the fixed contract ending today + 40 (2027-02-04) in the seed.

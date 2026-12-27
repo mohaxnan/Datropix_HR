@@ -1583,6 +1583,8 @@
   does. claude-ux u771-1..6 in: `lastDayCap` (END = due date; NOT_RENEW = due date while not passed) + `notRenewEarly`
   (warning line NOT_RENEW_early, Art. 77), `review.error.lastDayAfterEnd`, `opinion.changeFor`, copy keys. Server still
   does not cap NOT_RENEW (ux771-1 → T-0116, claude-backend).
+- Trap: start-up JS budget (545 kB, `web/scripts/check-bundle-budget.js`) was full on main 2026-12-27; #771 tipped it
+  by 0.3 kB → `PrehireShell` made lazy in App.tsx. Any new eager import in the shell needs a lazy cut elsewhere.
 
 ## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
 - `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only
