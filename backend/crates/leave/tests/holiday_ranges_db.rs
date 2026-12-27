@@ -71,6 +71,7 @@ fn naive(d: u32) -> NaiveDate {
 
 fn annual(employee: Uuid, start: CivilDate, end: CivilDate) -> LeaveRequestInput {
     LeaveRequestInput {
+        day_part: None,
         outside_window_reason: None,
         employee_id: Some(employee),
         leave_type_code: "annual".into(),

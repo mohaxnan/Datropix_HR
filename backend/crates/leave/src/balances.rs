@@ -349,12 +349,12 @@ pub(crate) async fn balance_projected(
             .await
             .map_err(query_failed("read balance"))?;
             let (adjustment, used) = stored.unwrap_or_default();
-            let pending = pending_days(tx, employee.id, &leave_type.code).await?;
+            let pending = pending_x100(tx, employee.id, &leave_type.code).await?;
             let policy = years::policy_of(tx, &[employee.id]).await?;
             cap_days = policy.cap_days();
             let forfeited =
                 forfeited_of(tx, employee, &leave_type.code, until, &schedule, &policy).await?;
-            (accrued, adjustment, used, pending * 100, forfeited)
+            (accrued, adjustment, used, pending, forfeited)
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
@@ -402,7 +402,7 @@ async fn forfeited_of(
 ) -> Result<i64, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let approved: Vec<(NaiveDate, i32)> = sqlx::query_as(
-        "SELECT start_date, days FROM leave_requests \
+        "SELECT start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'APPROVED'",
     )
     .bind(tenant)
@@ -413,7 +413,7 @@ async fn forfeited_of(
     .map_err(query_failed("read approved leave"))?;
     let approved: Vec<(NaiveDate, i64)> = approved
         .into_iter()
-        .map(|(start, days)| (start, i64::from(days)))
+        .map(|(start, taken_x100)| (start, i64::from(taken_x100)))
         .collect();
     let stored: Option<(i64, i64)> = sqlx::query_as(
         "SELECT adjustment_x100, used_x100 FROM leave_balances \
@@ -461,7 +461,7 @@ async fn breakdown_of(
     .await
     .map_err(query_failed("read balance"))?;
     let rows: Vec<(String, NaiveDate, i32)> = sqlx::query_as(
-        "SELECT status, start_date, days FROM leave_requests \
+        "SELECT status, start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status IN ('APPROVED', 'PENDING')",
     )
     .bind(tenant)
@@ -471,11 +471,11 @@ async fn breakdown_of(
     .await
     .map_err(query_failed("read leave requests"))?;
     let (mut approved, mut pending) = (Vec::new(), Vec::new());
-    for (status, start, days) in rows {
+    for (status, start, taken_x100) in rows {
         if status == "APPROVED" {
-            approved.push((start, i64::from(days)));
+            approved.push((start, i64::from(taken_x100)));
         } else {
-            pending.push((start, i64::from(days)));
+            pending.push((start, i64::from(taken_x100)));
         }
     }
     let policy = years::policy_of(tx, &[employee.id]).await?;
@@ -491,7 +491,8 @@ async fn breakdown_of(
     ))
 }
 
-/// [`breakdown_of`] over rows already read (`approved` / `pending` = (start, days) of the employee's requests of the type).
+/// [`breakdown_of`] over rows already read (`approved` / `pending` = (start, hundredths of a
+/// day taken) of the employee's requests of the type; a half day takes 50, T-0253).
 #[allow(clippy::too_many_arguments)]
 fn breakdown_from(
     employee: &EmployeeFacts,
@@ -508,7 +509,7 @@ fn breakdown_from(
     let until = earn_cap(as_of);
     let ends = year_ends_of(employee, code, schedule, until, stored, approved, policy);
     let (adjustment, used) = stored.unwrap_or_default();
-    let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+    let explained: i64 = approved.iter().map(|(_, taken_x100)| *taken_x100).sum();
     let (year_start, opening) = ends
         .last()
         .map_or((hire, adjustment - (used - explained).max(0)), |end| {
@@ -533,7 +534,7 @@ fn breakdown_from(
     let sum = |rows: &[(NaiveDate, i64)], keep: &dyn Fn(NaiveDate) -> bool| -> i64 {
         rows.iter()
             .filter(|(start, _)| keep(*start))
-            .map(|(_, days)| days * 100)
+            .map(|(_, taken_x100)| *taken_x100)
             .sum()
     };
     let this_year = |start: NaiveDate| start >= year_start && start < next;
@@ -596,7 +597,7 @@ fn year_ends_of(
     policy: &YearPolicy,
 ) -> Vec<law::YearEnd> {
     let (adjustment, used) = stored.unwrap_or_default();
-    let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+    let explained: i64 = approved.iter().map(|(_, taken_x100)| *taken_x100).sum();
     law::year_ends(
         &law::YearEndInput {
             hire_date: employee.hire_date,
@@ -648,7 +649,7 @@ pub(crate) async fn year_ends_due(
         .map(|(employee, code, adjustment, used)| ((employee, code), (adjustment, used)))
         .collect();
     let requests: Vec<(Uuid, String, String, NaiveDate, i32)> = sqlx::query_as(
-        "SELECT employee_id, leave_type_code, status, start_date, days FROM leave_requests \
+        "SELECT employee_id, leave_type_code, status, start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND leave_type_code = ANY($3) \
            AND status IN ('APPROVED', 'PENDING')",
     )
@@ -662,7 +663,7 @@ pub(crate) async fn year_ends_due(
     // The earliest start of a PENDING request per balance: a year end after it is not written yet (a line is final,
     // and the request may still be approved and count in that year; review q669-1).
     let mut first_pending: HashMap<(Uuid, String), NaiveDate> = HashMap::new();
-    for (employee, code, status, start, days) in requests {
+    for (employee, code, status, start, taken_x100) in requests {
         if status == "PENDING" {
             let first = first_pending.entry((employee, code)).or_insert(start);
             *first = (*first).min(start);
@@ -670,7 +671,7 @@ pub(crate) async fn year_ends_due(
             by_key
                 .entry((employee, code))
                 .or_default()
-                .push((start, i64::from(days)));
+                .push((start, i64::from(taken_x100)));
         }
     }
     let held = if types.iter().any(|t| t.code == ANNUAL_TYPE_CODE) {
@@ -731,7 +732,7 @@ pub(crate) async fn year_ends_due(
     Ok(out)
 }
 
-/// q681-1: the written year ends of `employee`'s `leave_type` balance whose lapse goes down once `request` (start, days),
+/// q681-1: the written year ends of `employee`'s `leave_type` balance whose lapse goes down once `request` (start, hundredths of a day),
 /// approved in this transaction (already APPROVED and in `used_x100`), counts in its leave year. Computed as the balance
 /// computes (the same rows, [`law::year_ends`]): once without the request, then, written year end by written year end
 /// after its start, with it and the lapses lowered so far; each lapse goes down by what the balance held less at that
@@ -743,7 +744,7 @@ pub(crate) async fn lapses_after_late_approval(
     request: (NaiveDate, i64),
     today: NaiveDate,
 ) -> Result<Vec<years::LateLapse>, AppError> {
-    let (start, days) = request;
+    let (start, taken_x100) = request;
     let tenant = *tx.tenant().tenant_id.as_uuid();
     let held = if leave_type.code == ANNUAL_TYPE_CODE {
         crate::entitlements::held_of(tx, &[employee.id])
@@ -765,7 +766,7 @@ pub(crate) async fn lapses_after_late_approval(
     .await
     .map_err(query_failed("read balance"))?;
     let approved: Vec<(NaiveDate, i32)> = sqlx::query_as(
-        "SELECT start_date, days FROM leave_requests \
+        "SELECT start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'APPROVED'",
     )
     .bind(tenant)
@@ -776,14 +777,14 @@ pub(crate) async fn lapses_after_late_approval(
     .map_err(query_failed("read approved leave"))?;
     let with: Vec<(NaiveDate, i64)> = approved
         .into_iter()
-        .map(|(start, days)| (start, i64::from(days)))
+        .map(|(start, taken_x100)| (start, i64::from(taken_x100)))
         .collect();
     // The same balance before the approval: the request out of the approved rows and of the stored total.
     let mut without = with.clone();
-    if let Some(index) = without.iter().position(|row| *row == (start, days)) {
+    if let Some(index) = without.iter().position(|row| *row == (start, taken_x100)) {
         without.remove(index);
     }
-    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - days * 100));
+    let stored_without = stored.map(|(adjustment, used)| (adjustment, used - taken_x100));
     let policy = years::policy_of(tx, &[employee.id]).await?;
     let recorded = policy.recorded(employee.id, &leave_type.code);
     // Up to the last written year end at least (they are passed year ends; the database clock decides `today` here).
@@ -798,7 +799,7 @@ pub(crate) async fn lapses_after_late_approval(
                 stored: Option<(i64, i64)>,
                 recorded: &std::collections::BTreeMap<NaiveDate, i64>| {
         let (adjustment, used) = stored.unwrap_or_default();
-        let explained: i64 = approved.iter().map(|(_, days)| days * 100).sum();
+        let explained: i64 = approved.iter().map(|(_, taken_x100)| *taken_x100).sum();
         law::year_ends(
             &law::YearEndInput {
                 hire_date: employee.hire_date,
@@ -854,9 +855,9 @@ pub(crate) struct YearEndsDue {
     pub(crate) stale: usize,
 }
 
-/// One leave request as the batched balance reads it: (employee, type code, status, start, days).
+/// One leave request as the batched balance reads it: (employee, type code, status, start, hundredths of a day).
 type RequestRow = (Uuid, String, String, NaiveDate, i32);
-/// (status, start, days) of one request, as [`balance_from_rows`] reads it.
+/// (status, start, hundredths of a day) of one request, as [`balance_from_rows`] reads it.
 type DayRow<'a> = (&'a str, NaiveDate, i64);
 
 /// The balances of MANY employees × types on `as_of` in a fixed number of statements (card T-0156:
@@ -916,7 +917,7 @@ pub(crate) async fn balances_with(
         .map(|(employee, code, adjustment, used)| ((employee, code), (adjustment, used)))
         .collect();
     let requests: Vec<RequestRow> = sqlx::query_as(
-        "SELECT employee_id, leave_type_code, status, start_date, days FROM leave_requests \
+        "SELECT employee_id, leave_type_code, status, start_date, days_x100 FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = ANY($2) AND leave_type_code = ANY($3) \
            AND status IN ('PENDING', 'APPROVED')",
     )
@@ -927,11 +928,11 @@ pub(crate) async fn balances_with(
     .await
     .map_err(query_failed("read leave requests"))?;
     let mut by_key: HashMap<(Uuid, &str), Vec<DayRow<'_>>> = HashMap::new();
-    for (employee, code, status, start, days) in &requests {
+    for (employee, code, status, start, taken_x100) in &requests {
         by_key.entry((*employee, code.as_str())).or_default().push((
             status.as_str(),
             *start,
-            i64::from(*days),
+            i64::from(*taken_x100),
         ));
     }
     // The leave years, the year-end rule and the written year ends are read once for all (balance_of reads them per
@@ -987,7 +988,7 @@ pub(crate) async fn balances_with(
 }
 
 /// [`balance_of`] over rows already read: `stored` = (adjustment, used) of `leave_balances`,
-/// `rows` = (status, start, days) of the employee's PENDING / APPROVED requests of the type, `year` = his
+/// `rows` = (status, start, hundredths of a day) of the employee's PENDING / APPROVED requests of the type, `year` = his
 /// sick year when the type has tiers, `policy` = the leave years and year-end rule (read when a type is ACCRUAL),
 /// `held` = his annual entitlement rows (read for the annual type only).
 #[allow(clippy::too_many_arguments)]
@@ -1017,13 +1018,13 @@ fn balance_from_rows(
             let pending: i64 = rows
                 .iter()
                 .filter(|(s, _, _)| *s == "PENDING")
-                .map(|(_, _, days)| *days)
+                .map(|(_, _, taken_x100)| *taken_x100)
                 .sum();
             // forfeited_of, on the same rows.
             let approved: Vec<(NaiveDate, i64)> = rows
                 .iter()
                 .filter(|(s, _, _)| *s == "APPROVED")
-                .map(|(_, start, days)| (*start, *days))
+                .map(|(_, start, taken_x100)| (*start, *taken_x100))
                 .collect();
             let forfeited = policy.map_or(0, |policy| {
                 cap_days = policy.cap_days();
@@ -1040,7 +1041,7 @@ fn balance_from_rows(
                 .map(|end| end.lapsed_x100)
                 .sum()
             });
-            (accrued, adjustment, used, pending * 100, forfeited)
+            (accrued, adjustment, used, pending, forfeited)
         }
         BalanceRule::SickTiers => {
             let total = law::tiers_total(leave_type.pay_tiers.as_deref().unwrap_or_default());
@@ -1069,10 +1070,10 @@ fn balance_from_rows(
     }
 }
 
-/// Sum of the counted days of the employee's PENDING requests of `code`.
-async fn pending_days(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<i64, AppError> {
+/// What the employee's PENDING requests of `code` take together, in hundredths of a day (a half day takes 50).
+async fn pending_x100(tx: &mut TenantTx, employee_id: Uuid, code: &str) -> Result<i64, AppError> {
     sqlx::query_scalar(
-        "SELECT coalesce(sum(days), 0)::bigint FROM leave_requests \
+        "SELECT coalesce(sum(days_x100), 0)::bigint FROM leave_requests \
          WHERE tenant_id = $1 AND employee_id = $2 AND leave_type_code = $3 AND status = 'PENDING'",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
