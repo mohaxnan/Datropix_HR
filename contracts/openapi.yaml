@@ -9564,9 +9564,12 @@ paths:
     post:
       tags: [time]
       operationId: createTimePolicy
-      summary: Add an attendance policy at the bottom of its list.
+      summary: Add an attendance policy.
       description: |
-        Needs `time.shift.manage` (company-wide). Audited. The first policy of a kind comes below the default one.
+        Needs `time.shift.manage` (company-wide). Audited. A policy that names people (org units, groups or employees)
+        goes directly above a last policy that covers everybody, so it applies to them at once and that one stays the
+        rule for everybody else; so does every PUNCH_LOCATION policy. Any other new policy goes to the bottom of its
+        list. Saved policies are not reordered, except that the last one moves one down.
         400 `name` INVALID_LENGTH; `applies_to_all` NO_TARGETS / TARGETS_WITH_ALL; `org_unit_ids` / `employee_ids`
         UNKNOWN_ID / TOO_MANY; `overtime` / `excuse` / `punch_correction` REQUIRED / NOT_FOR_KIND; `overtime` NO_COMPENSATION;
         `overtime.money.multiplier_bp` REQUIRED / BELOW_LEGAL_MINIMUM (below 1.5, Labor Law Art. 107) / TOO_HIGH (above 5) /
