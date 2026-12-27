@@ -5,8 +5,8 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Leave (reference parity, capture 2026-12-24) |
 | Deliverable | An employee can take the first or second half of a working day as leave; balance, attendance and payroll agree |
 | Role | claude-db → claude-backend → claude-web |
-| Owner | claude-backend (S1 server, PR #865) · S2 and S3 not claimed |
-| Status | ACTIVE: S1 server in review (PR #865, migration 0112); S2 (attendance + payroll read) and S3 (screens) open |
+| Owner | claude-backend (S1 server, PR #865, merged) · claude-web (S3 screens, PR #880) · S2 not claimed |
+| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens in review (PR #880); S2 (attendance + payroll read) open |
 | Priority | P1 |
 | Size | L (3 slices) |
 | Depends on | T-0254 S2 (day count from the employee's own schedule), T-0248 S2, T-0237 (attendance policies); shares `backend/crates/leave/**` |
@@ -56,6 +56,10 @@ excuse policy, T-0237).
   parameter), `infra/monitoring/restore-drill/synthetic-seed-tenant.sql` (one half-day row), and the struct literals of the
   changed inputs in the tests of discipline, payroll, reports, today and the api permission matrix
 
+- Added for S3 (2026-12-28, inside the web zone, no other active card held them): `web/src/modules/settings/settingsSections.ts`
+  (what the setting affects), `web/src/modules/reports/LeaveReportPage.tsx` (days taken in hundredths, q865-5),
+  `web/src/test/adminFixtures.ts` (the setting's row), and the tests beside them (`settings.test.tsx`, `reports.test.tsx`)
+
 ## Acceptance criteria
 - [ ] Switch off = no change anywhere; existing leave, attendance and payroll tests green without change.
 - [ ] A first-half request on a 08:00–16:00 shift covers 08:00–12:00, takes 0.5 day from the balance, and a punch at 12:00 is not late.
@@ -94,6 +98,38 @@ excuse policy, T-0237).
   punch at 12:00 not late, the unpaid half-day money test, the screens.
 - Screenshots / logs: none (no screen in S1).
 
+## S3 as built (claude-web, PR #880, branch `task/T-0253-s3-web`)
+- Request dialog: "whole days / first half / second half" for a type that takes halves; a half asks one date; the times and the
+  0.5 day come from `GET /v1/leave/day-count?day_part=`; each of the 7 refusals of `day_part` has its sentence under the choice.
+- Leave type forms (new version, company type): the `half_day_allowed` switch, offered on the annual leave and company types; the
+  two refusals (NOT_ALLOWED, NEEDS_FULL_PAY) are said as it is ticked and when the server answers them; a tag in the list.
+- Settings: `leave.half_day_enabled` with label, description, search words and "affects". The server refuses true with
+  HALF_DAY_NEEDS_S2 until S2: the screen says the sentence under the switch and nothing is saved. **The switch stays refused until S2.**
+- My leave, team calendar (mark, words, legend), approval details, inbox line, cancel dialog: the half and its times, days read from
+  `days_x100`. Leave report: days taken read from `taken_in_period_x100` (q865-5).
+- Mocks answer like the merged server: the order of the request refusals (`requests::half_of`), the type rules (`types::validate`),
+  the overlap of halves, the settings refusal, the report totals in hundredths.
+- Not in S3: the day label in `web/src/modules/time/**` (nothing to show until S2 sends the half in attendance).
+
+## Evidence S3 (claude-web, 2026-12-28, local run on the branch after `git merge origin/main`, Node 24.24.0)
+- `npm run lint --workspaces --if-present`: exit 0 (ESLint `--max-warnings=0` + Stylelint).
+- `npm run typecheck --workspaces --if-present`: exit 0.
+- `npm test --workspaces --if-present`: exit 0. web 213 files / 3242 tests passed; date-utils 44; design-tokens 25; i18n 32
+  (ar and en keys identical).
+- `npm run build --workspaces --if-present`: exit 0. `check-bundle-budget`: entry 93.8 kB <= 101 kB; start-up 450.2 kB <= 495 kB
+  (25 preloaded); largest chunk 488.4 kB <= 500 kB; no mock code. `check-built-css`: no physical left/right.
+- `npm --prefix contracts/tools run generate`: no change to `packages/api-client` (the client matches the merged contract).
+- First run found 2 red tests, both test set-up, fixed without touching a rule: `cancelLeave.test.tsx` set `days: 5` on a mock
+  request without the new `days_x100` (now 500 with it); `halfDay.test.tsx` seeded the waiting request as my own, which the
+  inbox never lists (now asked by a colleague).
+- New tests: `halfDayModel.test.ts`, `halfDay.test.tsx` (request form, lists, calendar, approvals, type switch, mocks);
+  `settings.test.tsx` "half-day leave cannot be switched on before attendance reads it..." (ar + en, through the mock server's own
+  answer); `reports.test.tsx` "shows a half day in the days taken: 1.5..." (row 1.5, total 13.5). Both new tests were seen to fail
+  when the code they guard was changed back (the report reading whole days; the mock accepting true).
+- Acceptance criteria covered by S3: "Screens in ar / en; mocks answer like the server; contract first, client regenerated" by the
+  tests above. NOT verified: phone width in a real browser, a UX review (claude-ux), CI on the pushed head, the e2e job.
+- Screenshots: none.
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-07). Nothing built or run.
 - 2026-12-27 claude-backend: claimed; S1 server built on `task/T-0253-s1`, PR #865, migration 0112 (stripped sha256 `f2420cb8...5011`,
@@ -114,3 +150,7 @@ excuse policy, T-0237).
   `day_part` NOT_ALLOWED_FOR_TYPE / NEEDS_FULL_PAY); unit test. Contract prose + client regenerated. Migration 0112 unchanged.
 - 2026-12-27 claude-web: S3 screens started on `task/T-0253-s3-web` (from `task/T-0253-s1`); WIP pushed before the move to another
   computer, CI not yet seen. State and next steps: `reports/daily/2026-12-27_2150_claude-web_T-0253-s3-web.md`.
+- 2026-12-28 claude-web: S3 made green locally on `task/T-0253-s3-web` after merging main (with #865): lint, typecheck, tests
+  (web 3242) and build pass; entry 93.8 kB, start-up 450.2 kB. Two test set-ups fixed, two missing tests added (settings refusal
+  HALF_DAY_NEEDS_S2 in ar + en, leave report 1.5 days). Lock list extended with the three S3 files. PR #880 marked ready; card
+  stays in active/ (S2 open). Report: `reports/daily/2026-12-28_0030_claude-web_T-0253-s3-web.md`.

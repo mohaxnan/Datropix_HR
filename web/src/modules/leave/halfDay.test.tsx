@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { callApi } from '@/lib/apiResult';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
+import { MOCK_COLLEAGUE, MOCK_ME, createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
 import { type LeaveDb, createLeaveDb, createLeaveHandlers, halfWindow, seed } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
@@ -257,7 +257,8 @@ describe('a half-day leave in the lists', () => {
 
   it('the approvals inbox and the leave details say half a day, not one day', async () => {
     const { client, db } = mockApi({ withRequests: false });
-    seed(db, db.employees[2]!.id, 'ANNUAL', WORK_DAY, WORK_DAY, 'PENDING', undefined, 'FIRST_HALF');
+    // A colleague asked: the inbox does not list a request of my own.
+    seed(db, db.employees[2]!.id, 'ANNUAL', WORK_DAY, WORK_DAY, 'PENDING', MOCK_COLLEAGUE, 'FIRST_HALF');
     const pending = db.requests.at(-1)!;
     const inbox = renderScreen(withSession(<InboxPage />), { client, locale: 'en' });
     const table = await screen.findByRole('table', { name: 'Requests waiting for my decision' });

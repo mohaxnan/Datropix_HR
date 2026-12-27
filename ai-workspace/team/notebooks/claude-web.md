@@ -1897,3 +1897,13 @@
 - Mock: `createLeaveDb({ halfDays })`, `db.halfDay`, `db.shiftOf` (default one period 08:00-16:00), `halfWindow`, `seed(..., part)`.
 - The scratchpad is shared by all agents of the session: another agent overwrote my `rep.py`. Use a folder of my own there.
 - NOT run anywhere yet: first CI run will show type and lint errors. Settings test for HALF_DAY_NEEDS_S2 and a reports test not written.
+
+## 2026-12-28 — T-0253 S3 web: half-day leave, green locally (PR #880, branch `task/T-0253-s3-web`)
+- Merged `origin/main` (has #865). Local run on the Mac: lint, typecheck, tests (web 213 files / 3242), build all exit 0;
+  entry 93.8 kB, start-up 450.2 kB. Generated client already matched the contract.
+- Fixed two test set-ups (a mock request edited by hand needs `days_x100` beside `days`; the approvals inbox mock never lists a
+  request whose requester is `MOCK_ME`: seed it with `MOCK_COLLEAGUE`). Added the settings refusal test and the report "1.5" test.
+- Trap: the session scratchpad is shared by parallel builders. Write logs into a folder of your own, or you read another
+  builder's test log (its `RUN` line names the worktree).
+- Open: `leave.half_day_enabled` stays refused (HALF_DAY_NEEDS_S2) until S2; then flip `HALF_DAY_ATTENDANCE_READY` in
+  `web/src/mocks/settingsHandlers.ts`, change the two settings tests, and add the day label in `web/src/modules/time/**`.
