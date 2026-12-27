@@ -439,3 +439,5 @@
   Lesson: when a migration allows a later purge to NULL some columns, check every paired CHECK (here `return_pair`) against the purgeable list. One unlisted partner column makes the purge impossible.
 - 2026-12-27: re-signed 0098 after it was edited in place (PR #779, head 428582bc). Hash chain: 174ff7ca, then b7fb441f, then 3ef30fd9ef703a8fa9085b1aaeab2750afde0b1ca0e7282df9c33a20c8e63a18. Comment 8109138944. Closed d779-1 and d779-3; new hardening d779-6..9.
   Lesson: when a sign-off is re-requested, hash every commit of the file (`git show <c>:<f> | sed ... | sha256sum`) to find the exact signed version, then diff only from that one.
+- 2026-12-27: re-signed 0098 again for `to_month` (head 11c65a7a), hash e72d51d6a6215939627ed08ce968f6f5b5e8cd62e245ec15c2f59631abe3f723, comment 8109585196. Hardening d779-10..11.
+  Lesson: a column that is optional by CHECK but required by the reading query (`month <= to_month`) should be required by the CHECK too.
