@@ -597,6 +597,7 @@ describe('alert settings', () => {
 
 describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
   const LOG_FAILED = '/admin/email/log?status=FAILED';
+  const EMAIL_SETTINGS = '/admin/email';
   const failing = (state: string | null) =>
     notification({ kind: 'EMAIL_DELIVERY_FAILING', entity_type: 'EMAIL_SENDING', employee: null, params: { state } });
 
@@ -608,9 +609,11 @@ describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
     expect(sentenceKey(failing(null))).toEqual({ key: 'kind.EMAIL_DELIVERY_FAILING' });
   });
 
-  it('links to the failed mails only for who may open the mail log', () => {
+  it('links AUTH_FAILED to the e-mail settings, any other state to the failed mails, only for who may open them', () => {
     expect(notificationHref(failing('FAILING'), { managesEmail: true })).toBe(LOG_FAILED);
-    expect(notificationHref(failing('AUTH_FAILED'), { managesEmail: true })).toBe(LOG_FAILED);
+    expect(notificationHref(failing('SOMETHING_NEW'), { managesEmail: true })).toBe(LOG_FAILED);
+    expect(notificationHref(failing(null), { managesEmail: true })).toBe(LOG_FAILED);
+    expect(notificationHref(failing('AUTH_FAILED'), { managesEmail: true })).toBe(EMAIL_SETTINGS);
     expect(notificationHref(failing('FAILING'))).toBeNull();
     expect(notificationHref(failing('AUTH_FAILED'), { managesCustody: true })).toBeNull();
   });
@@ -627,13 +630,13 @@ describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
     expect(notificationsResources.en.kind.EMAIL_DELIVERY_FAILING_AUTH).toContain('e-mail settings');
   });
 
-  it('lists both states in Arabic with a link to the failed mails for HR', async () => {
+  it('lists both states in Arabic with their links for HR', async () => {
     const { client } = mockApi(createNotificationsDb(emailFailingNotifications()));
     renderScreen(<NotificationsPage />, { client, permissions: grantedPermissions([EMAIL_MANAGE]) });
     const general = await screen.findByRole('link', { name: /^تعذّر إرسال بعض رسائل البريد\. الإشعارات داخل النظام تصل كالمعتاد/ });
     expect(general).toHaveAttribute('href', LOG_FAILED);
     const auth = screen.getByRole('link', { name: /^توقف إرسال البريد: رفض الخادم بيانات الدخول\. حدّث كلمة المرور في إعدادات البريد\.$/ });
-    expect(auth).toHaveAttribute('href', LOG_FAILED);
+    expect(auth).toHaveAttribute('href', EMAIL_SETTINGS);
   });
 
   it('shows the sentence without a link to a reader who cannot open the mail log', async () => {
@@ -646,14 +649,14 @@ describe('e-mail delivery failing (T-0173 E10, spec 17 §5.7)', () => {
     expect(screen.queryAllByRole('link').filter((link) => link.getAttribute('href')?.startsWith('/admin/email'))).toEqual([]);
   });
 
-  it('the bell opens the failed mails for HR, and the full list for anyone else', async () => {
+  it('the bell opens the e-mail settings for HR on AUTH_FAILED, and the full list for anyone else', async () => {
     const { client, db } = mockApi(createNotificationsDb(emailFailingNotifications()));
     window.history.replaceState(null, '', '/');
     const { user, unmount } = renderScreen(<NotificationBell />, { client, permissions: grantedPermissions([EMAIL_MANAGE]), locale: 'en' });
     await user.click(await screen.findByRole('button', { name: 'Notifications, unread: 2' }));
     await user.click(await screen.findByRole('menuitem', { name: /E-mail sending is paused/ }));
     await waitFor(() => expect(db.items[1]!.read).toBe(true));
-    expect(`${window.location.pathname}${window.location.search}`).toBe(LOG_FAILED);
+    expect(`${window.location.pathname}${window.location.search}`).toBe(EMAIL_SETTINGS);
     unmount();
 
     window.history.replaceState(null, '', '/');

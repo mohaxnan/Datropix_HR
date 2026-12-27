@@ -9,7 +9,7 @@ import { PAYROLL_PATHS } from '@/modules/payroll/paths';
 import { PEOPLE_PATHS } from '@/modules/people/paths';
 import { TIME_PATHS } from '@/modules/time/paths';
 import type { AlertSettings, Notification } from './notificationsApi';
-import { emailLogWithStatus } from './paths';
+import { NOTIFICATIONS_PATHS, emailLogWithStatus } from './paths';
 
 /** The kinds this build knows how to write. Anything else (a newer API) gets the generic sentence. */
 export const KNOWN_KINDS = [
@@ -103,7 +103,7 @@ function profile(employeeId: string, tab?: ProfileTab): string {
  * and VIOLATION_DECIDED go to the employee's OWN user → his own pages (`/me/…`, `…/mine`), never an HR
  * screen he has no permission for. BANK_ACCOUNT_CHANGED and the daily-scan alerts go to HR → the HR
  * screens. `managesCustody`: an HR reader of CUSTODY_UNACKNOWLEDGED opens the employee's custody tab.
- * `managesEmail` (`alerts.email.manage`): only then does EMAIL_DELIVERY_FAILING link to the mail log, the page needs it.
+ * `managesEmail` (`alerts.email.manage`): only then does EMAIL_DELIVERY_FAILING link (e-mail settings or mail log, both need it).
  */
 export function notificationHref(
   n: Notification,
@@ -164,8 +164,10 @@ export function notificationHref(
       // T-0221: LEAVE_CANCELLED goes to the employee: his own leave, where the reason stands.
       return '/leave/mine';
     case 'EMAIL_SENDING':
-      // T-0173 E10 (spec 17 §5.7): the failed mails, with their reasons. A reader who lost the right gets no link.
-      return managesEmail ? emailLogWithStatus('FAILED') : null;
+      // T-0173 E10 (spec 17 §5.7). A reader who lost the right gets no link. AUTH_FAILED: the e-mail settings, where the
+      // sentence tells him to fix the sign-in (orch 2026-12-27); any other state: the failed mails, with their reasons.
+      if (!managesEmail) return null;
+      return n.params.state === 'AUTH_FAILED' ? NOTIFICATIONS_PATHS.email : emailLogWithStatus('FAILED');
     default:
       return null;
   }

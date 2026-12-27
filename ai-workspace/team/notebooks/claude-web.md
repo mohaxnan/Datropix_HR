@@ -1700,4 +1700,7 @@
   by it). Any value not in EMAIL_STATUSES is dropped. Tests that set the URL in emailLog.test reset it in `finally`
   (that file has no beforeEach URL reset).
 - Trap: on /notifications the page has a "/me/email" link, so "no e-mail link" must be checked by href, not by name.
+- Orch decision (#813): AUTH_FAILED → `NOTIFICATIONS_PATHS.email` (`/admin/email`), other states → log `?status=FAILED`.
+- Machine rule (orch reminder): NO local npm / tsc / vitest / build (7.8 GB RAM); prove with CI only. I broke it in the first
+  #813 push (npm ci + full suite in the worktree); do not repeat.
 

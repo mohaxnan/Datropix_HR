@@ -479,3 +479,6 @@ events); email attachments (payslip PDF by mail: never, E1); open / click tracki
   link while the page is open starts again). Icon MailWarning. Mock `emailFailingNotifications()`. MSW tests in
   notifications.test (model, page ar/en with and without the right, bell) and emailLog.test (`?status=FAILED`).
   Not done: `settings.kinds.EMAIL_DELIVERY_FAILING` of §5.7 (the kind is never mailed, so no e-mail kinds list shows it).
+- 2026-12-27 claude-web: #813 orch decision after claude-ux APPROVE (#815): AUTH_FAILED links to the e-mail settings
+  `/admin/email` (the sentence says to fix the password there); FAILING and any unknown state keep
+  `/admin/email/log?status=FAILED`. Still only with `alerts.email.manage`. Tests updated; checked in CI only.
