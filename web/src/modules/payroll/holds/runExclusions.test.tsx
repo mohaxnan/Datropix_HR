@@ -63,7 +63,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     const slip = api.payroll.payslips.get(api.run.id)!.find(({ employee_id }) => employee_id === api.c.id)!;
     expect(negative.getByText(/^Net:/).parentElement).toHaveTextContent(formatSar(slip.net_amount));
     // No hold, no held figure (held_amount null).
-    expect(negative.queryByText(/^Kept back by the hold:/)).toBeNull();
+    expect(negative.queryByText(/^Kept back by a court order:/)).toBeNull();
 
     // The summary counts the same people.
     expect(runSummaryOf(api.payroll, api.run, api.payroll.payslips.get(api.run.id)!).counts.left_out).toBe(3);
@@ -93,7 +93,7 @@ describe('employees the run does not pay (T-0244 S7)', () => {
     // Beside it, what the hold kept back of the payslip (u811-17).
     const kept = slip.lines.filter((line) => line.code === 'SALARY_HELD').reduce((sum, line) => sum + line.amount, 0);
     expect(kept).toBeGreaterThan(0);
-    expect(held.getByText(/^Kept back by the hold:/)).toHaveTextContent(formatSar(kept));
+    expect(held.getByText(/^Kept back by a court order:/)).toHaveTextContent(formatSar(kept));
     // Once: one reason per person.
     expect(held.getAllByRole('listitem')).toHaveLength(1);
     expect(await region('One employee this run does not pay')).toBeVisible();

@@ -115,7 +115,7 @@ function Preview({ state, mode, holdFrom, onRetry }: { state: LoadState<SalaryHo
               : t('holds.release.paidInNext')}
           </p>
         </>
-      ) : (
+      ) : preview.blocked_by ? null : (
         <p>{t('holds.release.noneToGiveBack')}</p>
       )}
       {preview.recalculate.length > 0 ? <Months title={t('holds.release.willRecalculate')} months={preview.recalculate} /> : null}
@@ -167,8 +167,10 @@ export function ReleaseHoldDialog({ employeeId, hold, onClose }: { employeeId: s
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [result, setResult] = useState<SalaryHoldRelease | null>(null);
   const preview = useApiLoad(() => holdsApi.releasePreview(client, employeeId, hold.id, values.mode), [client, employeeId, hold.id, values.mode]);
-  // A held month sent and not locked: the release would be refused (HELD_RUN_SENT), so it is not offered.
-  const blocked = previewOf(preview.state, values.mode)?.blocked_by != null;
+  // A held month sent and not locked (HELD_RUN_SENT), or a refusal the release would give too: it is not offered.
+  const blocked =
+    previewOf(preview.state, values.mode)?.blocked_by != null ||
+    (preview.state.status === 'failed' && releaseServerErrors(preview.state.failure).whole !== null);
   const set = (part: Partial<ReleaseValues>) => {
     setValues((prev) => ({ ...prev, ...part }));
     setErrors((prev) => Object.fromEntries(Object.entries(prev).filter(([key]) => !(key in part))));
