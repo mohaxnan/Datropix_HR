@@ -1791,3 +1791,13 @@
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+
+- 2026-12-28 T-0264 S4 server (branch task/T-0264-s4-server, no migration): invitation tracker = people decides per row
+  (`people::invitations`), identity owns invitations (`invite_standings_in`, read only), the api composes; a cross-module
+  list with counters passes the other module's facts into SQL as `unnest` arrays instead of joining its table. Employee ↔
+  company invitation match = work e-mail only (personal e-mail has no blind index); S5 = migration 0121
+  (`user_invites.employee_id` + link on accept). On the Mac: own worktree target only, `CARGO_PROFILE_DEV_DEBUG=0
+  CARGO_PROFILE_TEST_DEBUG=0 CARGO_INCREMENTAL=0`, `TEST_DATABASE_ADMIN_URL=postgres://<local user>@127.0.0.1:5432/postgres`;
+  an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
+  believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
+  `npm --prefix contracts/tools run check -- --server-json file`.
