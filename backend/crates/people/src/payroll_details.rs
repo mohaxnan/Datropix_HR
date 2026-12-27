@@ -440,7 +440,64 @@ pub async fn update(
     input: &PayrollDetailsInput,
 ) -> Result<PayrollDetails, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
-    let before = read(&mut tx, ctx, employee_id, true).await?;
+    let after = update_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// What a file of many employees asks of where one salary goes (T-0151): `None` = leave as it is, `Some(None)` =
+/// clear, `Some(Some(_))` = the new value.
+#[derive(Clone, Default, PartialEq, Eq)]
+pub(crate) struct WherePaidChange {
+    pub destination: Option<SalaryDestination>,
+    pub card: Option<Option<String>>,
+    pub foreign_account: Option<Option<String>>,
+    pub bic: Option<Option<String>>,
+    pub bank_name: Option<Option<String>>,
+}
+
+/// [`update`] with only the parts `change` names, in the caller's transaction, after his check of
+/// `people.employee.write`: the GOSI facts stay, a number that is not named stays as an omitted one does, and the
+/// bank of a foreign account is carried over only while the salary still goes abroad. Every rule is [`update`]'s.
+pub(crate) async fn change_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    change: &WherePaidChange,
+) -> Result<PayrollDetails, AppError> {
+    let stored = read(tx, ctx, employee_id, true).await?;
+    let destination = change.destination.unwrap_or(stored.destination);
+    let abroad = destination == SalaryDestination::ForeignBankAccount;
+    let money = |value: Option<i64>| value.map(Money::from_halalas);
+    let input = PayrollDetailsInput {
+        salary_destination: destination,
+        payroll_card_number: change.card.clone(),
+        foreign_account: change.foreign_account.clone(),
+        foreign_bank_bic: change.bic.clone().unwrap_or(stored.bic.filter(|_| abroad)),
+        foreign_bank_name: change
+            .bank_name
+            .clone()
+            .unwrap_or(stored.bank_name.filter(|_| abroad)),
+        gosi_prior_periods: stored.prior,
+        gosi_registered_basic: money(stored.basic),
+        gosi_registered_housing: money(stored.housing),
+        gosi_registered_commission: money(stored.commission),
+        gosi_registered_wage: money(stored.wage),
+        gosi_registered_wage_on: stored.wage_on.map(CivilDate::from_naive),
+    };
+    update_in(tx, ctx, meta, employee_id, &input).await
+}
+
+/// [`update`] in the caller's transaction, after his check of `people.employee.write`.
+pub(crate) async fn update_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &PayrollDetailsInput,
+) -> Result<PayrollDetails, AppError> {
+    let before = read(tx, ctx, employee_id, true).await?;
     // The masked number of a read sent back unchanged keeps the stored one, as if the key were left out.
     let input = &PayrollDetailsInput {
         payroll_card_number: kept_if_echoed(&input.payroll_card_number, before.card.as_deref()),
@@ -450,7 +507,7 @@ pub async fn update(
     let valid = validate(input)?;
     if valid.destination == SalaryDestination::Cash
         && before.destination != SalaryDestination::Cash
-        && !tenancy::settings::pays_wages_in_cash(&mut tx).await?
+        && !tenancy::settings::pays_wages_in_cash(tx).await?
     {
         return Err(crate::common::conflict(
             "salary_destination",
@@ -459,15 +516,10 @@ pub async fn update(
         ));
     }
     let card = PAYROLL_CARD_NUMBER
-        .seal_opt(ctx.keyring, &mut tx, employee_id, valid.card.value())
+        .seal_opt(ctx.keyring, tx, employee_id, valid.card.value())
         .await?;
     let foreign = FOREIGN_ACCOUNT
-        .seal_opt(
-            ctx.keyring,
-            &mut tx,
-            employee_id,
-            valid.foreign_account.value(),
-        )
+        .seal_opt(ctx.keyring, tx, employee_id, valid.foreign_account.value())
         .await?;
     sqlx::query(
         "UPDATE employees SET salary_destination = $3, \
@@ -493,10 +545,10 @@ pub async fn update(
     .bind(valid.commission)
     .bind(valid.card.keeps())
     .bind(valid.foreign_account.keeps())
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(write_failed("update payroll details", &[]))?;
-    let after = read(&mut tx, ctx, employee_id, false).await?;
+    let after = read(tx, ctx, employee_id, false).await?;
     let changed = changed_fields(&before, &after);
     if !changed.is_empty() {
         let money_moves = changed.iter().any(|field| {
@@ -511,14 +563,14 @@ pub async fn update(
         });
         if money_moves {
             crate::directory::notify_bank_change(
-                &mut tx,
+                tx,
                 employee_id,
                 ctx.caller.principal.membership_id,
             )
             .await?;
         }
         audit::record(
-            &mut tx,
+            tx,
             &Actor::from_principal(&ctx.caller.principal),
             meta,
             AuditEvent {
@@ -534,7 +586,6 @@ pub async fn update(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(after.view(employee_id))
 }
 
