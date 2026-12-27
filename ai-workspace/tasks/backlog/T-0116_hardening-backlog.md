@@ -3038,3 +3038,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   §13 Q32–34); 43 confirmation before the probation end (ux771-6, §13 Q35); 44 salary hold above half on a court or enforcement order
   and nafaqa; 45 monthly transfer of the held amount and what happens to held months when the order is lifted (both T-0244 S7, PR #779).
   No build change until answered; current rules stay.
+- 2026-12-27 claude-security (PR #795, devops/ci-throughput: per-job-family CI scope, scoped main pushes, docs-only staging
+  dry-run skip; review @ 15e1e511, APPROVE). None blocking. Owner claude-devops:
+  - h795-1: only the web→backend read direction is computed. That Rust/isolation reads nothing from web/, packages/,
+    tests/e2e/ or root npm files is a hand check (true today). A future include_str!/build.rs/fs read there would let a
+    frontend-only edit skip `rust`. → reverse scan of backend/ + tests/isolation/ in ci-scope.mjs (md-build-inputs already
+    resolves include paths), fail closed.
+  - h795-2: `classify()` returns rust/node/contract all false when `nonDocs` is empty but `paths` is not; it relies on
+    `isDocs` mirroring the bash `case` in the changes job (identical today, kept in step by hand). → return all true when
+    `nonDocs.length === 0` (the changes job only calls the script on heavy=true).
+  - h795-3: the web→backend scan misses a read through a module outside web/ and packages/ or through a tracked symlink
+    (readFileSync follows the link; the link text is not scanned). None today. → mode 120000 entries and imports leaving
+    web/ or packages/ count as unresolved.
+  - h795-4: REF `backend\/[A-Za-z0-9_./-]*` truncated at another character (space, +, @) gives a mid-segment prefix that
+    `referenced()` misses. → unresolved when the character after the match is not a delimiter.
+  - h795-5: `GH_TOKEN` (contents:read + actions:read) is in the env of the whole classify step, which runs the PR's own
+    md-build-inputs.mjs / ci-scope.mjs on pull_request. → `GH_TOKEN: ${{ github.event_name == 'push' && github.token || '' }}`
+    or a separate API step before any PR code.
+  - h795-6: `.github/AREA.md` I17 still says isolation runs "on every non-docs PR and every push to main"; false now for
+    frontend-only PRs and scoped main pushes. → reword like I12/I14.
+  - h795-7: deploy-staging's docs-only check keeps its own path list (correct today: image context backend/, bundle from
+    web/). → reuse `isDocs` + md-build-inputs so the two cannot drift.

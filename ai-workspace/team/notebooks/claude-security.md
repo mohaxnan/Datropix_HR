@@ -1051,3 +1051,10 @@
   paper move, QUARANTINED and left-behind papers, tests.
 - Lesson: when a new screen shows data that already has a split read right (T-0200 personal), check the new path against that
   right and its view audit, not only against the right of the screen's owner (drafts = employee.write).
+
+## 7i. 2026-12-27 — PR #795 CI throughput (orch request, only reviewer)
+- APPROVE @ 15e1e511 (comment 8108843334). Rows h795-1..7 in T-0116 (records PR records/security-pr795).
+- Lessons (general): a "last green run" base is sound only when the diff is TREE to TREE (then any green tree works,
+  even after a force-push). Workflow runs whose jobs are all skipped by `if` conclude `skipped`, not `success`. A scope
+  classifier must return "run everything" when its own docs filter leaves nothing, so it does not depend on a hand-kept
+  copy of another filter. Scan BOTH read directions between roots.
