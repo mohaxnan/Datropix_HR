@@ -1802,3 +1802,9 @@
   another worktree's (ignored by git), then `node src/cli.mjs generate`.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+- 2026-12-28 T-0257 S1 first compile (PR #876): the never-compiled code built clean; the only reds were in the test file.
+  A test whose LAST step is an expected SQL error still holds its `TenantTx`: `drop(tx)` before `w.db.drop_database()`,
+  or the test parks forever with every connection idle (looks like a deadlock, is the pool waiting). `nextest -E` with
+  `--workspace` still builds every test binary (26 GB): on a shared disk run `-p <crate>` one at a time and check
+  `df -m ~` between crates. A forged decision event (`INSERT INTO outbox_events` as app_worker in the other tenant)
+  is a cheap way to prove a decision job cannot cross companies.

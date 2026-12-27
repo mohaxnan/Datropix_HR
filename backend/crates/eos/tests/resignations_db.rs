@@ -57,6 +57,9 @@ struct World {
     unlinked: Principal,
     /// HR admin of another company.
     stranger: Principal,
+    /// The other company, and an employee of it with a file of his own.
+    elsewhere: TenantContext,
+    foreign_staff: Principal,
 }
 
 fn caller(principal: &Principal) -> Caller<'_> {
@@ -121,6 +124,20 @@ async fn employee(
     id
 }
 
+async fn legal_entity(db: &TestDb, tenant: &TenantContext) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    entity
+}
+
 async fn world() -> World {
     let db = TestDb::create().await;
     let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
@@ -139,15 +156,20 @@ async fn world() -> World {
         DefaultRole::HrAdmin,
     )
     .await;
-    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
-    let entity: Uuid = sqlx::query_scalar(
-        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
-         RETURNING id",
+    let foreign_staff = member_with_role(
+        db.migrator(),
+        db.app_user(),
+        elsewhere,
+        DefaultRole::Employee,
     )
-    .bind(tenant.tenant_id.as_uuid())
-    .fetch_one(&mut *tx)
-    .await
-    .unwrap();
+    .await;
+    let entity = legal_entity(&db, &tenant).await;
+    let foreign_entity = legal_entity(&db, &elsewhere).await;
+    let foreign_employee = employee(&db, &elsewhere, foreign_entity, "R-001", "INDEFINITE").await;
+    let mut tx = db.app_user().begin_tenant(&elsewhere).await.unwrap();
+    people::directory::seed_user_link(&mut tx, foreign_employee, foreign_staff.membership_id)
+        .await
+        .unwrap();
     tx.commit().await.unwrap();
     let staff_employee = employee(&db, &tenant, entity, "R-001", "INDEFINITE").await;
     let other_employee = employee(&db, &tenant, entity, "R-002", "FIXED").await;
@@ -176,6 +198,8 @@ async fn world() -> World {
         other_employee,
         unlinked,
         stranger,
+        elsewhere,
+        foreign_staff,
     }
 }
 
@@ -296,14 +320,33 @@ async fn drain(w: &World) {
 }
 
 async fn count(w: &World, sql: &'static str) -> i64 {
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    count_in(w, &w.tenant, sql).await
+}
+
+async fn count_in(w: &World, tenant: &TenantContext, sql: &'static str) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(tenant).await.unwrap();
     let n = sqlx::query_scalar(sql)
-        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(tenant.tenant_id.as_uuid())
         .fetch_one(&mut *tx)
         .await
         .unwrap();
     tx.commit().await.unwrap();
     n
+}
+
+/// A decision event as the approvals engine writes it, put into `tenant`'s outbox by hand.
+async fn forge_approval(w: &World, tenant: &TenantContext, approval: Uuid, record: Uuid) {
+    let mut tx = w.db.app_worker().begin_tenant(tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO outbox_events (tenant_id, event_type, payload) VALUES ($1, 'request.approved', $2)",
+    )
+    .bind(tenant.tenant_id.as_uuid())
+    .bind(json!({"request_id": approval, "request_type_code": "resignation", "module": "exit",
+        "entity_ref": record}))
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
 }
 
 const CASES: &str = "SELECT count(*) FROM exit_cases WHERE tenant_id = $1";
@@ -593,6 +636,8 @@ async fn a_withdrawn_or_refused_resignation_opens_no_case() {
         panic!("unexpected error {error}");
     };
     assert_eq!(error.code().as_deref(), Some("23514"));
+    // An open transaction would keep `drop_database` waiting for its connection.
+    drop(tx);
     w.db.drop_database().await;
 }
 
@@ -697,5 +742,104 @@ async fn refusals_an_open_case_at_approval_and_isolation() {
     .await
     .unwrap();
     assert_eq!(all.items.len(), 1);
+    w.db.drop_database().await;
+}
+
+/// Each employee reads and withdraws only his own request. Another company neither sees nor moves a
+/// request: not through the api, and not by a decision event that carries the ids. A decision that
+/// names another approval request moves nothing. A request sent back for changes opens no case and
+/// still waits, so he can take it back.
+#[tokio::test]
+async fn only_ones_own_request_and_a_returned_one_still_waits() {
+    let w = world().await;
+    switch_on(&w).await;
+    let created = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap();
+    let approval = created.approval_request_id.unwrap();
+
+    // The second employee sees nothing of the first; after asking, exactly his own.
+    let before = resignations::mine(&w.eos, &caller(&w.other)).await.unwrap();
+    assert!(before.available);
+    assert!(before.items.is_empty());
+    let theirs = ask(&w, &w.other, day(2026, 12, 20)).await.unwrap();
+    assert_eq!(theirs.employee_id, w.other_employee);
+    let after = resignations::mine(&w.eos, &caller(&w.other)).await.unwrap();
+    assert_eq!(
+        after.items.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [theirs.id]
+    );
+    let mine = resignations::mine(&w.eos, &caller(&w.staff)).await.unwrap();
+    assert_eq!(
+        mine.items.iter().map(|r| r.id).collect::<Vec<_>>(),
+        [created.id]
+    );
+    // A colleague, HR and the owner cannot withdraw it for him.
+    for who in [&w.other, &w.hr, &w.owner, &w.unlinked] {
+        let refused = resignations::withdraw(&w.eos, &caller(who), &meta(), created.id)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+    }
+
+    // Another company: its employee (with a file) and its HR admin find nothing and move nothing.
+    let foreign = resignations::mine(&w.eos, &caller(&w.foreign_staff))
+        .await
+        .unwrap();
+    assert!(!foreign.available);
+    assert!(foreign.items.is_empty());
+    for who in [&w.foreign_staff, &w.stranger] {
+        let refused = resignations::withdraw(&w.eos, &caller(who), &meta(), created.id)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::NotFound);
+    }
+    // A decision event in the other company's outbox that names this company's ids.
+    forge_approval(&w, &w.elsewhere, approval, created.id).await;
+    // A decision in the right company that names another approval request.
+    forge_approval(
+        &w,
+        &w.tenant,
+        theirs.approval_request_id.unwrap(),
+        created.id,
+    )
+    .await;
+    drain(&w).await;
+    assert_eq!(
+        hr_reads(&w, created.id).await.status,
+        ResignationStatus::Pending
+    );
+    assert_eq!(
+        hr_reads(&w, theirs.id).await.status,
+        ResignationStatus::Pending
+    );
+    assert_eq!(count(&w, CASES).await, 0);
+    assert_eq!(count_in(&w, &w.elsewhere, CASES).await, 0);
+    assert_eq!(count_in(&w, &w.elsewhere, REQUESTS).await, 0);
+    assert_eq!(
+        approval_status(&w, approval).await,
+        RequestStatus::InApproval
+    );
+
+    // Sent back for changes: no case, the request still waits and he may take it back.
+    answer(&w, approval, Decision::Return).await;
+    assert_eq!(approval_status(&w, approval).await, RequestStatus::Returned);
+    let returned = hr_reads(&w, created.id).await;
+    assert_eq!(returned.status, ResignationStatus::Pending);
+    assert_eq!(returned.exit_case_id, None);
+    assert_eq!(count(&w, CASES).await, 0);
+    let withdrawn = resignations::withdraw(&w.eos, &caller(&w.staff), &meta(), created.id)
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status, ResignationStatus::Withdrawn);
+    assert_eq!(
+        approval_status(&w, approval).await,
+        RequestStatus::Cancelled
+    );
+    drain(&w).await;
+    assert_eq!(count(&w, CASES).await, 0);
+    // The colleague's request was not touched by any of it.
+    assert_eq!(
+        hr_reads(&w, theirs.id).await.status,
+        ResignationStatus::Pending
+    );
     w.db.drop_database().await;
 }
