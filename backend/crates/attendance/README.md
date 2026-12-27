@@ -73,7 +73,8 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   a pattern without both limits has none, so every older pattern is judged as before. An approved short absence moves both windows
   with it: the check-in window is counted from the end of an absence that covers the start (`back_from`), the check-out window opens
   before the start of an absence that runs to the end (`leave_from`). `window_place` takes the absences of the day, so the list and
-  the judged day (the one WITH absences, `ComputedDay::with_absence`) use one rule.
+  the judged day (the one WITH absences, `ComputedDay::with_absence`) use one rule. The now view (`now.rs`) reads today's approved
+  absences for the same reason: the punch he comes back with is his check-in there too.
 - **Nothing is dropped and no flag is stored.** A punch is "outside" when no day of the employee has it in a window
   (`compute::window_place` over the days around it): `OUTSIDE_DAY` (between two days) or `BETWEEN_WINDOWS`. `outside::list` reads that
   from the schedule each time, so a wider window or another roster clears the flag by itself. `outside::outside_of` decides: a work

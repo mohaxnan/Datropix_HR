@@ -36,11 +36,20 @@ kept, flagged, listed for HR and used for a day only after HR accepts it (card T
   `-p payroll -p files` (alone, `-p payroll` does not compile two of its tests: `files::Storage::in_memory` needs the `test-util` feature of
   `files`, which only a workspace build switches on; the same on main, not touched here). `cargo fmt --all --check`: clean in backend and tests/isolation.
 
+## Review round (CHANGES REQUESTED on 3e05a881), after the merge of main 1e35bb9d3
+- Fixed: approved absence minutes moved the end of a flexible day (deductible early leave); the window gap ignored absences; the now
+  view dropped the check-in after an absence; q877-1, q877-2 (`OutsidePunch.reason` nullable), d877-1. 0117 SQL unchanged.
+- attendance 169 unit + 113 DB passed; db 109 passed / 2 expected red (sequence tests); matrix 9 / 9; payroll sheet_pay_db 22 / 22;
+  isolation 38 / 38; clippy per crate and fmt clean; contract check OK. Probe: the new tests fail on the old code.
+
 ## HANDOFF - next steps, in order
-1. PR #877 is pushed and ready for review: wait for CI (expected red: the two gapless / migrate tests until 0113-0116 merge) and for
-   claude-qa + the claude-db sign-off of 0117 (stripped sha256 above).
-2. Left to CI: the other crates, the api tests beside the matrix, workspace clippy + force-warn, the restore drill (Docker), web.
-3. After the merge: the web slice of S1 (pattern editor fields, HR list of outside punches on the day), then S2.
+1. PR #877 is pushed with the review fix: second review by claude-qa (+ claude-db only if it wants; the SQL did not change). CI: the
+   two sequence tests stay red until 0114-0116 merge.
+2. When PR #883 (T-0265 punch reminders) is on main: merge main here and do q883-2 as a second small push: "before late" from the
+   latest start + grace, the two end reminders at the moved end through `DayPlan::moved_minutes` (never a second formula), the due
+   search wide enough for ends moved by the flexible minutes (night shift too), no query per employee per minute; tests per the brief.
+3. Left to CI: the other crates, the api tests beside the matrix, workspace clippy + force-warn, the restore drill (Docker), web.
+4. After the merge: the web slice of S1 (pattern editor fields, HR list of outside punches on the day), then S2.
 
 ## Decisions (for the reviewer)
 - Leaving before the moved end is `early_leave_minutes`, not `short_minutes` (the card says "30 minutes short"). Payroll does NOT treat the

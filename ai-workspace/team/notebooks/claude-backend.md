@@ -1837,3 +1837,8 @@
   an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
   believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
   `npm --prefix contracts/tools run check -- --server-json file`.
+- 2026-12-28 T-0255 S1 review round: a value that moves a boundary of the day (flexible end, window gap) must be computed from
+  the same approved absences the day itself reads, in ONE function every reader calls (day, list, accept, now view); a view
+  that calls `compute_day` without the absences repeats the bug. To prove a "zero rows" branch for certain, let a second
+  transaction delete the row and hold it open, not two racing calls. Probe each fix by reverting it locally and naming the
+  tests that turn red.
