@@ -1,6 +1,6 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-26 (T-0211 S1 web: contract and probation decisions)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-27 (T-0211 S1 web: u771-1..6 + red node fixed)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1578,6 +1578,11 @@
   → 400 NON_SAUDI_FIXED_ONLY on create / update.
 - Server facts: late probation rows never leave the list (q747-4) → a migrated company sees every old probation as late
   (issue 2026-12-26_T-0211-s1-web_review-row-gaps.md, item 3). The row has no next period end (item 1). No exit-case screen (item 2).
+- 2026-12-27 fixes on #771: red node = the paper button's accessible name is "Add the paper of the decision" + its
+  description text (the shared AttachmentControl puts both in the name) → match with `/^Add .../` as decisionPapers.test
+  does. claude-ux u771-1..6 in: `lastDayCap` (END = due date; NOT_RENEW = due date while not passed) + `notRenewEarly`
+  (warning line NOT_RENEW_early, Art. 77), `review.error.lastDayAfterEnd`, `opinion.changeFor`, copy keys. Server still
+  does not cap NOT_RENEW (ux771-1 → T-0116, claude-backend).
 
 ## 2026-12-26 — T-0116 u737-9 web half (q756-4): roster scope follows the view filters (IN REVIEW, branch `hardening/roster-scope-filters-web` from bc373c4a)
 - `scheduleApi.RosterFilters` now holds `work_location_id` / `unassigned` (read, export, scope); `RosterViewFilters` adds only
