@@ -92,10 +92,10 @@ export function wagesDueAsked(failure: ApiFailure | null): { count: number | nul
 }
 
 /** How one item stands, for its sentence. */
-export type SkipItemState = 'settled' | 'cancelled' | 'attendance' | 'loan' | 'waiting';
+export type SkipItemState = 'settled' | 'settledLoan' | 'cancelled' | 'attendance' | 'loan' | 'waiting';
 
 export function skipItemState(item: Pick<PayrollSkipItem, 'kind' | 'outcome'>): SkipItemState {
-  if (item.outcome === 'SETTLED_OUTSIDE') return 'settled';
+  if (item.outcome === 'SETTLED_OUTSIDE') return item.kind === 'LOAN_INSTALLMENT' ? 'settledLoan' : 'settled';
   if (item.outcome === 'CANCELLED') return 'cancelled';
   if (item.kind === 'ATTENDANCE_DIFFERENCE') return 'attendance';
   return item.kind === 'LOAN_INSTALLMENT' ? 'loan' : 'waiting';
@@ -109,6 +109,7 @@ export type CloseRefusal =
   | 'payrollBusy'
   | 'closedAlready'
   | 'noAction'
+  | 'settleOnly'
   | 'notSkipped'
   | 'gone'
   | 'denied';
@@ -120,6 +121,7 @@ const CLOSE_CODES: ReadonlyArray<[field: string, code: string, refusal: CloseRef
   ['item', 'PAYROLL_BUSY', 'payrollBusy'],
   ['outcome', 'CLOSED_ALREADY', 'closedAlready'],
   ['kind', 'NO_ACTION', 'noAction'],
+  ['outcome', 'SETTLE_ONLY', 'settleOnly'],
   ['status', 'NOT_SKIPPED', 'notSkipped'],
 ];
 

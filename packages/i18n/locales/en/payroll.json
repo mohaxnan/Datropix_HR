@@ -2691,13 +2691,14 @@
       "state": {
         "waiting": "The next run takes it unless you close it before that run is sent.",
         "attendance": "The next run takes it. If it was paid or deducted outside this system, open the open differences and choose \"Settled outside the run\".",
-        "loan": "Moved one month on; it is deducted as before. If it was deducted outside this system, change the loan's schedule by hand, or it is deducted a second time.",
+        "loan": "Moved one month on; it is deducted as before. If this month's installment was deducted outside this system, close it here so it is not deducted a second time.",
         "settled": "This month's amount was deducted outside this system. Anything left of it is deducted by the next run.",
-        "cancelled": "All that was left of it was waived."
+        "cancelled": "All that was left of it was waived.",
+        "settledLoan": "This month's installment was deducted outside this system. The loan's later installments are back in their months; the rest of the loan is unchanged."
       },
       "openDifferences": "Open differences of this employee",
       "close": "Close this item",
-      "closeLater": "After the skip, and before the next run is sent, mark on this run's page each penalty, suspension or custody charge that was deducted outside this system, or waive it, so it is not deducted twice.",
+      "closeLater": "After the skip, and before the next run is sent, mark on this run's page each penalty, suspension, custody charge or loan installment that was deducted outside this system (or waive a penalty, suspension or custody charge), so it is not deducted twice.",
       "loading": "Loading what goes back to waiting…",
       "failed": "What goes back to waiting could not be loaded.",
       "retry": "Try again",
@@ -2730,11 +2731,14 @@
         "objectionOpen": "The employee's objection to it is still open, so it cannot be marked as deducted outside this system now. Decide the objection first. You can instead waive all that is left of it now.",
         "payrollBusy": "A payroll run took or gave back this item just now, so it was not closed. Your choice and reason are kept: press \"Close the item\" again in a moment.",
         "closedAlready": "This item was already closed. The list shows it as it is now.",
-        "noAction": "This item is not closed here: a moved loan installment is deducted as before, and an attendance difference is settled from the open differences.",
+        "noAction": "This item is not closed here: an attendance difference is settled from the open differences.",
         "notSkipped": "The month is no longer skipped: someone may have taken the skip back. The page shows the run as it is now.",
         "gone": "This item was not found. The list shows what is there now.",
-        "denied": "You do not have the right to manage payroll runs."
-      }
+        "denied": "You do not have the right to manage payroll runs.",
+        "settleOnly": "A loan installment can only be marked as deducted outside this system. Change the loan itself on the loan's page."
+      },
+      "loanOutcome": "This month's installment was deducted outside this system",
+      "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's later installments move back to their months, so the loan ends when it was planned to. A loan installment cannot be waived here: change the loan itself on the loan's page."
     },
     "reason": "Reason for skipping",
     "reasonHint": "Say which case applies: no wage was due for this month, or its wages were paid outside this system (and where). The reason is shown on the run.",
