@@ -32494,7 +32494,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
+            /** @description The run, LOCKED (the manual payroll confirmation). 409 `status` NOT_APPROVED; 409 `run` TRIAL_RUN_EXISTS while a trial run of the legal entity exists (delete it first, T-0244 S9); 409 `run` ATTENDANCE_CHANGED when an attendance sheet the run used is no longer the confirmed one, and 409 `run` INPUTS_CHANGED with the same `employee:<code>` details as sending, when the pay would be different now, and 409 `run` DEDUCTIONS_OVER_HALF with `employee:<code>` details when a court decision it was sent with was ended: the run is then back to CALCULATED with `needs_recalculation`, to be calculated and sent again. 409 `run` PAYROLL_BUSY when data it depends on kept changing during the check: nothing was done, try again. */
             200: {
                 headers: {
                     [name: string]: unknown;

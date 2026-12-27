@@ -12,22 +12,56 @@
 //! a trial run never passes CALCULATED, and it is inserted only before the first lock.
 //!
 //! While it exists it is an open run like any other for the rest of payroll: what its calculation holds for itself
-//! (loan installments, penalties, custody charges, corrections) is free again when it is deleted.
+//! (loan installments, penalties, custody charges, corrections) is free again when it is deleted. So no run of its
+//! legal entity is locked while a trial run of it exists (q821-2, decided by claude-orch): HR deletes the trial run
+//! first, and a forgotten one never keeps an installment or a charge from the live months. The month order of S5
+//! ([`crate::month_order`]) never counts a trial run.
 
 use access::Caller;
 use audit::{Actor, AuditEvent, RequestMeta};
+use chrono::{Datelike, NaiveDate};
 use db::TenantTx;
 use kernel::AppError;
 use serde_json::json;
 use uuid::Uuid;
 
 use crate::runs::{PayrollRun, PayrollRunInput, RUN_CREATED, load};
-use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, invalid, query_failed};
+use crate::{Payroll, RUN_MANAGE, conflict, ensure_setup, field_error, invalid, query_failed};
 
 /// 409 detail code: the legal entity has (or had) a locked run, so it pays for real now.
 pub const LIVE_RUN_LOCKED: &str = "LIVE_RUN_LOCKED";
 /// 409 detail code: a trial run is never sent for approval.
 pub const TRIAL_RUN: &str = "TRIAL_RUN";
+/// 409 detail code (field `run`): a trial run of the legal entity exists; delete it before the lock. Detail
+/// `trial_month:<YYYY-MM>` = its status.
+pub const TRIAL_RUN_EXISTS: &str = "TRIAL_RUN_EXISTS";
+
+/// No run is locked while a trial run of its legal entity exists: 409 `run` [`TRIAL_RUN_EXISTS`] with the trial
+/// month as the detail `trial_month:<YYYY-MM>`. Under the run's row lock, in the lock's transaction.
+pub(crate) async fn refuse_lock(tx: &mut TenantTx, run: &PayrollRun) -> Result<(), AppError> {
+    let trial: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs \
+         WHERE tenant_id = $1 AND legal_entity_id = $2 AND is_trial ORDER BY period_start LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run.legal_entity_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find a trial run of the legal entity"))?;
+    let Some((start, status)) = trial else {
+        return Ok(());
+    };
+    let mut error = conflict(
+        "A trial payroll run of this legal entity exists: delete it before the first run is locked.",
+        "run",
+        TRIAL_RUN_EXISTS,
+    );
+    error.details.push(field_error(
+        format!("trial_month:{:04}-{:02}", start.year(), start.month()),
+        &status,
+    ));
+    Err(error)
+}
 
 /// Needs `payroll.run.manage`. 400 unknown legal entity or bad month; 409 `legal_entity_id` [`LIVE_RUN_LOCKED`] when
 /// a run of the legal entity was ever locked; 409 `month` DUPLICATE when the legal entity has a run (trial or live)
@@ -163,6 +197,8 @@ mod tests {
             period_start: CivilDate::from_ymd(2027, 1, 1).unwrap(),
             period_end: CivilDate::from_ymd(2027, 1, 31).unwrap(),
             status: RunStatus::Calculated,
+            skipped_at: None,
+            skip_reason: None,
             approval_request_id: None,
             employee_count: 0,
             gross_total: zero,

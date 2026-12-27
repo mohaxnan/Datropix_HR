@@ -1,6 +1,7 @@
 //! T-0244 slice 9 against a real PostgreSQL: the run summary PDF (export right, audited, any calculated run, another
 //! company's run not found) and the trial run: made and calculated only before the first locked run of its legal
-//! entity, exported like any run, never sent (in the service and in the database, migration 0104), its flag never
+//! entity, exported like any run, never sent (in the service and in the database, migration 0104), no lock while it
+//! exists, never counted by the month order of S5, its flag never
 //! changes, its payslips never the employee's, and it can be deleted. Synthetic data only.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -145,8 +146,8 @@ async fn calculate(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
     payroll::runs::calculate_run(&w.module, &caller(&w.hr), &meta(), run).await
 }
 
-/// A live run of `of`: calculated, sent, approved as the decision job does it, then locked.
-async fn locked(w: &World, of: &str) -> Uuid {
+/// A live run of `of`: calculated, sent, then approved as the decision job does it.
+async fn approved(w: &World, of: &str) -> Uuid {
     let run = payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &month(w, of))
         .await
         .unwrap()
@@ -162,10 +163,11 @@ async fn locked(w: &World, of: &str) -> Uuid {
         .await
         .unwrap();
     tx.commit().await.unwrap();
-    payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run)
-        .await
-        .unwrap();
     run
+}
+
+async fn lock(w: &World, run: Uuid) -> Result<PayrollRun, AppError> {
+    payroll::runs::lock(&w.module, &caller(&w.hr), &meta(), run).await
 }
 
 fn refused(error: &AppError, code: ErrorCode, field: &str, detail: &str) {
@@ -182,7 +184,7 @@ fn refused(error: &AppError, code: ErrorCode, field: &str, detail: &str) {
 
 /// `statement` on the run as the table owner (no column grant in the way, the triggers still run), rolled back:
 /// the SQLSTATE of the refusal, or None when it went through.
-async fn refused_by_sql(w: &World, statement: &str, run: Uuid) -> Option<String> {
+async fn refused_by_sql(w: &World, statement: &'static str, run: Uuid) -> Option<String> {
     let mut tx = db::testing::owner_tenant_tx(w.db.migrator(), &w.tenant)
         .await
         .unwrap();
@@ -302,10 +304,12 @@ async fn a_trial_run_is_calculated_and_exported_never_sent_and_deleted() {
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::NotFound);
 
-    // Deleted: the month is free for the live run.
-    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), run.id)
-        .await
-        .unwrap();
+    // Deleted: the month is free for the live run (after the live February, which would come before it, goes too).
+    for gone in [run.id, live.id] {
+        payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), gone)
+            .await
+            .unwrap();
+    }
     let live = payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &month(&w, "2027-01"))
         .await
         .unwrap();
@@ -313,12 +317,31 @@ async fn a_trial_run_is_calculated_and_exported_never_sent_and_deleted() {
 }
 
 #[tokio::test]
-async fn a_trial_run_is_only_for_a_legal_entity_without_a_locked_run() {
+async fn no_run_is_locked_while_a_trial_run_exists_and_no_trial_run_after_a_lock() {
     let w = world().await;
-    // Made before the first lock.
+    // Made before the first lock; the live January before it is allowed (the month order ignores it).
     let early = trial(&w, "2027-02").await.unwrap();
-    locked(&w, "2027-01").await;
-    // Now neither a new one nor the calculation of the old one.
+    let january = approved(&w, "2027-01").await;
+    // q821-2: the lock waits until the trial run is deleted, in the service and in the database.
+    let error = lock(&w, january).await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "run", "TRIAL_RUN_EXISTS");
+    assert_eq!(
+        (
+            error.details[1].field.as_str(),
+            error.details[1].code.as_str()
+        ),
+        ("trial_month:2027-02", "DRAFT")
+    );
+    let forced = "UPDATE payroll_runs SET status = 'LOCKED', locked_at = now() WHERE id = $1";
+    assert_eq!(
+        refused_by_sql(&w, forced, january).await.as_deref(),
+        Some("23514")
+    );
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), early.id)
+        .await
+        .unwrap();
+    assert_eq!(lock(&w, january).await.unwrap().status, RunStatus::Locked);
+    // Now no new trial run, in the service and in the database.
     let error = trial(&w, "2027-03").await.unwrap_err();
     refused(
         &error,
@@ -326,14 +349,6 @@ async fn a_trial_run_is_only_for_a_legal_entity_without_a_locked_run() {
         "legal_entity_id",
         "LIVE_RUN_LOCKED",
     );
-    let error = calculate(&w, early.id).await.unwrap_err();
-    refused(
-        &error,
-        ErrorCode::Conflict,
-        "legal_entity_id",
-        "LIVE_RUN_LOCKED",
-    );
-    // The database refuses the insert too.
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let inserted = sqlx::query(
         "INSERT INTO payroll_runs (tenant_id, legal_entity_id, period_start, period_end, is_trial) \
@@ -352,10 +367,29 @@ async fn a_trial_run_is_only_for_a_legal_entity_without_a_locked_run() {
         Some("23514")
     );
     tx.rollback().await.unwrap();
-    // The old trial run can still be deleted.
-    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), early.id)
+}
+
+/// q821-1: the month order of S5 never counts a trial run, neither as the latest run nor as an earlier open one.
+#[tokio::test]
+async fn a_trial_run_does_not_block_the_live_months_around_it() {
+    let w = world().await;
+    let create = async |of: &str| {
+        payroll::runs::create(&w.module, &caller(&w.hr), &meta(), &month(&w, of)).await
+    };
+    let trial_february = trial(&w, "2027-02").await.unwrap();
+    calculate(&w, trial_february.id).await.unwrap();
+    // Before it: not EARLIER_THAN_LATEST.
+    let january = create("2027-01").await.unwrap();
+    // After it: PREVIOUS_UNCLOSED names the open live January, never the trial February.
+    let error = create("2027-03").await.unwrap_err();
+    refused(&error, ErrorCode::Conflict, "month", "PREVIOUS_UNCLOSED");
+    assert_eq!(error.details[1].field, "previous_month:2027-01");
+    // With January gone, an open trial February is no earlier unclosed month for March.
+    payroll::run_delete::delete(&w.module, &caller(&w.hr), &meta(), january.id)
         .await
         .unwrap();
+    let march = create("2027-03").await.unwrap();
+    assert!(!march.is_trial);
 }
 
 #[tokio::test]

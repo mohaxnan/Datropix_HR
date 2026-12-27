@@ -2504,6 +2504,7 @@ async fn lock_once(
             "NOT_APPROVED",
         ));
     }
+    crate::trial::refuse_lock(&mut tx, &run).await?;
     // Checked under the run's row lock (taken above), which every loan change of this month also meets
     // (T-0164, `time_locks::LockedMonths`): no loan change can slip in before the commit. The other
     // inputs take no lock; the last look below finds what was saved meanwhile (T-0223).

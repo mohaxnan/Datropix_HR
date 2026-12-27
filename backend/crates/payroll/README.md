@@ -391,4 +391,6 @@ numbers and is never logged (the audit row holds counts only).
   exported like any run; `review` refuses it (409 `status` TRIAL_RUN); only while no run of the legal entity was ever locked
   (409 `legal_entity_id` LIVE_RUN_LOCKED, at create and at calculate); takes the month (delete it to make the live run);
   `list_own` / `get_own` never show its payslips. Trigger `payroll_runs_check_trial` (0104) is the second layer.
-- Not built yet: the S5 month order (PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST) must ignore trial runs once S5 is on main.
+- No run is locked while a trial run of its legal entity exists (409 `run` TRIAL_RUN_EXISTS, detail `trial_month:<YYYY-MM>`;
+  trigger too, q821-2). The S5 month order (`month_order::refuse_unclosed`) never counts a trial run; a trial run is never
+  skipped (409 `status` TRIAL_RUN). Its payslip PDFs and the Excel table say TRIAL, not DRAFT.

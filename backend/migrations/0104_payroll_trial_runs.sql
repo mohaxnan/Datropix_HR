@@ -14,10 +14,14 @@
 --   * a trial run is inserted only while no run of the same legal entity was ever locked. The service also refuses to
 --     calculate a trial run once one was (409); the database does not, because the month check and the input check of
 --     a sending calculate every open run of a month inside a rolled-back transaction, and an error there would be a 500.
---   * the race of a trial insert with the first lock of another month is left open: the trial run stays a trial run
---     (never sent, never paid) and can only be deleted.
--- The month order of T-0244 S5 (PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST) is applied by the service; a trial run does not
--- count there (rule written in the card, built once S5 is on main).
+--   * no run is locked while a trial run of its legal entity exists (q821-2, decided by claude-orch): HR deletes the
+--     trial run first, so a forgotten one never keeps a loan installment, a penalty or a custody charge from the live
+--     months (the service answers 409 `run` TRIAL_RUN_EXISTS);
+--   * the race of a trial insert with a lock at the same moment is left open (neither sees the other's uncommitted
+--     row): the trial run stays a trial run (never sent, never paid) and can only be deleted.
+-- The month order of T-0244 S5 (0101: PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST) is applied by the service
+-- (`payroll::month_order`), which never counts a trial run. The skip trigger of 0101 still counts a later trial run
+-- as a later run (a skip waits until it is deleted).
 --
 -- Works with the code of the release before it: one defaulted column (no table rewrite), no row changed, the old code
 -- never names it and never inserts a trial run. The table keeps RLS + FORCE and its tenant_isolation policy (0020).
@@ -43,6 +47,12 @@ BEGIN
         RAISE EXCEPTION 'a payroll run never becomes a trial run or stops being one' USING ERRCODE = '23514';
     END IF;
     IF NOT NEW.is_trial THEN
+        IF TG_OP = 'UPDATE' AND NEW.status = 'LOCKED' AND OLD.status IS DISTINCT FROM 'LOCKED'
+           AND EXISTS (SELECT 1 FROM payroll_runs t
+                        WHERE t.tenant_id = NEW.tenant_id AND t.legal_entity_id = NEW.legal_entity_id AND t.is_trial) THEN
+            RAISE EXCEPTION 'no payroll run is locked while a trial run of its legal entity exists'
+                USING ERRCODE = '23514';
+        END IF;
         RETURN NEW;
     END IF;
     IF NEW.status NOT IN ('DRAFT', 'CALCULATED')

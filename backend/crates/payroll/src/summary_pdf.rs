@@ -133,6 +133,7 @@ fn status_label(status: RunStatus, ar: bool) -> String {
         RunStatus::Reviewed => pick(ar, "مرسل للاعتماد", "Sent for approval"),
         RunStatus::Approved => pick(ar, "معتمد", "Approved"),
         RunStatus::Locked => pick(ar, "مقفل", "Locked"),
+        RunStatus::Skipped => pick(ar, "شهر بلا مسير", "Skipped"),
     }
 }
 
@@ -414,6 +415,8 @@ mod tests {
             period_start: day(1),
             period_end: day(31),
             status,
+            skipped_at: None,
+            skip_reason: None,
             approval_request_id: None,
             employee_count: 3,
             gross_total: halalas(1_000_000),
