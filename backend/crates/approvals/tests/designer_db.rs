@@ -47,6 +47,8 @@ struct FakeOrg {
     candidates: Option<Vec<AudienceCandidate>>,
     /// The `employee.*` facts of a subject (none = no fact).
     facts: HashMap<Uuid, Facts>,
+    /// The employee groups that exist, with their members.
+    groups: approvals::org::GroupMembers,
 }
 
 impl OrgDirectory for FakeOrg {
@@ -92,6 +94,41 @@ impl OrgDirectory for FakeOrg {
     ) -> OrgFuture<'a, Facts> {
         let facts = self.facts.get(&subject_ref).cloned().unwrap_or_default();
         Box::pin(async move { Ok(facts) })
+    }
+
+    fn group_members<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        groups: &'a [Uuid],
+        only: Option<Uuid>,
+        _today: NaiveDate,
+    ) -> OrgFuture<'a, approvals::org::GroupMembers> {
+        let found = groups
+            .iter()
+            .filter_map(|group| {
+                let members = self.groups.get(group)?;
+                let members = members
+                    .iter()
+                    .copied()
+                    .filter(|member| only.is_none_or(|only| only == *member))
+                    .collect();
+                Some((*group, members))
+            })
+            .collect();
+        Box::pin(async move { Ok(found) })
+    }
+
+    fn lock_groups<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        groups: &'a [Uuid],
+    ) -> OrgFuture<'a, std::collections::HashSet<Uuid>> {
+        let found = groups
+            .iter()
+            .copied()
+            .filter(|group| self.groups.contains_key(group))
+            .collect();
+        Box::pin(async move { Ok(found) })
     }
 
     fn audience_candidates<'a>(
@@ -1780,6 +1817,9 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             "employee.contract_type",
             "employee.service_months",
             "employee.in_probation",
+            "employee.org_unit_ids",
+            "employee.manager_ids_above",
+            "employee.group_ids",
         ]
     );
     let error = approvals::designer::condition_facts(&w.engine(), &w.caller(w.employee), leave.id)
@@ -1967,4 +2007,187 @@ async fn a_path_condition_reads_the_facts_of_the_catalogue_and_no_other() {
             ("request.f3", Some("Kind"), 2)
         ]
     );
+}
+
+/// T-0236 slice 6 (A2b): a path can ask for the groups the employee is in, the units above him and
+/// the people above him ("has one of" / "has none of"); a group a path names must exist and counts
+/// as a use of that group.
+#[tokio::test]
+async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
+    let mut w = World::new().await;
+    let (drivers, office) = (Uuid::now_v7(), Uuid::now_v7());
+    let (branch, region) = (Uuid::now_v7(), Uuid::now_v7());
+    let director = Uuid::now_v7();
+    w.org
+        .groups
+        .insert(drivers, [w.employee.membership_id].into());
+    w.org.groups.insert(office, [w.other.membership_id].into());
+    w.org.facts.insert(
+        w.employee.membership_id,
+        json!({"org_unit_ids": [branch.to_string(), region.to_string()],
+               "manager_ids_above": [Uuid::now_v7().to_string(), director.to_string()]})
+        .as_object()
+        .cloned()
+        .unwrap(),
+    );
+    w.org.facts.insert(
+        w.other.membership_id,
+        json!({"org_unit_ids": [], "manager_ids_above": []})
+            .as_object()
+            .cloned()
+            .unwrap(),
+    );
+    let leave = approvals::config::create_type(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        &RequestTypeInput {
+            code: Some("leave".into()),
+            name_ar: "إجازة".into(),
+            name_en: "Leave".into(),
+            module: Some("leave".into()),
+            ..RequestTypeInput::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fallback = w
+        .chain(
+            leave.id,
+            0,
+            None,
+            vec![role_step("owner", 0, OnTimeout::Escalate)],
+        )
+        .await;
+    let dry = async |w: &World, who: Principal| {
+        approvals::designer::dry_run(
+            &w.engine(),
+            &w.caller(who),
+            &DryRunInput {
+                request_type_id: leave.id,
+                subject_employee_id: None,
+                answers: None,
+                use_draft: false,
+            },
+        )
+        .await
+        .unwrap()
+        .chain_id
+    };
+    // (condition, the employee takes it, the other takes it). Each path goes above the last one.
+    let cases = [
+        (
+            json!({"field": "employee.group_ids", "op": "has_any", "value": [drivers.to_string()]}),
+            true,
+            false,
+        ),
+        (
+            json!({"field": "employee.org_unit_ids", "op": "has_any", "value": [region.to_string()]}),
+            true,
+            false,
+        ),
+        (
+            json!({"field": "employee.manager_ids_above", "op": "has_any", "value": [director.to_string()]}),
+            true,
+            false,
+        ),
+        // In none of the office group: the driver yes, the office employee no.
+        (
+            json!({"field": "employee.group_ids", "op": "has_none", "value": [office.to_string()]}),
+            true,
+            false,
+        ),
+        // Under nobody of this line: only the one with no line above.
+        (
+            json!({"field": "employee.manager_ids_above", "op": "has_none", "value": [director.to_string()]}),
+            false,
+            true,
+        ),
+    ];
+    let mut expected = (Some(fallback), Some(fallback));
+    for (i, (condition, employee, other)) in cases.into_iter().enumerate() {
+        let priority = 10 + i32::try_from(i).unwrap();
+        let chain = w
+            .chain(
+                leave.id,
+                priority,
+                Some(condition),
+                vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+            )
+            .await;
+        if employee {
+            expected.0 = Some(chain);
+        }
+        if other {
+            expected.1 = Some(chain);
+        }
+        assert_eq!(dry(&w, w.employee).await, expected.0, "path {priority}");
+        assert_eq!(dry(&w, w.other).await, expected.1, "path {priority}");
+    }
+    // A real request takes the same path as the dry run.
+    let sent = w
+        .submit_as_module(
+            w.employee,
+            &SubmitRequest::from(&SubmitInput {
+                request_type_code: "leave".into(),
+                subject_ref: None,
+                entity_ref: Some(Uuid::now_v7()),
+                facts: Some(json!({"days": 3})),
+            }),
+        )
+        .await
+        .unwrap();
+    assert_eq!(Some(sent.chain_id), expected.0);
+
+    // A group that does not exist is refused; so is a list operator on a single value.
+    let save = async |w: &World, condition: Value| {
+        approvals::config::create_chain(
+            &w.engine(),
+            &w.caller(w.hr),
+            &RequestMeta::default(),
+            leave.id,
+            &ChainInput {
+                name: "refused".into(),
+                priority: 99,
+                condition: Some(condition),
+                steps: vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+                active: true,
+            },
+        )
+        .await
+        .unwrap_err()
+    };
+    let error = save(
+        &w,
+        json!({"field": "employee.group_ids", "op": "has_any", "value": [Uuid::now_v7().to_string()]}),
+    )
+    .await;
+    assert_eq!(
+        codes(&error),
+        [("condition".to_owned(), "GROUP_NOT_FOUND".to_owned())]
+    );
+    let error = save(
+        &w,
+        json!({"field": "employee.org_unit_id", "op": "has_any", "value": [branch.to_string()]}),
+    )
+    .await;
+    assert_eq!(
+        codes(&error),
+        [("condition.op".to_owned(), "NOT_FOR_THIS_FACT".to_owned())]
+    );
+
+    // The use of a group: the type whose path names it in a group leaf, once; an id that only
+    // stands in another leaf is no use.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let uses = approvals::config::types_with_path_on_group(&mut tx, office)
+        .await
+        .unwrap();
+    assert_eq!(uses.len(), 1);
+    assert_eq!((uses[0].id, uses[0].code.as_str()), (leave.id, "leave"));
+    for not_a_group in [region, director, Uuid::now_v7()] {
+        let none = approvals::config::types_with_path_on_group(&mut tx, not_a_group)
+            .await
+            .unwrap();
+        assert!(none.is_empty());
+    }
 }
