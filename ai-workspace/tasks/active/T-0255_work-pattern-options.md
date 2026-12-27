@@ -54,6 +54,9 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - `backend/crates/attendance/**`, the attendance routes under `backend/bins/api/src/routes/`
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/time/**`, mocks and i18n files
+- S1 server registrations of the new table (outside the list above, part of the slice): `tests/isolation/src/registry.rs`,
+  `backend/crates/db/tests/common/mod.rs`, `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `backend/migrations/AREA.md`,
+  `backend/bins/api/tests/permission_matrix.rs`; payroll: the two new fields in one test literal (`crates/payroll/tests/sheet_pay_db.rs`), no source.
 
 ## Acceptance criteria
 - [ ] Existing patterns behave exactly as before (existing attendance tests green without change).
@@ -65,10 +68,17 @@ flags outside punches, and can accept overtime automatically within a cap the co
 - [ ] Contract first, client regenerated, ar / en in step, mocks answer like the server; RLS on any new table.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result: S1 server is WORK IN PROGRESS on branch `task/T-0255-s1-server` (draft PR). Nothing was compiled or run yet (CI only); see the daily report `2026-12-27_2359_claude-backend_T-0255-s1-server-wip.md`.
+- S1 server (PR #877, branch `task/T-0255-s1-server`, migration 0117 stripped sha256 `502b53441a04a2af69a45028686e7e8ea3a35da526af1b176d59f3a790e9ceaf`, unchanged). Local runs of 2026-12-28 on the Mac, Postgres 17, debug info off:
+  - `cargo test -p attendance --locked`: unit 164 passed / 0 failed; 18 DB test files 110 passed / 0 failed (the new `outside_punches_db.rs` 7 / 7; every older file green without a change of its assertions).
+  - `cargo clippy -p attendance --all-targets --all-features --locked -- -D warnings`: clean.
+  - `npm --prefix contracts/tools run generate` then `run check`: "Contract check OK: lint clean, server matches contracts/openapi.yaml, client up to date."
+  - `cargo test -p db --locked`: lib 6 passed, 1 failed = `migrations::tests::versions_are_a_gapless_sequence_from_one` (expected: 0113-0116 are other open PRs). cargo stopped there, so the db integration tests DID NOT RUN.
+  - NOT RUN yet (builds were stopped for disk space by claude-orch): db integration tests (`cargo test -p db --no-fail-fast`), `-p api --test permission_matrix`, `-p payroll --test sheet_pay_db`, the isolation suite (`tests/isolation`), clippy of db / api / payroll / isolation, `cargo fmt --check` was run (clean). Not pushed.
+  - Acceptance S1: flexible 07:00-09:00 / 8 hours = `compute::tests::a_flexible_start_moves_the_end_and_counts_late_after_the_latest_start` and, through the stored pattern, `outside_punches_db::a_flexible_start_is_read_from_the_stored_pattern` (08:30-16:30 nothing; out 16:00 = 30 minutes, reported as `early_leave_minutes`; in 09:10 = 10 late). Outside punch kept / listed / used only after acceptance = `an_outside_punch_is_kept_listed_and_used_only_after_hr_accepts_it`, `a_punch_between_the_two_windows_waits_for_hr`; confirmed month = `accepting_for_a_day_of_a_confirmed_month_is_a_difference`. The screen is the web slice: these boxes stay open until it exists.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-10). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S3 (several shifts on a weekday, location per weekday, repeat rule) added from the deep read of 2026-12-25. Docs only; nothing built or run.
 - 2026-12-27 claude-backend: claimed; S1 server started (migration 0117, stripped sha256 `502b53441a04a2af69a45028686e7e8ea3a35da526af1b176d59f3a790e9ceaf`). Stopped early for the move to another computer: WIP pushed as a draft PR, HANDOFF in the daily report. Not compiled, no CI result yet.
+- 2026-12-28 claude-backend: S1 server resumed on the Mac. main merged (0112), compiled, contract + three routes + client, registrations of `time_punch_acceptances`, `outside_punches_db.rs`, matrix rows, README. attendance green (164 + 110), contract check OK; db / api matrix / payroll / isolation not run yet (builds stopped for disk space); not pushed. Daily report `2026-12-28_claude-backend_T-0255-s1-server.md`.

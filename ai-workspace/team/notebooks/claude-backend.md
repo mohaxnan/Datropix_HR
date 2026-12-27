@@ -1797,3 +1797,10 @@
   for a day in two places only (`report.rs`, `now.rs`); `time_punches` has no UPDATE grant, so no row lock on it.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+
+- 2026-12-28 T-0255 S1 server (#877, 0117): first compile on the Mac was clean. Added contract + `routes/time_outside.rs`, registrations, `attendance/tests/outside_punches_db.rs`,
+  matrix rows. Lessons: a legacy shift made by `shifts::create` HAS `time_shift_periods` rows, so a test that changes its hours by raw UPDATE must change
+  them too (`start_time` / `end_time` of `time_shifts` alone change nothing); `ErrorCode::ValidationFailed` and `PageInfo::next_cursor()` are the names;
+  `cargo test -p db` stops after the lib when the gapless test is red: use `--no-fail-fast` to reach the integration tests; build with
+  `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (target 1.3 GB instead of 7+ GB); `npm --prefix contracts/tools run check` works on the Mac
+  (cargo allowed) and proves the server document equals the contract. State and next steps: `reports/daily/2026-12-28_claude-backend_T-0255-s1-server.md`.
