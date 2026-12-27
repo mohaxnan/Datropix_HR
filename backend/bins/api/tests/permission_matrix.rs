@@ -2001,6 +2001,16 @@ fn payroll_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // Before the release below: an ended hold answers 409.
+        case(
+            "GET",
+            "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview",
+            format!(
+                "/v1/payroll/employees/{salary_holder}/salary-holds/{salary_hold}/release-preview?mode=GIVE_BACK"
+            ),
+            None,
+            ADMINS,
+        ),
         case(
             "POST",
             "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release",

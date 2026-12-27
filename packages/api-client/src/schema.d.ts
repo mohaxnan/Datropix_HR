@@ -3501,6 +3501,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["previewSalaryHoldRelease"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/payroll/entry-names": {
         parameters: {
             query?: never;
@@ -16489,6 +16505,7 @@ export interface components {
         /** @description One person a run does not pay. */
         PayrollExcludedPerson: {
             employee: components["schemas"]["PayslipEmployee"];
+            held_amount?: null | components["schemas"]["Money"];
             /**
              * Format: uuid
              * @description SALARY_HELD: the hold (`/v1/payroll/employees/{employee_id}/salary-holds`); null otherwise.
@@ -16864,6 +16881,8 @@ export interface components {
             facts: components["schemas"]["PayslipFacts"];
             gosi_regime: components["schemas"]["GosiRegime"] | null;
             gross_amount: components["schemas"]["Money"];
+            /** @description Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold kept anything. */
+            held_amount?: null | components["schemas"]["Money"];
             /** Format: uuid */
             id: string;
             lines: components["schemas"]["PayLine"][];
@@ -19679,6 +19698,13 @@ export interface components {
             /** Format: uuid */
             run_id: string;
         };
+        /** @description The run that pays what is given back. */
+        SalaryHoldNextRun: {
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** Format: uuid */
+            run_id: string;
+        };
         /**
          * @description The lawful ground of a hold. There is one: a wage is never held by the company's own choice. COURT_ORDER: A court ordered it; `document_reference` names the court document.
          * @enum {string}
@@ -19708,6 +19734,31 @@ export interface components {
             give_back?: boolean;
             /** @description 10–300 characters (LENGTH). Also the reason of each correction that gives a held month back. */
             reason: string;
+        };
+        /**
+         * @description How a hold would be ended: as `give_back` false (STOP) or true (GIVE_BACK) of `SalaryHoldReleaseInput`. STOP: The hold only stops; what sent or locked months kept stays kept. GIVE_BACK: The court order was cancelled or annulled: what the locked months kept is given back.
+         * @enum {string}
+         */
+        SalaryHoldReleaseMode: "STOP" | "GIVE_BACK";
+        /** @description What ending the hold now would do, by the same rule as the release; nothing is changed. */
+        SalaryHoldReleasePreview: {
+            blocked_by: null | components["schemas"]["SalaryHoldMonth"];
+            /** @description GIVE_BACK: the locked months whose kept part would become a payslip correction of that month. Empty for STOP. */
+            given_back: components["schemas"]["SalaryHoldMonth"][];
+            /** @description The sum of `given_back`: what the next run that covers him pays, once (CORRECTION_ADDED per month). */
+            given_back_total: components["schemas"]["Money"];
+            /** Format: uuid */
+            hold_id: string;
+            /** @description STOP: the months up to `to_month` the hold kept something back of; that stays for the court or the creditor. Empty for GIVE_BACK. */
+            kept: components["schemas"]["SalaryHoldMonth"][];
+            mode: components["schemas"]["SalaryHoldReleaseMode"];
+            paid_in: null | components["schemas"]["SalaryHoldNextRun"];
+            /** @description Open runs of held months that would be marked for a new calculation; then they keep nothing back. */
+            recalculate: components["schemas"]["SalaryHoldMonth"][];
+            /** @description `YYYY-MM`: from this month on, no run keeps anything back (STOP: the month after `to_month`; GIVE_BACK: `from_month`). */
+            stops_from: string;
+            /** @description STOP: `YYYY-MM`, the last month that keeps the hold: the last month of his legal entity whose run was sent, approved or locked (the month before `from_month` when none was). Null for GIVE_BACK. */
+            to_month: string | null;
         };
         /** @description A recorded payment. For HR only: the employee sees PayslipPayment. */
         SalaryPayment: {
@@ -31329,6 +31380,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SalaryHoldRelease"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    previewSalaryHoldRelease: {
+        parameters: {
+            query: {
+                /** @description STOP (the hold only stops) or GIVE_BACK (the court order was cancelled: what locked months kept comes back). */
+                mode: "STOP" | "GIVE_BACK";
+            };
+            header?: never;
+            path: {
+                employee_id: string;
+                hold_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SalaryHoldReleasePreview"];
                 };
             };
             /** @description Any error, in the standard error format. */

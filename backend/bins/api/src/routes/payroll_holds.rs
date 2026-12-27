@@ -7,6 +7,7 @@ use axum::http::StatusCode;
 use payroll::exclusions::{self, PayrollRunExclusions};
 use payroll::holds::{
     self, SalaryHold, SalaryHoldInput, SalaryHoldList, SalaryHoldRelease, SalaryHoldReleaseInput,
+    SalaryHoldReleaseMode, SalaryHoldReleasePreview,
 };
 use serde::Deserialize;
 use utoipa::IntoParams;
@@ -14,7 +15,7 @@ use uuid::Uuid;
 
 use crate::auth::{Authenticated, Meta};
 use crate::error::{ApiError, ErrorResponse};
-use crate::extract::{ApiJson, ApiPath};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::routes::AppState;
 use crate::routes::payroll::{PayrollEmployeePath, PayrollRunPath, module};
 
@@ -30,6 +31,15 @@ fn caller(state: &AppState, principal: access::Principal) -> access::Caller<'_> 
 pub struct SalaryHoldPath {
     pub employee_id: Uuid,
     pub hold_id: Uuid,
+}
+
+#[derive(Debug, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct SalaryHoldPreviewQuery {
+    /// STOP (the hold only stops) or GIVE_BACK (the court order was cancelled: what locked months kept comes back).
+    #[param(inline)]
+    pub mode: SalaryHoldReleaseMode,
 }
 
 #[utoipa::path(
@@ -130,6 +140,36 @@ pub async fn release_salary_hold(
             path.employee_id,
             path.hold_id,
             &input,
+        )
+        .await?,
+    ))
+}
+
+#[utoipa::path(
+    get,
+    path = "/v1/payroll/employees/{employee_id}/salary-holds/{hold_id}/release-preview",
+    tag = "payroll",
+    operation_id = "previewSalaryHoldRelease",
+    params(SalaryHoldPath, SalaryHoldPreviewQuery),
+    responses(
+        (status = 200, description = "What releasing the hold now with `mode` would do, by the release's own rule; read only (nothing is locked, marked, written or audited). STOP: `to_month` = the last month of his legal entity whose run was sent, approved or locked (those months keep the hold, `kept`), `stops_from` the month after it, `recalculate` the open runs after it. GIVE_BACK: `given_back` = the LOCKED months whose kept part becomes a correction, `given_back_total` what the next run covering him pays (`paid_in`, null when no open run follows yet), `recalculate` the open runs, `blocked_by` a sent month that is not locked yet (the release is then refused with HELD_RUN_SENT). Needs payroll.run.manage. 400 `mode` invalid; 404 unknown hold of this employee; 403 `employee_id` OWN_PAYSLIP; 409 `status` ALREADY_RELEASED.", body = SalaryHoldReleasePreview),
+        (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
+    )
+)]
+pub async fn preview_salary_hold_release(
+    State(state): State<AppState>,
+    Authenticated(principal): Authenticated,
+    ApiPath(path): ApiPath<SalaryHoldPath>,
+    ApiQuery(query): ApiQuery<SalaryHoldPreviewQuery>,
+) -> Result<ApiJson<SalaryHoldReleasePreview>, ApiError> {
+    let caller = caller(&state, principal);
+    Ok(ApiJson(
+        holds::release_preview(
+            &module(&state),
+            &caller,
+            path.employee_id,
+            path.hold_id,
+            query.mode,
         )
         .await?,
     ))

@@ -675,6 +675,7 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
             payroll_holds::create_salary_hold
         ))
         .routes(routes!(payroll_holds::release_salary_hold))
+        .routes(routes!(payroll_holds::preview_salary_hold_release))
 }
 
 fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {

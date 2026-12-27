@@ -200,6 +200,10 @@ pub struct Payslip {
     /// in the list of a run, and for a month locked before payments were recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<PayslipPayment>,
+    /// Halalas a court hold kept back of this payslip (its SALARY_HELD deduction lines, T-0244); left out when no hold
+    /// kept anything.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held_amount: Option<Money>,
 }
 
 /// The company's name of a pay component code.
@@ -540,6 +544,12 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         &lines,
         facts.employment.as_ref(),
     );
+    let held: i64 = lines
+        .iter()
+        .filter(|l| l.code == crate::holds::LINE_CODE && l.kind == LineKind::Deduction)
+        .map(|l| l.amount)
+        .sum();
+    let held_amount = (held > 0).then(|| Money::from_halalas(held));
     Ok(Payslip {
         id: row.try_get("id")?,
         run_id: row.try_get("run_id")?,
@@ -558,6 +568,7 @@ fn to_payslip(row: &sqlx::postgres::PgRow) -> Result<Payslip, sqlx::Error> {
         warnings,
         component_names: Vec::new(),
         payment: None,
+        held_amount,
     })
 }
 
@@ -1241,6 +1252,7 @@ mod tests {
             warnings: vec![],
             component_names: vec![],
             payment: None,
+            held_amount: None,
         }
     }
 
