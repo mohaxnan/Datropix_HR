@@ -6,7 +6,7 @@
 | Deliverable | The company sets up its payroll itself, on the pages the Owner approved on 2026-12-29, and the run follows those settings |
 | Role | claude-research (law check) → claude-db, claude-backend → claude-web |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG — the law check and the ADR first; the web starts after T-0278 S1 |
+| Status | ACTIVE — S0 done 2026-12-29 (law check, ADR-0018); the web starts after T-0278 S1 |
 | Priority | P1 |
 | Size | L (6 slices) |
 | Depends on | T-0278 S1 (shared page parts); T-0250 S2–S4, T-0251 S1–S2 and S5 (server parts, not repeated here) |
@@ -40,10 +40,12 @@ target is **B**. An ADR comes before the build. It fixes:
 - division by zero, circular use of items, rounding (integer halalas) and the size limit;
 - versions (q950-2, one rule for all payroll settings): a run that was not sent is marked for a new calculation and takes the settings in
   force then; from sending on it keeps its values. This changes T-0251 S1 and the triggers of migration 0114, in T-0251 S2;
+- q950-2a: a run that was ever locked keeps the settings it was locked with, also after a reopen. A run returned before locking takes the
+  settings now in force, and the approver sees which settings changed since it was last sent. One test for each case;
 - the legal floor is checked per rule at saving, and again per employee in the calculation.
 
 ## Slices
-- **S0 — law check and ADR.** For each base (end of service, leave pay and leave balance, Art. 77, overtime, daily and hourly deduction): the
+- **S0 — law check and ADR. DONE 2026-12-29** (`research/2026-12-29_T-0280_payroll-settings-law-check.md`, ADR-0018). For each base (end of service, leave pay and leave balance, Art. 77, overtime, daily and hourly deduction): the
   limit the law sets, with its source: the **lowest** value for what is paid, the **highest** for what is deducted. Then the ADR above.
 - **S1 — settings menu and group pages.** Menu with search, group cards, the four parts of a group. Payslip sharing (on / off, days after the
   pay day, e-mail) is new on the server.
@@ -51,7 +53,10 @@ target is **B**. An ADR comes before the build. It fixes:
   is not stopped or deleted. A new item is a column of the run.
 - **S3 — formula editor** on the rules of T-0251 S2 and S5: search of variables, operators, the sentence of the formula, clear errors.
 - **S4 — end of service and leave settlement:** a base for each settlement part per group, the sheet condition, minimum leave days. Server and web.
-- **S5 — hour rate policies:** hours a day, one default, people on each policy. Overtime, lateness and early leave use it. Server and web.
+  First step, server: `EosRules::problems` (`backend/crates/eos/src/rules.rs`) accepts a base without fixed allowances, rates of 0 and any
+  resignation fraction. It gets the legal limits of ADR-0018. The minimum leave days hold for asking the leave pay ahead, never for the
+  payout at the end of service.
+- **S5 — hour rate policies:** hours a day, one default, people on each policy. Overtime uses it up to 8 hours, lateness and early leave use the real day (ADR-0018). Server and web.
 
 ## Rules
 - The acceptance list is the scope; each line closes with its PR and a picture.
@@ -82,3 +87,4 @@ target is **B**. An ADR comes before the build. It fixes:
 
 ## Log
 - 2026-12-29 claude-orch: card created after the Owner approved the settings design. Nothing built.
+- 2026-12-29 claude-research + claude-orch: S0 done. The law check found a missing legal floor in our end-of-service rules (S4, T-0116 law-280-1).

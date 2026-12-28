@@ -16,7 +16,8 @@
 | Source | (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md), loan lines and "Corrections after the approval" |
 
 ## What exists (code read on main d4fc5906e, nothing run)
-- `loans::lifecycle::postpone` already moves chosen instalments to the months after the last one. That is the Owner's "skip".
+- `loans::lifecycle::postpone` already moves chosen instalments to the months after the last one. That is close to the Owner's "skip".
+  The word "postpone" (تأجيل) is never shown on a loan page or in its messages (Owner).
 - `reschedule` makes a new plan for the free balance; `settle` records an early payment, by fewer or by smaller instalments;
   `timeline` gives the history; the loan has its request, files and consent.
 - Not enough for S1 as it is: the trigger `loan_installments_check_status` (0036) lets an open instalment only move later and never change its
@@ -69,6 +70,14 @@ loans included (read only).
 - A settlement is made only in the employee file, never from the run.
 - A settlement can carry notes and an image or a file.
 
+- Any coming months can be skipped ahead, next to each other or not, many times in one loan, without a limit for the officer (K9).
+- Every loan action shows who did it and when: skip, undo, amount change, settlement, additions to guarantors and description (K10).
+- When the company skips a whole payroll month, the same rule holds: that instalment goes to one added month at the end and the other
+  months keep their month and amount (Owner, 2026-12-29, K11). This replaces the shift of all later instalments.
+  q952-2: an instalment skipped this way and then recorded as paid outside is settled at its new place, the added month goes, and the other
+  months stay. q952-4: an added month after the end of service is taken by the final settlement, as today.
+- q952-5: a change rewrites only its own part of the schedule, so a long loan does not reach the limit of 2000 rows (`MAX_SEQ`).
+
 ## Rules that stay
 - The instalments always add up to the principal. A deducted instalment, or one held by a sent run, never moves.
 - Nobody changes his own loan. The consent rule (T-0228) holds: 409 `CONSENT_REQUIRED` when a month would take more than agreed.
@@ -91,6 +100,11 @@ loans included (read only).
 - [ ] An instalment held by a sent, approved or locked run: skip, undo and amount change are refused with 409 `IN_PAYROLL`; a later free month
       of the same loan is saved (K6, S1). The sent run's page shows no loan action (S2) and no settlement action in any stage (K7, S2).
 - [ ] A settlement keeps its notes and its file, and the file opens from its name (K8, S3).
+- [ ] Twelve skips in one loan, and undo of one in the middle; two months that are not next to each other skipped before their runs exist (K9).
+- [ ] The company skips January while March is already skipped: March stays 0, one month is added at the end, no other month changes (K11).
+- [ ] The company skips a month, the instalment is recorded as paid outside, and no later run deducts it (q952-2).
+- [ ] A loan of 60 months takes 60 changes (q952-5).
+- [ ] The answer for a loan names the person and the time of each skip, undo and amount change (K10, S1); settlements and additions too (S3).
 - [ ] A third skip by the officer in one year works; the employee's own request above the limit is still refused.
 - [ ] One month changed by an amount: the last instalment takes exactly that difference. Decided and tested: a new amount above the
       remaining balance, and a last instalment that would fall to zero or below.

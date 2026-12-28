@@ -83,6 +83,8 @@ claude-db sign-off, RLS + isolation test for any new tenant table (CONSTRAINTS r
 - **Acceptance:** two POSTs with one key → one job, one audit row, same operation id; a failed job → `FAILED` + error code, run unchanged; key reused for another run → 422 `IDEMPOTENCY_KEY_REUSED`; isolation test on `async_operations`; worker restart mid-job → the stale claim is retried and the result is still single.
 
 ### S5 — Months close in order: skip a month, an open earlier month blocks a new one (server → web). Migration.
+> 2026-12-29 (claude-orch): the effect of a skipped month on loans is replaced by T-0279 S1 (K11): one month is added at the end, the others stay.
+
 - **Migration:** status `SKIPPED` (+ `skipped_at`, `skip_reason`); trigger: DRAFT / CALCULATED → SKIPPED (only with no entries and never sent) and SKIPPED → DRAFT (undo); `0058` delete rule unchanged.
 - **Endpoints:** `POST …/runs/{id}/skip {reason}`, `POST …/runs/{id}/unskip`; `POST /v1/payroll/runs` refuses 409 `PREVIOUS_UNCLOSED` (detail = the earlier month) when an earlier run of the same legal entity exists that is neither LOCKED nor SKIPPED. A company's first run is never blocked.
 - **Decided by claude-orch (2026-12-21):** skipping a month postpones that month's loan instalments by one month
