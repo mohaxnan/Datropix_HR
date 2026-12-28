@@ -172,6 +172,28 @@ multi-select by `reference`: EMPLOYEE_GROUP → the groups list (`GET /v1/people
 `condition` GROUP_NOT_FOUND to the dialog. Group "where used": add the i18n label of APPROVAL_PATH_CONDITION (link to the
 request type's paths tab). i18n: the 3 new fact names, 2 operator names.
 
+### Slice 6 A3 — server (branch task/T-0236-s6-a3, migration 0120)
+What was there already (T-0206, T-0236 slice 1): delegate (`on_behalf_of`), skip with its reason, system decision (actor null,
+`auto_*`), an administrator's decision in the approver's place (own right `approvals.request.act_for`, reason, audit, refused on
+his own request), `can_decide` / `can_remind` / `can_act_for`. The gaps, built here:
+- **Reminded, when and by whom:** history event REMIND on the waiting step; actor = who pressed, null = the daily scan. It
+  names no recipient. Reminders sent before 0120 get no line (`last_reminded_at` still tells the last one).
+- REMIND is no part in the request: who only reminded gets no answers and no amounts by it, and `waiting_since` of the list of
+  all requests does not restart.
+- **In what capacity:** `HistoryEntry.acted_as` = SELF / DELEGATE / IN_PLACE / SYSTEM, read from the stored row (old rows too). No new
+  event for "in place": the decision stays APPROVE / REJECT / RETURN, so nothing that counts decisions changes.
+- **Reader's actions:** `can_return`, `can_cancel`, `can_resubmit` (= change and send again) beside the three existing flags.
+- Points the card left open, simplest choice: no comment on its own (the engine has none; a comment goes with a decision, cancel or
+  resubmit), so no `can_comment`; a waiting request is not changed in place (it is sent back first).
+A1 is dropped as a slice (orch, 2026-12-28): leave types have audiences, #895 brings them for letter kinds; the rest is
+T-0116 row b236-a1.
+
+### For claude-web (slice 6 A3)
+Done with the server PR: i18n `approvals.history.REMIND` (ar, en). Open: a line of the daily scan says "by the system" (today only
+SKIP and ESCALATE do); history label by `acted_as` instead of the `reason` codes; per step "reminded on … by …" from the REMIND lines of the round; the buttons from
+`can_cancel` / `can_return` / `can_resubmit` instead of the rules copied in `RequestDetailPage` (HR with `cancel_any` gets
+the cancel button there too). MSW mock: the three flags, `acted_as`, a REMIND line on remind.
+
 ### For claude-web (slice 6 A2)
 Condition builder of the path dialog: read `listConditionFacts` for the type instead of the fixed list; per fact show
 only its `operators`; value input by `value_type` (AMOUNT in riyals → halalas; DATE / MONTH / TIME pickers; YES_NO; CODE →
@@ -187,6 +209,10 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
 - Slice 3 (orch dispatch 2026-12-20): backend/crates/people/** (heads, work_locations, directory, tests),
   backend/migrations/0067_work_location_head.sql + AREA.md row, backend/bins/api routes + permission matrix,
   backend/crates/payroll/src/inputs.rs (one audit action name).
+
+- Slice 6 A3 (orch dispatch 2026-12-28): backend/migrations/0120_approval_history_remind.sql + AREA.md row;
+  backend/crates/reports/{src/request_print.rs, tests/all_requests_db.rs}; one issue file;
+  packages/i18n/locales/{ar,en}/approvals.json (one key) + web/src/modules/approvals/historyPeople.test.tsx (orch, 2026-12-28).
 
 ## Acceptance criteria (slice 1)
 - [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
@@ -230,6 +256,12 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
   `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
 
+- Slice 6 A3 (2026-12-28), local, own cargo target, PostgreSQL 17. On 130c92ee6 (main with #905 and #914): `cargo test -p approvals`
+  → lib 57, approvals_db 18, designer_db 16 passed; `-p reports --lib --test all_requests_db` → 47 (2 ignored) and 11 passed;
+  `-p db --test catalog` → 10 passed; `-p api --test permission_matrix` → 9 passed. Web: `historyPeople.test.tsx` 8, i18n 32
+  passed, tsc clean. Again after main with #876 (89dfa09fe): `cargo test -p approvals` → 58, 18 and 16
+  passed. After #920 (f00eb1f5b, with 0118 and 0119): approvals 59, 19 and 16 passed; all_requests_db 11; db lib 7 (gapless
+  green), catalog 10, migrate_bin 2; clippy on approvals, reports, db clean; contract check OK.
 - Slice 6 A2b (2026-12-28), local, on the worktree's own cargo target with a throwaway PostgreSQL 17:
   `cargo test -p approvals` → lib 56 passed, approvals_db 17 passed, designer_db 16 passed; `cargo test -p people --test
   groups_db` → 11 passed; `cargo clippy -p approvals -p people --all-targets --all-features -- -D warnings` clean;
@@ -335,3 +367,5 @@ my notebook, my daily report.
 - 2026-12-28 claude-backend: review of #914 at cab09acc (claude-qa + claude-security): B1 fixed: `employee.group_ids`
   takes only `has_any` / `has_none` (catalogue, save check, README, AREA, contract; refusal tests in `fact_catalog` and
   `designer_db`). Rows q914-1..3 added to T-0116. Main merged (T-0116 conflict, both sides kept).
+- 2026-12-28 claude-backend: slice 6 A3 server (REMIND in the history, `acted_as`, reader flags; migration 0120) on
+  `task/T-0236-s6-a3`, draft PR #921; local results in Evidence. A1 dropped (T-0116 b236-a1). Card stays ACTIVE.

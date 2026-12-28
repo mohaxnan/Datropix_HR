@@ -31117,6 +31117,18 @@ components:
             $ref: "#/components/schemas/Delegation"
         page:
           $ref: "#/components/schemas/PageInfo"
+    ActedAs:
+      type: "string"
+      description: |-
+        In what capacity a history row was written (T-0236): SELF = in his own name; DELEGATE = as the delegate of
+        `on_behalf_of`; IN_PLACE = in the place of an approver who is away, with `approvals.request.act_for` and a
+        reason (he decided the step or gave it to somebody else); SYSTEM = nobody: a rule of the path, a time limit or
+        the daily scan.
+      enum:
+        - "SELF"
+        - "DELEGATE"
+        - "IN_PLACE"
+        - "SYSTEM"
     HistoryEntry:
       type: "object"
       description: "One history row."
@@ -31158,6 +31170,8 @@ components:
             - "null"
           format: "uuid"
           description: "Null = the system (a timeout)."
+        acted_as:
+          $ref: "#/components/schemas/ActedAs"
         comment:
           type:
             - "string"
@@ -31200,6 +31214,9 @@ components:
             - "null"
     HistoryEvent:
       type: "string"
+      description: |-
+        REMIND = the approver of the waiting step was reminded, by the actor or (null) by the daily scan (T-0236). It
+        decides nothing.
       enum:
         - "SUBMIT"
         - "RESUBMIT"
@@ -31210,6 +31227,7 @@ components:
         - "SKIP"
         - "ESCALATE"
         - "CANCEL"
+        - "REMIND"
     HistoryPage:
       type: "object"
       required:
@@ -31287,6 +31305,20 @@ components:
             may give it to somebody else or decide it in his place (T-0206). The server may still refuse, with the reason.
             In the history: DELEGATE with `reason` handed_over, or the decision with `reason` in_place; the absent
             approver is `on_behalf_of`, the sentence that was typed is `comment`.
+        can_return:
+          type: "boolean"
+          description: |-
+            You may send it back to the requester for changes now (`decideRequest` with RETURN): a decision of the
+            waiting step like the others (T-0236).
+        can_cancel:
+          type: "boolean"
+          description: |-
+            You may cancel it now (`cancelRequest`): you sent it and its type lets you, or
+            `approvals.request.cancel_any` covers the subject; the owning module agrees (T-0236).
+        can_resubmit:
+          type: "boolean"
+          description: |-
+            It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236).
         history:
           type: "array"
           items:

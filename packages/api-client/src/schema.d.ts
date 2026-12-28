@@ -9210,6 +9210,14 @@ export interface components {
             undertaking_id?: string | null;
         };
         /**
+         * @description In what capacity a history row was written (T-0236): SELF = in his own name; DELEGATE = as the delegate of
+         *     `on_behalf_of`; IN_PLACE = in the place of an approver who is away, with `approvals.request.act_for` and a
+         *     reason (he decided the step or gave it to somebody else); SYSTEM = nobody: a rule of the path, a time limit or
+         *     the daily scan.
+         * @enum {string}
+         */
+        ActedAs: "SELF" | "DELEGATE" | "IN_PLACE" | "SYSTEM";
+        /**
          * @description USER = a signed-in user · SYSTEM = a background job · PLATFORM = a platform administrator.
          * @enum {string}
          */
@@ -14199,6 +14207,7 @@ export interface components {
         HijriDate: string;
         /** @description One history row. */
         HistoryEntry: {
+            acted_as?: components["schemas"]["ActedAs"];
             /** @description The acting person's employee record (T-0140); null for the system or a user without one. */
             actor: null | components["schemas"]["EmployeeRef"];
             /**
@@ -14228,8 +14237,12 @@ export interface components {
             to_membership_id: string | null;
             to_role_code: string | null;
         };
-        /** @enum {string} */
-        HistoryEvent: "SUBMIT" | "RESUBMIT" | "APPROVE" | "REJECT" | "RETURN" | "DELEGATE" | "SKIP" | "ESCALATE" | "CANCEL";
+        /**
+         * @description REMIND = the approver of the waiting step was reminded, by the actor or (null) by the daily scan (T-0236). It
+         *     decides nothing.
+         * @enum {string}
+         */
+        HistoryEvent: "SUBMIT" | "RESUBMIT" | "APPROVE" | "REJECT" | "RETURN" | "DELEGATE" | "SKIP" | "ESCALATE" | "CANCEL" | "REMIND";
         HistoryPage: {
             items: components["schemas"]["HistoryEntry"][];
             page: components["schemas"]["PageInfo"];
@@ -19932,6 +19945,11 @@ export interface components {
              */
             can_act_for?: boolean;
             /**
+             * @description You may cancel it now (`cancelRequest`): you sent it and its type lets you, or
+             *     `approvals.request.cancel_any` covers the subject; the owning module agrees (T-0236).
+             */
+            can_cancel?: boolean;
+            /**
              * @description The waiting step is yours to decide now (`decideRequest`): it waits for you, for somebody whose delegate you
              *     are today, or for a role you hold that covers the subject (T-0206). False for every other reader.
              */
@@ -19941,6 +19959,13 @@ export interface components {
              *     request waits for somebody else and no reminder went out today.
              */
             can_remind?: boolean;
+            /** @description It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236). */
+            can_resubmit?: boolean;
+            /**
+             * @description You may send it back to the requester for changes now (`decideRequest` with RETURN): a decision of the
+             *     waiting step like the others (T-0236).
+             */
+            can_return?: boolean;
             /**
              * @description Amounts were left out of `request.facts`: the reader is no party to this request and lacks the
              *     right to see pay, loans or penalties (T-0206).
