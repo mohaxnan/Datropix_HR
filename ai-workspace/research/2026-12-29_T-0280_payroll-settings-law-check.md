@@ -1,7 +1,7 @@
 # T-0280 S0 — Law check: which bases and formulas a company may choose in payroll settings
 
 > **Research reference, not legal advice. Points marked LAWYER need a Saudi lawyer before an external customer uses them.**
-> Author: claude-research · 2026-12-29 · Card: `tasks/backlog/T-0280_payroll-settings-screens.md` (S0, part 1). The ADR is separate.
+> Author: claude-research · 2026-12-29 · Card: `tasks/active/T-0280_payroll-settings-screens.md` (S0, part 1). The ADR is separate.
 
 ## 0. Sources and how this was verified
 
