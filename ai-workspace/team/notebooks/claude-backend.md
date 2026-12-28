@@ -1914,3 +1914,7 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
