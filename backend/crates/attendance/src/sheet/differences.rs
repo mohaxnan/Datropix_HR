@@ -65,6 +65,9 @@ struct Stored {
     added_to: Option<NaiveDate>,
     /// The sheet is still confirmed by the version this difference is measured against.
     in_force: bool,
+    /// That version has not been approved by the company's chain (T-0244 S6): the sheet is not confirmed for
+    /// pay, so nothing measured against it is settled or reaches a salary.
+    in_review: bool,
 }
 
 impl Stored {
@@ -105,7 +108,9 @@ macro_rules! select_differences {
         "SELECT d.id, d.employee_id, d.work_date, d.cause, d.status, d.day_before, d.day_after, d.reason, \
          d.decided_by_membership_id, d.decided_at, d.created_at, s.legal_entity_id, s.id AS sheet_id, s.month, \
          v.policy, v.confirmed_at, t.month AS added_to, \
-         s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force FROM time_sheet_differences d \
+         s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_force, \
+         s.review_pending AND s.current_version_id IS NOT DISTINCT FROM d.version_id AS in_review \
+         FROM time_sheet_differences d \
          JOIN time_sheet_versions v ON v.tenant_id = d.tenant_id AND v.id = d.version_id \
          JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id \
          LEFT JOIN time_sheets t ON t.tenant_id = d.tenant_id AND t.id = d.settled_sheet_id "
@@ -142,6 +147,7 @@ fn to_stored(row: &sqlx::postgres::PgRow) -> Result<Stored, AppError> {
         confirmed_at: row.try_get("confirmed_at").map_err(read())?,
         added_to: row.try_get("added_to").map_err(read())?,
         in_force: row.try_get("in_force").map_err(read())?,
+        in_review: row.try_get("in_review").map_err(read())?,
     })
 }
 
@@ -498,6 +504,18 @@ fn conflict(field: &str, detail: &str, message: &str) -> AppError {
     refusal(ErrorCode::Conflict, field, detail, message)
 }
 
+/// T-0244 S6: the sheet of the day waits for its approval chain (or was not approved by it and could not be
+/// opened). Its numbers are not confirmed for pay, so a difference against them is not settled: if the review
+/// ends without an approval, the day counts in the open sheet again and would be paid twice. Checked under
+/// the legal entity's lock, which the decision of the chain takes too.
+fn in_review() -> AppError {
+    conflict(
+        "difference_id",
+        "IN_REVIEW",
+        "The attendance sheet of this day waits for its review. Settle the difference after the sheet is approved.",
+    )
+}
+
 /// The fields of a decision on a difference with `waiting` overtime minutes, of which HR was offered `offered`;
 /// the accepted minutes when there is something to accept.
 fn check_fields(
@@ -559,6 +577,9 @@ pub async fn decide_difference(
             "SHEET_REOPENED",
             "The attendance sheet of this day was opened again, so the day counts there.",
         ));
+    }
+    if row.in_review {
+        return Err(in_review());
     }
     if !row.after.key_matches(&input.facts_key) {
         return Err(conflict(
@@ -777,6 +798,10 @@ pub async fn move_difference(
     let (row, person) = in_reach(&mut tx, caller, &grants, difference).await?;
     if person.own && !is_owner(&mut tx, caller).await? {
         return Err(own_record("difference_id"));
+    }
+    // Cannot be met after `decide_difference` refuses it; kept so that no path settles such a day.
+    if row.in_review {
+        return Err(in_review());
     }
     let added_to = row
         .added_to

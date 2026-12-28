@@ -15,6 +15,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `corrections`, `decision` | a correction request and the worker job that applies the approval (also of a short absence and of an overtime request) |
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
+| `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
 | `sheet` | the monthly sheet (below) |
 
 ## The judged day
@@ -57,6 +58,56 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 - Refused where overtime is never counted (`rule_of` follows the cases of `compute_day`: change both together).
 - Since T-0237 also refused by his overtime policy (`OvertimePolicyProblem`, in the preview as `policy_problem` beside `problem`, so the
   web's exhaustive map of `OvertimeRequestProblem` stays valid).
+
+## Flexible start, check-out window, punches outside the windows (`compute`, `patterns`, `outside`, T-0255 slice 1, migration 0117)
+- **Flexible start** (`time_shifts.flexible_start_minutes`, 0-360, 0 = fixed): the period start is the earliest start, start + minutes
+  the latest. The end moves by the minutes between the start and the check-in that he owes, at most the flexible minutes
+  (`DayPlan::moved_minutes`), so the required hours stay the same. Minutes an approved short absence covers are NOT owed (review of
+  #877: they came back as early leave and were deducted), and minutes after the latest start are late, not owed a second time. Late is counted after the latest start (the late grace after it too);
+  leaving before the moved end is `early_leave_minutes` (with the early-leave grace), not `short_minutes`; UNTIL_END, overtime AFTER_END
+  and the day window follow the moved end, and the check-in cut-off is counted from the latest start. Only a FIXED day with ONE period
+  moves (`DayPlan::flexible_minutes`); `normalize` refuses it on a pattern with several periods on a day (`ONE_PERIOD_ONLY`) and on an
+  OPEN pattern (`OPEN_PATTERN`). A check-in before the earliest start moves nothing.
+- **Check-out window** (`check_out_opens_before`, 0-720, NULL = no limit): minutes before a period end from which a punch can be its
+  check-out. Together with `check_in_closes_after` it leaves hours that belong to neither window (`DayPlan::gaps`, both ends exclusive);
+  a pattern without both limits has none, so every older pattern is judged as before. An approved short absence moves both windows
+  with it: the check-in window is counted from the end of an absence that covers the start (`back_from`), the check-out window opens
+  before the start of an absence that runs to the end (`leave_from`). `window_place` takes the absences of the day, so the list and
+  the judged day (the one WITH absences, `ComputedDay::with_absence`) use one rule. The now view (`now.rs`) reads today's approved
+  absences for the same reason: the punch he comes back with is his check-in there too.
+- **Nothing is dropped and no flag is stored.** A punch is "outside" when no day of the employee has it in a window
+  (`compute::window_place` over the days around it): `OUTSIDE_DAY` (between two days) or `BETWEEN_WINDOWS`. `outside::list` reads that
+  from the schedule each time, so a wider window or another roster clears the flag by itself. `outside::outside_of` decides: a work
+  day that has it in a window uses it; else a work day whose windows it is between asks for it, also when a day off has it in its
+  calendar day (a night shift before a rest day); else a day off that has it reads it as rest-day work. An ACCEPTED punch stays in the
+  list whatever the schedule says later (`reason` null once a window has it), so HR can always take it back.
+- **Accepting** (`outside::accept`, `time.punch.manage` covering the employee) writes one `time_punch_acceptances` row: the punch and
+  the work day (its local date or the day before). The punch is never changed. `AcceptedPunches::day` then gives it to that day and
+  takes it out of any other day; `DayFacts::accepted` lets it pass both window rules. `report.rs` and `now.rs` are the only two places
+  that cut the punches of a day: both go through `AcceptedPunches::day`, and a third one must too. Taking it back deletes the row.
+  Both are audited (`time.punch.accept_outside` / `time.punch.unaccept_outside`: ids, the instant, the day) and call
+  `sheet::fact_changed` with cause PUNCH: on a confirmed month the day becomes a difference, like a punch entered by hand.
+- Two requests at once: the unique key (company, punch) lets one in, the other answers 409 `ALREADY_ACCEPTED`. There is no row lock on
+  the punch: `time_punches` has no UPDATE grant. Two take-backs at once: the one that deletes no row answers 404 and writes no audit entry.
+- Not here: the screen (web slice of T-0255), automatic overtime per pattern (S2), several shifts or a location per weekday (S3).
+
+## Requests on a removed shift (`roster_requests`, T-0262 slice 3, no migration)
+
+A roster change that removes or replaces the published shift of a day (publish of a rest day or of another pattern, unpublish,
+and the direct `/v1/time/shift-assignments` create and delete) ends the requests that WAIT on that employee and day, in the same
+transaction: the approval request is cancelled by the module (`approvals::requests::cancel_by_module`, CANCEL history row with
+the reason `shift_removed`), the overtime request or short absence becomes CANCELLED (audit `time.overtime_request.close` /
+`time.short_absence.close`, reason SHIFT_REMOVED, the actor is who changed the roster), and the requester and the employee get
+`REQUEST_CLOSED_SHIFT_REMOVED` (kind of request and day only). The request tables keep a reason only on WITHDRAWN rows, so the
+reason of a closed one lives on the approval history, in the audit and in the notice.
+
+An APPROVED one is never changed: publish, unpublish and the publish preview list it in `affected_requests` (PENDING = closed /
+would be closed, APPROVED = left for HR; only employees the caller's `time.attendance.read` covers; `closed_requests` counts
+all). The direct assignment routes have no list in their answer: theirs is in their audit entry.
+
+"Removed or replaced" = the day had a work plan from the published schedule and now has another pattern or another plan. The
+same pattern and plan again, and a day that had no work plan, are left alone. Not covered: an edit of a pattern's own times
+(`patterns`, `shifts::update`), which applies from tomorrow.
 
 ## Punch places (`punch_location`, T-0242 slice 1, migration 0072)
 - Fourth policy kind PUNCH_LOCATION in the same engine: `PunchLocationRules` {mode SCHEDULE / ANY_COMPANY_LOCATION / ANYWHERE /
@@ -194,4 +245,11 @@ Tests: `cargo test -p attendance` (unit, and `tests/*_db.rs` on a real PostgreSQ
 ## Punch reminders (T-0265)
 `src/punch_reminders.rs`: four reminders around the shift to the employee who checks in himself (settings
 `time.punch_reminder.*`, minutes, 0 = off), sent by the per-minute job `time.punch_reminders.send` as the in-app
-notification PUNCH_REMINDER. It reads the shift book and the day plan; it must not change `compute.rs`.
+notification PUNCH_REMINDER. It reads the shift book and the day plan; it must not change the day computation.
+On a day with a flexible start (T-0255): "before start" stays at the earliest start; "before late" counts the grace
+from the latest allowed start; "before end" and "after end" come at the end the person owes, which is the shift end
+moved by `DayPlan::end_moved_by` (the minutes the judged day itself uses: his check-in as the day reads it, never the
+minutes of an approved short absence). The job looks for an end reminder from its earliest moment up to the flexible
+minutes later, and only then reads the person's punches, accepted punches and approved absences (batched, never per
+person); nothing is sent at the plain end to a person whose end moved. Whether he "is in" is still read from the raw
+punches of the day's window, not from the judged day.

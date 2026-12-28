@@ -309,6 +309,44 @@ pub async fn contracts_ended_before(
         .collect())
 }
 
+/// The terms of the contract that covers a day (T-0152 S2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContractTerms {
+    pub contract_id: Uuid,
+    /// A fixed term (else indefinite).
+    pub fixed_term: bool,
+    pub end_date: Option<NaiveDate>,
+}
+
+/// The terms of the contract that covers `day`: the contract [`employees_for_period`] pays for a period of that
+/// one day (the latest started on or before it and not ended before it). A contract that starts later, for
+/// example a renewal already recorded, is not this one. `None` = no contract covers the day.
+pub async fn contract_terms_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    day: NaiveDate,
+) -> Result<Option<ContractTerms>, AppError> {
+    let row: Option<(Uuid, String, Option<NaiveDate>)> = sqlx::query_as(
+        "SELECT id, contract_type, end_date FROM contracts \
+         WHERE tenant_id = $1 AND employee_id = $2 AND start_date <= $3 AND (end_date IS NULL OR end_date >= $3) \
+         ORDER BY start_date DESC, created_at DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee_id)
+    .bind(day)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read contract terms"))?;
+    Ok(
+        row.map(|(contract_id, contract_type, end_date)| ContractTerms {
+            contract_id,
+            fixed_term: crate::contracts::ContractType::from_db(&contract_type)
+                == crate::contracts::ContractType::Fixed,
+            end_date,
+        }),
+    )
+}
+
 /// What the payroll table shows about a person next to the amounts (T-0198), as recorded today.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PayrollRowFacts {

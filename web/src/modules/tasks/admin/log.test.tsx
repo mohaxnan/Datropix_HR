@@ -90,7 +90,7 @@ describe('What the rules did with a request (T-0199)', () => {
 
   it.each([
     ['no task opened', 200, { done: 0, total: 0 }],
-    ['the server does not tell this person', 403, { error: { code: 'PERMISSION_DENIED', message: 'x', request_id: null, details: [] } }],
+    ['the server does not tell this person', 403, { error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [] } }],
   ])('says nothing about progress when %s', async (_why, status, body) => {
     const { client, request, asked } = setup([http.get('*/v1/task-progress', () => HttpResponse.json(body, { status }))]);
     renderScreen(<RequestDetailPage id={request.id} />, { client, locale: 'en', permissions: grantedPermissions(['tasks.task.read']) });

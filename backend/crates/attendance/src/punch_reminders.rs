@@ -8,6 +8,11 @@
 //! | [`PunchReminder::BeforeEnd`] | shift end - minutes | he is in (his last punch is a check-in) |
 //! | [`PunchReminder::AfterEnd`] | shift end + minutes | he is still in (no check-out) |
 //!
+//! On a day with a flexible start (T-0255) "before start" stays at the earliest start, the late grace ends after
+//! the **latest** allowed start, and the two end reminders follow the end **he** owes: the shift end moved by
+//! [`DayPlan::end_moved_by`], the same minutes the judged day uses (his check-in as the day reads it, never the
+//! minutes of an approved absence). Nothing is sent at the plain end to a person whose end moved.
+//!
 //! Who gets them: an active employee with a user, in a company whose self check-in is on, whose location policy
 //! is not BLOCKED, who is not exempt from punching, on a work day of his **published** schedule with fixed hours
 //! (an OPEN pattern has no start or end to remind of), not on a public holiday and not on approved leave. The
@@ -19,10 +24,15 @@
 //! long one does not send stale reminders. Each reminder is one in-app notification
 //! ([`alerts::NotificationKind::PunchReminder`], `state` = the reminder, `due_date` = the work day) with the
 //! dedupe key of that employee, day and reminder: a job retry or an overlapping look-back adds nothing.
+//!
+//! Slice 1b: the employee may mute "before start" and "before end" for himself ([`PunchReminderMutes`],
+//! `time_punch_reminder_mutes`, migration 0119; `/v1/me/punch-reminders`). The other two follow the company only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{
@@ -31,18 +41,20 @@ use jobs::{
 };
 use kernel::{AppError, CivilDate, Clock, TenantContext};
 use people::directory::EmployeeFacts;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tenancy::settings::{PUNCH_REMINDER_KEYS, PunchReminderMinutes, SELF_PUNCH_ENABLED};
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{DayPlan, Punch, PunchDirection};
+use crate::compute::{Away, DayFacts, DayPlan, Punch, PunchDirection, compute_day};
+use crate::outside::AcceptedPunches;
 use crate::policies::{TimePolicyKind, load_kind};
 use crate::punch_location::PunchLocationMode;
 use crate::punch_location::overrides::{override_map, pick};
 use crate::punches::punches_between;
 use crate::zones::LocationZones;
-use crate::{AbsenceCalendar, Attendance};
+use crate::{AbsenceCalendar, Attendance, PUNCH_SELF, query_failed, require_on_employee};
 
 pub const REMIND_JOB: JobKind = JobKind::from_static("time.punch_reminders.send");
 pub const SCHEDULE: ScheduleName = ScheduleName::from_static("time.punch_reminders");
@@ -93,6 +105,9 @@ impl PunchReminder {
 /// The moments of the reminders that are on, for a work day with fixed hours; none for a rest day or an OPEN
 /// pattern. With more than one period the day's first start and last end count. A "before late" that would not
 /// come after an enabled "before start" is left out (one reminder for one moment).
+///
+/// On a flexible day the late grace is counted from the latest allowed start, and the two end reminders are
+/// given for the earliest end (a check-in at the start): [`end_moment`] moves them for one person.
 pub fn moments(
     plan: &DayPlan,
     date: NaiveDate,
@@ -110,7 +125,8 @@ pub fn moments(
     let before_late = minutes
         .before_late
         .map(|before| {
-            start + Duration::minutes(plan.tolerance.late_grace_minutes) - Duration::minutes(before)
+            start + Duration::minutes(plan.flexible_minutes() + plan.tolerance.late_grace_minutes)
+                - Duration::minutes(before)
         })
         .filter(|late| before_start.is_none_or(|first| *late > first));
     [
@@ -134,6 +150,41 @@ pub fn moments(
     .collect()
 }
 
+/// Whether the reminder follows the end of the day (and so moves with it on a flexible day).
+const fn at_the_end(reminder: PunchReminder) -> bool {
+    matches!(reminder, PunchReminder::BeforeEnd | PunchReminder::AfterEnd)
+}
+
+/// The moment of an end reminder for one person: `earliest` (from [`moments`]) later by the minutes the end of
+/// his day moved. `punches` are those of the day as the judged day reads them, `accepted` the instants HR
+/// accepted among them, `away` his approved short absences of the day. The check-in is the one the judged day
+/// finds, and the minutes are [`DayPlan::end_moved_by`]: never a second formula.
+pub fn end_moment(
+    plan: &DayPlan,
+    date: NaiveDate,
+    earliest: DateTime<Utc>,
+    punches: &[Punch],
+    accepted: &[DateTime<Utc>],
+    away: &[Away],
+) -> DateTime<Utc> {
+    if plan.flexible_minutes() == 0 {
+        return earliest;
+    }
+    let day = compute_day(&DayFacts {
+        date,
+        employed: true,
+        holiday: false,
+        leave: false,
+        exempt: false,
+        plan: Some(plan),
+        punches,
+        correction: None,
+        away,
+        accepted,
+    });
+    earliest + Duration::minutes(plan.end_moved_by(date, day.check_in, away))
+}
+
 /// A reminder that fell due, before the day's facts (holiday, leave, punches) are read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Due {
@@ -143,6 +194,9 @@ struct Due {
     reminder: PunchReminder,
     /// The punches of this day lie in this window.
     window: (DateTime<Utc>, DateTime<Utc>),
+    /// An end reminder of a flexible day: its earliest moment and the day's plan. Whether it is due for this
+    /// person is known only with his check-in ([`end_moment`]).
+    moving: Option<(DateTime<Utc>, DayPlan)>,
 }
 
 /// Sends the reminders of the transaction's company that fell due in the [`LOOKBACK_MINUTES`] before `now`
@@ -176,8 +230,9 @@ pub async fn send_due(
         };
         let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let today = zones.local_date(employee.id, now);
-        // Yesterday too: a night shift ends, and its "after end" comes, on the next calendar day.
-        for date in [today - Duration::days(1), today] {
+        // Yesterday too: a night shift ends, and its "after end" comes, on the next calendar day. Tomorrow too: a
+        // shift that starts shortly after midnight has its "before start" on the evening before (q883-1).
+        for date in [today - Duration::days(1), today, today + Duration::days(1)] {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
             if !employed || book.exempt(employee.id, date) {
@@ -188,14 +243,24 @@ pub async fn send_due(
             let (Some(plan), window) = zones.day(employee.id, plan, date) else {
                 continue;
             };
+            // The end of a flexible day moves by at most its flexible minutes: an end reminder may be due
+            // anywhere from its earliest moment to that much later.
+            let flexible = plan.flexible_minutes();
             for (reminder, at) in moments(&plan, date, &minutes) {
-                if since < at && at <= now {
+                let moving = flexible > 0 && at_the_end(reminder);
+                let latest = if moving {
+                    at + Duration::minutes(flexible)
+                } else {
+                    at
+                };
+                if since < latest && at <= now {
                     due.push(Due {
                         employee: employee.id,
                         member,
                         date,
                         reminder,
                         window,
+                        moving: moving.then(|| (at, plan.clone())),
                     });
                 }
             }
@@ -235,24 +300,65 @@ pub async fn send_due(
         return Ok(0);
     };
     let punches: BTreeMap<Uuid, Vec<Punch>> = punches_between(tx, &ids, first, last).await?;
+    // Only when an end reminder of a flexible day is near: what the judged day needs to find his check-in.
+    let moving: Vec<Uuid> = due
+        .iter()
+        .filter(|one| one.moving.is_some())
+        .map(|one| one.employee)
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    let (accepted, mut absences) = if moving.is_empty() {
+        (None, HashMap::new())
+    } else {
+        (
+            Some(AcceptedPunches::read(tx, &moving, first, last).await?),
+            crate::short_absence::approved(tx, &moving, from, to).await?,
+        )
+    };
+
+    let muted = mutes_of(tx, &ids).await?;
 
     let mut sent = 0;
     for one in due {
+        if muted
+            .get(&one.employee)
+            .is_some_and(|mutes| mutes.silences(one.reminder))
+        {
+            continue;
+        }
         if !allowed.contains(&one.employee)
             || holidays.on(one.employee, one.date)
             || on_leave.contains(&(one.employee, one.date))
         {
             continue;
         }
-        let of_day: Vec<Punch> = punches
-            .get(&one.employee)
-            .into_iter()
-            .flatten()
+        let own = punches.get(&one.employee).map_or(&[][..], Vec::as_slice);
+        let of_day: Vec<Punch> = own
+            .iter()
             .filter(|punch| one.window.0 <= punch.at && punch.at < one.window.1)
             .copied()
             .collect();
         if !one.reminder.wanted(&of_day) {
             continue;
+        }
+        if let (Some((earliest, plan)), Some(accepted)) = (&one.moving, &accepted) {
+            let read = accepted.day(one.employee, one.date, one.window, own);
+            let away = absences
+                .remove(&(one.employee, one.date))
+                .unwrap_or_default();
+            let at = end_moment(
+                plan,
+                one.date,
+                *earliest,
+                &read.punches,
+                &read.accepted,
+                &away,
+            );
+            absences.insert((one.employee, one.date), away);
+            if !(since < at && at <= now) {
+                continue;
+            }
         }
         let notice = alerts::Notice::new(
             alerts::NotificationKind::PunchReminder,
@@ -290,6 +396,178 @@ async fn self_punchers(
     }
     Ok(allowed)
 }
+
+// --- the employee's own mute (slice 1b) ---------------------------------------------------------------
+
+/// Audit action of an employee changing which reminders he muted for himself.
+pub const MUTES_CHANGED: Action = Action::new("time.punch_reminder.mute");
+const MUTES_ENTITY_TYPE: &str = "time_punch_reminder_mutes";
+
+/// The two reminders an employee may mute for himself. "The late grace ends soon" and "you have not checked out"
+/// follow the company's settings only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PunchReminderMutes {
+    /// True: no "your shift starts soon" reminder.
+    pub before_start: bool,
+    /// True: no "your shift ends soon" reminder.
+    pub before_end: bool,
+}
+
+impl PunchReminderMutes {
+    /// Whether this choice keeps `reminder` from being sent.
+    pub fn silences(&self, reminder: PunchReminder) -> bool {
+        match reminder {
+            PunchReminder::BeforeStart => self.before_start,
+            PunchReminder::BeforeEnd => self.before_end,
+            PunchReminder::BeforeLate | PunchReminder::AfterEnd => false,
+        }
+    }
+}
+
+/// `GET /v1/me/punch-reminders`: the company's reminders and what the caller muted for himself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyPunchReminders {
+    /// Minutes before the shift starts; null = the company switched this reminder off.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_start_minutes: Option<i32>,
+    /// Minutes before the late grace ends; null = off. Cannot be muted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_late_minutes: Option<i32>,
+    /// Minutes before the shift ends; null = off.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_end_minutes: Option<i32>,
+    /// Minutes after the shift ended without a check-out; null = off. Cannot be muted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub after_end_minutes: Option<i32>,
+    pub muted: PunchReminderMutes,
+}
+
+/// The stored choices of `employees`; one without a row is left out (nothing muted).
+async fn mutes_of(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, PunchReminderMutes>, AppError> {
+    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT employee_id, before_start, before_end FROM time_punch_reminder_mutes \
+         WHERE tenant_id = $1 AND employee_id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read punch reminder mutes"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(employee, before_start, before_end)| {
+            (
+                employee,
+                PunchReminderMutes {
+                    before_start,
+                    before_end,
+                },
+            )
+        })
+        .collect())
+}
+
+/// The caller's own employee with `time.punch.self` on him: 403 without the right, 404 when not linked.
+async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<EmployeeFacts, AppError> {
+    caller.grants(tx, PUNCH_SELF).await?;
+    let employee = people::directory::employee_of_membership(tx, caller.principal.membership_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    require_on_employee(tx, caller, PUNCH_SELF, employee).await
+}
+
+async fn mine_in(tx: &mut TenantTx, employee: Uuid) -> Result<MyPunchReminders, AppError> {
+    let minutes = tenancy::settings::punch_reminder_minutes(tx).await?;
+    let muted = mutes_of(tx, &[employee])
+        .await?
+        .remove(&employee)
+        .unwrap_or_default();
+    let shown = |minutes: Option<i64>| minutes.and_then(|minutes| i32::try_from(minutes).ok());
+    Ok(MyPunchReminders {
+        before_start_minutes: shown(minutes.before_start),
+        before_late_minutes: shown(minutes.before_late),
+        before_end_minutes: shown(minutes.before_end),
+        after_end_minutes: shown(minutes.after_end),
+        muted,
+    })
+}
+
+/// Needs `time.punch.self` on the caller's own employee (a member with no employee: 404).
+pub async fn mine(module: &Attendance, caller: &Caller<'_>) -> Result<MyPunchReminders, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = own_employee(&mut tx, caller).await?;
+    let view = mine_in(&mut tx, employee.id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+/// Needs `time.punch.self` on the caller's own employee (a member with no employee: 404). Stores which of the two
+/// reminders he muted, on his own employee only; the same choice again changes nothing. Audited.
+pub async fn set_mine(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &PunchReminderMutes,
+) -> Result<MyPunchReminders, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = own_employee(&mut tx, caller).await?;
+    // One writer per employee at a time, so the audit's "before" is the row this write replaces.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('time_punch_reminder_mutes/' || $1::uuid::text, 0))")
+        .bind(employee.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock punch reminder mutes"))?;
+    let before = mutes_of(&mut tx, &[employee.id])
+        .await?
+        .remove(&employee.id)
+        .unwrap_or_default();
+    if before != *input {
+        sqlx::query(
+            "INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start, before_end) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (tenant_id, employee_id) DO UPDATE SET before_start = EXCLUDED.before_start, \
+               before_end = EXCLUDED.before_end",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee.id)
+        .bind(input.before_start)
+        .bind(input.before_end)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("store punch reminder mutes"))?;
+        let event = AuditEvent {
+            action: MUTES_CHANGED,
+            entity_type: MUTES_ENTITY_TYPE,
+            entity_id: Some(employee.id),
+            before: Some(json!(before)),
+            after: Some(json!(input)),
+        };
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            event,
+        )
+        .await?;
+    }
+    let view = mine_in(&mut tx, employee.id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+// --- the schedule -----------------------------------------------------------------------------------
 
 /// Registers the company's per-minute schedule when a reminder is on, and switches it off with the last one (in
 /// the caller's transaction).
@@ -472,6 +750,105 @@ mod tests {
             assert!(reminder.wanted(&came));
             assert!(!reminder.wanted(&left));
         }
+    }
+
+    // --- T-0255: a flexible start -------------------------------------------------------------------------
+
+    /// `start` to `end` with 15 minutes of grace; the start may move two hours later.
+    fn flexible(start: u32, end: u32) -> DayPlan {
+        let mut rule = ShiftRule::single(
+            NaiveTime::from_hms_opt(start, 0, 0).unwrap(),
+            NaiveTime::from_hms_opt(end, 0, 0).unwrap(),
+            15,
+            vec![1, 2, 3, 4, 5, 6, 7],
+        );
+        rule.tolerance.flexible_start_minutes = 120;
+        rule.plan(day(), false)
+    }
+
+    fn came(hour: u32, minute: u32) -> [Punch; 1] {
+        [Punch {
+            at: at(hour, minute),
+            direction: PunchDirection::In,
+        }]
+    }
+
+    #[test]
+    fn a_flexible_day_counts_the_grace_from_the_latest_start() {
+        // 07:00-15:00, the start may move to 09:00: "before start" stays at the earliest start, the grace ends
+        // at 09:15, and the end reminders are given for the earliest end.
+        assert_eq!(
+            moments(&flexible(7, 15), day(), &all(10, 5, 5, 5)),
+            vec![
+                (PunchReminder::BeforeStart, at(6, 50)),
+                (PunchReminder::BeforeLate, at(9, 10)),
+                (PunchReminder::BeforeEnd, at(14, 55)),
+                (PunchReminder::AfterEnd, at(15, 5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_end_reminders_follow_the_end_he_owes() {
+        let plan = flexible(7, 15);
+        let end = |punches: &[Punch], away: &[Away]| {
+            (
+                end_moment(&plan, day(), at(14, 55), punches, &[], away),
+                end_moment(&plan, day(), at(15, 5), punches, &[], away),
+            )
+        };
+        // In at the earliest start: the plain end.
+        assert_eq!(end(&came(7, 0), &[]), (at(14, 55), at(15, 5)));
+        // In at 08:30: the end is 16:30.
+        assert_eq!(end(&came(8, 30), &[]), (at(16, 25), at(16, 35)));
+        // In after the latest start: the end moves by the two flexible hours only.
+        assert_eq!(end(&came(9, 40), &[]), (at(16, 55), at(17, 5)));
+        // 07:00-08:30 approved away, in at 08:30: he owes none of those minutes at the end.
+        let away = [Away {
+            from: at(7, 0),
+            to: at(8, 30),
+        }];
+        assert_eq!(end(&came(8, 30), &away), (at(14, 55), at(15, 5)));
+        // The minutes are the judged day's own.
+        assert_eq!(plan.end_moved_by(day(), Some(at(8, 30)), &[]), 90);
+        assert_eq!(plan.end_moved_by(day(), Some(at(8, 30)), &away), 0);
+    }
+
+    #[test]
+    fn a_day_without_a_flexible_start_keeps_its_end() {
+        assert_eq!(plan().end_moved_by(day(), Some(at(8, 40)), &[]), 0);
+        assert_eq!(
+            end_moment(&plan(), day(), at(16, 55), &came(8, 40), &[], &[]),
+            at(16, 55)
+        );
+    }
+
+    #[test]
+    fn a_flexible_night_shift_ends_later_on_the_next_day() {
+        // 22:00-06:00, in at 23:00: the end is 07:00 of the next calendar day.
+        let plan = flexible(22, 6);
+        let next = |hour, minute| at(hour, minute) + Duration::days(1);
+        let found = moments(&plan, day(), &all(10, 5, 5, 5));
+        assert_eq!(found[2], (PunchReminder::BeforeEnd, next(5, 55)));
+        assert_eq!(found[3], (PunchReminder::AfterEnd, next(6, 5)));
+        assert_eq!(
+            end_moment(&plan, day(), next(6, 5), &came(23, 0), &[], &[]),
+            next(7, 5)
+        );
+    }
+
+    #[test]
+    fn only_before_start_and_before_end_can_be_muted() {
+        let all = PunchReminderMutes {
+            before_start: true,
+            before_end: true,
+        };
+        assert!(all.silences(PunchReminder::BeforeStart));
+        assert!(all.silences(PunchReminder::BeforeEnd));
+        assert!(!all.silences(PunchReminder::BeforeLate));
+        assert!(!all.silences(PunchReminder::AfterEnd));
+        let none = PunchReminderMutes::default();
+        assert!(PunchReminder::ALL.iter().all(|one| !none.silences(*one)));
     }
 
     #[test]

@@ -155,6 +155,9 @@ const EntryNamesPage = lazy(() =>
 const PayGroupsPage = lazy(() =>
   import('@/modules/payroll/payGroups/PayGroupsPage').then((module) => ({ default: module.PayGroupsPage })),
 );
+const PayCalculationSettingsPage = lazy(() =>
+  import('@/modules/payroll/calcSettings/CalculationSettingsPage').then((module) => ({ default: module.CalculationSettingsPage })),
+);
 const PayrollRoutePage = lazy(() =>
   import('@/modules/payroll/PayrollRoutePage').then((module) => ({ default: module.PayrollRoutePage })),
 );
@@ -249,6 +252,9 @@ const UsersPage = lazy(() => import('@/modules/roles/users/UsersPage').then((mod
 const MyAccessPage = lazy(() => import('@/modules/roles/UserAccessPage').then((module) => ({ default: module.MyAccessPage })));
 const TasksPage = lazy(() => import('@/modules/tasks/TasksPage').then((module) => ({ default: module.TasksPage })));
 const RulesPage = lazy(() => import('@/modules/tasks/admin/RulesPage').then((module) => ({ default: module.RulesPage })));
+const ExitPlansPage = lazy(() =>
+  import('@/modules/tasks/exitPlans/ExitPlansPage').then((module) => ({ default: module.ExitPlansPage })),
+);
 const TaskRoutePage = lazy(() =>
   import('@/modules/tasks/TaskRoutePage').then((module) => ({ default: module.TaskRoutePage })),
 );
@@ -345,6 +351,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/payroll/corrections': PayrollCorrectionsPage,
   '/payroll/names': EntryNamesPage,
   '/payroll/pay-groups': PayGroupsPage,
+  '/payroll/calculation-settings': PayCalculationSettingsPage,
   '/payroll/underpaid-sick-leave': UnderpaidSickPage,
   '/payroll/open-differences': OpenDifferencesPage,
   '/payroll/open-payments': OpenSalariesPage,
@@ -381,6 +388,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/me/access': MyAccessPage,
   '/tasks': TasksPage,
   '/tasks/rules': RulesPage,
+  '/tasks/exit-plans': ExitPlansPage,
 };
 
 /** Keeps its form while the first save turns `…/new` into `…/<id>` (T-0210): it starts anew by itself. */

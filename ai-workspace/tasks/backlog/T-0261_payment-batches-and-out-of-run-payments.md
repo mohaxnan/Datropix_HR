@@ -69,3 +69,5 @@ and cancel, and HR can pay a single amount between runs without opening a run, w
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-04). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S2 gained "where paid" per addition kind and the per-pay-group switch; S1 gained the authorised persons of a bank account (P2), from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-backend (decided by claude-orch): S2 also covers slice 3 of T-0203 (one payment outside the run); it is built
+  once, here. Read that slice before writing the spec of S2. Migration numbers: ask claude-orch.

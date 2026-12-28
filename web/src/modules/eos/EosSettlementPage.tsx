@@ -10,9 +10,10 @@ import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
+import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { EosCustodySection } from './EosCustodySection';
 import { eosApi } from './eosApi';
-import { type CalculatorErrors, isCustodyOutstanding, settlementActions } from './eosModel';
+import { type CalculatorErrors, isConfirmationOutdated, isCustodyOutstanding, settlementActions } from './eosModel';
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -56,6 +57,7 @@ function SettlementView({
   const [notice, setNotice] = useState<string | null>(isNew ? t('detail.saved') : null);
   const [dialog, setDialog] = useState<'terms' | 'cancel' | null>(null);
   const [custodyBlocked, setCustodyBlocked] = useState(false);
+  const [confirmationOutdated, setConfirmationOutdated] = useState(false);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
 
   const s = settlement;
@@ -75,6 +77,7 @@ function SettlementView({
     setFailure(null);
     setNotice(null);
     setCustodyBlocked(false);
+    setConfirmationOutdated(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
     if (outcome.ok) {
       setBusy(false);
@@ -92,6 +95,10 @@ function SettlementView({
       return;
     }
     setBusy(false);
+    if (isConfirmationOutdated(outcome.failure)) {
+      setConfirmationOutdated(true);
+      return;
+    }
     setFailure(outcome.failure);
   }
 
@@ -137,6 +144,11 @@ function SettlementView({
             <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={jumpToCustody}>
               {t('custody.goTo')}
             </button>
+          </InlineMessage>
+        ) : null}
+        {confirmationOutdated ? (
+          <InlineMessage tone="danger" role="alert">
+            {t('detail.confirmationOutdated')}
           </InlineMessage>
         ) : null}
         {s.status === 'DRAFT' && s.warnings.includes('CUSTODY_CHANGED') ? (
@@ -246,6 +258,9 @@ function SettlementView({
         </footer>
       </article>
 
+      {/* The exit plan that ran for the case of this settlement, and its tasks (T-0258 S1). */}
+      <ExitCasePlan settlementId={s.id} employeeId={s.employee_id} />
+
       {dialog === 'terms' ? (
         <TermsDialog
           settlement={s}
@@ -253,6 +268,7 @@ function SettlementView({
           onDone={(next) => {
             onChange(next);
             setDialog(null);
+            setConfirmationOutdated(false);
             setNotice(t('detail.recalculated'));
           }}
         />

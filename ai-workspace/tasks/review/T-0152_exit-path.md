@@ -63,8 +63,9 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   fixed-term — none. A case may carry a longer notice (contract), never a shorter one without the reason being
   "notice paid instead" (R2). Contracts hold no "monthly or not" field today: all are treated as monthly pay and the
   case page says so (Art. 75(2) gives 30 days to both sides for non-monthly pay; open item for a later field).
-- **R2 Notice not kept (R-NT-03, Art. 76).** `notice_given_days = last_working_day − notice_date + 1`; shortfall =
-  required − given (≥ 0). Employer short → settlement line `NOTICE_PAY` owed to the worker = shortfall × daily
+- **R2 Notice not kept (R-NT-03, Art. 76).** `notice_given_days = last_working_day − notice_date` for both sides: the
+  day the notice is given is not a day of notice (claude-orch 2026-12-28; it was `+ 1`), so told on the last working
+  day = 0 days given. Shortfall = required − given (≥ 0). Employer short → settlement line `NOTICE_PAY` owed to the worker = shortfall × daily
   actual wage (/30, C2 convention). Employee short → line `NOTICE_OWED` deducted, shown, and HR must tick that it is
   set off against the dues (Art. 88 allows set-off of work-related debts; MEDIUM). Partial notice pays the missing
   part only (MEDIUM, R-NT-03).
@@ -134,7 +135,8 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   - `POST /v1/eos/exit-cases/{id}/cancel` `{version, reason}` (R12).
 - **Ready parts**: `eos::settlements` create / recalculate (call, do not copy), `eos::rules` award policy,
   `approvals` for the settlement as today, `audit::record`, `kernel::field_error`, `chrono`.
-- **Tests**: notice per reason (R1); shortfall both sides (TC-NT-01, TC-NT-02); due date per side (R6); resignation
+- **Tests**: notice per reason (R1); shortfall both sides (TC-NT-01: resigned 2026-12-01 for 2026-12-11, 10 of 30 days
+  kept, 20 missing = 6,000.00; TC-NT-02: told on the last working day, 0 of 60 given, 60 days = 18,000.00); due date per side (R6); resignation
   deemed accepted / deferral cap / withdraw within 7 days (R7); Art. 80 without objection date refused; last admin
   refused; one open case; moved date recalculates the DRAFT; another company's case id gives 404.
 - **Acceptance**: card step 1 via the API; existing settlements without a case read and confirm as before (test).
@@ -158,8 +160,9 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   cash and cheque follow whatever T-0150 allows at that time (today: written reason; see `saudi-labor-rules.md` §14 7a —
   the cash rule is being tightened there, not here).
 - **Rules**: R2, R4, R5, R6. Fix the `eos` README wage-base line.
-- **Tests**: TC-NT-01, TC-NT-02, TC-A77-01..03, TC-EOS-01..10 still green, TC-PR-03 (probation: award 0, leave pay
-  863.01); payment twice → one row; refunds and loans settled once (existing `loans::settlement` test extended; T-0142b
+- **Tests**: TC-NT-01, TC-NT-02, TC-A77-01..03, TC-EOS-01..10 still green, TC-PR-03 (probation after 75 days on
+  6,000.00: award 0; leave 75 days x 21/365 = 4.31507 days, shown 4.31, paid on the exact days and rounded once on the
+  money = 863.01); payment twice → one row; refunds and loans settled once (existing `loans::settlement` test extended; T-0142b
   adds discipline refunds later).
 - **File locks**: `backend/migrations/<S2 number>`, `backend/crates/eos/**`, `backend/bins/api/src/routes/eos.rs`,
   `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`, `packages/api-client/src/**`.
@@ -253,6 +256,94 @@ confirmed, with a reason (T-0258 S1 "no plan"); (b) the case completes when the 
 settlement may still be unpaid: the steps strip keeps "payment" open and the list keeps the row under "settlement
 not paid"; (c) the access end stays its own choice, apart from the last working day (`access_ends`, built in S1).
 
+### First web item after 2 January 2027: confirm the exit lines
+Order: this screen first, then the reversal record (next section). No server work is needed for it; the endpoint is
+in PR #917.
+
+- **What.** A screen for `PUT /v1/eos/settlements/{id}/exit-lines` (`eos.settlement.manage`; contract in
+  `contracts/openapi.yaml`, handler in `backend/bins/api/src/routes/eos.rs`, service
+  `eos::settlements::resolve_exit_lines_of`). On a DRAFT settlement of an exit case HR needs to:
+  - see the worker's notice debt (`exit.notice_owed_calculated`, days and wage beside it) and confirm that it is set
+    off against the dues (`deduct_notice_owed`);
+  - confirm that both the notice pay and the Art. 77 compensation are due when the settlement carries both
+    (`confirm_notice_and_compensation`);
+  - type the compensation amount the contract fixes (`contract_compensation`), for type ART_77_UNLAWFUL.
+- **What fails today without it.** The worker's notice debt is shown (warning NOTICE_OWED_NOT_DEDUCTED) but never
+  deducted, and a settlement with both the notice pay and the Art. 77 compensation cannot be sent at all (409
+  NOTICE_AND_COMPENSATION_BOTH on submit). Nobody can do either from the web.
+- **Also in this item.**
+  - Hide "change terms" on a settlement that has `exit` (the server answers 409 `last_working_day` /
+    `termination_type` TERMS_FROM_EXIT_CASE); point to the exit case instead.
+  - Handle 409 `exit_lines` CONFIRMATION_OUTDATED on submit: nothing was sent and nothing was stored; recalculate
+    (`POST .../recalculate` without terms), show the new amounts, ask HR to confirm the exit lines again, then send.
+  - Texts for both codes (T-0116 q917-5). The leave line can be a few halalas above shown days x rate: do not
+    recompute it on the page.
+- **Refusals to show** (400): `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed`
+  NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT.
+- **Needed before** a customer uses settlements for exits with a notice debt or Art. 77 (T-0116 o917-8).
+
+### Next slice: reversal of a wrong settlement payment (not before 2 January 2027, 08:00 Riyadh)
+A handoff for whoever builds it without having seen slice S2. Nothing of it is built; no code for it is in PR #917.
+
+- **Why.** A recorded settlement payment can never be corrected today (T-0116 q917-1): a wrong date, method or
+  reference, or a payment recorded on the wrong settlement, stays for ever. This has to land before any company uses
+  settlement payment.
+- **What exists (S2, migration `backend/migrations/0118_settlement_exit_lines_and_payment.sql`, part 2).**
+  - Table `eos_settlement_payments`: tenant table, RLS enabled and forced, INSERT and SELECT only for the runtime
+    roles (no UPDATE, no DELETE grant).
+  - One per settlement: `CONSTRAINT eos_settlement_payments_one_per_settlement UNIQUE (tenant_id, settlement_id)`;
+    one per key: unique index `eos_settlement_payments_key (tenant_id, idempotency_key)`.
+  - Trigger `eos_settlement_payments_check` (AFTER INSERT): the settlement is CONFIRMED and the amount is its net.
+    Trigger `eos_settlement_payments_frozen` (BEFORE UPDATE): a payment row never changes.
+  - Service `backend/crates/eos/src/settlement_payments.rs` (`record`, audit action `eos.settlement.payment_record`;
+    409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED;
+    400 `settlement_id` OWN_SETTLEMENT; method rules of salary payments). The settlement read shows it as `payment`
+    (`backend/crates/eos/src/settlements.rs`).
+  - Endpoint `POST /v1/eos/settlements/{settlement_id}/payment` in `backend/bins/api/src/routes/eos.rs`, contract in
+    `contracts/openapi.yaml`, permission `eos.settlement.manage`.
+  - Tests: `backend/crates/eos/tests/settlement_exit_payment_db.rs` (`a_confirmed_settlement_is_paid_once`,
+    `nobody_records_his_own_payment`); harness rows in `backend/crates/db/tests/common/mod.rs`,
+    `backend/crates/db/tests/isolation.rs` (`OWN_INSERT_REFUSED`) and `tests/isolation/src/{registry,fixture}.rs`.
+- **Open questions, each with a recommendation (to be decided by claude-orch / the Owner, not decided here).**
+  1. The shape. Recommended: a separate insert-only table of reversals (one row per reversed payment: payment id,
+     reason code, free-text reason, who, when), never an UPDATE or DELETE of the payment, so the frozen trigger and
+     the "never changed" rule stay. Alternative: a `reversed_at` column on the payment, which needs the frozen
+     trigger opened for that one column and loses the "row never changes" guarantee.
+  2. How one-per-settlement allows the new, correct payment. Recommended: replace the UNIQUE constraint by a rule
+     "at most one payment that is not reversed" (a partial unique index needs the state on the payment row, so
+     either a narrow status column set only by the reversal trigger, or a trigger that counts un-reversed payments).
+     The AFTER INSERT check and the service's ALREADY_PAID answer must read the same rule. Say what the settlement
+     read shows: the live payment as `payment`, the reversed ones as history.
+  3. Who may reverse. Recommended: the same right as recording, never on one's own settlement (as OWN_SETTLEMENT
+     today), with a required reason. Whether the person who recorded the payment may reverse it himself, or a second
+     person must, is a product decision; no fixed approver is assumed anywhere.
+  4. R12 (cancel). Today a CONFIRMED settlement cannot be cancelled, nor its exit case, so a paid one cannot. Decide
+     whether a reversal changes that (recommended: no; a reversal corrects the record of the payment, it does not
+     reopen the settlement) and what happens when the money really went out and comes back (out of scope here, or a
+     second reason code).
+  5. Audit and screen. Recommended: one audit entry per reversal with ids, amount, method and reason code, never the
+     reference, the free-text reason or the note (as the payment); the screen shows "paid" only for a live payment
+     and lists reversed ones with who and when; `due_by` warnings count a settlement with only reversed payments as
+     unpaid.
+  6. Idempotency of the reversal and of the payment that follows it (a reversed payment's key must not answer a new
+     payment with the old result).
+- **Built with this slice: T-0116 q917-6.** A recalculation or a change of the case can take back a deduction HR
+  had confirmed. Sending is refused only when the recalculation inside `submit` itself takes it back (409
+  CONFIRMATION_OUTDATED). When it was taken back earlier (by `recalculate`, or by a change of the exit case) and HR
+  then sends without confirming again, the settlement goes out without the deduction and only the general warning
+  NOTICE_OWED_NOT_DEDUCTED says so. Sending must stop with a clear message that an earlier confirmation was taken
+  back (the row has to remember that a confirmation was withdrawn, until HR confirms again or says the debt is not
+  deducted). Open question with a recommendation: a column "confirmation withdrawn at" on the settlement, cleared
+  by the next `PUT .../exit-lines`; submit refuses while it is set.
+- **Tests it must have.** Reverse then record again: exactly one live payment, the net is counted once in every
+  read and report; reverse twice refused; a second live payment refused in the service and in the database (two
+  transactions at the same time too); reversal of another company's payment gives 404 and is refused by RLS; nobody
+  reverses on his own settlement; reason required; the audit carries no reference or free text; the old key does
+  not replay; a payment row still refuses UPDATE and DELETE; migration test over existing payments (all stay live);
+  db and isolation harness rows for the new table.
+- **Migration number.** Ask claude-orch; do not take one.
+- **Stay out of** `backend/crates/payroll/src` (wide edits of another PR are on their way there).
+
 ## Out (do NOT do here)
 A second pay run in the same month (payroll slice 4); signed files (T-0111); talking to government services (Qiwa,
 GOSI, Mudad, Muqeem); rehire; a company list of internal reasons; medical insurance removal; return-ticket booking
@@ -314,6 +405,12 @@ effect on service (Q9).
   matrix and the contract drift check run in CI (not locally: disk and the shared build lock).
   2026-12-23 final round: `cargo fmt --check` clean, `cargo clippy -p eos --tests -D warnings` clean (shared t0239 target,
   CARGO_INCREMENTAL=0); full proof = CI at the pushed head (rust, isolation, node, ci-gate). 0074 hash unchanged `9e0c821e013b1e79`.
+  S2 (2026-12-28, branch `task/T-0152-s2-settlement-payment`, migration 0118, local Postgres 17 throwaway cluster):
+  `cargo nextest` eos 101 of 101 (6 new DB tests in `settlement_exit_payment_db.rs`, unit tests in `exit_lines`,
+  `settlement_payments`, TC-PR-03 in `rules`), loans 29, custody 36, reports 72, db 108 of 110 (the 2 red are the
+  gapless-number tests, red until 0115-0117 merge), api `permission_matrix` + `money_types` 10 of 10; isolation suite,
+  fmt, workspace clippy, contract `ci` and web typecheck: see the daily report of 2026-12-28 (claude-backend, T-0152-s2)
+  for the final figures at the pushed head.
 - Screenshots / logs: none (server slice).
 
 ## Log
@@ -355,3 +452,55 @@ effect on service (Q9).
   (`time_policies_position_unique`: registry positions are `1 + md5(tag) % 999`, can hit the seeded position 1) — a test
   flake in claude-qa's area, not this PR.
 - 2026-12-25 claude-research (for claude-orch): additions to the open slices S2 / S4 / S6 and three points to decide, from the deep read of 2026-12-25. S1 (in review) untouched. Docs only; nothing built or run.
+- 2026-12-28 claude-backend: S2 server built (draft PR, migration 0118, claude-db sign-off pending; claude-qa reviews).
+  Built as the card says, plus what its rules need and its text does not list: (a) `PUT /v1/eos/settlements/{id}/exit-lines`
+  for HR's two confirmations (R2 set-off of the worker's notice debt; R5 both Art. 76 and Art. 77 lines) and the typed
+  contract compensation, with three columns for them and two CHECKs (never deducted without confirmation; never both
+  notice sides); (b) the idempotency key is a body field `idempotency_key`, as salary payments do it, not a header;
+  (c) the payment is the whole net, refused when the net is not above zero; (d) the payment trigger runs AFTER INSERT so
+  a settlement made in the same statement is checked too. New response fields are optional in the contract, so the web
+  typecheck stays green until S6. A CONFIRMED settlement already blocks cancelling it and its case, so R12 needed no
+  new code (tested). Legal rules stay `needs_verification`. Open questions for claude-orch (not decided here):
+  1. TC-NT-02 expects 60 days of notice pay; R2 counts the day of the notice as given (minimum 1), so a worker told on
+     his last day gets 59 days (17,700.00, not 18,000.00).
+  2. TC-PR-03 expects leave pay 863.01; the balance is kept in hundredths of a day (4.32 × 200.00 = 864.00).
+  3. Art. 81 exit with Art. 77 compensation (Q16): not built. 4. Mutual agreement with a notice shortfall: nobody pays,
+     as S1 has it. 5. HR can confirm that both lines are due, but cannot say "only one is due" (he would change the
+     reason or type the amount). 6. A settlement with net 0 or below can never be marked paid. 7. A wrong payment
+     record cannot be corrected (no undo, by the card's "one payment"). 8. `paid_on` has no lower bound. 9. A settlement
+     without an exit case has no `due_by`. 10. Its Art. 77 compensation is still calculated from the type alone.
+     11. The fixed-term rest is counted as calendar months × 30 + days. 12. No task-engine event on payment.
+  Outside the card's file locks, needed by the new table and endpoints (brief of claude-orch): db `tests/common/mod.rs`,
+  `tests/isolation/**`, restore-drill seed, `bins/api/src/routes.rs`, `permission_matrix.rs`, `migrations/AREA.md`.
+  The db isolation test got a small list `OWN_INSERT_REFUSED` (the seeded settlement is already paid): claude-db to confirm.
+- 2026-12-28 claude-backend: S2 second head on PR #917 (decisions of claude-orch; review of claude-qa at 0572941c7).
+  - **Notice day (R2)**: not counted, both sides. 0118 relaxes the 0074 CHECK to `>= 0` and corrects DRAFT / IN_PROGRESS
+    cases that hold exactly the old count (version + 1, one CHANGED history row by the system); COMPLETED / CANCELLED
+    cases and every settlement row stay as they are. Open questions 1 and 2 of the entry above are closed by this entry.
+  - **Leave pay (TC-PR-03)**: paid on the exact days (1/36500 of a day, one balance walk for both counts in `leave`),
+    rounded once on the money; the days shown stay hundredths; the liability report reads the same days. Leave-balance
+    storage and every existing `_x100` function are unchanged.
+  - **Review B1**: type, end date and wage come from the contract that covers the last working day, one shared read for
+    the case and the settlement; no contract on that day = read as indefinite, wage 0, NO_CONTRACT. **B2**: other terms
+    on a settlement with a case are refused (409 TERMS_FROM_EXIT_CASE). **B3**: sending is refused when a confirmation of
+    HR does not survive the recalculation (409 CONFIRMATION_OUTDATED); like the other refusals of submit it stores
+    nothing, HR recalculates (or sets the exit lines again), sees the new amounts and confirms.
+  - Correction of the entry above (point 10 and the README): a settlement without an exit case does get one new line
+    when its type is ART_77_UNLAWFUL, the Art. 77 compensation calculated from the type. It never gets a notice line.
+  - **Release notes**: (1) an existing DRAFT of type ART_77_UNLAWFUL gets a higher net when recalculated (the
+    compensation line is new). (2) A DRAFT may change by a few halalas when recalculated (leave is paid on the exact
+    days); submitted and confirmed settlements do not change. (3) Open exit cases show one day of notice less than
+    before; their settlement DRAFT follows at its next calculation.
+  - Accepted by claude-orch as built: `PUT .../exit-lines`, the idempotency key in the body, Art. 77 compensation
+    without a case. Moved to T-0116: points 5, 6, 7, 8 and 12 of the entry above, q917-1..3 and the leave accrual row.
+  - **Resignation requests (0115, after #876 merged)**: the same notice rule. 0118 part (4) relaxes their CHECK to
+    `>= 0` and moves PENDING requests that hold exactly the old count (given and the shortfall that follows), together
+    with the two notice facts of their open approval request; decided requests are not written; the chain already
+    chosen for a waiting request is not chosen again. A resignation for today is stored with 0 days given (it would
+    have failed on the old CHECK). `resignations::create` reads fixed term from the contract that covers the last
+    working day, as the exit case does. Release note (4): a waiting resignation request shows one day of notice less.
+- 2026-12-28 claude-backend: S2 final head of PR #917. Merged #877 at b641d32d3 (0116, 0117), then main b6f8e3f01 (same
+  tree). 0118 unchanged, stripped sha256 `ff1ad23203a5508265bb9ab8ac1dcf8cdb9986612c454eb4790e3656280535bd`. Checks run
+  once on that tree, local Postgres 17: fmt clean; workspace clippy clean (`-D warnings`); nextest eos + leave 259 of 259; people + loans + custody 308 of 308; reports + approvals 165 of 165 (2 skipped by the suite); db without bootstrap_master 110 of 110 (gapless tests green: 0116 and 0117 are on main); api permission_matrix + money_types 10 of 10; contract tools ci: 21 of 21 tests, "lint clean, server matches contracts/openapi.yaml, client up to date", typecheck clean; web typecheck clean; isolation suite: fmt clean, clippy clean, 38 passed, 0 failed.
+  Not run locally: the full workspace test run (attendance, payroll, tenancy, worker and the other crates),
+  `db::bootstrap_master`, doc tests, web tests and lint, e2e.

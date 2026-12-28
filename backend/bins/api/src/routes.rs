@@ -15,6 +15,7 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod eos_resignations;
 pub mod exit_plans;
 pub mod files;
 pub mod health;
@@ -42,6 +43,7 @@ pub mod people_catalogues;
 pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
+pub mod people_file_update;
 pub mod people_groups;
 pub mod people_reviews;
 pub mod people_structure;
@@ -55,6 +57,7 @@ pub mod settings;
 pub mod tasks;
 pub mod tenancy;
 pub mod time;
+pub mod time_outside;
 pub mod time_overtime;
 pub mod time_policies;
 pub mod time_roster_import;
@@ -500,6 +503,11 @@ fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(time::delete_shift_assignment))
         .routes(routes!(time::list_punches, time::create_punch))
         .routes(routes!(time::import_punches))
+        .routes(routes!(time_outside::list_outside_punches))
+        .routes(routes!(
+            time_outside::accept_outside_punch,
+            time_outside::unaccept_outside_punch
+        ))
         .routes(routes!(time::get_employee_attendance))
         .routes(routes!(time::get_attendance_summary))
         .routes(routes!(time::list_time_sheets))
@@ -753,6 +761,8 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::get_eos_settlement))
         .routes(routes!(eos::recalculate_eos_settlement))
         .routes(routes!(eos::resolve_eos_settlement_custody))
+        .routes(routes!(eos::resolve_eos_settlement_exit_lines))
+        .routes(routes!(eos::record_eos_settlement_payment))
         .routes(routes!(eos::submit_eos_settlement))
         .routes(routes!(eos::cancel_eos_settlement))
         .routes(routes!(eos::get_eos_settlement_document))
@@ -762,6 +772,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
+        // T-0257 slice 1: resignation requests.
+        .routes(routes!(
+            eos_resignations::list_my_resignation_requests,
+            eos_resignations::create_my_resignation_request
+        ))
+        .routes(routes!(eos_resignations::withdraw_my_resignation_request))
+        .routes(routes!(eos_resignations::get_resignation_settings))
+        .routes(routes!(eos_resignations::list_resignation_requests))
+        .routes(routes!(eos_resignations::get_resignation_request))
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))
@@ -866,6 +885,10 @@ fn privacy_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(me_punch::get_my_punch_status))
         .routes(routes!(me_punch::create_my_punch))
         .routes(routes!(me_punch::acknowledge_my_privacy_notice))
+        .routes(routes!(
+            me_punch::get_my_punch_reminders,
+            me_punch::update_my_punch_reminders
+        ))
         .routes(routes!(me_punch::get_punch_position))
         // T-0242 slice 3: the employee's own phones and binding requests, HR's list and release.
         .routes(routes!(me_devices::get_my_devices))
@@ -946,6 +969,12 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(reports::export_employees))
+        .routes(routes!(people_file_update::export_employee_file_update))
+        .routes(routes!(people_file_update::check_employee_file_update))
+        .routes(routes!(people_file_update::commit_employee_file_update))
+        .routes(routes!(
+            people_file_update::download_rejected_employee_file_update_rows
+        ))
         .routes(routes!(reports::create_employee_summary_pdf))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))

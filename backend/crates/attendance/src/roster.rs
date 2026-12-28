@@ -31,6 +31,7 @@ use crate::patterns::{
 };
 use crate::punches::check_range;
 use crate::roster_check::{PlannedDay, RosterConflict, conflicts_of, needed_range};
+use crate::roster_requests::{self, RosterAffectedRequest, Window};
 use crate::roster_view::{RosterDayCount, RosterGroup, RosterGroupBy, day_counts, group_key};
 use crate::sheet::{Affected, refuse_confirmed_days};
 use crate::zones::LocationZones;
@@ -339,6 +340,11 @@ pub struct RosterPublishPreview {
     pub conflicts: Vec<RosterConflict>,
     /// A legal conflict is listed: publish is refused unless an exception is recorded.
     pub blocked: bool,
+    /// The overtime requests and short absences on a day whose published shift this publish removes or
+    /// replaces (T-0262 S3): PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose
+    /// attendance the caller may read.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub affected_requests: Vec<RosterAffectedRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -347,6 +353,14 @@ pub struct RosterPublishResult {
     pub batch_id: Uuid,
     pub published: i64,
     pub notified: i64,
+    /// Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3): all of
+    /// them, also those outside the list.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub closed_requests: i64,
+    /// The requests on those days: PENDING = closed by this publish, APPROVED = left as it is, for HR to
+    /// decide. Only employees whose attendance the caller may read.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub affected_requests: Vec<RosterAffectedRequest>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -360,6 +374,11 @@ pub struct RosterUnpublishInput {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct RosterUnpublishResult {
     pub unpublished: i64,
+    /// As in the publish answer (T-0262 S3).
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub closed_requests: i64,
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub affected_requests: Vec<RosterAffectedRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -1217,6 +1236,8 @@ async fn adhoc_pattern(
         check_in_opens_before: None,
         check_in_closes_after: None,
         check_out_closes_after: None,
+        check_out_opens_before: None,
+        flexible_start_minutes: None,
         missing_out_rule: None,
         open_mode: None,
         open_required_minutes: None,
@@ -1482,6 +1503,26 @@ pub async fn delete_change(
     .await?;
     tx.commit().await?;
     Ok(())
+}
+
+/// The days `rows` can change ([`roster_requests`]): everybody when one of them is an org-unit row.
+fn window_of(rows: &[AssignmentRow]) -> Option<Window> {
+    let from = rows.iter().map(|r| r.from).min()?;
+    let to = rows
+        .iter()
+        .map(|r| r.to)
+        .collect::<Option<Vec<_>>>()
+        .and_then(|days| days.into_iter().max());
+    let employees = rows
+        .iter()
+        .map(|r| r.employee_id)
+        .collect::<Option<BTreeSet<_>>>()
+        .map(|ids| ids.into_iter().collect());
+    Some(Window {
+        employees,
+        from,
+        to,
+    })
 }
 
 /// The drafts of a scope the caller reaches with `grants`, and the employees they affect.
@@ -1751,8 +1792,17 @@ pub async fn preview(
     let changes = wire_rows(&mut tx, &ids).await?;
     let judged = book.with_drafts_only(&ids.iter().copied().collect());
     let conflicts = check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?;
+    let affected_requests = match window_of(&drafts.rows) {
+        None => Vec::new(),
+        Some(window) => {
+            let after = (&judged, true);
+            let found = roster_requests::on_removed_shifts(&mut tx, &window, &book, after).await?;
+            roster_requests::visible(&mut tx, caller, roster_requests::as_found(&found)).await?
+        }
+    };
     tx.commit().await?;
     Ok(RosterPublishPreview {
+        affected_requests,
         changes,
         employees: i64::try_from(drafts.employees.len()).unwrap_or(0),
         warnings: publish_warnings(&judged, &drafts.employees, from, to),
@@ -1799,10 +1849,10 @@ pub async fn publish(
         };
         refuse_confirmed_days(&mut tx, affected, first, last).await?;
     }
+    let judged = book.with_drafts_only(&ids.iter().copied().collect());
     let conflicts = if ids.is_empty() {
         Vec::new()
     } else {
-        let judged = book.with_drafts_only(&ids.iter().copied().collect());
         check_conflicts(module, &mut tx, &judged, &drafts.employees, from, to).await?
     };
     let legal: Vec<&RosterConflict> = conflicts.iter().filter(|c| c.blocking).collect();
@@ -1833,6 +1883,15 @@ pub async fn publish(
         .await
         .map_err(query_failed("publish roster"))?
         .rows_affected()
+    };
+    // The requests of the days that lose their shift: the waiting ones end here, the approved ones are listed.
+    let requests = match window_of(&drafts.rows) {
+        None => roster_requests::Outcome::default(),
+        Some(window) => {
+            let after = (&judged, true);
+            let found = roster_requests::on_removed_shifts(&mut tx, &window, &book, after).await?;
+            roster_requests::close(module, &mut tx, caller, meta, found).await?
+        }
     };
     let mut notified = 0;
     let wanted = input.notify.unwrap_or(true);
@@ -1878,12 +1937,16 @@ pub async fn publish(
                 "assignment_ids": ids, "drafted_by": drafted_by, "published_by": caller.principal.membership_id,
                 "notified": notified, "legal_conflicts": legal_audit,
                 "legal_exception_reason": exception_reason,
+                "requests_on_removed_shifts": requests.audit(),
             })),
         },
     )
     .await?;
+    let affected_requests = roster_requests::visible(&mut tx, caller, requests.list()).await?;
     tx.commit().await?;
     Ok(RosterPublishResult {
+        closed_requests: i64::try_from(requests.closed.len()).unwrap_or(i64::MAX),
+        affected_requests,
         batch_id: batch,
         published: i64::try_from(published).unwrap_or(i64::MAX),
         notified: i64::try_from(notified).unwrap_or(i64::MAX),
@@ -1907,6 +1970,7 @@ pub async fn unpublish(
         .await?;
     caller.grants(&mut tx, ROSTER_PUBLISH).await?;
     let mut ids = Vec::new();
+    let mut rows = Vec::new();
     for id in &input.assignment_ids {
         let row = crate::book::assignment_row(&mut tx, *id)
             .await?
@@ -1923,7 +1987,9 @@ pub async fn unpublish(
             ));
         }
         ids.push(*id);
+        rows.push(row);
     }
+    let before = load_book(&mut tx).await?;
     let done = if ids.is_empty() {
         0
     } else {
@@ -1938,6 +2004,17 @@ pub async fn unpublish(
         .map_err(query_failed("unpublish roster"))?
         .rows_affected()
     };
+    // The days fall back to what stands under the change: the requests of a shift that is gone end here.
+    let requests = match window_of(&rows) {
+        None => roster_requests::Outcome::default(),
+        Some(window) => {
+            let now = load_book(&mut tx).await?;
+            let after = (&now, false);
+            let found =
+                roster_requests::on_removed_shifts(&mut tx, &window, &before, after).await?;
+            roster_requests::close(module, &mut tx, caller, meta, found).await?
+        }
+    };
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1947,12 +2024,17 @@ pub async fn unpublish(
             entity_type: "time_roster",
             entity_id: None,
             before: Some(json!({"assignment_ids": ids})),
-            after: Some(json!({"unpublished": done})),
+            after: Some(json!({
+                "unpublished": done, "requests_on_removed_shifts": requests.audit(),
+            })),
         },
     )
     .await?;
+    let affected_requests = roster_requests::visible(&mut tx, caller, requests.list()).await?;
     tx.commit().await?;
     Ok(RosterUnpublishResult {
+        closed_requests: i64::try_from(requests.closed.len()).unwrap_or(i64::MAX),
+        affected_requests,
         unpublished: i64::try_from(done).unwrap_or(i64::MAX),
     })
 }

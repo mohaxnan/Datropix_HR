@@ -771,7 +771,8 @@ async fn check(
             ));
         }
         // A path stored before T-0160 may still let the clock approve a money request: block.
-        if crate::money::is_money_type(&request_type.code, request_type.module.as_deref()) {
+        // The same for a kind a person must approve (s879-1).
+        if crate::money::needs_person(&request_type.code, request_type.module.as_deref()) {
             for problem in crate::money::step_problems(&chain.steps) {
                 errors.push(issue(
                     crate::money::NOT_ALLOWED_FOR_MONEY,
@@ -864,6 +865,13 @@ pub(crate) fn source_fits(
             }
             if !form::is_field_key(&leaf.key) {
                 return !custom;
+            }
+            // A form answer is one value: the list operators never hold on it.
+            if matches!(
+                leaf.op,
+                crate::condition::Op::HasAny | crate::condition::Op::HasNone
+            ) {
+                return false;
             }
             let Some(field) = fields.iter().find(|field| field.key() == leaf.key) else {
                 return false;
@@ -1166,7 +1174,14 @@ pub async fn dry_run(
         };
     let chains = chains_of(&mut tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine.org.facts(&mut tx, subject_ref, today).await?;
+    let employee = crate::fact_catalog::employee_facts(
+        engine,
+        &mut tx,
+        subject_ref,
+        today,
+        candidates.iter().filter_map(|one| one.condition.as_ref()),
+    )
+    .await?;
     let facts = crate::condition::selection_facts(&facts, on_behalf);
     let chosen = select_chain(&candidates, &facts, &employee)
         .and_then(|chosen| chains.iter().find(|chain| chain.id == chosen.id));
@@ -1179,7 +1194,7 @@ pub async fn dry_run(
             .and_then(|subject| subject.membership_id);
         let parties: Parties =
             engine::parties(engine, &mut tx, requester, subject_ref, subject_membership).await?;
-        let money = crate::money::is_money_type(&request_type.code, request_type.module.as_deref());
+        let money = crate::money::needs_person(&request_type.code, request_type.module.as_deref());
         for (index, step) in chain.steps.iter().enumerate() {
             // T-0236: the system decides; a money type never lets it approve (then `auto_held`).
             // The owning module's rules are not asked here: at run time one may still hold a step.

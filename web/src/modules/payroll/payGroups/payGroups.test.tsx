@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ROUTE_PERMISSIONS } from '@/app/routePermissions';
+import { callApi } from '@/lib/apiResult';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
 import { monthOf, shiftMonth } from '@/modules/leave/leaveModel';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -16,6 +17,7 @@ import { PayrollRunPage } from '../PayrollRunPage';
 import { PayrollRunsPage } from '../PayrollRunsPage';
 import type { PayrollRun } from '../payrollTypes';
 import { payGroupsApi } from './payGroupsApi';
+import { placeRefusal } from './payGroupsModel';
 import { PayGroupsPage } from './PayGroupsPage';
 
 vi.setConfig({ testTimeout: 20_000 });
@@ -271,6 +273,30 @@ describe('placing an employee in a pay group (T-0250 S1)', () => {
     expect(done).toHaveTextContent(`${employee.full_name_ar} · ${employee.employee_code} ابتداءً من ${arMonth(next)}.`);
     expect(api.store.members).toEqual([{ employee_id: employee.id, pay_group_id: factory.id, from_month: next }]);
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a month before the latest run of the new group is refused even when he has a later move (q919-4)', async () => {
+    const api = setup();
+    const factory = factoryOf(api);
+    const office = addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: 'موظفو المكتب' });
+    const trying = addPayGroup(api.payroll, { legal_entity_id: LIVE.id, name_ar: 'مجموعة تجريبية' });
+    const employee = api.people.employees.find((person) => person.legal_entity_id === LIVE.id)!;
+    const [early, latest, after] = [1, 3, 4].map((months) => shiftMonth(api.thisMonth, months)) as [string, string, string];
+    // He moves to the office group in the month of the factory group's latest run; no run covers the months between.
+    placeInGroup(api.payroll, employee.id, office, latest);
+    await groupRun(api, factory.id, latest);
+    await payGroupsApi.createRun(api.client, trying.id, { month: latest, is_trial: true });
+    const place = (groupId: string, from_month: string) => callApi(() => payGroupsApi.place(api.client, groupId, { employee_id: employee.id, from_month }));
+
+    const refused = await place(factory.id, early);
+    expect(refused.ok).toBe(false);
+    expect(placeRefusal(refused.ok ? null : refused.failure)).toEqual({ code: 'MONTH_OPENED', month: latest });
+    expect(api.store.members).toHaveLength(1);
+    // A trial run is no month of the payroll: the group is joined before it.
+    expect((await place(trying.id, early)).ok).toBe(true);
+    // After the latest run it is as before.
+    expect((await place(factory.id, after)).ok).toBe(true);
+    expect(api.store.members).toHaveLength(3);
   });
 
   it('finds an employee by his number, and says when he is in the group already', async () => {

@@ -244,6 +244,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/exit-lines:
+    put:
+      tags:
+        - eos
+      operationId: resolveEosSettlementExitLines
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementExitLinesInput"
+        required: true
+      responses:
+        "200":
+          description: "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/payment:
+    post:
+      tags:
+        - eos
+      operationId: recordEosSettlementPayment
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementPaymentInput"
+        required: true
+      responses:
+        "200":
+          description: "The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/calendar:
     get:
       tags: [ leave ]
@@ -1109,7 +1171,7 @@ paths:
         required: true
       responses:
         "200":
-          description: "The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited."
+          description: "The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`): a run of his old or new group covers that month, or this group has a live run of a later month (a skipped month counts, a trial run does not); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited."
           content:
             application/json:
               schema:
@@ -1548,7 +1610,9 @@ paths:
         `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
         attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
         `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
-        `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
+        `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_review_by_chain` `false`
+        (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
+        confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
         | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
         `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
         `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
@@ -3195,6 +3259,343 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/EmployeeCounts"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/check:
+    post:
+      tags:
+        - people
+      operationId: checkEmployeeFileUpdate
+      description: |-
+        Step 2: what the filled file would change, row by row, and the rejected rows with field and reason.
+        Nothing is saved. An empty cell keeps the value; a cell with exactly `-` clears it; a masked number left
+        as exported keeps the stored one. A row that asks for a change over values that changed after its export
+        is rejected (`row` OUTDATED); a row that asks for what is stored already is UNCHANGED. An employee number
+        that is unknown or outside your reach is `employee_code` NOT_FOUND (the same code). Every value is
+        checked by the single-employee endpoint of its column. Needs `people.employee.read` and one of
+        `people.employee.write`, `people.personal.write` (403 before the file is read). The file is read in
+        memory and not kept.
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "What the filled file would change, row by row: old and new value per column (account numbers masked;
+            `sensitive` marks a change of where the salary is paid), and the rejected rows with their problems.
+            Nothing is saved. An empty cell leaves the value as it is; a cell with exactly `-` clears it; a masked
+            number left as exported keeps the stored one. A row that asks for a change after the values its export
+            showed were changed is rejected (`row` OUTDATED), never written over. An employee number that is unknown
+            or outside the caller's reach is `employee_code` NOT_FOUND; one that is twice in the file is `row`
+            REPEATED_IN_FILE on each. A cell that asks for a change of a column the caller may not change is
+            NOT_ALLOWED on its field, and so is any filled cell of a column he may not see (the columns are listed in
+            `refused_columns`). Every other problem is the one the single-employee endpoint of the column gives. Needs
+            people.employee.read and one of people.employee.write, people.personal.write (403 before the file is
+            read). The file as a whole: 413 `file` TOO_LARGE; 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or
+            MACROS_NOT_ALLOWED (macros, ActiveX or embedded objects); 400 `file` EMPTY_FILE, TOO_MANY_ROWS (more than
+            1000 rows), MISSING_COLUMNS (`employee_code`, `stamp`, or `columns` when no column to update is there) or
+            REPEATED_COLUMNS. Audited (columns and counts)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpdateResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/commit:
+    post:
+      tags:
+        - people
+      operationId: commitEmployeeFileUpdate
+      description: |-
+        Step 3: the same file saved. Every CHANGED row is written by the single-employee endpoint of its
+        columns (their checks, audit rows and notices), all in one transaction; a rejected row saves nothing of
+        itself, a failed request saves nothing at all. The same rights, rules and refusals as the check. Audited
+        once for the file (columns, counts and the ids of the changed employees, never a value).
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: "The same file as checkEmployeeFileUpdate, saved: every CHANGED row is written through the
+            single-employee endpoint of its columns (their checks, audit rows and notices), all rows in one
+            transaction: everything of the good rows is saved, or nothing when the request fails. A rejected row saves
+            nothing of itself; downloadRejectedEmployeeFileUpdateRows gives those rows as a file. The same rights,
+            rules and refusals as the check. Audited once for the file (columns, counts and the ids of the changed
+            employees)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FileUpdateResult"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/export:
+    get:
+      tags:
+        - people
+      operationId: exportEmployeeFileUpdate
+      description: |-
+        Step 1 of updating many employee files from one Excel file (T-0151 S1): the file to fill in. One row
+        per employee the filters find among those you read in the list, with the employee number (the key), the
+        name (read only), the present values of the chosen columns and a stamp of the row. A column comes only
+        with its read right; account numbers are always masked (last 4 characters), a file never reveals one.
+        Needs `people.employee.read` at any scope. Audited (columns and count, never a value).
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: legal_entity_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: org_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - ACTIVE
+              - INACTIVE
+        - name: position_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: manager_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: work_location_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: nationality
+          in: query
+          required: false
+          schema:
+            type: string
+        - name: contract_end_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: contract_end_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: columns
+          in: query
+          description: |-
+            Codes of `FileUpdateColumn` separated by commas (the file keeps its own order); none = every column the
+            caller may see. WORK_EMAIL, WORK_PHONE, WORK_PHONE_EXTENSION come with the list; MOBILE, PERSONAL_EMAIL,
+            the ADDRESS_ and EMERGENCY_ columns need `people.personal.read`; IBAN, SALARY_DESTINATION,
+            PAYROLL_CARD_NUMBER and the FOREIGN_ columns need `people.employee.read` for the whole company (403,
+            `columns.<CODE>` NOT_ALLOWED per refused column; 400 `columns` INVALID_VALUE for an unknown or repeated
+            code).
+          required: false
+          schema:
+            type: string
+        - name: lacking_only
+          in: query
+          description: |-
+            True: only employees whose file lacks a value in one of the columns (an account number counts only for
+            the way the employee is paid; an extension never counts).
+          required: false
+          schema:
+            type: boolean
+        - name: custom_filters
+          in: query
+          description: Conditions on the company's own fields, as in `listEmployees`.
+          required: false
+          schema:
+            type: string
+        - name: employment_state
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              What an employee's dates say about him today (Saudi time). Derived on every read from the
+              status, the hire date, the last working day and the latest contract; never stored. Every
+              employee is either ACTIVE or TERMINATED; NEW, PROBATION and NOTICE come on top of ACTIVE
+              (a NEW employee is usually also on PROBATION).
+            enum:
+              - ACTIVE
+              - NEW
+              - PROBATION
+              - NOTICE
+              - TERMINATED
+        - name: document_expiry
+          in: query
+          required: false
+          schema:
+            type: string
+            description: How a document-expiry filter compares the expiry with today.
+            enum:
+              - EXPIRED
+              - EXPIRING
+              - EXPIRED_OR_EXPIRING
+        - name: expiry_document
+          in: query
+          required: false
+          schema:
+            type: string
+            description: Which documents a document-expiry filter looks at; none = any of them.
+            enum:
+              - CONTRACT
+              - ID
+              - PASSPORT
+        - name: expiry_within_days
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 365
+            minimum: 1
+        - name: payment_details
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the payment details (IBAN) are on file. A stored IBAN was checked for its form when it
+              was entered; there is no bank verification to filter by (yet).
+            enum:
+              - PRESENT
+              - MISSING
+        - name: contract_type
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - FIXED
+              - INDEFINITE
+        - name: hire_date_from
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: hire_date_to
+          in: query
+          required: false
+          schema:
+            type: string
+            format: date
+        - name: group_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: user_account
+          in: query
+          required: false
+          schema:
+            type: string
+            description: |-
+              Whether the employee is linked to a user of the system. A user exists only after the person
+              signed in once (an invite is accepted after a sign-in), so NONE = never signed in.
+            enum:
+              - LINKED
+              - NONE
+        - name: business_unit_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: grade_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: area_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "An Excel file to fill in and send back: one row per employee the filters find among those the caller
+            reads in the list, with the employee number (the key), the name (read only), the present values of the
+            columns and a stamp of the row (attachment, not cached). Account numbers are masked (last 4 characters): a
+            file never reveals one. Needs people.employee.read at any scope. 400 `file` TOO_MANY_ROWS above 1000
+            employees (narrow the filters), or above 10000 before `lacking_only` narrows them. Audited (columns and
+            count)."
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/people/employees/file-update/rejected:
+    post:
+      tags:
+        - people
+      operationId: downloadRejectedEmployeeFileUpdateRows
+      description: |-
+        Step 4: the rejected rows of the same file as a new Excel file, as they were typed, each with its
+        reason in Arabic in the last column; corrected, it is sent like any other file. Nothing is saved and no
+        stored value is shown. The same rights and refusals of the file as a whole.
+      requestBody:
+        content:
+          application/octet-stream:
+            schema:
+              $ref: "#/components/schemas/FileContent"
+        required: true
+      responses:
+        "200":
+          description: The rejected rows of this file as an Excel file, as typed, each with its reason in Arabic as the last
+            column (attachment, not cached). The same check as checkEmployeeFileUpdate, so after a commit of the same
+            file these are the rows it did not save. Nothing is saved and no stored value is shown. The same rights
+            and refusals of the file as a whole.
+          content:
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet:
+              schema:
+                $ref: "#/components/schemas/XlsxWorkbook"
         default:
           description: Any error, in the standard error format.
           content:
@@ -7668,7 +8069,7 @@ paths:
             format: "uuid"
       responses:
         "200":
-          description: "The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage."
+          description: "The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation, and three lists: the employee groups he is in, his org unit with the units above it, the managers above him: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE, and `condition` GROUP_NOT_FOUND for an employee group that is not the company's (a group named in a path needs the right to read groups, and is not deleted while the path names it: 409 `id` IN_USE); a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage."
           content:
             application/json:
               schema:
@@ -8840,6 +9241,14 @@ paths:
         ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
         must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
         without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
+
+        With the setting `time.sheet_review_by_chain` on, the same call also sends the sheet for review (built-in request
+        kind `attendance_review`, the company's own chain) and answers with `review_request_id`. The version holds its
+        numbers and nobody changes a day meanwhile, but a pay run does not read the sheet as confirmed (its calculation is
+        a trial and sending answers 409 `run` ATTENDANCE_NOT_CONFIRMED) until the request is approved; the employees are
+        told then. A request that is returned, rejected or cancelled opens the sheet again (history `REOPENED` with the
+        reason `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`); it is never sent again: correct the sheet and
+        confirm it, which sends a new request.
       parameters:
         - name: legal_entity_id
           in: path
@@ -8883,7 +9292,9 @@ paths:
         NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
         `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
         payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
-        Audited without the reason.
+        409 `month` IN_REVIEW while the sheet waits for its approval chain (`review_request_id`): cancelling that request
+        opens the sheet. A sheet whose request was decided without an approval while the pay run was sent keeps
+        `review_request_id` and is opened here once the run is back. Audited without the reason.
       parameters:
         - name: legal_entity_id
           in: path
@@ -9145,7 +9556,8 @@ paths:
         that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
         final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
         caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
-        by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+        by the same version, or IN_REVIEW while that sheet waits for its approval chain (settle it after the approval);
+        409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
         NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
         not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
         400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
@@ -9711,6 +10123,137 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ShortAbsence"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/outside-punches:
+    get:
+      tags: [time]
+      operationId: listOutsidePunches
+      summary: The punches outside every punch window (T-0255), oldest first.
+      description: |
+        `time.attendance.read`: covering the employee of the filter (404 unknown, 403 out of reach), or, without one,
+        the employees its scopes cover who were employed in the range. A punch is outside when no day of the employee
+        has it in a window: between two days (OUTSIDE_DAY), or after the check-in window closed and before the check-out
+        window opens (BETWEEN_WINDOWS). It is kept, and used for a day only after it is accepted. The flag is read from
+        the schedule, never stored: a wider window clears it. The windows are read as the day is judged: an approved
+        short absence moves them with it, and the window of a day off never hides a punch between the windows of a
+        work day. An ACCEPTED punch stays listed (with `reason` null once a window has it) until it is taken back.
+        400 `to` BEFORE_FROM / RANGE_TOO_LONG (more than 31 days); `cursor` INVALID_VALUE.
+      parameters:
+        - name: employee_id
+          in: query
+          description: "One employee (scope-checked). Omit: everybody your `time.attendance.read` covers."
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: from
+          in: query
+          description: First day the punches are shown on (`YYYY-MM-DD`).
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day, inclusive; at most 30 days after `from`.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: state
+          in: query
+          description: "Omit: both."
+          required: false
+          schema:
+            type: string
+            enum: [OPEN, ACCEPTED]
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 200
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of outside punches.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePunchPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/time/outside-punches/{punch_id}/acceptance:
+    post:
+      tags: [time]
+      operationId: acceptOutsidePunch
+      summary: Accept a punch that is outside every window, for one work day.
+      description: |
+        `time.punch.manage` covering the punch's employee. From then on that day is computed with the punch; the punch
+        itself is never changed. In a confirmed month the day becomes a difference (cause PUNCH), as a punch entered by
+        hand does. Audited.
+        404 unknown punch; 409 `punch_id` ALREADY_ACCEPTED / INSIDE_WINDOW (a day has it in a window: nothing to
+        accept); 400 `work_date` NOT_A_DAY_OF_THE_PUNCH (not one of `accept_for`).
+      parameters:
+        - name: punch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/OutsidePunchAcceptInput"
+      responses:
+        "201":
+          description: The punch, ACCEPTED for its work day.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OutsidePunch"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    delete:
+      tags: [time]
+      operationId: unacceptOutsidePunch
+      summary: Take the acceptance of an outside punch back.
+      description: |
+        `time.punch.manage` covering the punch's employee. The punch waits again and its day is computed without it; in
+        a confirmed month that is a difference. Audited. 404 for an unknown punch or one that is not accepted.
+      parameters:
+        - name: punch_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "204":
+          description: Taken back.
         default:
           description: Any error, in the standard error format.
           content:
@@ -11056,7 +11599,9 @@ paths:
       operationId: previewRosterPublish
       description: Needs `time.roster.publish`. The drafts a publish of this range and filter would make
         effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts
-        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`.
+        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. `affected_requests`
+        (T-0262 S3) lists the overtime requests and short absences that stand on a day whose published shift
+        the publish would remove or replace - PENDING ones would be closed, APPROVED ones stay. Nothing is changed.
       requestBody:
         content:
           application/json:
@@ -11088,6 +11633,12 @@ paths:
         of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict
         (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a
         `legal_exception_reason` (audited with the conflicts).
+        T-0262 S3 - a day that had a work plan from the published schedule and gets another pattern or plan (a
+        rest day, no schedule, other hours, another pattern) loses its shift. In the same transaction every
+        overtime request and short absence of that employee and day that WAITS is closed - its approval request
+        is cancelled with the history reason `shift_removed`, the request becomes CANCELLED, both are audited,
+        and the requester and the employee are told (REQUEST_CLOSED_SHIFT_REMOVED). An APPROVED one is never
+        changed - it is listed in `affected_requests` for HR to decide (take it back, or leave it).
       requestBody:
         content:
           application/json:
@@ -11112,7 +11663,9 @@ paths:
       tags: [time]
       operationId: unpublishRoster
       description: Needs `time.roster.publish`. Returns published changes that start after today to draft (409
-        PAST_DATE for one that already started). Audited.
+        PAST_DATE for one that already started). Audited. A day that falls back to another pattern or plan loses
+        its shift - its waiting overtime requests and short absences are closed and the approved ones listed, as
+        in the publish (T-0262 S3).
       requestBody:
         content:
           application/json:
@@ -14710,7 +15263,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The DRAFT recalculated with today's data (and new terms when given).
+          description: "The DRAFT recalculated with today's data (and new terms when given). A settlement that belongs to an exit case takes its last working day and its reason from the case: other terms here are refused with 409 `last_working_day` / `termination_type` TERMS_FROM_EXIT_CASE (change the case; it moves the settlement); no terms, or the same terms, recalculate. 409 NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -14735,7 +15288,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox).
+          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -17306,6 +17859,47 @@ paths:
                 $ref: "#/components/schemas/PunchStatus"
         default:
           description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/punch-reminders:
+    get:
+      tags:
+        - me
+      operationId: getMyPunchReminders
+      responses:
+        "200":
+          description: "The company's four punch reminders (minutes; null = switched off) and which of the two optional ones the caller muted for himself (T-0265). Needs time.punch.self; a member with no employee: 404."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyPunchReminders"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    put:
+      tags:
+        - me
+      operationId: updateMyPunchReminders
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PunchReminderMutes"
+        required: true
+      responses:
+        "200":
+          description: "Stored on the caller's own employee (T-0265). The reminders before the late grace ends and after a missing check-out cannot be muted. Needs time.punch.self; a member with no employee: 404. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyPunchReminders"
+        default:
+          description: Any error, in the standard error format. An unknown field is a 400.
           content:
             application/json:
               schema:
@@ -20941,6 +21535,168 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   # --- end T-0152 S1 ---------------------------------------------------------------------------
+  # --- T-0257 S1: resignation requests (own section, additive) ----------------------------------
+  /v1/me/resignation-requests:
+    get:
+      tags:
+        - me
+      operationId: listMyResignationRequests
+      responses:
+        "200":
+          description: "The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyResignationRequests"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - me
+      operationId: createMyResignationRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResignationRequestInput"
+        required: true
+      responses:
+        "201":
+          description: "The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/resignation-requests/{request_id}/withdraw:
+    post:
+      tags:
+        - me
+      operationId: withdrawMyResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-settings:
+    get:
+      tags:
+        - eos
+      operationId: getResignationSettings
+      responses:
+        "200":
+          description: "Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests:
+    get:
+      tags:
+        - eos
+      operationId: listResignationRequests
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+              - WITHDRAWN
+              - CANCELLED
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests/{request_id}:
+    get:
+      tags:
+        - eos
+      operationId: getResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- end T-0257 S1 ---------------------------------------------------------------------------
 components:
   securitySchemes:
     session:
@@ -21872,7 +22628,7 @@ components:
           description: An employee of the group's legal entity employed in that month or later.
         from_month:
           type: string
-          description: "`YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet."
+          description: "`YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never before the latest live run of the new group."
           pattern: ^\d{4}-\d{2}$
       additionalProperties: false
     PayGroupPatch:
@@ -23762,6 +24518,41 @@ components:
         company_enabled:
           type: boolean
           description: The company sends this kind by e-mail.
+    MyPunchReminders:
+      type: object
+      description: "`GET /v1/me/punch-reminders`: the company's punch reminders and what the caller muted for himself (T-0265)."
+      required: [ before_start_minutes, before_late_minutes, before_end_minutes, after_end_minutes, muted ]
+      properties:
+        before_start_minutes:
+          type: [integer, "null"]
+          format: int32
+          description: Minutes before the shift starts; null = the company switched this reminder off.
+        before_late_minutes:
+          type: [integer, "null"]
+          format: int32
+          description: Minutes before the late grace ends; null = off. Cannot be muted.
+        before_end_minutes:
+          type: [integer, "null"]
+          format: int32
+          description: Minutes before the shift ends; null = off.
+        after_end_minutes:
+          type: [integer, "null"]
+          format: int32
+          description: Minutes after the shift ended without a check-out; null = off. Cannot be muted.
+        muted:
+          $ref: "#/components/schemas/PunchReminderMutes"
+    PunchReminderMutes:
+      type: object
+      description: The two punch reminders an employee may mute for himself (T-0265).
+      required: [ before_start, before_end ]
+      additionalProperties: false
+      properties:
+        before_start:
+          type: boolean
+          description: "True: no reminder before the shift starts."
+        before_end:
+          type: boolean
+          description: "True: no reminder before the shift ends."
     MyEmailPreferences:
       type: object
       description: "`GET /v1/me/email-preferences`."
@@ -27592,6 +28383,7 @@ components:
       description: What kind of setting names the group.
       enum:
         - REQUEST_TYPE_AUDIENCE
+        - APPROVAL_PATH_CONDITION
         - LEAVE_TYPE_AUDIENCE
         - TIME_POLICY_TARGET
     GroupUse:
@@ -27609,7 +28401,7 @@ components:
         id:
           type: string
           format: uuid
-          description: The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+          description: The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE and APPROVAL_PATH_CONDITION = the request type).
         code:
           type:
             - string
@@ -30372,7 +31164,7 @@ components:
           type: "array"
           items:
             type: "string"
-          description: "The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`."
+          description: "The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked."
         reference:
           oneOf:
             - type: "null"
@@ -30528,6 +31320,18 @@ components:
             $ref: "#/components/schemas/Delegation"
         page:
           $ref: "#/components/schemas/PageInfo"
+    ActedAs:
+      type: "string"
+      description: |-
+        In what capacity a history row was written (T-0236): SELF = in his own name; DELEGATE = as the delegate of
+        `on_behalf_of`; IN_PLACE = in the place of an approver who is away, with `approvals.request.act_for` and a
+        reason (he decided the step or gave it to somebody else); SYSTEM = nobody: a rule of the path, a time limit or
+        the daily scan.
+      enum:
+        - "SELF"
+        - "DELEGATE"
+        - "IN_PLACE"
+        - "SYSTEM"
     HistoryEntry:
       type: "object"
       description: "One history row."
@@ -30569,6 +31373,8 @@ components:
             - "null"
           format: "uuid"
           description: "Null = the system (a timeout)."
+        acted_as:
+          $ref: "#/components/schemas/ActedAs"
         comment:
           type:
             - "string"
@@ -30611,6 +31417,9 @@ components:
             - "null"
     HistoryEvent:
       type: "string"
+      description: |-
+        REMIND = the approver of the waiting step was reminded, by the actor or (null) by the daily scan (T-0236). It
+        decides nothing.
       enum:
         - "SUBMIT"
         - "RESUBMIT"
@@ -30621,6 +31430,7 @@ components:
         - "SKIP"
         - "ESCALATE"
         - "CANCEL"
+        - "REMIND"
     HistoryPage:
       type: "object"
       required:
@@ -30698,6 +31508,20 @@ components:
             may give it to somebody else or decide it in his place (T-0206). The server may still refuse, with the reason.
             In the history: DELEGATE with `reason` handed_over, or the decision with `reason` in_place; the absent
             approver is `on_behalf_of`, the sentence that was typed is `comment`.
+        can_return:
+          type: "boolean"
+          description: |-
+            You may send it back to the requester for changes now (`decideRequest` with RETURN): a decision of the
+            waiting step like the others (T-0236).
+        can_cancel:
+          type: "boolean"
+          description: |-
+            You may cancel it now (`cancelRequest`): you sent it and its type lets you, or
+            `approvals.request.cancel_any` covers the subject; the owning module agrees (T-0236).
+        can_resubmit:
+          type: "boolean"
+          description: |-
+            It came back to you: you may change it and send it again (`resubmitRequest`) (T-0236).
         history:
           type: "array"
           items:
@@ -31550,7 +32374,7 @@ components:
             - "null"
     FactReference:
       type: "string"
-      description: "The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about."
+      description: "The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about; EMPLOYEE_GROUP = an employee group the caller may read."
       enum:
         - "LEGAL_ENTITY"
         - "ORG_UNIT"
@@ -31560,6 +32384,7 @@ components:
         - "LEAVE_TYPE"
         - "VIOLATION"
         - "LOAN"
+        - "EMPLOYEE_GROUP"
     FactSource:
       type: "string"
       description: "Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about."
@@ -31568,7 +32393,7 @@ components:
         - "EMPLOYEE"
     FactValueType:
       type: "string"
-      description: "How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`)."
+      description: "How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`); REFERENCE_LIST several ids at once (the groups the employee is in, his unit with the units above it, the managers above him), asked with `has_any` / `has_none`."
       enum:
         - "NUMBER"
         - "AMOUNT"
@@ -31580,6 +32405,7 @@ components:
         - "MONTH"
         - "TIME"
         - "TEXT"
+        - "REFERENCE_LIST"
     FieldOption:
       type: "object"
       required:
@@ -32280,6 +33106,13 @@ components:
           $ref: "#/components/schemas/SheetPayRunState"
         differences:
           $ref: "#/components/schemas/SheetDifferenceCounts"
+        review_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244 S6).
+            While it is there the numbers do not change, but a pay run does not read the sheet as confirmed. Absent once
+            the chain approved, and on a sheet confirmed without a chain.
     SheetCounts:
       type: object
       description: Rows and people of the sheet in reach. People left out count only in `employees` and `excluded`.
@@ -33208,6 +34041,12 @@ components:
           description: The last confirmed version.
         at:
           $ref: "#/components/schemas/Timestamp"
+        review_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: >-
+            The approval request the confirmation was sent to (setting `time.sheet_review_by_chain`, T-0244 S6): pay reads
+            the sheet as confirmed only once it is approved. Absent when no chain reviews the sheet.
     SheetEventKind:
       type: string
       enum: [CONFIRMED, REOPENED, TEAM_REVIEWED]
@@ -33239,7 +34078,9 @@ components:
           description: Confirmed with no effect on pay.
         reason:
           type: [string, "null"]
-          description: Why it was reopened, or confirmed without effect.
+          description: >-
+            Why it was reopened, or confirmed without effect. When the approval chain opened it (T-0244 S6): the code
+            `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`, and `actor` is who had sent the sheet.
     SheetHistory:
       type: object
       required: [items]
@@ -34025,6 +34866,79 @@ components:
         reason:
           type: string
           description: "3–300 characters; the employee can read it."
+      additionalProperties: false
+    OutsidePunchReason:
+      type: string
+      description: >-
+        Why a punch is outside every window. OUTSIDE_DAY = in no day's punch window (between two days);
+        BETWEEN_WINDOWS = in the day's window, after the check-in window closed and before the check-out window opens.
+      enum: [OUTSIDE_DAY, BETWEEN_WINDOWS]
+    OutsidePunchState:
+      type: string
+      description: OPEN = waiting for HR, used for no day; ACCEPTED = used for `work_date`.
+      enum: [OPEN, ACCEPTED]
+    OutsidePunch:
+      type: object
+      description: A punch outside every punch window (T-0255). Kept; used for a day only after it is accepted.
+      required: [punch_id, employee_id, punched_at, direction, source, work_date, reason, state, accept_for,
+        accepted_at, accepted_by_membership_id]
+      properties:
+        punch_id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        punched_at:
+          $ref: "#/components/schemas/Timestamp"
+        direction:
+          $ref: "#/components/schemas/PunchDirection"
+        source:
+          $ref: "#/components/schemas/PunchSource"
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: >-
+            The day it is shown on: the day it was accepted for, else the day whose windows it is between, else its
+            local date for the employee.
+        reason:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/OutsidePunchReason"
+          description: >-
+            Null only on an ACCEPTED punch that a window has by now (the pattern or the roster changed after it was
+            accepted): it still counts for `work_date` until the acceptance is taken back.
+        state:
+          $ref: "#/components/schemas/OutsidePunchState"
+        accept_for:
+          type: array
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: "The days it can be accepted for: its local date for the employee, and the day before (a night shift, a late check-out)."
+        accepted_at:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Timestamp"
+        accepted_by_membership_id:
+          type: [string, "null"]
+          format: uuid
+    OutsidePunchPage:
+      type: object
+      description: A page of outside punches.
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/OutsidePunch"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    OutsidePunchAcceptInput:
+      type: object
+      description: Accept an outside punch for a work day.
+      properties:
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: "One of `accept_for`; omit = the day the punch is shown on."
       additionalProperties: false
     OvertimeRequestProblem:
       type: string
@@ -35409,6 +36323,20 @@ components:
           type: integer
           format: int32
           description: Minutes after the last period end until which a check-out belongs to the day.
+        check_out_opens_before:
+          type: [integer, "null"]
+          format: int32
+          description: >-
+            Minutes before a period end from which a punch can be its check-out; null = no limit. With it and
+            `check_in_closes_after`, a punch between the two windows is kept and flagged for HR, and is not used for
+            the day until HR accepts it (T-0255). Always sent.
+        flexible_start_minutes:
+          type: integer
+          format: int32
+          description: >-
+            FIXED with one period a day: the minutes the start may move later (0 = fixed start). The period start is
+            the earliest start and start + this the latest; the end moves by the minutes the check-in came after the
+            start, so the required hours stay the same. Late is counted after the latest start (T-0255). Always sent.
         missing_out_rule:
           $ref: "#/components/schemas/MissingOutRule"
         open_mode:
@@ -35509,6 +36437,16 @@ components:
           type: [integer, "null"]
           format: int32
           description: 0–720, default 240.
+        check_out_opens_before:
+          type: integer
+          format: int32
+          description: "FIXED only, 0–720; omit = no limit (T-0255). 400 OUT_OF_RANGE / OPEN_PATTERN."
+        flexible_start_minutes:
+          type: integer
+          format: int32
+          description: >-
+            FIXED with one period on every work day (Ramadan times too), 0–360; default 0 = fixed start (T-0255).
+            400 OUT_OF_RANGE / ONE_PERIOD_ONLY / OPEN_PATTERN.
         missing_out_rule:
           oneOf:
             - type: "null"
@@ -36003,6 +36941,44 @@ components:
         blocked:
           type: boolean
           description: A legal conflict is listed - publish is refused unless an exception is recorded.
+        affected_requests:
+          type: array
+          description: The overtime requests and short absences on a day whose published shift this publish removes
+            or replaces (T-0262 S3) - PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose
+            attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
+    RosterRequestKind:
+      type: string
+      description: "OVERTIME: an overtime request (`/v1/time/overtime-requests/{id}`). SHORT_ABSENCE: a short absence
+        (`/v1/time/short-absences/{id}`)."
+      enum: [OVERTIME, SHORT_ABSENCE]
+    RosterRequestStatus:
+      type: string
+      description: "Where the request stood before the roster change. PENDING: it waited - the change closes it (in an
+        answer: it was closed). APPROVED: never changed by the roster, HR decides."
+      enum: [PENDING, APPROVED]
+    RosterAffectedRequest:
+      type: object
+      description: One request on a day whose published shift a roster change removes or replaces (T-0262 S3).
+      required: [request_id, kind, status, employee_id, work_date, approval_request_id]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/RosterRequestKind"
+        status:
+          $ref: "#/components/schemas/RosterRequestStatus"
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: Its approval request (history at `/v1/approvals/requests/{id}`).
     RosterConflictCode:
       type: string
       description: WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with
@@ -36050,6 +37026,17 @@ components:
         notified:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterUnpublishInput:
       type: object
       required: [assignment_ids]
@@ -36067,6 +37054,17 @@ components:
         unpublished:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterImportRowStatus:
       type: string
       description: "DRAFTED: the row is a draft change now. REJECTED: nothing was written for it, `problems` says why."
@@ -36148,6 +37146,142 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/RosterImportRow"
+    FileUpdateChange:
+      type: object
+      description: One value a row changes.
+      required:
+        - column
+        - old_value
+        - new_value
+        - sensitive
+      properties:
+        column:
+          $ref: "#/components/schemas/FileUpdateColumn"
+        new_value:
+          type:
+            - string
+            - "null"
+          description: The value after; null when it is cleared. Masked like `old_value`.
+        old_value:
+          type:
+            - string
+            - "null"
+          description: The stored value before; null when there was none. An account number is masked (last 4 characters).
+        sensitive:
+          type: boolean
+          description: "The change moves where the salary is paid: show these apart, before saving."
+    FileUpdateColumn:
+      type: string
+      description: A column of the file that updates many employees. The codes are stable.
+      enum:
+        - WORK_EMAIL
+        - WORK_PHONE
+        - WORK_PHONE_EXTENSION
+        - MOBILE
+        - PERSONAL_EMAIL
+        - ADDRESS_BUILDING_NO
+        - ADDRESS_STREET
+        - ADDRESS_DISTRICT
+        - ADDRESS_CITY
+        - ADDRESS_POSTAL_CODE
+        - ADDRESS_ADDITIONAL_NO
+        - ADDRESS_SHORT
+        - EMERGENCY_NAME
+        - EMERGENCY_RELATIONSHIP
+        - EMERGENCY_PHONE
+        - IBAN
+        - SALARY_DESTINATION
+        - PAYROLL_CARD_NUMBER
+        - FOREIGN_ACCOUNT
+        - FOREIGN_BANK_BIC
+        - FOREIGN_BANK_NAME
+    FileUpdateResult:
+      type: object
+      description: What one file does (commit) or would do (check).
+      required:
+        - committed
+        - changed
+        - unchanged
+        - rejected
+        - refused_columns
+        - rows
+      properties:
+        changed:
+          type: integer
+          format: int64
+        committed:
+          type: boolean
+          description: "True: the CHANGED rows are saved. False: a check, nothing was saved."
+        refused_columns:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateColumn"
+          description: |-
+            Columns of the file the caller may not change: a row that asks for a change of one is rejected, and
+            when he may not see the column either, a row that fills it at all.
+        rejected:
+          type: integer
+          format: int64
+        rows:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateRow"
+        unchanged:
+          type: integer
+          format: int64
+    FileUpdateRow:
+      type: object
+      description: One filled row of the file.
+      required:
+        - row
+        - status
+        - employee_code
+        - employee_id
+        - changes
+        - problems
+      properties:
+        changes:
+          type: array
+          items:
+            $ref: "#/components/schemas/FileUpdateChange"
+          description: |-
+            CHANGED only: every value that differs after the row, also one the row did not name (a way of paying
+            that drops the number of the old one).
+        employee_code:
+          type: string
+          description: As typed in the file.
+        employee_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: Null when the number is unknown or outside the caller's reach.
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/FieldError"
+          description: |-
+            Empty unless REJECTED. `field`: `employee_code` (REQUIRED, NOT_FOUND = unknown or outside the caller's
+            reach), `row` (REPEATED_IN_FILE, OUTDATED = the file changed after the export), `stamp` (REQUIRED,
+            INVALID_VALUE), or the field of a column as its own endpoint names it (`work_email`,
+            `national_address.postal_code`, `emergency_contact.phone`, `iban`, …) with that endpoint's code
+            (INVALID_FORMAT, INVALID_VALUE, REQUIRED, DUPLICATE, NOT_FOR_DESTINATION, CASH_NOT_EXEMPT, …),
+            NOT_ALLOWED (the caller may not change the column, or may not see it) or CANNOT_CLEAR.
+        row:
+          type: integer
+          format: int64
+          description: The row number in Excel (the headers are row 1).
+        status:
+          $ref: "#/components/schemas/FileUpdateRowStatus"
+    FileUpdateRowStatus:
+      type: string
+      description: |-
+        CHANGED: the row changes the file (a check says it would, a commit did). UNCHANGED: every filled cell
+        already is the stored value. REJECTED: nothing of the row is saved, `problems` says why.
+      enum:
+        - CHANGED
+        - UNCHANGED
+        - REJECTED
     RosterDiscardResult:
       type: object
       required: [discarded]
@@ -36840,7 +37974,10 @@ components:
         stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
-        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary
+        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request),
+        REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the
+        shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence,
+        `due_date` = its day). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -36908,6 +38045,7 @@ components:
         - CUSTODY_REQUEST_CLOSED
         - SHORT_ABSENCE_WITHDRAWN
         - OVERTIME_REQUEST_WITHDRAWN
+        - REQUEST_CLOSED_SHIFT_REMOVED
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
@@ -42964,7 +44102,9 @@ components:
           description: Halalas, ≥ 0 (the kind gives the direction).
         code:
           type: string
-          description: EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING.
+          description: |-
+            EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
+            CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
         kind:
           $ref: "#/components/schemas/EosLineKind"
         quantity:
@@ -42976,11 +44116,19 @@ components:
           type:
             - string
             - "null"
-          description: The rate or fraction applied, e.g. "5000bp" or "1/3".
+          description: |-
+            The rate or fraction applied, e.g. "5000bp" or "1/3"; "1/30" of the month for a notice day; for
+            ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS.
         unit:
           oneOf:
             - $ref: "#/components/schemas/QuantityUnit"
             - type: "null"
+        wage_base:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The monthly wage the line was calculated from, halalas; absent for a line that has none.
     EosLineKind:
       type: string
       description: Earning or deduction.
@@ -44487,7 +45635,7 @@ components:
         leave_days_x100:
           type: integer
           format: int64
-          description: Unused annual leave on the last working day, hundredths of a day.
+          description: "Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money."
         leave_encashment:
           $ref: "#/components/schemas/Money"
         lines:
@@ -44511,15 +45659,64 @@ components:
         loans_in_payroll:
           $ref: "#/components/schemas/Money"
           description: Installments a calculated payroll run already holds (deducted by that run, not here).
+        compensation:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 77: the compensation for a termination without a valid reason (line ART_77_COMPENSATION), type
+            ART_77_UNLAWFUL only: `contract_compensation` when HR typed it, else 15 days' wage per year of service
+            (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
+        contract_compensation:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
+        due_by:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the deadline depends on
+            who ended it, and only the case records that.
+        exit:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementExit"
+            - type: "null"
+          description: |-
+            What the settlement read of its exit case when calculated: who owed the notice, the days, the wage of the
+            notice lines. Absent for a settlement without an exit case.
         net_amount:
           $ref: "#/components/schemas/Money"
           description: |-
-            award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-            owes the rest; see `loan_uncovered`).
+            award + leave encashment + notice pay + compensation − loan deduction − custody deduction − notice owed
+            (may be negative: the employee owes the rest; see `loan_uncovered`).
         note:
           type:
             - string
             - "null"
+        notice_and_compensation_confirmed:
+          type: boolean
+          description: |-
+            HR confirmed that both the Art. 76 notice pay and the Art. 77 compensation are due (warning
+            NOTICE_AND_COMPENSATION_BOTH; needed to send it). Taken back when a recalculation changes either amount.
+            Always sent.
+        notice_owed:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: what the worker owes for the notice he did not keep, DEDUCTED by this settlement (line NOTICE_OWED).
+            0 until HR confirms the set-off (`notice_owed_confirmed`); the calculated debt is `exit.notice_owed_calculated`.
+            Always sent.
+        notice_owed_confirmed:
+          type: boolean
+          description: HR confirmed that the worker's notice debt is deducted. Taken back when a recalculation changes the debt. Always sent.
+        notice_pay:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent.
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementPayment"
+            - type: "null"
+          description: The recorded payment (`POST …/payment`); absent while it is not paid.
         rules_effective_from:
           $ref: "#/components/schemas/CivilDate"
           description: The rules version used.
@@ -44548,7 +45745,167 @@ components:
             NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-            they are not in `net_amount`).
+            they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+            NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
+    SettlementExit:
+      type: object
+      description: What the settlement keeps of its exit case, frozen with the amounts.
+      required:
+        - exit_case_id
+        - initiated_by
+        - notice_owed_by
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - released_by_consent
+        - wage_base
+        - notice_owed_calculated
+        - due_by
+      properties:
+        due_by:
+          $ref: "#/components/schemas/CivilDate"
+          description: |-
+            Art. 88: the last day to pay the dues (the last working day + 7 when the employer ended it, + 14 when the
+            worker did, + 7 otherwise).
+        exit_case_id:
+          type: string
+          format: uuid
+        initiated_by:
+          $ref: "#/components/schemas/ExitInitiatedBy"
+        notice_given_days:
+          type: integer
+          format: int32
+        notice_owed_by:
+          oneOf:
+            - $ref: "#/components/schemas/ExitNoticeSide"
+            - type: "null"
+          description: Who owed the notice; null = none under this reason or contract.
+        notice_owed_calculated:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: what the worker owes for the notice he did not keep, whether it is deducted or not: `notice_owed`
+            is this amount once HR confirmed the set-off, else 0.
+        notice_required_days:
+          type: integer
+          format: int32
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0."
+        released_by_consent:
+          type: boolean
+          description: "The worker left early with his written consent on the case: the missing days are no debt of his."
+        wage_base:
+          $ref: "#/components/schemas/Money"
+          description: "The monthly wage of the notice lines (the actual wage: basic + housing + other); a day is 1/30 of it."
+    SettlementExitLinesInput:
+      type: object
+      description: What HR says about the exit lines of a draft settlement. Replaces what was said before.
+      required:
+        - deduct_notice_owed
+        - confirm_notice_and_compensation
+      properties:
+        confirm_notice_and_compensation:
+          type: boolean
+          description: |-
+            Both the notice pay (Art. 76) and the compensation (Art. 77) are due on this settlement. 400 NOT_BOTH_LINES
+            when it does not carry both.
+        contract_compensation:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            The compensation the contract fixes (Art. 77), halalas 1 – 100 000 000 000 (OUT_OF_RANGE); null or absent =
+            the law's amount is calculated. Type ART_77_UNLAWFUL only (NOT_FOR_TYPE).
+        deduct_notice_owed:
+          type: boolean
+          description: |-
+            Deduct what the worker owes for the notice he did not keep (Art. 76, `exit.notice_owed_calculated`) from his
+            dues. 400 NOTHING_OWED when he owes nothing.
+      additionalProperties: false
+    SettlementPayment:
+      type: object
+      description: The payment of a settlement, as HR recorded it.
+      required:
+        - id
+        - amount
+        - paid_on
+        - method
+        - reference
+        - method_reason
+        - payee_note
+        - recorded_by_membership_id
+        - recorded_at
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The net amount of the settlement.
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: Why not through a bank (CASH, CHEQUE).
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        payee_note:
+          type:
+            - string
+            - "null"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by_membership_id:
+          type: string
+          format: uuid
+        reference:
+          type:
+            - string
+            - "null"
+          description: The transfer or cheque number.
+    SettlementPaymentInput:
+      type: object
+      description: The payment HR made. The money was given or sent BEFORE this is saved; the system sends nothing.
+      required:
+        - paid_on
+        - method
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          format: uuid
+          description: |-
+            A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat
+            answers with the settlement as it is. With other content: 409 `idempotency_key` KEY_REUSED.
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+          description: |-
+            BANK_TRANSFER; CASH only while the company recorded its exemption from paying wages through a bank (else 400
+            `method` CASH_NOT_EXEMPT); CHEQUE is NOT_OFFERED.
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED),
+            refused for BANK_TRANSFER (NOT_ALLOWED).
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Not after today in Saudi Arabia (FUTURE_DATE).
+        payee_note:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters (TOO_LONG).
+        reference:
+          type:
+            - string
+            - "null"
+          description: The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED).
+      additionalProperties: false
     SettlementDocument:
       type: object
       description: |-
@@ -47974,7 +49331,7 @@ components:
         leave_days_x100:
           type: integer
           format: int64
-          description: Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
+          description: "Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied). The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money."
         leave_encashment:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -50350,7 +51707,7 @@ components:
         notice_given_days:
           type: integer
           format: int32
-          description: "`last_working_day − notice_date + 1`."
+          description: "`last_working_day − notice_date`: the day the notice is given is not a day of notice (0 = told on the last working day)."
         notice_shortfall_days:
           type: integer
           format: int32
@@ -50420,6 +51777,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SettlementStatus"
             - type: "null"
+        resignation_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
         cancel_reason:
           oneOf:
             - $ref: "#/components/schemas/ExitCancelReason"
@@ -50611,3 +51972,138 @@ components:
           description: Up to 500 characters.
       additionalProperties: false
     # --- end T-0152 S1 -------------------------------------------------------------------------
+    # --- T-0257 S1: resignation requests (own section, additive) --------------------------------
+    ResignationReason:
+      type: string
+      description: Why he resigns (his own choice from a short list).
+      enum: [BETTER_OPPORTUNITY, PERSONAL, FAMILY, RELOCATION, STUDY, WORK_CONDITIONS, OTHER]
+    ResignationStatus:
+      type: string
+      description: PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+      enum: [PENDING, APPROVED, REJECTED, WITHDRAWN, CANCELLED]
+    ResignationCaseProblem:
+      type: string
+      description: "Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one."
+      enum: [OPEN_CASE]
+    ResignationRequest:
+      type: object
+      description: A resignation request.
+      required:
+        - id
+        - employee_id
+        - requested_on
+        - last_working_day
+        - reason_code
+        - reason_note
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - status
+        - approval_request_id
+        - exit_case_id
+        - case_problem
+        - decided_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        requested_on:
+          $ref: "#/components/schemas/CivilDate"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: His own words; null in lists.
+        notice_required_days:
+          type: integer
+          format: int32
+          description: "The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75)."
+        notice_given_days:
+          type: integer
+          format: int32
+          description: "`last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today)."
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0. Information for the approver."
+        status:
+          $ref: "#/components/schemas/ResignationStatus"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The approval request that decides it.
+        exit_case_id:
+          type: [string, "null"]
+          format: uuid
+          description: The exit case the approval opened.
+        case_problem:
+          oneOf:
+            - $ref: "#/components/schemas/ResignationCaseProblem"
+            - type: "null"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    ResignationRequestPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    MyResignationRequests:
+      type: object
+      description: The caller's own resignation requests.
+      required: [available, items]
+      properties:
+        available:
+          type: boolean
+          description: The company takes resignation requests (switched on, with a chain) and the caller has an employee file.
+        items:
+          type: array
+          description: Newest first, at most 20.
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+    ResignationSettings:
+      type: object
+      description: Where the company stands with resignation requests.
+      required: [request_type_id, enabled, active_chains, available]
+      properties:
+        request_type_id:
+          type: string
+          format: uuid
+          description: "The approvals request type: switch it on and give it a chain there."
+        enabled:
+          type: boolean
+        active_chains:
+          type: integer
+          format: int32
+          description: Active chains of the type.
+        available:
+          type: boolean
+          description: "Switched on and given a chain: employees can send a request."
+    ResignationRequestInput:
+      type: object
+      description: A new resignation request (for oneself).
+      required: [last_working_day, reason_code]
+      properties:
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: Up to 500 characters; required with OTHER.
+      additionalProperties: false
+    # --- end T-0257 S1 -------------------------------------------------------------------------

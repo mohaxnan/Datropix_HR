@@ -234,6 +234,18 @@ function Receivers({
   );
 }
 
+/** What a kind of rule may not carry: the fields are left out instead of offered and refused (exit plans, T-0258). */
+export interface LineLimits {
+  /** The assignee kinds offered; a stored kind outside them stays visible so it can be changed. */
+  kinds?: readonly TaskAssigneeKind[];
+  /** No «opens after» and no condition: every step opens with the event. */
+  noPath?: boolean;
+  /** Nobody is told the result. */
+  noReceivers?: boolean;
+  /** Replaces the hint of the due days. */
+  daysHint?: string;
+}
+
 /** One step: what, for whom, by when · when it opens · what it asks for · who is told. */
 export function LineFields({
   line,
@@ -242,6 +254,7 @@ export function LineFields({
   lookups,
   request,
   oneType,
+  limits,
   error,
   onChange,
 }: {
@@ -252,6 +265,7 @@ export function LineFields({
   request: RequestSources;
   /** The rule is for one kind of request, so its data can be asked about. */
   oneType: boolean;
+  limits?: LineLimits;
   /** `condition!` = about the condition as a whole, not about one of its rows. */
   error: (field: string, params?: Record<string, unknown>) => string | undefined;
   onChange: (change: (line: LineDraft) => LineDraft) => void;
@@ -271,6 +285,8 @@ export function LineFields({
   const answers = parent ? askable(asksOf(parent, lookups.templates), 'result') : [];
   const [more, setMore] = useState(() => !!(line.priority || line.details || line.checklist));
   const wholeCondition = error('condition!');
+  const offered = limits?.kinds ?? ASSIGNEE_KINDS;
+  const kinds = offered.includes(line.kind) ? offered : [...offered, line.kind];
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {templates.length > 0 || line.templateId ? (
@@ -302,10 +318,10 @@ export function LineFields({
         {(control) => <Input {...control} name={`title-${index}`} autoComplete="off" value={line.title} onChange={(event) => patch({ title: event.target.value })} />}
       </Field>
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        <Field label={t('rule.form.who')} hint={t(`rule.who_hint.${line.kind}`)}>
+        <Field label={t('rule.form.who')} hint={t(`rule.who_hint.${line.kind}`)} error={error('assignee.kind')}>
           {(control) => (
             <Select {...control} name={`who-${index}`} value={line.kind} onChange={(event) => patch({ kind: event.target.value as TaskAssigneeKind })}>
-              {ASSIGNEE_KINDS.map((kind) => (
+              {kinds.map((kind) => (
                 <option key={kind} value={kind}>
                   {t(`rule.who.${kind}`)}
                 </option>
@@ -334,48 +350,50 @@ export function LineFields({
             error={error('assignee.membership_id')}
           />
         ) : null}
-        <Field label={t('rule.form.days')} hint={t(line.after === null ? 'rule.form.days_hint' : 'rule.form.days_hint_after')} error={error('due.days', { min: 0, max: DUE_MAX })} required>
+        <Field label={t('rule.form.days')} hint={limits?.daysHint ?? t(line.after === null ? 'rule.form.days_hint' : 'rule.form.days_hint_after')} error={error('due.days', { min: 0, max: DUE_MAX })} required>
           {(control) => (
             <Input {...control} name={`days-${index}`} inputMode="numeric" dir="ltr" autoComplete="off" value={line.days} onChange={(event) => patch({ days: event.target.value })} />
           )}
         </Field>
       </div>
-      <Part title={t('rule.form.opens')}>
-        {index > 0 ? (
-          <Field label={t('rule.form.opens_when')} error={error('after.line')}>
-            {(control) => (
-              <Select
-                {...control}
-                name={`after-${index}`}
-                value={line.after ?? ''}
-                onChange={(event) => patch({ after: event.target.value ? Number(event.target.value) : null })}
-              >
-                <option value="">{t('rule.path.at_event')}</option>
-                {lines.slice(0, index).map((other, at) => (
-                  <option key={other.key} value={other.key}>
-                    {t('rule.form.after_step', { n: at + 1, title: titleOf(other) })}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        ) : (
-          <p className="text-sm">{t('rule.path.at_event')}</p>
-        )}
-        {line.condition.kind === 'simple' && line.condition.rows.length === 0 ? <p className="text-sm text-muted-foreground">{t('rule.cond.none')}</p> : null}
-        <ConditionFields
-          model={line.condition}
-          sources={[...answers, ...request.sources]}
-          loading={request.loading}
-          id={index + 1}
-          error={(path) => error(`condition.${path}`)}
-          onChange={(condition) => patch({ condition })}
-        />
-        {wholeCondition ? <p className="text-xs font-medium text-danger-fg">{wholeCondition}</p> : null}
-        {request.failed ? <p className="text-xs text-muted-foreground">{t('rule.cond.failed')}</p> : null}
-        {!oneType ? <p className="text-xs text-muted-foreground">{t('rule.cond.one_type')}</p> : null}
-        {parent && answers.length === 0 ? <p className="text-xs text-muted-foreground">{t('rule.cond.no_answers')}</p> : null}
-      </Part>
+      {limits?.noPath ? null : (
+        <Part title={t('rule.form.opens')}>
+          {index > 0 ? (
+            <Field label={t('rule.form.opens_when')} error={error('after.line')}>
+              {(control) => (
+                <Select
+                  {...control}
+                  name={`after-${index}`}
+                  value={line.after ?? ''}
+                  onChange={(event) => patch({ after: event.target.value ? Number(event.target.value) : null })}
+                >
+                  <option value="">{t('rule.path.at_event')}</option>
+                  {lines.slice(0, index).map((other, at) => (
+                    <option key={other.key} value={other.key}>
+                      {t('rule.form.after_step', { n: at + 1, title: titleOf(other) })}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          ) : (
+            <p className="text-sm">{t('rule.path.at_event')}</p>
+          )}
+          {line.condition.kind === 'simple' && line.condition.rows.length === 0 ? <p className="text-sm text-muted-foreground">{t('rule.cond.none')}</p> : null}
+          <ConditionFields
+            model={line.condition}
+            sources={[...answers, ...request.sources]}
+            loading={request.loading}
+            id={index + 1}
+            error={(path) => error(`condition.${path}`)}
+            onChange={(condition) => patch({ condition })}
+          />
+          {wholeCondition ? <p className="text-xs font-medium text-danger-fg">{wholeCondition}</p> : null}
+          {request.failed ? <p className="text-xs text-muted-foreground">{t('rule.cond.failed')}</p> : null}
+          {!oneType ? <p className="text-xs text-muted-foreground">{t('rule.cond.one_type')}</p> : null}
+          {parent && answers.length === 0 ? <p className="text-xs text-muted-foreground">{t('rule.cond.no_answers')}</p> : null}
+        </Part>
+      )}
       <Part title={t('rule.asks.title')} hint={t('rule.asks.hint')}>
         {line.resultFields.length === 0 && asks.length > 0 ? (
           <p className="text-sm">{t('rule.asks.from_template', { fields: asks.map((field) => pick(field.label_ar, field.label_en)).join(t('rule.separator')) })}</p>
@@ -387,9 +405,11 @@ export function LineFields({
           onChange={(resultFields) => patch({ resultFields })}
         />
       </Part>
-      <Part title={t('rule.told.title')} hint={t('rule.told.hint')}>
-        <Receivers value={line.resultTo} onChange={(resultTo) => patch({ resultTo })} lookups={lookups} error={error} id={index} />
-      </Part>
+      {limits?.noReceivers ? null : (
+        <Part title={t('rule.told.title')} hint={t('rule.told.hint')}>
+          <Receivers value={line.resultTo} onChange={(resultTo) => patch({ resultTo })} lookups={lookups} error={error} id={index} />
+        </Part>
+      )}
       <details
         open={more || !!error('details') || !!error('checklist')}
         onToggle={(event) => setMore(event.currentTarget.open)}

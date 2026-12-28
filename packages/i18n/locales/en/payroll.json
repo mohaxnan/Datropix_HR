@@ -38,7 +38,10 @@
       "previousSent": "The run of {{month}} of this legal entity is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
       "laterMonth": "a later month",
       "earlierMonth": "an earlier month",
-      "notClosed": "not locked"
+      "notClosed": "not locked",
+      "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused."
     }
   },
   "col": {
@@ -2997,12 +3000,106 @@
       "exists": "This group already has a run for this month. Open it from the list.",
       "earlier": "This group already has a run of {{month}}. A new run must be for a later month.",
       "previous": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish and lock it before creating a later run. If no wage was due that month, or its wages were paid outside this system, its month can be skipped from its page.",
-      "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run."
+      "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
+      "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
+      "pickUnrunMonth": "Choose {{month}}"
     },
     "nobody": {
       "title": "Nobody to pay",
       "open": "This run pays nobody: everyone in it is on the list of employees this run does not pay, or it has nobody. So it has no payment step and no bank file. Send it for approval and lock it like any run, so the next month's run of its group can be created.",
       "locked": "This run pays nobody: everyone in it is on the list of employees this run does not pay, or it has nobody. So it has no payment step and no bank file. It was locked so the next month's run of its group can be created."
+    },
+    "unrun": {
+      "title_one": "1 pay group has a month with no run",
+      "title_other": "{{count}} pay groups have a month with no run",
+      "about": "Each group below has employees in the month shown and no run for that month, so no run pays them for it. The steps and the check on this page are about the run of the main group only.",
+      "oldest": "Oldest month with no run: {{month}}",
+      "create": "Create the run of {{month}}",
+      "laterRun": "The group has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created. That move is accepted only while their previous group has no run of {{month}} or of a later month; otherwise it is refused.",
+      "next": "Create the group's run for that month, then complete and lock it, or skip the month from the run's page if no wage was due in it or its wages were paid outside this system. Until then no run of a later month can be created for the group.",
+      "nextReader": "Creating the run needs the “Prepare and calculate a payroll run and send it for approval” permission. Tell whoever prepares payroll."
+    }
+  },
+  "calc": {
+    "title": "Payroll calculation settings",
+    "subtitle": "How the wage of a day and the pay of a part month are worked out. What you see here applies to every pay group that has no setting of its own.",
+    "groupTitle": "Calculation settings of the pay group",
+    "groupSubtitle": "Whatever is not set for this group follows the company setting.",
+    "toCompany": "Company setting",
+    "companyLink": "Payroll calculation settings",
+    "groupLink": "Calculation settings",
+    "col": "Payroll calculation",
+    "goneTitle": "This pay group does not exist",
+    "gone": "The link may be old. Choose the group from the pay groups page.",
+    "effect": {
+      "title": "When does a change apply?",
+      "next": "It applies to the runs created after you save.",
+      "open": "A run created before the change keeps the values it was created with, whether it is open or locked. To calculate an open month with the new values, delete its run and create it again; this is possible as long as it was not sent for approval."
+    },
+    "readOnly": "View only. Changing these settings needs the “Manage fixed pay components and insurance rates” permission.",
+    "denied": "Nothing was saved: you do not hold the “Manage fixed pay components and insurance rates” permission.",
+    "inForce": "In force now",
+    "source": {
+      "company": "Same as the company setting",
+      "own": "Own value of this group",
+      "companyHint": "Nothing is set for this group here, so it changes when the company setting changes.",
+      "ownHint": "Set for this group alone, so it does not change when the company setting changes."
+    },
+    "choose": "Choose what applies",
+    "chooseGroup": "Choose what applies to this group",
+    "asCompany": "Same as the company setting",
+    "asCompanyNow": "Same as the company setting (now: {{value}})",
+    "asCompanyHint": "The group follows the company setting and changes with it.",
+    "oneOffered": "This is the only option, so there is nothing to choose here.",
+    "oneOfferedOwn": "This is the only option. You can put the group back to following the company setting.",
+    "followCompany": "Follow the company setting",
+    "save": "Save settings",
+    "saving": "Saving…",
+    "done": {
+      "saved": "Settings saved. They apply to the runs created from now on.",
+      "followsCompany": "The group now follows the company setting for this item. This applies to the runs created from now on.",
+      "unchanged": "You changed nothing, so nothing was saved."
+    },
+    "notOffered": "Nothing was saved: the value chosen for “{{setting}}” is no longer available. Read the settings again and choose from what is available.",
+    "readAgain": "Read the settings again",
+    "perGroup": "Each pay group can follow this setting or have its own.",
+    "toGroups": "Open the setting of any group from the pay groups page.",
+    "otherValue": "A new value this page does not show yet",
+    "otherValueAbout": "Reload the page to see it.",
+    "day_basis": {
+      "title": "Day wage basis",
+      "about": "The number of days the monthly salary is divided by to get the wage of a day. The wage of a day prices absence, unpaid leave and the unpaid share of sick leave, the days added or taken off by hand, and the wage of a minute for lateness, early leave and short hours.",
+      "not": "It does not change overtime: its hour is always worked out on 30 days.",
+      "value": {
+        "DAYS_30": "30 days in every month",
+        "CALENDAR_DAYS": "The days of the month"
+      },
+      "valueAbout": {
+        "DAYS_30": "Wage of a day = monthly salary ÷ 30, whatever the length of the month.",
+        "CALENDAR_DAYS": "Wage of a day = monthly salary ÷ the days of that month (28 to 31 days)."
+      }
+    },
+    "proration": {
+      "title": "Pay of a part month",
+      "about": "How the salary is paid to someone who started or left during the month and so was not employed for all of it. Whoever completes the month is always paid the full salary.",
+      "not": "It does not concern days of absence or unpaid leave: those are taken off by the day wage basis.",
+      "value": {
+        "CALENDAR_DAYS": "By the share of the days of the month",
+        "DAY_BASIS": "By the wage of a day"
+      },
+      "valueAbout": {
+        "CALENDAR_DAYS": "The salary is paid in the proportion of the days employed in the month to the days of the month. Example: 16 days in a month of 31 days = 16 parts of 31 of the salary.",
+        "DAY_BASIS": "Each day employed in the month is paid the wage of a day by the day wage basis, never more than the full salary in total. Example with a basis of 30 days: 16 days = 16 parts of 30 of the salary in any month."
+      }
+    },
+    "run": {
+      "title": "This run is calculated with other values than the current setting",
+      "line": "{{setting}}: in this run “{{own}}”, in the setting now “{{now}}”.",
+      "whyOpen": "The run keeps the values it was created with. To calculate it with the current setting, delete it and create it again.",
+      "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
+      "open": "Payroll calculation settings"
     }
   }
 }

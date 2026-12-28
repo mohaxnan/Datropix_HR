@@ -298,10 +298,10 @@ describe('Violations list and detail', () => {
     expect(screen.getAllByText('Final').length).toBeGreaterThan(0);
   });
 
-  it('explains when the recorder tries to answer (403 RECORDER_CANNOT_DECIDE)', async () => {
+  it('explains when the recorder tries to answer (403 FORBIDDEN, `objection_id` RECORDER_CANNOT_DECIDE)', async () => {
     const { client, db } = mockApi([
       http.post('*/v1/discipline/objections/:id/decision', () =>
-        HttpResponse.json({ error: { code: 'RECORDER_CANNOT_DECIDE', message: 'x', request_id: null, details: [] } }, { status: 403 }),
+        HttpResponse.json({ error: { code: 'FORBIDDEN', message: 'x', request_id: null, details: [{ field: 'objection_id', code: 'RECORDER_CANNOT_DECIDE' }] } }, { status: 403 }),
       ),
     ]);
     const { user } = renderScreen(<ViolationPage id={db.violations[2]!.id} />, { client, permissions: DECIDER });

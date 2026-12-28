@@ -6,7 +6,8 @@
 //!   the step (`approvals.remind_before_days`, 0 = off), once per approver.
 //!
 //! At most one a day for a request (Saudi days), whichever of the two it was and whoever pressed: the
-//! notices already written are the record. A reminder changes nothing on the request.
+//! notices already written are the record. A reminder changes nothing on the request; it is a REMIND line
+//! of its history on the step that waits, with whoever pressed (nobody: the scan) (T-0236).
 
 use std::collections::HashMap;
 
@@ -20,9 +21,9 @@ use serde::Serialize;
 use serde_json::json;
 use uuid::Uuid;
 
-use crate::engine::{self, Assignee, RequestRow, request_columns};
+use crate::engine::{self, Assignee, History, RequestRow, request_columns};
 use crate::org::OrgDirectory;
-use crate::requests::{RequestStatus, subject_target};
+use crate::requests::{HistoryEvent, RequestStatus, subject_target};
 use crate::{
     Approvals, REQUEST_READ, day_start, field_error, query_failed, require_module_access,
     saudi_date,
@@ -96,6 +97,11 @@ pub async fn remind(
         return Err(already_sent());
     }
     let recipient_count = i64::try_from(sent).unwrap_or(i64::MAX);
+    engine::insert_history(
+        &mut tx,
+        line(&request, Some(caller.principal.membership_id)),
+    )
+    .await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -179,6 +185,7 @@ pub async fn before_limit(
         let key = format!("limit.{}", request.activation);
         let notices = tell(tx, request, now, key, &recipients).await?;
         if notices > 0 {
+            engine::insert_history(tx, line(request, None)).await?;
             done.requests += 1;
             done.notices += notices;
         }
@@ -285,6 +292,22 @@ async fn role_members(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("find role members to remind"))
+}
+
+/// The history line of a reminder; `actor` none = the scan. It names no recipient: who holds the step is
+/// already in the history, and a delegate or the members of a role are nobody else's business.
+fn line(request: &RequestRow, actor: Option<Uuid>) -> History {
+    History {
+        request_id: request.id,
+        round: request.round,
+        step: request.current_step,
+        event: HistoryEvent::Remind,
+        actor,
+        on_behalf_of: None,
+        to: None,
+        reason: None,
+        comment: None,
+    }
 }
 
 /// Writes the notice; the number of people who got it.

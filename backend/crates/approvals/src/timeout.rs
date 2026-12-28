@@ -124,7 +124,8 @@ pub async fn handle(
         .is_ok_and(|step| step >= request.steps.len());
     // Payroll, loans, end of service (T-0160): the clock never approves money. A path stored
     // before the rule that still says so escalates instead, and an audit row records it.
-    let money = crate::money::is_money_type(&request.type_code, request.module.as_deref());
+    // The same for a kind a person must approve although it is not money (s879-1).
+    let money = crate::money::needs_person(&request.type_code, request.module.as_deref());
     let held = if money {
         crate::money::timeout_override(spec.on_timeout, last)
     } else {

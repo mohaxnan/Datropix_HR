@@ -34,9 +34,19 @@ const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
 /// Built-in types whose module corrects its own record after a return and sends it as a NEW request
-/// (T-0185, payroll run): the returned request stays as history and is never resubmitted, so an old
-/// approval never waits next to a changed record.
-const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run"];
+/// (T-0185, payroll run; T-0244 S6, the review of a monthly attendance sheet): the returned request stays as
+/// history and is never resubmitted, so an old approval never waits next to a changed record.
+const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run", "attendance_review"];
+
+/// Built-in types whose request is about a month of a legal entity (a payroll run, a monthly attendance sheet),
+/// not about a person: its subject is only the person who sent it (T-0191). Such a request names the month and
+/// the legal entity in its facts.
+const ABOUT_A_MONTH: &[&str] = &["payroll_run", "attendance_review"];
+
+/// See [`ABOUT_A_MONTH`].
+pub fn about_a_month(request_type_code: &str) -> bool {
+    ABOUT_A_MONTH.contains(&request_type_code)
+}
 
 /// Is a RETURNED request of this type closed for good (see [`SENT_AGAIN_AS_NEW`])?
 pub(crate) fn return_is_final(request_type_code: &str) -> bool {
@@ -113,6 +123,9 @@ pub enum HistoryEvent {
     Skip,
     Escalate,
     Cancel,
+    /// The approver of the waiting step was reminded (T-0236): by a person, or by the daily scan (no actor).
+    /// Decides nothing and gives its actor no part in the request.
+    Remind,
 }
 
 impl HistoryEvent {
@@ -127,6 +140,7 @@ impl HistoryEvent {
             HistoryEvent::Skip => "SKIP",
             HistoryEvent::Escalate => "ESCALATE",
             HistoryEvent::Cancel => "CANCEL",
+            HistoryEvent::Remind => "REMIND",
         }
     }
 
@@ -140,7 +154,43 @@ impl HistoryEvent {
             "DELEGATE" => HistoryEvent::Delegate,
             "SKIP" => HistoryEvent::Skip,
             "ESCALATE" => HistoryEvent::Escalate,
+            "REMIND" => HistoryEvent::Remind,
             _ => HistoryEvent::Cancel,
+        }
+    }
+}
+
+/// In what capacity a history row was written (T-0236), read from the row itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+pub enum ActedAs {
+    /// In his own name.
+    #[serde(rename = "SELF")]
+    Own,
+    /// As the delegate of `on_behalf_of`.
+    Delegate,
+    /// In the place of an approver who is away, with `approvals.request.act_for` and a reason: he decided
+    /// the step or gave it to somebody else.
+    InPlace,
+    /// Nobody: a rule of the path, a time limit or the daily scan.
+    System,
+}
+
+impl ActedAs {
+    fn of(actor: Option<Uuid>, on_behalf_of: Option<Uuid>, reason: Option<&str>) -> Self {
+        if actor.is_none() {
+            ActedAs::System
+        } else if matches!(
+            reason,
+            Some(crate::stand_in::IN_PLACE | crate::stand_in::HANDED_OVER)
+        ) {
+            // Asked first: the approver is `on_behalf_of` here too, but he delegated nothing.
+            ActedAs::InPlace
+        } else if on_behalf_of.is_some() {
+            ActedAs::Delegate
+        } else {
+            ActedAs::Own
         }
     }
 }
@@ -313,6 +363,9 @@ pub struct HistoryEntry {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub comment: Option<String>,
     pub occurred_at: Timestamp,
+    /// In his own name, as a delegate, in the approver's place, or the system (T-0236).
+    #[serde(default)]
+    pub acted_as: ActedAs,
     /// The acting person's employee record (T-0140); null for the system or a user without one.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub actor: Option<EmployeeRef>,
@@ -360,6 +413,17 @@ pub struct RequestDetail {
     /// refuse, with the reason.
     #[serde(default)]
     pub can_act_for: bool,
+    /// You may send it back to the requester for changes now: a decision of the waiting step like the others
+    /// (T-0236).
+    #[serde(default)]
+    pub can_return: bool,
+    /// You may cancel it now: you sent it and its type lets you, or `approvals.request.cancel_any` covers the
+    /// subject; the owning module agrees (T-0236).
+    #[serde(default)]
+    pub can_cancel: bool,
+    /// It came back to you: you may change it and send it again (T-0236).
+    #[serde(default)]
+    pub can_resubmit: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -630,10 +694,14 @@ async fn select(
 ) -> Result<(Uuid, i32, Vec<StepSpec>), AppError> {
     let chains = chains_of(tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine
-        .org
-        .facts(tx, subject_ref, saudi_date(engine.now()))
-        .await?;
+    let employee = crate::fact_catalog::employee_facts(
+        engine,
+        tx,
+        subject_ref,
+        saudi_date(engine.now()),
+        candidates.iter().filter_map(|one| one.condition.as_ref()),
+    )
+    .await?;
     let facts = crate::condition::selection_facts(facts, on_behalf);
     let chosen = crate::chain::select_chain(&candidates, &facts, &employee).ok_or_else(|| {
         AppError::validation(vec![field_error("request_type_code", "NO_MATCHING_CHAIN")])
@@ -910,36 +978,15 @@ pub async fn cancel(
     let request = engine::load(&mut tx, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
-    // The requester cancels his own request unless the type forbids it (T-0147: then only
-    // `approvals.request.cancel_any`).
-    let requester_may = request.requester == caller.principal.membership_id
-        && crate::config::find_type(&mut tx, request.request_type_id)
-            .await?
-            .is_none_or(|request_type| request_type.requester_can_cancel);
+    let requester_may = requester_may_cancel(&mut tx, caller, &request).await?;
     if !requester_may {
         let target = subject_target(engine, &mut tx, &request).await?;
         caller
             .require_for(&mut tx, REQUEST_CANCEL_ANY, &target)
             .await?;
     }
-    if !engine.cancel_guards.is_empty() {
-        // The subject's membership as of now (an employee record may be linked after submit).
-        let live = engine
-            .org
-            .subject(&mut tx, request.subject_ref)
-            .await?
-            .and_then(|subject| subject.membership_id);
-        engine.check_cancel(&crate::CancelAttempt {
-            request_type_code: &request.type_code,
-            subject_ref: request.subject_ref,
-            subject_membership: live.or(request.subject_membership),
-            caller_membership: caller.principal.membership_id,
-        })?;
-    }
-    if !matches!(
-        request.status,
-        RequestStatus::InApproval | RequestStatus::Returned
-    ) {
+    module_on_cancel(engine, &mut tx, caller, &request).await??;
+    if !cancellable(request.status) {
         return Err(conflict("This request can no longer be cancelled."));
     }
     engine::insert_history(
@@ -973,6 +1020,192 @@ pub async fn cancel(
     }
     tx.commit().await?;
     Ok(view)
+}
+
+/// The requester cancels his own request unless the type forbids it (T-0147: then only
+/// `approvals.request.cancel_any`).
+async fn requester_may_cancel(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    Ok(request.requester == caller.principal.membership_id
+        && crate::config::find_type(tx, request.request_type_id)
+            .await?
+            .is_none_or(|request_type| request_type.requester_can_cancel))
+}
+
+/// What the owning modules say to a cancel by the caller: the inner error is their refusal, the outer one
+/// a failure to ask.
+async fn module_on_cancel(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<Result<(), AppError>, AppError> {
+    if engine.cancel_guards.is_empty() {
+        return Ok(Ok(()));
+    }
+    // The subject's membership as of now (an employee record may be linked after submit).
+    let live = engine
+        .org
+        .subject(tx, request.subject_ref)
+        .await?
+        .and_then(|subject| subject.membership_id);
+    Ok(engine.check_cancel(&crate::CancelAttempt {
+        request_type_code: &request.type_code,
+        subject_ref: request.subject_ref,
+        subject_membership: live.or(request.subject_membership),
+        caller_membership: caller.principal.membership_id,
+    }))
+}
+
+const fn cancellable(status: RequestStatus) -> bool {
+    matches!(status, RequestStatus::InApproval | RequestStatus::Returned)
+}
+
+/// Would [`cancel`] let the caller cancel `request` now? The same questions, without a refusal.
+async fn may_cancel(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    if !cancellable(request.status) {
+        return Ok(false);
+    }
+    if !requester_may_cancel(tx, caller, request).await? {
+        let target = subject_target(engine, tx, request).await?;
+        let covered = caller
+            .access
+            .grants(tx, &caller.principal, REQUEST_CANCEL_ANY)
+            .await?
+            .covers(&caller.principal, &target);
+        if !covered {
+            return Ok(false);
+        }
+    }
+    Ok(module_on_cancel(engine, tx, caller, request).await?.is_ok())
+}
+
+/// Would [`resubmit`] take `request` from the caller now? The same questions, without a refusal; what he
+/// changes is judged when he sends it.
+async fn may_resubmit(
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    Ok(request.requester == caller.principal.membership_id
+        && request.status == RequestStatus::Returned
+        && !return_is_final(&request.type_code)
+        && crate::config::find_type(tx, request.request_type_id)
+            .await?
+            .is_some_and(|request_type| request_type.enabled))
+}
+
+/// The owning module takes the request of its own record back for its requester, inside the module's
+/// transaction (T-0257: an employee withdraws his resignation until it is finally approved). Unlike
+/// [`cancel`] the type's `requester_can_cancel` setting is not asked: the module has decided that this
+/// requester may always withdraw. Only the requester himself (anyone else: 404); 409 when the request
+/// is no longer IN_APPROVAL or RETURNED. History, the `request.cancelled` event and the audit row are
+/// those of a cancel.
+pub async fn withdraw_in(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let me = caller.principal.membership_id;
+    let request = engine::load(tx, id, true)
+        .await?
+        .filter(|request| request.requester == me)
+        .ok_or_else(AppError::not_found)?;
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Err(conflict("This request can no longer be cancelled."));
+    }
+    engine::insert_history(
+        tx,
+        history(
+            id,
+            request.round,
+            request.current_step,
+            HistoryEvent::Cancel,
+            Some(me),
+            None,
+        ),
+    )
+    .await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    record(
+        tx,
+        caller,
+        meta,
+        REQUEST_CANCELLED_ACTION,
+        id,
+        json!({"round": request.round}),
+    )
+    .await
+}
+
+/// The module that owns the record of a request ends it while it waits (IN_APPROVAL or RETURNED), inside its
+/// own transaction: the record it was asked for is gone or no longer stands (attendance: the shift of the day
+/// was removed, T-0262 S3). The caller's right is the module's own (the change that removed the record); no
+/// cancel guard is asked. `module` must be the module of the request. The CANCEL history row carries `reason`
+/// (a lowercase code) and `actor`; the usual `request.cancelled` event follows. Audited. False: the request no
+/// longer waits, nothing was changed.
+pub async fn cancel_by_module(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    (actor, meta): (&Actor, &RequestMeta),
+    module: &str,
+    id: Uuid,
+    reason: &'static str,
+) -> Result<bool, AppError> {
+    let request = engine::load(tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if request.module.as_deref() != Some(module) {
+        return Err(AppError::internal());
+    }
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Ok(false);
+    }
+    let by = match actor {
+        Actor::User { membership_id, .. } => *membership_id,
+        Actor::System | Actor::Platform => None,
+    };
+    let mut row = history(
+        id,
+        request.round,
+        request.current_step,
+        HistoryEvent::Cancel,
+        by,
+        None,
+    );
+    row.reason = Some(reason);
+    engine::insert_history(tx, row).await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    audit::record(
+        tx,
+        actor,
+        meta,
+        AuditEvent {
+            action: REQUEST_CANCELLED_ACTION,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({"round": request.round, "reason": reason, "by_module": module})),
+        },
+    )
+    .await?;
+    Ok(true)
 }
 
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
@@ -1254,6 +1487,8 @@ pub async fn get(
             .await?
             .covers(&caller.principal, &target)
     };
+    let can_cancel = may_cancel(engine, &mut tx, caller, &request).await?;
+    let can_resubmit = may_resubmit(&mut tx, caller, &request).await?;
     crate::names::fill(
         engine,
         &mut tx,
@@ -1274,6 +1509,10 @@ pub async fn get(
         last_reminded_at: last_reminded.map(Timestamp::from),
         can_remind,
         can_act_for,
+        // The rule of `decide` is one for all three decisions.
+        can_return: can_decide,
+        can_cancel,
+        can_resubmit,
     })
 }
 
@@ -1517,12 +1756,13 @@ pub async fn open_about(
          FROM approval_requests r JOIN approval_request_types t \
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
-           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> 'payroll_run' \
+           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> ALL($4) \
          ORDER BY r.submitted_at, r.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(refs)
     .bind(limit)
+    .bind(ABOUT_A_MONTH)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open requests about a person"))?;
@@ -1802,9 +2042,11 @@ async fn holds_role_for(
     .map_err(query_failed("check role holder"))
 }
 
+/// Did `member` decide on the request, or did a step pass through him? He then keeps seeing it with its
+/// answers and amounts. Whoever only reminded the approver did not take part (T-0236).
 async fn acted_on(tx: &mut TenantTx, request_id: Uuid, member: Uuid) -> Result<bool, AppError> {
     sqlx::query_scalar::<_, bool>(
-        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 \
+        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 AND event <> 'REMIND' \
            AND (actor_membership_id = $3 OR on_behalf_of_membership_id = $3 OR to_membership_id = $3))",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -2083,17 +2325,25 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
     let read = || -> Result<HistoryEntry, sqlx::Error> {
         let event: String = row.try_get("event")?;
         let occurred_at: DateTime<Utc> = row.try_get("occurred_at")?;
+        let actor_membership_id = row.try_get("actor_membership_id")?;
+        let on_behalf_of_membership_id = row.try_get("on_behalf_of_membership_id")?;
+        let reason: Option<String> = row.try_get("reason")?;
         Ok(HistoryEntry {
             id: row.try_get("id")?,
             request_id: row.try_get("request_id")?,
             round: row.try_get("round")?,
             step: row.try_get("step")?,
             event: HistoryEvent::from_db(&event),
-            actor_membership_id: row.try_get("actor_membership_id")?,
-            on_behalf_of_membership_id: row.try_get("on_behalf_of_membership_id")?,
+            acted_as: ActedAs::of(
+                actor_membership_id,
+                on_behalf_of_membership_id,
+                reason.as_deref(),
+            ),
+            actor_membership_id,
+            on_behalf_of_membership_id,
             to_membership_id: row.try_get("to_membership_id")?,
             to_role_code: row.try_get("to_role_code")?,
-            reason: row.try_get("reason")?,
+            reason,
             comment: row.try_get("comment")?,
             occurred_at: Timestamp::from(occurred_at),
             actor: None,
@@ -2102,4 +2352,32 @@ fn to_entry(row: &sqlx::postgres::PgRow) -> Result<HistoryEntry, AppError> {
         })
     };
     read().map_err(query_failed("read history row"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_history_row_says_in_what_capacity_it_was_written() {
+        let (me, other) = (Some(Uuid::now_v7()), Some(Uuid::now_v7()));
+        for (actor, on_behalf_of, reason, expected) in [
+            (me, None, None, ActedAs::Own),
+            (me, other, None, ActedAs::Delegate),
+            (me, other, Some("in_place"), ActedAs::InPlace),
+            // Nobody in the role could decide: there is no approver to name.
+            (me, None, Some("in_place"), ActedAs::InPlace),
+            (me, other, Some("handed_over"), ActedAs::InPlace),
+            // Cancelled by the module of its record (`cancel_by_module`): for a person, or by itself.
+            (me, None, Some("shift_removed"), ActedAs::Own),
+            (None, None, Some("shift_removed"), ActedAs::System),
+            (None, None, Some("auto_approved"), ActedAs::System),
+            (None, None, Some("timeout"), ActedAs::System),
+            (None, None, None, ActedAs::System),
+        ] {
+            assert_eq!(ActedAs::of(actor, on_behalf_of, reason), expected);
+        }
+        assert_eq!(serde_json::to_value(ActedAs::Own).unwrap(), "SELF");
+        assert_eq!(serde_json::to_value(ActedAs::InPlace).unwrap(), "IN_PLACE");
+    }
 }
