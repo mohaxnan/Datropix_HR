@@ -11,7 +11,7 @@
 //!   the PDF (ISSUED), REJECTED / CANCELLED close the request;
 //! - [`verify`] — the public check of a printed letter (validity + type + issue date only);
 //! - [`kinds`] — the letter kinds (the five built-in ones and the company's own) and the immutable
-//!   versions of their wording (card T-0176 S1, migration 0123);
+//!   versions of their wording (card T-0176 S1, migration 0121);
 //! - [`catalog`] — the merge fields of a company letter with their class and date forms;
 //! - [`preview`] — the PDF of a wording before it is saved, for an invented employee;
 //! - [`classes`] — who besides the employee may open a letter that prints pay (or ID / personal

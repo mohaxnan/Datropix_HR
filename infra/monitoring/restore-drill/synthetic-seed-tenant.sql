@@ -511,7 +511,7 @@ UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), 
        pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
        verification_hash = sha256(convert_to(id::text, 'UTF8'))
 WHERE tenant_id = :'tenant'::uuid;
--- T-0176 S1 (migration 0123): a company letter kind and version 1 of its two wordings.
+-- T-0176 S1 (migration 0121): a company letter kind and version 1 of its two wordings.
 INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'co_training', 'COMPANY', 'خطاب تدريب', 'Training letter');
 INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body)

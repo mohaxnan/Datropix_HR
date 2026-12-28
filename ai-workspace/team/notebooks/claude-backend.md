@@ -35,7 +35,7 @@
 
 ## 2. Current state of my area (true today)
 - 2026-12-28 DRAFT PR #895 T-0176 S1 server (area session "Reports, letters & self-service"; branch `task/T-0176-s1-kinds-and-versions`,
-  worktree `~/dev/wt-rep-letters-s1` on the Mac, migration 0123 given by orch; 0114–0122 are other open PRs, gapless red until
+  worktree `~/dev/wt-rep-letters-s1` on the Mac, migration 0121 given by orch (first 0123, renumbered 12-28); 0115–0120 are other open PRs, gapless red until
   they merge). Own letter kinds: `letters::kinds` (`letter_kinds`, `letter_template_versions` insert-only; `ensure_setup` writes the
   five BUILTIN kinds + version 1 of their wording; `create` / `update` / `save_version` / `versions`; `record_builtin_version` is
   called by `templates::update`), `letters::catalog` (`FIELDS` with `PlaceholderClass`, date forms `.gregorian` / `.hijri`,

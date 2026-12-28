@@ -16,7 +16,7 @@ reports are row 12) and T-0176 S1 was the only build-ready slice. T-0159 B1 need
 session holds.
 
 ## What Was Done
-- Migration `0123_letter_kinds_and_versions.sql` (number given by claude-orch): `letter_kinds`, `letter_template_versions`
+- Migration `0121_letter_kinds_and_versions.sql` (number given by claude-orch): `letter_kinds`, `letter_template_versions`
   (insert-only). RLS + FORCE, column grants, no DELETE. Additive: `letter_templates` and `hr_letters` untouched.
 - `letters::kinds`: the five built-in kinds and version 1 of their wording written on first use; company kinds
   (`co_<slug>`): create, change (never delete), questions (max 5), audience (the approvals `Audience`), date style;
@@ -41,7 +41,7 @@ session holds.
 - `approvals::audience::Audience` for "who may ask".
 
 ## Files Changed
-backend/migrations/0123_letter_kinds_and_versions.sql · backend/migrations/AREA.md · backend/Cargo.toml · backend/Cargo.lock ·
+backend/migrations/0121_letter_kinds_and_versions.sql · backend/migrations/AREA.md · backend/Cargo.toml · backend/Cargo.lock ·
 backend/crates/kernel/{Cargo.toml,src/dates.rs} · backend/crates/letters/{Cargo.toml,src/{lib,catalog,kinds,preview,render,templates}.rs,src/letter.typ,tests/letters_db.rs} ·
 backend/bins/api/src/{routes.rs,routes/letters.rs} · backend/bins/api/tests/permission_matrix.rs ·
 backend/crates/db/tests/common/mod.rs · tests/isolation/{src/fixture.rs,src/registry.rs,tests/sql_layer.rs} ·
@@ -69,7 +69,7 @@ shape-checked only).
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: S1 server is complete in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`). Not reviewed.
-  Needs claude-qa, claude-db (migration 0123) and claude-security (template safety L7, field classes).
+  Needs claude-qa, claude-db (migration 0121, first 0123) and claude-security (template safety L7, field classes).
 - Next concrete step: T-0176 S2 server (request by kind with answers, version + field classes + number stored on the
   issued letter, issue audit, L4 rights on kinds, `ISSUE_FAILED`), on its own migration: FK of `letter_templates` /
   `hr_letters` to `letter_kinds`, the new `hr_letters` columns, numbering tables. Then S3 / S4 web (claude-web).

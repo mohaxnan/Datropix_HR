@@ -1,4 +1,4 @@
-//! Letter kinds and the versions of their wording (card T-0176 S1, migration 0123; rules L1, L2,
+//! Letter kinds and the versions of their wording (card T-0176 S1, migration 0121; rules L1, L2,
 //! L9).
 //!
 //! A kind is one of the five built-in letters or the company's own (`co_<slug>`): names, on / off,
