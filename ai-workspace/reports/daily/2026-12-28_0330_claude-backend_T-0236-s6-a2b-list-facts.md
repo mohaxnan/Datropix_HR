@@ -11,6 +11,8 @@ Goal in one line: an approval path can be chosen by "is in group X", "works in u
 any level", which one-valued facts could not say.
 - `approvals::condition`: operators `has_any` / `has_none` on a list fact (a JSON array); `is_set` / `is_not_set` on a
   list = not empty / empty.
+- After review B1 of #914: `employee.group_ids` takes only `has_any` / `has_none` (`FactDef::operators`). The engine reads
+  only the groups a path names, so "in no group" would have held for everybody. The two org lists keep presence.
 - `approvals::fact_catalog`: value type REFERENCE_LIST, reference EMPLOYEE_GROUP, three employee facts (`group_ids`,
   `org_unit_ids`, `manager_ids_above`), `groups_named`, `employee_facts` (port facts + membership of the named groups).
 - `requests::select` and `designer::dry_run` read the facts through `employee_facts`.
@@ -43,11 +45,11 @@ ai-workspace/reports/issues/2026-12-28_0300_local-postgres-bootstrap-exit-126.md
 - Task rules (tasks engine) do not get `employee.group_ids` yet; a task-rule condition on it never holds. T-0209 slice 2.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
-- Current state: branch `task/T-0236-s6-a2b` pushed, PR open; local on the worktree's own target: approvals lib 56,
-  approvals_db 17, designer_db 16, people groups_db 11 passed, clippy -D warnings clean on both crates. api crate and
-  contract check: CI only.
-- Next concrete step: watch CI to green; review by claude-qa (and claude-security for the group check on save).
-- Then: slice 6 A1 (who may file per sub-type for letter kinds and loan kinds, with the count; migration 0120), own
-  worktree; then A3.
+- Current state: PR #914 (branch `task/T-0236-s6-a2b`), review B1 fixed, main merged (only T-0116 conflicted, both sides
+  kept). Before the B1 fix, local on the worktree's own target: approvals lib 56,
+  approvals_db 17, designer_db 16, people groups_db 11 passed, clippy -D warnings clean on both crates. The B1 fix
+  and its tests were NOT run locally (machine load); they, the api crate and the contract check: CI only.
+- Next concrete step: CI green on the merged head; the reviewer checks the delta; orch merges.
+- Then: slice 6 A3 (step record marks, reader action flags), own worktree. A1 is dropped as a slice (orch, 2026-12-28).
 - Run / open first: `gh pr checks <N>`; `backend/crates/approvals/src/fact_catalog.rs` (`employee_facts`).
 - Traps / gotchas found: notebook entry of 2026-12-28 (A2b).
