@@ -104,6 +104,12 @@ export function skipItemState(item: Pick<PayrollSkipItem, 'kind' | 'outcome'>): 
 /** Why the server refuses to close an item; `month` = the run that holds it (IN_RUN) or a later installment of the loan. */
 export type CloseRefusal =
   | 'notWaiting'
+  | 'installmentDeducted'
+  | 'installmentSettled'
+  | 'installmentChanged'
+  | 'loanReplanned'
+  | 'loanNotActive'
+  | 'skipUndone'
   | 'inRun'
   | 'objectionOpen'
   | 'payrollBusy'
@@ -117,6 +123,12 @@ export type CloseRefusal =
 
 const CLOSE_CODES: ReadonlyArray<[field: string, code: string, refusal: CloseRefusal]> = [
   ['item', 'NOT_WAITING', 'notWaiting'],
+  ['item', 'INSTALLMENT_DEDUCTED', 'installmentDeducted'],
+  ['item', 'INSTALLMENT_SETTLED', 'installmentSettled'],
+  ['item', 'INSTALLMENT_CHANGED', 'installmentChanged'],
+  ['item', 'LOAN_REPLANNED', 'loanReplanned'],
+  ['item', 'LOAN_NOT_ACTIVE', 'loanNotActive'],
+  ['item', 'SKIP_UNDONE', 'skipUndone'],
   ['item', 'IN_RUN', 'inRun'],
   ['item', 'OBJECTION_OPEN', 'objectionOpen'],
   ['item', 'PAYROLL_BUSY', 'payrollBusy'],

@@ -14,6 +14,8 @@ use payroll::skip_items::{
     PayrollSkipItemCloseInput, PayrollSkipItemKind, PayrollSkipItemOutcome, PayrollSkipItems,
 };
 
+mod paid_outside;
+
 const LINE: &str = "LOAN_INSTALLMENT";
 
 /// A paid-out loan of the senior: `count` times 500 SAR from `first`.
@@ -849,27 +851,6 @@ async fn an_installment_paid_outside_is_never_deducted_again() {
     assert_eq!(done.outstanding.halalas(), 0);
     let april = lock_month(&w, "2027-04").await;
     assert_eq!(payslip_line(&w, april, w.senior, LINE).await, None);
-    w.db.drop_database().await;
-}
-
-/// q948-8: a change of the loan after the company's skip. "Paid outside" is refused and moves nothing.
-#[tokio::test]
-async fn paid_outside_is_refused_once_the_loan_changed_after_the_skip() {
-    let w = world().await;
-    let mut loan = loan(&w, 4, "2027-01").await;
-    let (january, items) = company_skips(&w, "2027-01").await;
-    loan = loan_of(&w, loan.id).await;
-    let skipped = skip(&w, &loan, "2027-02").await.unwrap();
-    let refusal = async |loan: &Loan| {
-        let answer = paid_outside(&w, january, &items).await;
-        refused(answer, "item", "NOT_WAITING");
-        assert_eq!(loan_of(&w, loan.id).await.installments, loan.installments);
-    };
-    refusal(&skipped).await;
-    let undone = undo(&w, &skipped, "2027-02").await.unwrap();
-    refusal(&undone).await;
-    let changed = amount(&w, &undone, "2027-02", 60_000).await.unwrap();
-    refusal(&changed).await;
     w.db.drop_database().await;
 }
 

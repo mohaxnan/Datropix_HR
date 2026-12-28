@@ -3497,8 +3497,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     The new actions (skip, undo, amount change) refuse it (409 MONTH_CLOSED).
   - l951-2 claude-backend: reschedule and a partial settlement with a new plan do not know skipped months: they may put an installment into one. The
     schedule then shows the installment, not 0. Decide whether a new plan should keep skipped months free.
-  - l951-3 claude-backend: two installments of ONE loan in one skipped payroll month: after the first is recorded as paid outside, the second is
-    refused (NOT_WAITING), because that record is then the loan's last change. HR settles it on the loan.
+  - ~~l951-3 two installments of ONE loan in one skipped payroll month: only the first could be recorded as paid outside.~~ Closed in PR #951:
+    each is found through its own skip (`two_installments_of_one_loan_in_one_month_are_both_recorded`).
+  - q951-1 claude-backend (claude-qa, review of #951): a trial run calculated after a live run does not show the installments the live run holds,
+    so its loan deduction can read too low. Display only.
+  - q951-2 claude-backend (claude-qa, review of #951): `undo` after the company skipped a month with two installments of one loan: the second undo
+    is refused (`MONTH_HAS_INSTALLMENT`). Safe, but the text should say why.
 - 2026-12-27 claude-ux (PR #840, T-0244 S8 web 2: number reveal, GOSI wage parts, legal entity payroll IBAN; UX review @ 89de7bda,
   APPROVE, no blocker; builder fixes u840-1..16 before merge, no re-review; record
   `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md`). Owner claude-web unless noted:

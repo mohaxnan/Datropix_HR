@@ -2735,6 +2735,12 @@
       "laterMonth": "a later month",
       "refused": {
         "notWaiting": "A run has deducted it since, or someone else closed it. The list shows it as it is now.",
+        "installmentDeducted": "A run has deducted this installment since the skip. If it was also deducted outside this system, it was taken twice: record the amount as an early settlement on the loan's page, or pay it back to the employee if nothing is left of the loan.",
+        "installmentSettled": "This installment is already recorded as paid, so no run deducts it. If another amount of the loan was deducted outside this system, record it as an early settlement on the loan's page.",
+        "installmentChanged": "The amount of this installment changed after the skip, so it is not closed here. Record the amount that was deducted as an early settlement on the loan's page, unless you already did. If the installment is in a run that was not sent, delete that run first. If the amount is more than what is left, record what is left and pay the rest back to the employee.",
+        "loanReplanned": "The loan got a new installment plan after the skip, and this installment is no longer in it. If it was deducted outside this system and you have not recorded it yet, record its amount as an early settlement on the loan's page.",
+        "loanNotActive": "The loan is not active: it waits for approval, or it was rejected or cancelled, so no installment can be recorded as paid. Open the loan's page to see its status.",
+        "skipUndone": "Someone took back the skip that moved this installment, so it is not closed here. If it was deducted outside this system and you have not recorded it yet, record its amount as an early settlement on the loan's page.",
         "inRun": "The run of {{month}}, which was sent for approval, holds it, so it cannot be closed now.",
         "objectionOpen": "The employee's objection to it is still open, so it cannot be marked as deducted outside this system now. Decide the objection first. You can instead waive all that is left of it now.",
         "payrollBusy": "A payroll run took or gave back this item just now, so it was not closed. Your choice and reason are kept: press \"Close the item\" again in a moment.",

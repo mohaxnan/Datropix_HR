@@ -363,6 +363,12 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
   it.each([
     [[{ field: 'item', code: 'IN_RUN' }, { field: 'run_month:2027-01', code: 'REVIEWED' }], /وقد أُرسل للاعتماد، فلا يمكن إغلاقه الآن/],
     [[{ field: 'item', code: 'NOT_WAITING' }], /خصمه مسير بعد ذلك، أو أغلقه شخص آخر/],
+    [[{ field: 'item', code: 'INSTALLMENT_DEDUCTED' }], /فقد خُصم مرتين: سجّل المبلغ سدادًا مبكرًا من صفحة السلفة/],
+    [[{ field: 'item', code: 'INSTALLMENT_SETTLED' }], /سُجّل هذا القسط مدفوعًا من قبل، فلن يخصمه أي مسير/],
+    [[{ field: 'item', code: 'INSTALLMENT_CHANGED' }], /سجّل المبلغ الذي خُصم سدادًا مبكرًا من صفحة السلفة/],
+    [[{ field: 'item', code: 'LOAN_REPLANNED' }], /وُضعت للسلفة خطة أقساط جديدة بعد التخطّي/],
+    [[{ field: 'item', code: 'LOAN_NOT_ACTIVE' }], /السلفة غير سارية/],
+    [[{ field: 'item', code: 'SKIP_UNDONE' }], /تراجع أحد عن التخطّي الذي نقل هذا القسط/],
     [[{ field: 'item', code: 'OBJECTION_OPEN' }], /اعتراض الموظف عليه ما زال مفتوحًا/],
     [[{ field: 'outcome', code: 'CLOSED_ALREADY' }], /أُغلق هذا البند من قبل/],
     [[{ field: 'outcome', code: 'SETTLE_ONLY' }], /قسط السلفة يُعلَّم فقط بأنه خُصم خارج هذا النظام/],

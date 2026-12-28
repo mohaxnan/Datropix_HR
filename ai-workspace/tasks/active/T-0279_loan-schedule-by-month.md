@@ -99,8 +99,11 @@ loans included (read only).
 - [ ] Undo of one of them removes one added month, leaves the other skip as it is, and no month is missing before the added one.
 - [ ] Skip this month while the run is calculated and not sent: saved, the run asks for a new calculation, and after it the deduction is 0.
 - [ ] Undo is refused for a closed month and for an added instalment already taken; no month ever takes two instalments because of an undo.
-- [ ] The payroll month is skipped, the officer then changes the loan, and the skipped instalment is then recorded as paid outside:
-      refused, no instalment moves (q948-8).
+- [ ] The payroll month is skipped, the loan changes afterwards (another skip, an undo, the added month skipped again), and the skipped
+      instalment is then recorded as paid outside: that instalment is found through its skip and settled once, and no other instalment moves.
+      If its amount changed, it is refused and the next step is an early payment on the loan. Other refusals only when recording is really
+      impossible, each with its true reason (q948-8; decided by claude-orch 2026-12-29 after the review of #951). A loan shifted before 0124
+      keeps the old rule: only while that shift is its last change.
 - [ ] An instalment held by a sent, approved or locked run: skip, undo and amount change are refused with 409 `IN_PAYROLL`; a later free month
       of the same loan is saved (K6, S1). The sent run's page shows no loan action (S2) and no settlement action in any stage (K7, S2).
 - [ ] A settlement keeps its notes and its file, and the file opens from its name (K8, S3).
@@ -128,7 +131,8 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - Calculated run: `a_calculated_run_lets_the_installment_go_and_asks_for_a_new_calculation`, `a_calculation_and_a_skip_at_the_same_moment`.
 - Sent run: `what_a_sent_run_holds_is_refused_and_later_months_are_free`, `an_undo_that_would_move_what_a_sent_run_holds_is_refused`.
 - Company skip (K11): `a_payroll_month_the_company_skips_moves_one_installment`, `a_month_that_is_zero_already_moves_nothing_when_the_company_skips_it`;
-  paid outside (q952-2) `an_installment_paid_outside_is_never_deducted_again`; q948-8 `paid_outside_is_refused_once_the_loan_changed_after_the_skip`;
+  paid outside (q952-2) `an_installment_paid_outside_is_never_deducted_again`; q948-8 (new rule) the 10 tests of
+  `backend/crates/eos/tests/loan_months/paid_outside.rs`;
   q952-4 `a_month_added_after_the_end_of_service_is_in_the_final_settlement`.
 - Amounts: `one_amount_changes_and_the_last_installment_takes_the_difference`. Rights, own loan, STALE, consent, who and when (K10), closed loan, audit:
   `the_rules_of_every_action`. Yearly count: `an_undone_postponement_gives_its_count_back`.
@@ -139,3 +143,4 @@ unless another file is named; numbers of each suite are in the PR text and in `r
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
 - 2026-12-29 claude-backend: S1 claimed (server only). Step 1: migration 0124 (local number) and the design note, in the draft PR; the build waits for the check of the migration.
 - 2026-12-29 claude-backend: S1 built (step 2): server, contract and client, texts of the payroll skip pages. PR #951 stays a draft until migration 0124 is checked again.
+- 2026-12-29 claude-backend: review of #951, B1 fixed: paid outside is recorded after any later change of the loan; q948-8 changed to the new rule.

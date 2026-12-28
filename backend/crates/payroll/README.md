@@ -266,7 +266,9 @@ reason}` closes a PENALTY, SUSPENSION or CUSTODY_CHARGE once: SETTLED_OUTSIDE ad
 as a lock does (whole = DEDUCTED with the skipped run, or RECOVERED), CANCELLED waives the rest (`discipline_violations.
 waived_at`, 0105, never held again; custody WAIVED, the employee told). Refused when a run deducted of it since
 (NOT_WAITING: `deducted_total` differs from `deducted_before`) or a sent run holds it (IN_RUN); a calculated run that holds
-it gives it up and is marked for recalculation. Attendance differences are settled outside on their sheet (0065 move),
+it gives it up and is marked for recalculation. A loan installment is found through its skip (`loans::lifecycle::moved_by_skip`),
+also after later changes of the loan, and only the skipped amount is settled; its refusals: INSTALLMENT_DEDUCTED,
+INSTALLMENT_SETTLED, INSTALLMENT_CHANGED, LOAN_REPLANNED, LOAN_NOT_ACTIVE, SKIP_UNDONE. Attendance differences are settled outside on their sheet (0065 move),
 moved installments on their loan (409 `kind` NO_ACTION). A difference added to a skipped month's salary goes to the next
 run, as one of a locked month does (`attendance_difference::locked_months`). Each run shows `previous_month_skipped`.
 

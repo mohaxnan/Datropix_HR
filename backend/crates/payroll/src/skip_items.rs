@@ -64,8 +64,23 @@ pub const SKIP_ITEMS_CLOSED: &str = "SKIP_ITEMS_CLOSED";
 /// 409 detail code (field `outcome`): the item is closed already.
 pub const CLOSED_ALREADY: &str = "CLOSED_ALREADY";
 /// 409 detail code (field `item`): the item changed since the skip (a run deducted of it, it was waived, paid
-/// or closed elsewhere, or the skip was taken back), so nothing is left that the month held.
+/// or closed elsewhere, or the skip was taken back), so nothing is left that the month held. For a loan installment
+/// only after a skip from before migration 0124; the codes below say what happened to it.
 pub const NOT_WAITING: &str = "NOT_WAITING";
+/// 409 detail code (field `item`, a loan installment): a run deducted it since the skip.
+pub const INSTALLMENT_DEDUCTED: &str = "INSTALLMENT_DEDUCTED";
+/// 409 detail code (field `item`, a loan installment): it is recorded as paid already (here or as an early payment).
+pub const INSTALLMENT_SETTLED: &str = "INSTALLMENT_SETTLED";
+/// 409 detail code (field `item`, a loan installment): its amount changed since the skip. Nothing but the skipped
+/// amount is ever settled here: record it as an early payment on the loan.
+pub const INSTALLMENT_CHANGED: &str = "INSTALLMENT_CHANGED";
+/// 409 detail code (field `item`, a loan installment): a reschedule or a part payment gave the loan a new plan
+/// without it. If the amount is not recorded yet, record it as an early payment on the loan.
+pub const LOAN_REPLANNED: &str = "LOAN_REPLANNED";
+/// 409 detail code (field `item`, a loan installment): the loan waits for approval, or was rejected or cancelled.
+pub const LOAN_NOT_ACTIVE: &str = "LOAN_NOT_ACTIVE";
+/// 409 detail code (field `item`, a loan installment): the skip that moved it was taken back.
+pub const SKIP_UNDONE: &str = "SKIP_UNDONE";
 /// 409 detail code (field `item`): a run that was sent for approval holds the item. Detail `run_month:<YYYY-MM>`.
 pub const IN_RUN: &str = "IN_RUN";
 /// 409 detail code (field `item`): the employee's objection waits for a decision; it can only be cancelled.
@@ -179,7 +194,7 @@ pub struct PayrollSkipItem {
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub decided_at: Option<Timestamp>,
     /// HR may close it with `.../close` now: a stored item of the skip in force that is not an ATTENDANCE_DIFFERENCE,
-    /// not closed yet (a LOAN_INSTALLMENT only SETTLED_OUTSIDE). Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING).
+    /// not closed yet (a LOAN_INSTALLMENT only SETTLED_OUTSIDE). Whether a run took it since is checked when it is closed (409 `item` NOT_WAITING, INSTALLMENT_DEDUCTED).
     pub closable: bool,
 }
 
@@ -709,6 +724,8 @@ pub async fn preview(
 /// Closes item `item_id` of the skipped `run_id`. Needs `payroll.run.manage`. 400 `reason` LENGTH; 404 unknown run
 /// or item; 409 `status` NOT_SKIPPED; 409 `outcome` [`CLOSED_ALREADY`]; 409 `kind` [`NO_ACTION`]; 409 `item`
 /// [`NOT_WAITING`], [`IN_RUN`], [`OBJECTION_OPEN`] (only SETTLED_OUTSIDE), [`PAYROLL_BUSY`],
+/// for a loan installment [`INSTALLMENT_DEDUCTED`], [`INSTALLMENT_SETTLED`], [`INSTALLMENT_CHANGED`],
+/// [`LOAN_REPLANNED`], [`LOAN_NOT_ACTIVE`], [`SKIP_UNDONE`],
 /// [`SKIP_LATER_RUN_HOLDS_INSTALLMENT`]; 409 `outcome` [`SETTLE_ONLY`]. A calculated run that
 /// held the item gives it up and asks for a new calculation. Audited (codes only).
 pub async fn close(
@@ -763,7 +780,7 @@ pub async fn close(
         ));
     }
     if !row.current {
-        return Err(not_waiting());
+        return Err(if loan { skip_undone() } else { not_waiting() });
     }
     let by = caller.principal.membership_id;
     let given_up = if loan {
@@ -954,7 +971,9 @@ async fn close_installment(
     reason: &str,
     by: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
-    let holder = loans::payroll::holder_of(tx, row.item_id).await?;
+    let skipped_at = skipped.skipped_at.ok_or_else(AppError::internal)?;
+    let skipped_at = skipped_at.as_datetime();
+    let holder = loans::payroll::holder_of(tx, row.item_id, skipped_at).await?;
     let mut later: Vec<Uuid> = sqlx::query_scalar(
         "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 AND r.period_start > $3 \
            AND r.status = 'CALCULATED' \
@@ -986,7 +1005,9 @@ async fn close_installment(
         }
     }
     let month = skipped.period_start.as_naive();
-    match loans::lifecycle::settle_after_skip(tx, row.item_id, month, holder, reason, by).await? {
+    let settled =
+        loans::lifecycle::settle_after_skip(tx, row.item_id, month, skipped_at, holder, reason, by);
+    match settled.await? {
         loans::lifecycle::SkipSettlement::Settled { others_moved } => {
             if !others_moved {
                 runs.clear();
@@ -994,6 +1015,45 @@ async fn close_installment(
         }
         loans::lifecycle::SkipSettlement::NotWaiting => return Err(not_waiting()),
         loans::lifecycle::SkipSettlement::Busy => return Err(busy()),
+        loans::lifecycle::SkipSettlement::Deducted => {
+            return Err(conflict(
+                "A payroll run deducted this installment since the skip. If it was also deducted outside this system, \
+                 record that amount as an early payment on the loan, or pay it back.",
+                "item",
+                INSTALLMENT_DEDUCTED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::AlreadySettled => {
+            return Err(conflict(
+                "This installment is recorded as paid already, so no run deducts it.",
+                "item",
+                INSTALLMENT_SETTLED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::AmountChanged => {
+            return Err(conflict(
+                "The amount of this installment changed since the skip. Record the skipped amount as an early payment on \
+                 the loan.",
+                "item",
+                INSTALLMENT_CHANGED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::Replanned => {
+            return Err(conflict(
+                "The loan has a new plan since the skip. If the amount is not recorded yet, record it as an early \
+                 payment on the loan.",
+                "item",
+                LOAN_REPLANNED,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::LoanNotActive => {
+            return Err(conflict(
+                "The loan is not active: it waits for approval, or it was rejected or cancelled.",
+                "item",
+                LOAN_NOT_ACTIVE,
+            ));
+        }
+        loans::lifecycle::SkipSettlement::SkipUndone => return Err(skip_undone()),
         loans::lifecycle::SkipSettlement::LaterRunHolds(holding) => {
             let mut error = conflict(
                 "A payroll run holds a later installment of this loan, so one month would deduct two. Delete that run \
@@ -1014,6 +1074,15 @@ async fn close_installment(
         mark_stale(tx, run).await?;
     }
     Ok(holder_run.map(|run| run.id))
+}
+
+fn skip_undone() -> AppError {
+    conflict(
+        "The skip that moved this installment was taken back. If it was deducted outside this system, record it as an \
+         early payment on the loan.",
+        "item",
+        SKIP_UNDONE,
+    )
 }
 
 fn not_waiting() -> AppError {

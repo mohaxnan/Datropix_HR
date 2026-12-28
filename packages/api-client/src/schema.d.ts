@@ -37810,7 +37810,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status` NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`), OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again). */
+            /** @description The item, closed. 400 `reason` LENGTH (10-300 characters); 404 unknown run or item; 409 `status` NOT_SKIPPED; 409 `outcome` CLOSED_ALREADY; 409 `kind` NO_ACTION (a moved loan installment, or an attendance difference: settle it outside on its sheet); 409 `item` NOT_WAITING (a run deducted of it since, or it was closed elsewhere), IN_RUN (a run that was sent holds it; detail `run_month:<YYYY-MM>`), OBJECTION_OPEN (SETTLED_OUTSIDE while his objection waits), PAYROLL_BUSY (try again); for a loan installment INSTALLMENT_DEDUCTED (a run deducted it), INSTALLMENT_SETTLED (recorded as paid already), INSTALLMENT_CHANGED (its amount changed, so record the skipped amount as an early payment on the loan), LOAN_REPLANNED (a new plan replaced it, so the same if it is not recorded yet), LOAN_NOT_ACTIVE, SKIP_UNDONE. */
             200: {
                 headers: {
                     [name: string]: unknown;

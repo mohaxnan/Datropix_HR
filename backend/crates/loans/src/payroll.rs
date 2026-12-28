@@ -18,7 +18,7 @@
 
 use std::collections::HashMap;
 
-use chrono::NaiveDate;
+use chrono::{DateTime, NaiveDate, Utc};
 use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
@@ -303,9 +303,17 @@ pub async fn due_in_month(
         .collect())
 }
 
-/// The run that holds the SCHEDULED installment `id` now, if any (T-0244 S5: payroll locks it before
-/// [`crate::lifecycle::settle_after_skip`]). Not locked here.
-pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppError> {
+/// The run that holds now what the payroll month skipped at `skipped_at` moved as installment `id`, if any: the same
+/// row [`crate::lifecycle::settle_after_skip`] settles, which payroll calls after it locked this run (T-0244 S5). Not
+/// locked here.
+pub async fn holder_of(
+    tx: &mut TenantTx,
+    id: Uuid,
+    skipped_at: DateTime<Utc>,
+) -> Result<Option<Uuid>, AppError> {
+    if let Some(moved) = crate::lifecycle::moved_by_skip(tx, id, skipped_at).await? {
+        return Ok(moved.holder());
+    }
     let found: Option<Option<Uuid>> = sqlx::query_scalar(
         "SELECT payroll_run_id FROM loan_installments WHERE tenant_id = $1 AND id = $2 AND status = 'SCHEDULED'",
     )
