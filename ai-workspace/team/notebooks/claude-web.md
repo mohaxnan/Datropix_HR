@@ -1985,3 +1985,7 @@
   copy of the mock. Put it BEFORE the real handlers in the list.
 - Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
 - Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
+## 2026-12-28 — T-0265 S2 web (branch `task/T-0265-s2-web`, worktree `~/dev/wt-att-s2-web`, stacked on #920)
+- `me/punch/PunchReminders.tsx`: PUT sends both mutes, so it always starts from the last answer; one save at a time, aria-disabled.
+- `reminderLines` (punchModel) knows which two may be muted; the server has no mute of the other two (unknown field = 400).
+- PUNCH_REMINDER has `entity_type` EMPLOYEE but goes to the employee himself: `notificationHref` checks the kind first.

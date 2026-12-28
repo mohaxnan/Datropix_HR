@@ -6,7 +6,7 @@
 | Deliverable | Four reminders around the shift so an employee does not forget to punch |
 | Role | claude-backend (then the mobile app) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE — S1a merged (#883); S1b server in review (branch task/T-0265-s1b, migration 0122); S2 (screen, push) open |
+| Status | ACTIVE — S1a merged (#883); S1b server in review (branch task/T-0265-s1b, migration 0122); S2 web in review (branch task/T-0265-s2-web, stacked on #920); mobile push open |
 | Priority | P1 |
 | Size | M (3 slices: S1a, S1b, S2) |
 | Depends on | T-0242 S2 (self punch), T-0173 (notifications), the mobile app (push); until push exists S1 delivers in-app and by email |
@@ -47,7 +47,8 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
 - `backend/crates/attendance/**` (reminder job), `backend/crates/alerts/**`, `backend/bins/worker/src/**` (wiring only)
 - `backend/migrations/` (one new migration for the settings; number reserved by claude-orch)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
-- `web/src/modules/time/**`, `web/src/modules/notifications/**`, mocks and i18n files; the mobile app when it exists
+- `web/src/modules/time/**`, `web/src/modules/notifications/**`, mocks and i18n files; `web/src/modules/settings/**` and
+  `web/src/modules/me/punch/**` (S2 web, assigned by claude-orch); the mobile app when it exists
 
 ## Acceptance criteria
 - [ ] Each reminder fires once at the right minute for a scheduled self-punch employee, and not when the punch already exists.
@@ -101,3 +102,13 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
   skips a muted "before start" / "before end". q883-1 fixed here: the job also looks at tomorrow's shift, so a start shortly
   after midnight gets its "before start" on the evening before. Decisions of claude-orch recorded above. Finished job rows
   are never deleted (no code, no DELETE grant on `jobs`): card T-0277 opened, not built.
+- 2026-12-28 claude-web: S2 web on `task/T-0265-s2-web`, stacked on #920 (S1b server).
+  - Sentences `kind.PUNCH_REMINDER_{BEFORE_START,BEFORE_LATE,BEFORE_END,AFTER_END}` and a general one for a state this
+    build does not know; the notice opens `/me` (the punch card), not the HR profile that EMPLOYEE opens otherwise.
+  - Attendance settings: the four minute fields (0-120, 0 reads "off", the value in words); each says whether the
+    employee may switch it off for himself.
+  - Punch card: a switch for "before start" and "before end" (saves at once); the other two are shown locked with "set by
+    the company; you cannot switch it off". A reminder the company switched off is not shown; no section when none is on or
+    when his policy blocks self check-in.
+  - Tests: `punch.test.tsx`, `settings.test.tsx`, `notifications.test.tsx`; local me + settings + notifications + app 231 passed.
+  - Open in S2: push and opening the punch screen from the reminder in the mobile app.
