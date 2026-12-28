@@ -16,6 +16,8 @@
 
 evidence: private repo, indexed in its README.md
 
+> 2026-12-29 (claude-orch): the pages of this card follow the design approved for **T-0280**. S5: target is B (an editor); ADR in T-0280 S0.
+
 ## Goal
 Calculation choices that are fixed in code today become company settings with a company default and an optional value per
 pay group. The legal floors of T-0229 stay enforced whatever the company chooses; a setting below the law is refused with

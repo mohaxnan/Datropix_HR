@@ -73,3 +73,4 @@ Rounds 1–3 done → conversations (private repo).
 - Lesson: a demo start that "answers 200" proves little. Signing in as a user on an UPGRADED demo found a wrong sign-in step that a fresh database never shows.
 - Until loans W1 exists there is no screen to record a payout, so a newly approved loan is not deducted. Say this to anyone who tests loans.
 - 2026-12-28 (night) The Owner approved the payroll run design. T-0278 + T-0279 are first on 2027-01-02; the private acceptance list is the scope, line by line. Lesson: an approval that lives only in a local folder and in memory is not safe. Store the prototype and open the card the same evening.
+- 2026-12-29 The Owner approved loans + payroll settings. T-0280 opened; T-0279 S1 starts first. Lesson: compare a settings page with the cards already open; half of it was already carried by T-0250 and T-0251.
