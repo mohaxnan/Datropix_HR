@@ -273,6 +273,21 @@ pub const SELF_PUNCH_ENABLED: &str = "time.self_punch.enabled";
 /// restricted location modes and flagged in ANYWHERE.
 pub const SELF_PUNCH_MAX_ACCURACY_M: &str = "time.self_punch.max_accuracy_m";
 pub const SELF_PUNCH_MAX_ACCURACY_M_RANGE: (i64, i64) = (20, 500);
+/// Punch reminders to the employee who checks in himself (T-0265), each in minutes, 0 (default) = this reminder is
+/// off: before the shift starts; before the late grace ends while he has not checked in; before the shift ends while
+/// he is still in; after the shift ends while he has not checked out.
+pub const PUNCH_REMINDER_BEFORE_START_MINUTES: &str = "time.punch_reminder.before_start_minutes";
+pub const PUNCH_REMINDER_BEFORE_LATE_MINUTES: &str = "time.punch_reminder.before_late_minutes";
+pub const PUNCH_REMINDER_BEFORE_END_MINUTES: &str = "time.punch_reminder.before_end_minutes";
+pub const PUNCH_REMINDER_AFTER_END_MINUTES: &str = "time.punch_reminder.after_end_minutes";
+/// The four keys, in the order of [`PunchReminderMinutes`].
+pub const PUNCH_REMINDER_KEYS: [&str; 4] = [
+    PUNCH_REMINDER_BEFORE_START_MINUTES,
+    PUNCH_REMINDER_BEFORE_LATE_MINUTES,
+    PUNCH_REMINDER_BEFORE_END_MINUTES,
+    PUNCH_REMINDER_AFTER_END_MINUTES,
+];
+pub const PUNCH_REMINDER_MINUTES_RANGE: (i64, i64) = (0, 120);
 /// Device binding of the phone channel (T-0242 slice 3, §5): `OFF` (default) · `BLOCK_PUNCH` (an unbound phone may read and
 /// ask, never punch) · `BLOCK_APP` (an unbound phone gets only its devices and the binding request). Web sessions are never
 /// bound. Changed only with `time.device.manage` ([`DEVICE_MANAGER_KEYS`]).
@@ -388,7 +403,7 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 77] = [
+pub const SETTINGS: [SettingDef; 81] = [
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
@@ -886,6 +901,34 @@ pub const SETTINGS: [SettingDef; 77] = [
         },
     },
     SettingDef {
+        key: PUNCH_REMINDER_BEFORE_START_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: punch_reminder_minutes_check,
+    },
+    SettingDef {
+        key: PUNCH_REMINDER_BEFORE_LATE_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: punch_reminder_minutes_check,
+    },
+    SettingDef {
+        key: PUNCH_REMINDER_BEFORE_END_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: punch_reminder_minutes_check,
+    },
+    SettingDef {
+        key: PUNCH_REMINDER_AFTER_END_MINUTES,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Integer,
+        default: || json!(0),
+        check: punch_reminder_minutes_check,
+    },
+    SettingDef {
         key: DEVICE_BINDING_MODE,
         // Attendance rules; only with the device manager's right (card T-0242 §6).
         group: SettingGroup::Attendance,
@@ -1365,6 +1408,45 @@ pub async fn self_punch_settings(tx: &mut TenantTx) -> Result<SelfPunchSettings,
     Ok(SelfPunchSettings {
         enabled: effective(&stored, SELF_PUNCH_ENABLED).as_bool() == Some(true),
         max_accuracy_m: i32::try_from(accuracy).unwrap_or(100),
+    })
+}
+
+/// The punch reminders of the transaction's company (T-0265), minutes; `None` = that reminder is off.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PunchReminderMinutes {
+    pub before_start: Option<i64>,
+    pub before_late: Option<i64>,
+    pub before_end: Option<i64>,
+    pub after_end: Option<i64>,
+}
+
+impl PunchReminderMinutes {
+    /// Whether any reminder is on.
+    pub fn any(&self) -> bool {
+        [
+            self.before_start,
+            self.before_late,
+            self.before_end,
+            self.after_end,
+        ]
+        .iter()
+        .any(Option::is_some)
+    }
+}
+
+pub async fn punch_reminder_minutes(tx: &mut TenantTx) -> Result<PunchReminderMinutes, AppError> {
+    let stored = load_stored(tx).await?;
+    let (_, max) = PUNCH_REMINDER_MINUTES_RANGE;
+    let minutes = |key: &str| {
+        effective(&stored, key)
+            .as_i64()
+            .filter(|minutes| (1..=max).contains(minutes))
+    };
+    Ok(PunchReminderMinutes {
+        before_start: minutes(PUNCH_REMINDER_BEFORE_START_MINUTES),
+        before_late: minutes(PUNCH_REMINDER_BEFORE_LATE_MINUTES),
+        before_end: minutes(PUNCH_REMINDER_BEFORE_END_MINUTES),
+        after_end: minutes(PUNCH_REMINDER_AFTER_END_MINUTES),
     })
 }
 
@@ -2357,6 +2439,11 @@ fn one_of(value: &Value, allowed: &[&str]) -> Result<(), &'static str> {
     }
 }
 
+fn punch_reminder_minutes_check(value: &Value) -> Result<(), &'static str> {
+    let (min, max) = PUNCH_REMINDER_MINUTES_RANGE;
+    int_in(value, min, max)
+}
+
 fn int_in(value: &Value, min: i64, max: i64) -> Result<(), &'static str> {
     match value.as_i64() {
         Some(n) if (min..=max).contains(&n) => Ok(()),
@@ -3178,6 +3265,20 @@ mod tests {
         assert_eq!(def(SHEET_REVIEW_BY_CHAIN).default_value(), json!(false));
         assert!(def(SHEET_REVIEW_BY_CHAIN).check(&json!("ON")).is_err());
         assert!(!PAY_AFFECTING_KEYS.contains(&SHEET_REVIEW_BY_CHAIN));
+    }
+
+    #[test]
+    fn punch_reminders_are_off_by_default_and_take_minutes() {
+        let def = |key: &str| *definition(key).unwrap();
+        for key in PUNCH_REMINDER_KEYS {
+            assert_eq!(def(key).group, SettingGroup::Attendance, "{key}");
+            assert_eq!(def(key).default_value(), json!(0), "{key}");
+            for (value, ok) in [(-1, false), (0, true), (120, true), (121, false)] {
+                assert_eq!(def(key).check(&json!(value)).is_ok(), ok, "{key} {value}");
+            }
+            assert_eq!(def(key).check(&json!("5")), Err("INVALID_VALUE"), "{key}");
+        }
+        assert!(!PunchReminderMinutes::default().any());
     }
 
     #[test]

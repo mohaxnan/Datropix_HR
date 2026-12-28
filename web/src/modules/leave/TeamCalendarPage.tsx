@@ -1,5 +1,5 @@
 import { ChevronLeftIcon, ChevronRightIcon, TreePalmIcon } from 'lucide-react';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
 import { PageHeader } from '@/components/common/PageHeader';
@@ -11,43 +11,61 @@ import { useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { TableRegion, usePick } from '@/modules/approvals/approvalsUi';
+import { useOptionalSession } from '@/modules/auth/session';
 import { HalfDayLine, useHalfDayText } from './HalfDayUi';
-import { requestX100 } from './halfDayModel';
+import { DAY_PARTS } from './halfDayModel';
 import { DEFAULT_WEEKEND, formatDaysX100, monthDays, monthOf, monthRange, overlaps, shiftMonth, weekday } from './leaveModel';
 import { leaveApi } from './leaveApi';
-import type { Holiday, LeaveRequest } from './leaveTypes';
-import { useEmployeeNames } from './LeaveBalancesPage';
-import { LeaveStatusBadge, leaveTdClasses, leaveThClasses, useLeaveTypes } from './leaveUi';
+import type { DayPart, Holiday, LeaveCalendarEntry } from './leaveTypes';
+import { LeaveStatusBadge, leaveTdClasses, leaveThClasses } from './leaveUi';
 import { holidayScope, holidayStatus, holidaysByDay, touches } from './holidaysModel';
+import { CalendarPanel, CalendarTabs, TeamCalendarOverlap } from './TeamCalendarOverlap';
+import { type CalendarTab, countsOn, dayCounts, holds, loadCalendarView, saveCalendarView } from './teamCalendarModel';
 import { useHolidayDates } from './useHolidayDates';
+import { useLeaveCalendar } from './useLeaveCalendar';
 import { useLeaveTranslation } from './useLeaveTranslation';
 
-/** The mark of a half-day leave in a day cell (T-0253); its border still says approved or pending, its words the half. */
-const HALF_MARK = '◐';
-
-/** The calendar reads the newest leave requests (by start date) of each status, one page each. */
-export const CALENDAR_PAGE = 200;
-
-/** Requests that touch the month, one row per employee (sorted by name). */
-export function calendarRows(
-  requests: readonly LeaveRequest[],
-  month: string,
-  nameOf: (employeeId: string) => string,
-): Array<{ employeeId: string; name: string; requests: LeaveRequest[] }> {
-  const { from, to } = monthRange(month);
-  const byEmployee = new Map<string, LeaveRequest[]>();
-  for (const request of requests) {
-    if (!overlaps(request, from, to)) continue;
-    const list = byEmployee.get(request.employee_id) ?? [];
-    list.push(request);
-    byEmployee.set(request.employee_id, list);
-  }
-  return [...byEmployee.entries()]
-    .map(([employeeId, list]) => ({ employeeId, name: nameOf(employeeId), requests: list }))
-    .sort((a, b) => a.name.localeCompare(b.name));
+/**
+ * The marks of a half-day leave in a day cell (T-0253, u880-3): the filled side is the half that is off, the first half
+ * on the side reading starts from, so the two halves differ without a hover text. The border still says approved or
+ * pending, the hidden words the half and its times; the legend names both marks.
+ */
+export function halfMark(part: DayPart, rtl: boolean): string {
+  return (part === 'FIRST_HALF') !== rtl ? '◐' : '◑';
 }
 
-/** `/leave/calendar` — who is off this month (approved, and pending shown apart), public holidays, weekends. */
+/** The mark of a day inside a leave that the leave does not count (the person's rest day, or a holiday). */
+const NOT_COUNTED_MARK = '–';
+
+/** The leaves that touch the month, one row per employee (sorted by name), each row's leaves by their first date. */
+export function calendarRows(
+  leaves: readonly LeaveCalendarEntry[],
+  month: string,
+  nameOf: (leave: LeaveCalendarEntry) => string,
+): Array<{ employeeId: string; name: string; leaves: LeaveCalendarEntry[] }> {
+  const { from, to } = monthRange(month);
+  const byEmployee = new Map<string, LeaveCalendarEntry[]>();
+  for (const leave of leaves) {
+    if (!overlaps(leave, from, to)) continue;
+    const list = byEmployee.get(leave.employee.id) ?? [];
+    list.push(leave);
+    byEmployee.set(leave.employee.id, list);
+  }
+  return [...byEmployee.entries()]
+    .map(([employeeId, list]) => ({
+      employeeId,
+      name: nameOf(list[0]!),
+      leaves: [...list].sort((a, b) => a.start_date.localeCompare(b.start_date) || a.request_id.localeCompare(b.request_id)),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name) || a.employeeId.localeCompare(b.employeeId));
+}
+
+/**
+ * `/leave/calendar` — who is off in the month shown (approved, and pending shown apart), public holidays, weekends;
+ * how many are off on each day, and who is off at the same time (T-0254 S5). It reads the calendar of the month
+ * (`GET /v1/leave/calendar`, every page): the leave of everyone the reader's `leave.request.read` covers and his own,
+ * with the names the server sends. The reader's tab is kept in this browser.
+ */
 export function TeamCalendarPage() {
   const { t } = useLeaveTranslation();
   const { i18n } = useTranslation();
@@ -57,13 +75,20 @@ export function TeamCalendarPage() {
   const dates = useDateFormatters();
   const holidayDates = useHolidayDates();
   const today = useTodayCivilDate();
-  const leaveTypes = useLeaveTypes();
-  const names = useEmployeeNames();
   const halfText = useHalfDayText();
   const [month, setMonth] = useState(() => monthOf(today));
+  // The view of the signed-in person in this company; every change is remembered at once (in this browser only).
+  const session = useOptionalSession()?.state;
+  const who = session?.status === 'signed-in' ? session.session.membership_id : undefined;
+  // The choice of this visit belongs to who made it: a session that arrives late, or changes, reads its own stored view.
+  const [chosen, setChosen] = useState<{ who: string | undefined; tab: CalendarTab } | null>(null);
+  const tab = chosen && chosen.who === who ? chosen.tab : loadCalendarView(who).tab;
+  const chooseTab = (next: CalendarTab) => {
+    setChosen({ who, tab: next });
+    saveCalendarView(who, { tab: next });
+  };
   const year = Number(month.slice(0, 4));
-  const approved = useApiLoad(() => leaveApi.listRequests(client, { status: 'APPROVED', limit: CALENDAR_PAGE }), [client]);
-  const pending = useApiLoad(() => leaveApi.listRequests(client, { status: 'PENDING', limit: CALENDAR_PAGE }), [client]);
+  const calendar = useLeaveCalendar(client, month);
   const holidays = useApiLoad(() => leaveApi.listHolidays(client, year), [client, year]);
 
   const monthLabel = new Intl.DateTimeFormat(locale === 'ar' ? 'ar-SA-u-ca-gregory-nu-latn' : 'en-GB-u-ca-gregory', {
@@ -72,6 +97,7 @@ export function TeamCalendarPage() {
     timeZone: 'UTC',
   }).format(new Date(`${month}-01T00:00:00Z`));
 
+  const title = <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />;
   const header = (
     <div className="mb-4 flex flex-wrap items-center gap-2">
       <Button type="button" variant="outline" size="sm" onClick={() => setMonth((m) => shiftMonth(m, -1))}>
@@ -92,33 +118,46 @@ export function TeamCalendarPage() {
       ) : null}
     </div>
   );
+  // What stands above both views, then the chosen one. The title and the month keep their place in every state of the page.
+  const framed = (view: ReactNode, warning: ReactNode = null) => (
+    <>
+      {title}
+      {header}
+      <p className="mb-4 text-sm text-muted-foreground">{t('calendar.reach')}</p>
+      {warning}
+      <CalendarTabs value={tab} onChange={chooseTab} />
+      <CalendarPanel tab={tab}>{view}</CalendarPanel>
+    </>
+  );
 
-  if (approved.state.status === 'loading' || pending.state.status === 'loading') {
+  if (calendar.state.status === 'loading') {
+    // A reader who has seen a month keeps the tabs while the next one loads; before that nothing says he may read.
+    if (calendar.seen) return framed(<LoadingState lines={8} />);
     return (
       <>
-        <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
+        {title}
         {header}
         <LoadingState lines={8} />
       </>
     );
   }
-  if (approved.state.status === 'failed') {
+  if (calendar.state.status === 'failed') {
     return (
       <>
-        <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
-        <ApiFailureState failure={approved.state.failure} onRetry={approved.reload} />
+        {title}
+        {calendar.state.failure.kind === 'denied' ? null : header}
+        <ApiFailureState failure={calendar.state.failure} onRetry={calendar.reload} />
       </>
     );
   }
 
-  const pendingItems = pending.state.status === 'ready' ? pending.state.data.items : [];
-  const all = [...approved.state.data.items, ...pendingItems];
-  const truncated =
-    approved.state.data.page.has_more || (pending.state.status === 'ready' && pending.state.data.page.has_more);
-  const nameOf = (id: string) => {
-    const employee = names.get(id);
-    return employee ? pick(employee.full_name_ar, employee.full_name_en) : t('hr.unknownEmployee');
-  };
+  const all = calendar.state.items;
+  // Not the whole month: more pages than the screen follows, or a later page did not load. Never shown as complete.
+  const stopped = calendar.state.stopped;
+  const incomplete = stopped !== null;
+  const nameOf = (leave: LeaveCalendarEntry) => pick(leave.employee.full_name_ar, leave.employee.full_name_en);
+  // The names of the type as sent: a private type the reader may not see arrives as the plain word already.
+  const typeOf = (leave: LeaveCalendarEntry) => pick(leave.leave_type_name_ar, leave.leave_type_name_en);
   const rows = calendarRows(all, month, nameOf);
   const days = monthDays(month);
   const holidayList: Holiday[] = holidays.state.status === 'ready' ? holidays.state.data.items : [];
@@ -127,17 +166,30 @@ export function TeamCalendarPage() {
   const holidayOn = holidaysByDay(holidayList, monthSpan.from, monthSpan.to).everyone;
   const monthHolidays = holidayList.filter((holiday) => holidayStatus(holiday) === 'CONFIRMED' && touches(holiday, monthSpan.from, monthSpan.to));
 
-  return (
+  const counts = dayCounts(all, days);
+  const warning =
+    stopped === 'FAILED' ? (
+      <InlineMessage tone="warning" role="status" className="mb-4">
+        <span className="flex flex-wrap items-center justify-between gap-2">
+          <span>{t('calendar.pageFailed')}</span>
+          <Button type="button" variant="outline" size="sm" onClick={calendar.reload}>
+            {t('calendar.reload')}
+          </Button>
+        </span>
+      </InlineMessage>
+    ) : stopped === 'LIMIT' ? (
+      <InlineMessage tone="warning" role="status" className="mb-4">
+        {t('calendar.truncated')}
+      </InlineMessage>
+    ) : null;
+
+  if (tab === 'overlap') {
+    return framed(<TeamCalendarOverlap leaves={all} days={days} monthLabel={monthLabel} incomplete={incomplete} nameOf={nameOf} typeOf={typeOf} />, warning);
+  }
+
+  return framed(
     <>
-      <PageHeader title={t('calendar.title')} subtitle={t('calendar.subtitle')} />
-      {header}
-      {truncated ? (
-        <InlineMessage tone="warning" role="status" className="mb-4">
-          {t('calendar.truncated')}
-        </InlineMessage>
-      ) : null}
-      {pending.state.status === 'failed' ? <p className="mb-2 text-sm text-muted-foreground">{t('calendar.pendingFailed')}</p> : null}
-      <Legend />
+      <Legend rtl={locale === 'ar'} />
       {rows.length === 0 ? (
         <EmptyState icon={TreePalmIcon} title={t('calendar.emptyTitle')} description={t('calendar.empty')} />
       ) : (
@@ -172,31 +224,41 @@ export function TeamCalendarPage() {
                     {row.name}
                   </th>
                   {days.map((day) => {
+                    // Every leave whose dates hold the day, then those that count it (o-S5-4): a rest day or a holiday
+                    // inside a leave is held but not counted, and shows as a lighter continuation, not as a day off.
+                    const held = row.leaves.filter((leave) => holds(leave, day));
+                    const counted = held.filter((leave) => countsOn(leave, day));
+                    const inside = counted.length === 0;
                     // The two halves of one day are two requests (T-0253): the cell then reads as a whole day.
-                    const onDay = row.requests.filter((r) => r.start_date <= day && r.end_date >= day);
-                    const request = onDay[0];
-                    const half = onDay.length === 1 ? (request?.half_day ?? null) : null;
-                    const cellWords = (r: LeaveRequest) => {
-                      const said = { day: dates.civil(day), type: leaveTypes.name(r.leave_type_code), status: t(`status.${r.status}`) };
-                      return r.half_day ? t('calendar.cellHalf', { ...said, part: halfText(r.half_day) }) : t('calendar.cell', said);
+                    const half = counted.length === 1 ? (counted[0]!.half_day ?? null) : null;
+                    const shown = inside ? held : counted;
+                    // q880-1: one waiting half makes the day waiting; only a day approved in all its parts looks approved.
+                    const approvedLook = shown.every((leave) => leave.status === 'APPROVED');
+                    const cellWords = (leave: LeaveCalendarEntry) => {
+                      const said = { day: dates.civil(day), type: typeOf(leave), status: t(`status.${leave.status}`) };
+                      if (inside) return t('calendar.cellNotCounted', said);
+                      return leave.half_day ? t('calendar.cellHalf', { ...said, part: halfText(leave.half_day) }) : t('calendar.cell', said);
                     };
-                    const tip = (r: LeaveRequest) =>
-                      [leaveTypes.name(r.leave_type_code), r.half_day ? halfText(r.half_day) : null, t(`status.${r.status}`)].filter(Boolean).join(' · ');
+                    const tip = (leave: LeaveCalendarEntry) =>
+                      [typeOf(leave), inside ? t('calendar.notCountedShort') : leave.half_day ? halfText(leave.half_day) : null, t(`status.${leave.status}`)]
+                        .filter(Boolean)
+                        .join(' · ');
                     const off = DEFAULT_WEEKEND.includes(weekday(day)) || holidayOn.has(day);
                     return (
                       <td key={day} className={cn('h-8 p-0.5 text-center', off && 'bg-muted')}>
-                        {request ? (
+                        {shown.length > 0 ? (
                           <span
                             className={cn(
                               'flex h-full w-full items-center justify-center rounded-badge border',
-                              request.status === 'APPROVED'
-                                ? 'border-success-border bg-success-bg text-success-fg'
-                                : 'border-dashed border-info-border bg-info-bg text-info-fg',
+                              approvedLook ? 'border-success-border text-success-fg' : 'border-dashed border-info-border text-info-fg',
+                              !inside && (approvedLook ? 'bg-success-bg' : 'bg-info-bg'),
                             )}
-                            title={onDay.map(tip).join(' / ')}
+                            title={shown.map(tip).join(' / ')}
                           >
-                            <span aria-hidden="true">{half ? HALF_MARK : request.status === 'APPROVED' ? '●' : '○'}</span>
-                            <span className="sr-only">{onDay.map(cellWords).join(' / ')}</span>
+                            <span aria-hidden="true">
+                              {inside ? NOT_COUNTED_MARK : half ? halfMark(half.day_part, locale === 'ar') : approvedLook ? '●' : '○'}
+                            </span>
+                            <span className="sr-only">{shown.map(cellWords).join(' / ')}</span>
                           </span>
                         ) : null}
                       </td>
@@ -205,9 +267,39 @@ export function TeamCalendarPage() {
                 </tr>
               ))}
             </tbody>
+            <tfoot className="border-t-2 border-border bg-muted text-muted-foreground">
+              {(['approved', 'pending'] as const).map((kind) => (
+                <tr key={kind} className="border-t border-border">
+                  <th scope="row" className="sticky start-0 z-10 whitespace-nowrap bg-muted px-3 py-2 text-start font-medium">
+                    {t(`calendar.count.${kind}`)}
+                  </th>
+                  {days.map((day) => {
+                    const count = counts.get(day)?.[kind] ?? 0;
+                    return (
+                      <td key={day} className="px-0.5 py-2 text-center font-medium tabular-nums text-foreground">
+                        {count === 0 ? null : incomplete ? (
+                          <>
+                            <span aria-hidden="true">{count}+</span>
+                            <span className="sr-only">{t('calendar.count.atLeast', { n: count })}</span>
+                          </>
+                        ) : (
+                          count
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              ))}
+            </tfoot>
           </table>
         </TableRegion>
       )}
+      {rows.length > 0 ? (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {t('calendar.count.note')}
+          {incomplete ? ` ${t('calendar.count.incomplete')}` : null}
+        </p>
+      ) : null}
 
       {rows.length > 0 ? (
         <section aria-labelledby="leave-month-list" className="mt-6">
@@ -229,18 +321,18 @@ export function TeamCalendarPage() {
               </thead>
               <tbody>
                 {rows.flatMap((row) =>
-                  row.requests.map((request) => (
-                    <tr key={request.id} className="border-t border-border">
+                  row.leaves.map((leave) => (
+                    <tr key={leave.request_id} className="border-t border-border">
                       <th scope="row" className={leaveThClasses}>{row.name}</th>
                       <td className={leaveTdClasses}>
-                        {leaveTypes.name(request.leave_type_code)}
-                        <HalfDayLine request={request} />
+                        {typeOf(leave)}
+                        <HalfDayLine request={leave} />
                       </td>
-                      <td className={leaveTdClasses}>{dates.civil(request.start_date)}</td>
-                      <td className={leaveTdClasses}>{dates.civil(request.end_date)}</td>
-                      <td className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(requestX100(request))}</td>
+                      <td className={leaveTdClasses}>{dates.civil(leave.start_date)}</td>
+                      <td className={leaveTdClasses}>{dates.civil(leave.end_date)}</td>
+                      <td className={`${leaveTdClasses} tabular-nums`}>{formatDaysX100(leave.days_x100)}</td>
                       <td className={leaveTdClasses}>
-                        <LeaveStatusBadge status={request.status} />
+                        <LeaveStatusBadge status={leave.status} />
                       </td>
                     </tr>
                   )),
@@ -270,11 +362,12 @@ export function TeamCalendarPage() {
           </ul>
         )}
       </section>
-    </>
+    </>,
+    warning,
   );
 }
 
-function Legend() {
+function Legend({ rtl }: { rtl: boolean }) {
   const { t } = useLeaveTranslation();
   return (
     <ul className="mb-4 flex flex-wrap gap-4 text-xs text-muted-foreground" aria-label={t('calendar.legend')}>
@@ -290,11 +383,22 @@ function Legend() {
         </span>
         {t('status.PENDING')}
       </li>
+      <li className="inline-flex flex-wrap items-center gap-1.5">
+        <span>{t('calendar.halfDay')}</span>
+        {DAY_PARTS.map((part) => (
+          <span key={part} className="inline-flex items-center gap-1.5">
+            <span className="inline-flex size-4 items-center justify-center rounded-badge border border-border text-muted-foreground" aria-hidden="true">
+              {halfMark(part, rtl)}
+            </span>
+            {t(`half.part.${part}`)}
+          </span>
+        ))}
+      </li>
       <li className="inline-flex items-center gap-1.5">
         <span className="inline-flex size-4 items-center justify-center rounded-badge border border-border text-muted-foreground" aria-hidden="true">
-          {HALF_MARK}
+          {NOT_COUNTED_MARK}
         </span>
-        {t('calendar.halfDay')}
+        {t('calendar.notCounted')}
       </li>
       <li className="inline-flex items-center gap-1.5">
         <span className="inline-block size-4 rounded-badge bg-muted" aria-hidden="true" />

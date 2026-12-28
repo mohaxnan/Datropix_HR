@@ -1017,6 +1017,18 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT g.tenant_id, e.id, g.legal_entity_id, g.id, DATE '2030-01-01' FROM g, e"
         ),
     },
+    // T-0251 S1 (0114): what a new pay group of a new legal entity states about the payroll calculation.
+    TenantTable {
+        name: "public.payroll_calculation_settings",
+        insert: with_params!(
+            employee_cte!(),
+            ", g AS (INSERT INTO payroll_pay_groups (tenant_id, legal_entity_id, name_ar) \
+                    SELECT l.tenant_id, l.id, left('Synthetic ' || p.marker, 100) FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
+             SELECT g.tenant_id, g.id, 'DAYS_30' FROM g"
+        ),
+    },
     TenantTable {
         name: "public.payroll_salary_holds",
         insert: with_params!(
@@ -1463,6 +1475,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                     jsonb_build_object('marker', p.marker) FROM r, p RETURNING tenant_id, id) \
              INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome) \
              SELECT tenant_id, id, 0, 'CONDITION_FALSE' FROM u"
+        ),
+    },
+    // T-0258 S1 (0113): an exit plan and the rule that holds its lines, in the same statement.
+    TenantTable {
+        name: "public.exit_plans",
+        insert: with_params!(
+            rule_cte!(),
+            " INSERT INTO exit_plans (tenant_id, rule_id, audience) \
+             SELECT r.tenant_id, r.id, jsonb_build_object('marker', p.marker) FROM r, p"
         ),
     },
     TenantTable {
@@ -2646,6 +2667,13 @@ pub const FK_PROBES: &[FkProbe] = &[
                     from_month) SELECT $2, $1::uuid, g.legal_entity_id, g.id, DATE '2041-01-01' FROM payroll_pay_groups g \
                     WHERE g.tenant_id = $2 AND $3::uuid IS NOT NULL ORDER BY g.id LIMIT 1",
     },
+    // T-0251 S1: calculation settings pointing at B's pay group.
+    FkProbe {
+        constraint: "public.payroll_calculation_settings.payroll_calculation_settings_pay_group_fk",
+        target: FkTarget::PayGroup,
+        statement: "INSERT INTO payroll_calculation_settings (tenant_id, pay_group_id, day_basis) \
+                    SELECT $2, $1::uuid, 'DAYS_30' WHERE $3::uuid IS NOT NULL",
+    },
     FkProbe {
         constraint: "public.payroll_runs.payroll_runs_created_by_fk",
         target: FkTarget::Membership,
@@ -3814,6 +3842,21 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, id, 'REQUEST_APPROVED', gen_random_uuid(), 'MATCHED', '{}' FROM r RETURNING id) \
                     INSERT INTO task_rule_steps (tenant_id, run_id, line, outcome, task_id) \
                     SELECT $2, id, 1, 'OPENED', $1::uuid FROM u",
+    },
+    // T-0258 S1 (0113): the rule of an exit plan, and who created the plan (with a rule of A made in the
+    // same statement, so the key "one plan per rule" cannot fire before the FK does).
+    FkProbe {
+        constraint: "public.exit_plans.exit_plans_rule_fk",
+        target: FkTarget::TaskRule,
+        statement: "INSERT INTO exit_plans (tenant_id, rule_id) VALUES ($2, $1::uuid)",
+    },
+    FkProbe {
+        constraint: "public.exit_plans.exit_plans_created_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH r AS (INSERT INTO task_rules (tenant_id, event_code, name_ar, name_en, lines, enabled) \
+                    VALUES ($2, 'EOS_CASE_OPENED', 'x', 'x', '[{}]', false) RETURNING id) \
+                    INSERT INTO exit_plans (tenant_id, rule_id, created_by_membership_id) \
+                    SELECT $2, id, $1::uuid FROM r",
     },
     FkProbe {
         constraint: "public.task_series.task_series_creator_fk",

@@ -10,6 +10,23 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #895 T-0176 S1 (letter kinds, template versions, 0123) @ a169b070: APPROVED as claude-qa + claude-db + claude-security
+  (comment 8133636226); merge only after 0115-0122, main merged in and CI green (no run on this head yet). q895-1..5 -> T-0116.
+- 2026-12-28 (newest): #913 T-0237 web follow-ups @ 76c74f9b2: APPROVED when CI is green, as claude-ux + claude-qa (comment 8133637187).
+  Confirmed in code: only a LOCKED run keeps its overtime rate; `lock` checks the inputs again, so an approved run is sent back too.
+  u913-1..3 -> T-0116. Records of both: records/claude-qa-pr895-pr913. The policies page is at `/admin/time/policies`.
+- 2026-12-28 (newest): #911 T-0116 o-tt-1 (TENANT_TABLES and SETTINGS are slices) @ eb52378ea: APPROVED when CI is green, as claude-db +
+  claude-qa (comment 8133420334), records records/claude-qa-pr911. No rows. The old trap "fix the array length at a merge" is gone for these two
+  lists once it merges; #876, #877 and #879 keep the slice line and both sides' entries.
+- 2026-12-28 (newest): #908 T-0254 S5 web 2 (team calendar on `GET /v1/leave/calendar`) @ e3fd28203: APPROVED for this head
+  (comment 8133270925), records records/claude-qa-pr908. Stacked on #901: re-check only the delta of the final head, and CI. u908-1..3 -> T-0116.
+  LESSON: the mock had no overlap, half day or incomplete month; add them in the throwaway worktree before judging the screen.
+- 2026-12-28 (newest): #890 T-0151 S1 server (many employee files from one Excel file) @ c2fd33363 (code read at d99ddfaaa):
+  CHANGES REQUESTED (comment 8133204817), records records/claude-qa-pr890. B1, shown by a probe: stored values are loaded once without a
+  lock, so a screen save during the file commit is overwritten, also in fields the file has no column for. Rights, masking, reach,
+  company isolation, rejected file: good. s890-1, q890-1..3 -> T-0116.
+  LESSON: a "not changed since the export" stamp only protects when it is compared under the row lock. And check the headSha of a red
+  CI run before quoting it: this one was on an older commit.
 - 2026-12-27 (newest): #864 T-0237 slice 2 part 1 server (0111: group targets, conflict report, excuse limits, effect figures)
   @ f4b00ac3: CHANGES REQUESTED (comment 8126314562), records records/claude-qa-pr864. B1: `conflicts_preview` checks the personal-data
   right only for the DRAFT's groups but lists members of groups named by STORED policies (list hides them). Pay path OK: payroll does
@@ -1737,8 +1754,9 @@
   and an undo that leaves moves in place makes a second skip move again. Check every exhaustive `match` on an enum that gains a variant
   (`grep -rn "Enum::LastVariant =>"`). gitleaks generic-api-key fires on `let key = "<uuid>"`.
 - 2026-12-27 PR #785 re-review (q785-1 only) @ 904cab00: **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
+- 2026-12-27 PR #785 re-review (q785-1 only) @ 5a27d01c (q785-5 closed in the PR): **APPROVE** once ci-gate is green. The top-bar menus and drawer are now lazy
   (`layout/deferredControls`). Sizes checked in the CI node logs: start-up 544.1 -> 447.9 kB, entry 166.9 -> 91.6 kB. Budgets re-set to
-  495 / 101 kB. q785-4..6 -> T-0116 (placeholder narrower than the text triggers; a failed control chunk takes down the shell). Records
+  495 / 101 kB. q785-4, -6, -7 -> T-0116 (placeholder narrower than the text triggers; the quiet boundary also hides real render errors). Records
   branch records/qa-pr785-rereview. Lesson: when a shell control becomes lazy, ask two things: what the placeholder's size is next to
   the real control, and what a failed chunk does (before, the control could not fail on its own).
 - 2026-12-27 PR #776 (T-0244 S2 reopen, 0097) @ 0aa5ada1: **APPROVE**. PR #779 (T-0244 S7 exclusions + COURT_ORDER
@@ -1768,3 +1786,45 @@
   T-0116; records branch records/claude-qa-pr880. Lesson: when one record can become two on the same day, seed the pair with DIFFERENT
   statuses and look at the cell. And open the whole approval page: the general facts block can contradict the module's own details.
   Mock mode in a real browser: `npx vite --mode mock --port <free>`; switch features on in a throwaway copy of `mockApiClient.ts`.
+- 2026-12-28 PR #867 (T-0258 S1 exit plans server, 0113) @ 8171f34a: one round **APPROVE** with claude-db and claude-security, CI still running at
+  review; q867-1, d867-1..7, s867-1..6 to T-0116; records/claude-qa-pr867. Lesson: when one event opens work and another cancels it, ask what
+  happens if the cancel is handled first: jobs run in parallel and are retried, so event order is not job order.
+- 2026-12-28 PR #878 (T-0237 S2 part 1 web: group targets, conflict report, excuse limits) @ 72832354: one round **APPROVE** as claude-qa + claude-ux;
+  u878-1..4 to T-0116; records/claude-qa-pr878. Lesson: read the whole dialog in its REFUSED state, not only the error: boxes that describe an
+  approval may still be there.
+- 2026-12-28 PR #876 (T-0257 S1 resignation request server, 0115) @ f6f0fdf0: one round **APPROVE** with claude-db and claude-security, CI still
+  running at review; q876-1..2, d876-1..7, s876-1..7 to T-0116; records/claude-qa-pr876. Lesson: for a kind that can be sent back, check whether a
+  resubmit may change the facts while the module's own row keeps the old ones (here it may not: a built-in type keeps its record's facts).
+- 2026-12-28 PR #884 (T-0116 batch mac1) @ c74d3228: **CHANGES REQUESTED** (test mail never sent; the new s752-4 test failed on its own input), re-check @
+  d7780da6 **APPROVE** when CI is green; q884-1 to T-0116; records/claude-qa-pr884. Lessons: a new "nothing left" check must be read for every purpose that
+  passes through it. An empty list of failed checks is not a green CI: count the checks, a draft may have none. Build in a target of one's own: a shared one
+  can run another branch's binary.
+- 2026-12-28 PR #887 (T-0254 S5 team calendar overlaps) @ fe25e3e2: one round **APPROVE** as claude-ux + claude-qa; u887-1..2 to T-0116. Lesson: the
+  demo data has no overlapping leave, so seed it in a throwaway copy, with the contract's field names (`half_day.start_time`) and no `approval_request_id`
+  (the linked approval decides the status shown).
+- 2026-12-28 PR #889 (T-0116 leave web UX) @ 2991b7e9: one round **APPROVE** as claude-ux + claude-qa, delta to be checked at its new head; u889-1..3,
+  q889-1 to T-0116; both in records/claude-qa-pr887. Lesson: check a parser of server text against every value the server seeds, not only the test's.
+- 2026-12-28 PR #881 (T-0236 slice 6 A2 condition facts, server) @ 1bb7e363: one round **APPROVE** with the claude-security view, when CI is green;
+  s881-1, q881-1..4 to T-0116; records/claude-qa-pr881. Lesson: when a PR adds a list that must match another list, look for open PRs that extend the
+  other one (#876 adds a request kind): git merges them cleanly and only a unit test on main turns red.
+- 2026-12-28 PR #877 (T-0255 S1 flexible start, 0117) @ 3e05a881: **CHANGES REQUESTED** with the claude-db view (0117 signed): an approved absence at the
+  start of a flexible day moved the end, so approved minutes became early leave; q877-1..3, d877-1 to T-0116; records/claude-qa-pr877. Lesson: a new rule
+  about the times of a day must be tried WITH an approved short absence: the sheet pays from the result with the absence, and the PR's tests had none.
+- 2026-12-28 PR #879 (T-0244 S6 sheet review chain, 0116) @ 0d8c0b752: **CHANGES REQUESTED** with the claude-db (0116 signed) and claude-security views: a
+  difference settled during the review made a rejected or cancelled sheet count as confirmed for pay; q879-1..2, s879-1, d879-1 to T-0116;
+  records/claude-qa-pr879. Lesson: when a PR adds a waiting state, look for the old actions that do not know it, above all in files the PR did not change.
+- 2026-12-28 PR #888 (T-0264 S4 invitation tracker, server) @ bb4f0c5d4: one round **APPROVE** with the claude-security view; s888-1, q888-1..3 to T-0116;
+  records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
+- 2026-12-28 PR #883 (T-0265 S1a punch reminders, server) @ bde851045: one round **APPROVE** when CI is green; q883-1..5 to T-0116;
+  records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
+- 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
+  8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
+- 2026-12-28 PR #902 (T-0250 pay-group correctness) @ 458b6744c: one round **APPROVE** when CI is green, with the claude-security view; q902-1..2 to T-0116;
+  records/claude-qa-pr902. Lesson: since trial runs are judged per pay group, "no trial run beside a locked run" is no longer true for the legal entity:
+  try a trial run of one group beside the live runs of another.
+- 2026-12-28 PR #901 (T-0254 S5 team leave calendar, server) @ 73cfa8c03: one round **APPROVE** when CI is green, with the claude-security view; s901-1, q901-1
+  to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
+- 2026-12-28 PR #877 (T-0255 S1) re-review @ 1b7e362d6: **APPROVE** when CI is green; the absence no longer moves the flexible end; q877-1, q877-2, d877-1 done,
+  q877-4 new in T-0116; records/claude-qa-pr877-2. The push for q883-2 (reminders on flexible days) is still to check.
+- 2026-12-28 PR #897 (T-0237 policy order) @ 5abc313ab: one round **APPROVE**; q897-1..2 to T-0116; records/claude-qa-pr897. Lesson: when one action takes over
+  the effect of another (create = create + move), compare what both do besides the main write.

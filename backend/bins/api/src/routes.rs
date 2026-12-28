@@ -15,8 +15,10 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod exit_plans;
 pub mod files;
 pub mod health;
+pub mod invitations;
 pub mod leave;
 pub mod letters;
 pub mod loans;
@@ -26,6 +28,7 @@ pub mod me_punch;
 pub mod memberships;
 pub mod operations;
 pub mod payroll;
+pub mod payroll_calculation_settings;
 pub mod payroll_corrections;
 pub mod payroll_holds;
 pub mod payroll_limits;
@@ -220,6 +223,7 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::check_request_type_publish))
         .routes(routes!(approvals::publish_request_type))
         .routes(routes!(approvals::dry_run_request))
+        .routes(routes!(approvals::list_condition_facts))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
         .routes(routes!(approvals::update_chain))
         .routes(routes!(
@@ -314,6 +318,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::recalculate_leave_entitlements))
         .routes(routes!(leave::get_my_leave))
         .routes(routes!(leave::count_leave_days))
+        .routes(routes!(leave::list_leave_calendar))
         .routes(routes!(
             leave::list_leave_requests,
             leave::submit_leave_request
@@ -476,6 +481,12 @@ fn people_file_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState
         .routes(routes!(prehire::accept_own_prehire_privacy))
         .routes(routes!(prehire::save_own_prehire))
         .routes(routes!(prehire::submit_own_prehire))
+        // T-0264 S4: the invitation tracker (people by invitation state, bulk send / re-send / cancel).
+        .routes(routes!(invitations::list_invitations))
+        .routes(routes!(invitations::count_invitations))
+        .routes(routes!(invitations::send_invitations))
+        .routes(routes!(invitations::resend_invitations))
+        .routes(routes!(invitations::cancel_invitations))
 }
 
 fn time_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
@@ -618,6 +629,14 @@ fn payroll_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(payroll_pay_groups::update_pay_group))
         .routes(routes!(payroll_pay_groups::place_pay_group_member))
         .routes(routes!(payroll_pay_groups::create_pay_group_run))
+        .routes(routes!(
+            payroll_calculation_settings::get_payroll_calculation_settings,
+            payroll_calculation_settings::set_payroll_calculation_settings
+        ))
+        .routes(routes!(
+            payroll_calculation_settings::get_pay_group_calculation_settings,
+            payroll_calculation_settings::set_pay_group_calculation_settings
+        ))
         .routes(routes!(payroll_month::get_payroll_month_check))
         .routes(routes!(payroll_month::get_payroll_month_state))
         .routes(routes!(payroll_month::get_payroll_run_attendance))
@@ -976,6 +995,18 @@ fn task_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(tasks::update_task_rule))
         .routes(routes!(tasks::list_task_rule_runs))
         .routes(routes!(tasks::get_task_progress))
+        .routes(routes!(
+            exit_plans::list_exit_plans,
+            exit_plans::create_exit_plan
+        ))
+        .routes(routes!(
+            exit_plans::get_exit_plan,
+            exit_plans::update_exit_plan
+        ))
+        .routes(routes!(exit_plans::set_exit_plan_status))
+        .routes(routes!(exit_plans::set_exit_plan_default))
+        .routes(routes!(exit_plans::duplicate_exit_plan))
+        .routes(routes!(exit_plans::get_exit_plan_match))
 }
 
 /// The routes of [`documented`], ready to serve (without the shared middleware), with the

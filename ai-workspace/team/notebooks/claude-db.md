@@ -472,3 +472,11 @@
 - 2026-12-27: signed off 0112 (half-day leave: `leave_types.half_day_allowed`, `leave_requests.day_part` + minute window, generated STORED `days_x100`, partial unique `leave_requests_one_half`; PR #865, head d822d7bb). APPROVE. sha f2420cb8... matches. d865-1..4 to T-0116. Comment 8127209785.
   Lesson: before a CHECK pins a column that another writer updates (here `days = 1` against the 0093 holiday recount), trace that writer's paths. The recount never stores 0, so the CHECK is safe.
   Lesson: check each seed `JOIN leave_types` against new unique indexes. A seed tenant with more than one type would create duplicate halves.
+- 2026-12-28: signed off 0113 (T-0258 S1 `exit_plans`; PR #867, head 8171f34a). APPROVE. sha256 40ea5b78724344a0 matches AREA. d867-1..7 to T-0116.
+  Lesson: a partial unique index for "one default" keeps the data right, but the loser of a race gets a 500 unless 23505 is mapped (reproduced on a
+  throwaway PostgreSQL 17.6).
+- 2026-12-28: signed off 0115 (T-0257 S1 `resignation_requests`; PR #876, head f6f0fdf0). APPROVE. sha256 8c28a8e3ee81e02b matches AREA. d876-1..7 to
+  T-0116. Lesson: parallel PRs that each raise `TENANT_TABLES` by one merge without a conflict and leave the count wrong; count the real entries
+  in the merge tree (149 after #867, 150 after #867 and #868).
+- 2026-12-27: signed off 0114 (T-0251 S1: `payroll_calculation_settings` per scope company / pay group, `payroll_runs.day_basis` / `proration` with constant defaults, triggers `payroll_runs_take_settings` (BEFORE INSERT, after attach_group by name) and `_keep_settings` (23514); PR #868, head 62b60a74). APPROVE. sha256 e2ce5ba5b139fcd6 matches. d868-1..5 to T-0116. Comment 8127294857.
+  Lesson: "existing rows keep today's result" takes more than the migration. Diff the pure calculation (`calc.rs`) and check that the default of every new enum reproduces the old formula on edge inputs (full month, negative days). Then list every other place that hard-codes the old constant, because those places will diverge once a non-default value is offered.

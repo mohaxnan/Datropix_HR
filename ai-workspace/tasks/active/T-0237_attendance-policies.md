@@ -35,6 +35,20 @@
   (claude-devops sign-off)
 - `contracts/openapi.yaml`, `packages/api-client/src/schema.d.ts` (generated)
 
+### Locks of the follow-up "where a new policy goes" (2026-12-28, branch `task/T-0237-policy-order`)
+- `backend/crates/attendance/src/policies/manage.rs`, `backend/crates/attendance/tests/{policies_db,policy_order_db (new)}.rs`,
+  `backend/crates/attendance/README.md` (one sentence), `backend/bins/api/src/routes/time_policies.rs` (one description)
+- `web/src/mocks/timePoliciesHandlers.ts`, `web/src/modules/time/policies/policies.test.tsx`
+- `contracts/openapi.yaml` (prose of `createTimePolicy` only), `packages/api-client/src/schema.d.ts` (generated)
+
+### Locks of the web review follow-ups (2026-12-28, claude-web, branch `task/T-0237-policy-web-followups`)
+- `web/src/modules/time/policies/{PolicyDialog,PoliciesPage,policyUi}.tsx`, `web/src/modules/time/policies/{policyModel.ts,policies.test.tsx}`
+- `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts}.tsx`, `web/src/modules/time/{shortAbsenceModel.ts,shortAbsenceModel.test.ts,shortAbsence.test.tsx}`
+- `web/src/modules/leave/{LeaveTypesPage,RequestLeaveDialog}.tsx`, `web/src/modules/leave/{leaveTypes,leavePapers}.test.tsx`,
+  `web/src/mocks/leaveHandlers.ts` (one id of a demo type; not the calendar endpoint)
+- `packages/i18n/locales/{ar,en}/{schedule,time,leave}.json` (values in place, new keys at the end of their block; no calendar key), `web/AREA.md`
+- `ai-workspace/tasks/backlog/T-0116_hardening-backlog.md` (nine rows marked DONE, no other row)
+
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
 and employees, and the rule higher in the list wins for an employee in several.
@@ -122,6 +136,25 @@ NOT built, each needs its own slice or card (claude-orch plans them):
    judged at the date asked about. Still open, same family (T-0116): the request previews (`preview.policy` of an overtime request or
    a short absence sent for somebody else) name the winning policy to whoever may send for him.
 
+## Follow-up — where a new policy goes (2026-12-28, claude-backend, approved by claude-orch)
+Before: a new policy went to the bottom of its list (only a location policy went above a last policy for everybody). So a new
+overtime, excuse or correction policy for chosen people stood below the default policy for everybody and applied to nobody until
+HR moved it up.
+
+The rule now (`manage::goes_above_last`, one function for the save and for the conflict preview):
+- A new policy that names people (org units, groups or employees), of every kind, goes directly ABOVE a last policy that covers
+  everybody. It applies to its people when saved; the last one stays the rule for everybody else. Only that last policy moves (one
+  down, version + 1); no other saved policy is touched, no migration, stored orders stay.
+- A new overtime / excuse / correction policy for everybody goes to the bottom (as before): above the last one it would replace
+  the rule of everybody at once (overtime pay included) and the report would not say so, because a policy for everybody below the
+  winner is not a conflict.
+- A new LOCATION policy for everybody still goes above a last policy for everybody (as before, T-0242): the default location policy
+  lets nobody punch, and existing flows and tests (`self_punch_db`, `devices_db`, `device_gate_api`) open punching for everybody with one save.
+- No last policy for everybody (none at all, or HR put it higher): the new policy goes to the bottom, as before. If a policy for
+  everybody stands above it, the preview reports before the save that the new policy would not apply.
+- A change of a policy (also "chosen people" → "everybody" and back) never moves it: `update` does not write `position`, and the
+  preview with `policy_id` keeps the place. This was so before and is now tested.
+
 ## Acceptance criteria
 - [ ] Policies CRUD + order per kind, audited, `time.shift.manage` to change, `time.attendance.read` company-wide to read
 - [ ] Resolution order test; legal minimum test; limits and conditions tests; default keeps today's payroll result
@@ -171,6 +204,17 @@ NOT built, each needs its own slice or card (claude-orch plans them):
   + DB test over two months; d864-1 `effect` fixed after the decision (status trigger replaced inside 0111, new sha, claude-db signs
   again); d864-2 rollback wrap in AREA. The other q864 / d864 items stay in T-0116.
 - 2026-12-25 claude-research (for claude-orch): slice 2 additions (group targets, conflict report, limits per reason kind, effect preview) from the deep read of 2026-12-25. Docs only; nothing built or run.
+- 2026-12-28 claude-web: slice 2 part 1 web (PR #878, branch `task/T-0237-s2-web`): main merged (0112), first local run of the node job,
+  fixes and the missing component tests; PR out of draft, to claude-qa / claude-ux. Locks of this web part: `web/src/modules/time/policies/**`,
+  `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts,ShortAbsenceApprovalDetails}.tsx`, `web/src/modules/time/{shortAbsenceModel,timeApi,timeTypes}.ts`
+  + their tests, `web/src/modules/time/punchPlaces/punchPlaces.test.tsx`, `web/src/mocks/{timePoliciesHandlers,shortAbsenceHandlers,mockApiClient}.ts`,
+  `packages/i18n/locales/{ar,en}/{schedule,time}.json`, `web/AREA.md`. The card stays in active/ (time off in lieu, whole-day excuse, whole lateness open).
+- 2026-12-28 claude-backend: follow-up "where a new policy goes" on `task/T-0237-policy-order` (from main 14141b40e): the rule above,
+  server + web mock + tests, contract prose of `createTimePolicy`. No migration, no contract shape change. To claude-qa.
+- 2026-12-28 claude-web: review follow-ups on `task/T-0237-policy-web-followups` (from main dcbb858a4): q897-1 (the overtime form and
+  its delete dialog say that a policy has no start date and what that changes), u878-1..4 (short absence), u889-1..3 and q889-1
+  (leave types, request dialog, mock). Web and strings only; no backend, no contract. To claude-qa / claude-ux. The card stays in
+  active/ (time off in lieu, whole-day excuse, whole lateness open).
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -226,3 +270,92 @@ NOT built, each needs its own slice or card (claude-orch plans them):
 - CI on the round 2 commit (1a9012af): rust-test 1-3, isolation, contract, restore-drill, node, e2e green (the new DB tests included);
   `rust` red on one clippy lint (`type_complexity` on a 5-tuple in `payroll/src/overtime.rs`), fixed by a type alias in the next commit.
 - Acceptance of the slice 2 additions: the three boxes are covered by the DB tests above once CI is green; claude-qa ticks them.
+
+### Evidence — slice 2 part 1, web (claude-web, 2026-12-28, PR #878)
+- Where it is on the screen: Settings → «قواعد الحضور» → «سياسات الحضور» (`/admin/time/policies`): group boxes in the policy form, the report under
+  the list and in the form before a save; the same form on `/admin/time/punch-places?tab=policies`. `/time/short-absences` → «طلب استئذان»: kind of
+  reason, the policy box, the refusal with what is left, the day's minutes before / after. The request page (`/requests/<id>`): part of the day,
+  kind of reason and the same figures, for whoever decides and for the requester. No sentence says who approves.
+- First local run of CI's node job (Node 24.24.0, after `git merge origin/main` at 7b3caa6c and `npm ci`), final state:
+  `npm run lint --workspaces --if-present` exit 0 (eslint `--max-warnings=0` + stylelint);
+  `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test --workspaces --if-present` exit 0: web 211 files / 3229 tests, date-utils 44, design-tokens 25, i18n 32;
+  `npm run build --workspaces --if-present` exit 0: entry 93.8 kB (budget 101), start-up 450.2 kB (budget 495), largest chunk 488.4 kB (xlsx, ≤ 500), no mock code.
+- What the first run found (never run before): (1) i18n: the Arabic `policies.conflicts.quoted` had no Arabic letter → «سياسة «…»»; (2) the mock
+  reports, as the server does (`policies::conflicts`), a named policy below a policy for everybody, so a new policy under the default one is a
+  two-press save: three tests expected one press. The tests now follow that flow and the report's copy says it ("named by a policy that does not
+  apply to them"); (3) punch places: the body has `group_ids: []`, and its `writes` leaves the preview out.
+- Mock made to match the server: a new location policy goes above a last catch-all (`new_position` / `place`), the draft preview is hidden by the
+  groups of the SAVED policies, the short-absence preview answers `policy` for any work day (also without hours).
+- Tests added: `shortAbsence.test.tsx` 14 → 21 (reason kind asked and sent, each kind counted apart; a limit refusal with what is left from the
+  preview; the same from a 409 on submit, by minutes and by count; before / after figures in the dialog on a day that is over, "not over yet" on a
+  coming day; the approval card with kind, reason kind and figures; the absence warning in Arabic; a record without figures), `policies.test.tsx`
+  19 → 20 (the hidden draft report: no count, no name, the save still goes). Model tests of the WIP commit: `policyModel.test.ts` +3, `shortAbsenceModel.test.ts` +4.
+- Hidden members: `conflicts.hidden` → a sentence, no count, no list (list and draft); `employee_count_hidden` → «عدد الموظفين محجوب» in the row and in
+  the delete dialog; `EffectiveTimePolicies.hidden` → the three are null and the correction form says nothing. Tests: "a group whose personal data the
+  reader may not see…", "before saving, with such a group in a saved policy…".
+- Not verified: a real browser (RTL / LTR, 375 px, focus moving to the report), the real API (mocks only), CI on the pushed head (not waited for).
+  In the first full run two tests outside this card failed once with the machine at load 110+ (`leave/cancelLeave.test.tsx`,
+  `people/fields/fieldsCreate.test.tsx`); both pass alone (27/27) and in the second full run.
+
+### Evidence — follow-up "where a new policy goes" (claude-backend, 2026-12-28)
+Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
+- `cargo fmt --all --check`: clean. `cargo clippy -p attendance -p api --all-targets --all-features --locked -- -D warnings`: clean.
+- `cargo test --locked -p attendance`: 20 targets, 0 failed (lib 154, `policies_db` 6, new `policy_order_db` 5).
+- `cargo test --locked -p api --test permission_matrix`: 9 passed, 0 failed. `--test device_gate_api` (opens punching with a new location policy for everybody): 3 passed.
+- Web: `npm run lint` and `npm run typecheck` clean; `vitest run --maxWorkers=2` 213 files, 3264 tests passed; `npm run build` passed
+  (entry 93.8 kB ≤ 101, start-up 450.2 kB ≤ 495, budgets not changed). `npm --prefix contracts/tools run generate` wrote the client.
+- New tests (`tests/policy_order_db.rs`): per kind a named policy lands above the default, wins for its employee at once, the
+  others keep the default, the preview asked before each save equals the report of the saved list; a new policy for everybody goes
+  last (location: above the last one); no policy for everybody / one that is not last → bottom, nothing stored moves; a change of
+  coverage never moves a policy; overtime premium 5000 → 10000 bp for the named employee with no reordering; four saves at the same
+  time get positions 1–4, the default is 5th with version + 4, each audit entry holds the position given. Unit test in `manage.rs`:
+  `goes_above_last` and `place` for the four kinds.
+- Existing tests changed, only where the rule changes them: `policies_db::the_policy_higher_in_the_list_wins_and_pays_its_rate`
+  (the warehouse policy is now position 1 with 1 employee and pays double at once; the "below the default applies to nobody" case
+  is kept through an explicit reorder); three lookups of the default policy after a create (`list(..)[0]` → the last one, for
+  everybody) in `policies_db`; the placement part of the unit test in `manage.rs`; web `policies.test.tsx` "adds a policy for one
+  department" (direct save, order Warehouse then default) and one added order assertion for a new policy for everybody.
+- Not run locally: the rest of the workspace (other crates, isolation suite, contract drift check with the server document, e2e,
+  mobile); CI on the pushed head was not waited for. No real browser, mocks only on the web side.
+
+### Evidence — web review follow-ups (claude-web, 2026-12-28, branch `task/T-0237-policy-web-followups`)
+- q897-1, what the server does, read before a word was written:
+  - No kind has a start date: `attendance/src/policies/mod.rs` `load_kind_for` (l. 612-641) reads the policies of a kind with no date
+    in its query; `on` only judges the members of a group (`fill_group_members`, l. 646).
+  - Overtime, requests: read at the preview and at the send only (`overtime_request.rs` l. 695 and 759 → `check` → `check_policy` l. 474-481);
+    `decide` (l. 1023) reads no policy, so a request already sent is not checked again.
+  - Overtime, pay: the rate is read when a run is calculated, for every employee and the whole month (`payroll/src/runs.rs` `months_of`
+    l. 1869-1871 and 1978-1981 → `policies::overtime_premiums`, mod.rs l. 866-885). A calculation needs an open run (`calculate_up_to` l. 2021-2024);
+    a calculated run with another rate is marked for a new calculation (`payroll/src/overtime.rs` l. 21-75), a sent or approved one is
+    compared when it is sent and at the lock, and reopened there (`runs.rs` l. 2422 and 2583), a locked one keeps its figures until someone reopens it (`reopen.rs`).
+    The attendance sheet holds no rate (nothing in `attendance/src/sheet/**` reads a policy), so a confirmed sheet does not hold the rate back.
+    This differs from the wording of the row ("not in a confirmed sheet"): the border is a locked run.
+  - A change (rate, people) and a delete go the same way; after a delete the next policy that covers the employee gives the rate, else the
+    legal one (`overtime_premiums`: `map_or(LEGAL_PREMIUM_BP, …)`).
+  - Excuse (`short_absence.rs` l. 582, called from `preview` l. 850 and `submit` l. 929; `decide` l. 1241 reads none) and punch correction
+    (`corrections.rs` l. 126-132, called from `submit` l. 256): read only when a request is previewed or sent. Punch place: read at the punch
+    (`punch_location/overrides.rs` `resolve_for` l. 195-207). None of the three recounts anything, so they say nothing.
+- On the screen: `/admin/time/policies`, tab «العمل الإضافي»: «سياسة عمل إضافي جديدة» or the pencil of a policy → a yellow box above the
+  name «بلا تاريخ بداية: ما تحفظه هنا يسري أيضًا على الأيام السابقة» with what it does for pay, for requests, and that a change works the
+  same; the bin of a policy → the same for a delete. The excuse, punch-correction and punch-place forms have no such box.
+- Short absence (`/time/short-absences` → «طلب استئذان»): the refusal of a part of the day names it (u878-1), «سياسة الاستئذان» everywhere
+  (u878-2), no "once approved" box while the policy refuses (u878-3), «الباقي من حد الشركة…» and «المتبقي من حدود السياسة…» (u878-4).
+- Leave: «يلزم مستند إذا تجاوزت الإجازة هذه المدة: يوم واحد» / "more than 1 day" (u889-1), the empty status regions out of the column
+  (u889-2), column «المصدر النظامي» / "Legal source" (u889-3), PATERNITY with its own demo id (q889-1).
+- Checks (Node 24.24.0, `source /Users/uq/dev/BUILD-LIMITS.env`, after `npm ci`):
+  `npm run lint --workspaces --if-present` exit 0; `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test -w @datropix/web -- --maxWorkers=2` exit 0: 215 files, 3371 tests passed (500.87 s, load 99 on the machine, nothing timed out);
+  `npm test` in i18n 32, design-tokens 25, date-utils 44, all passed;
+  `npm run build --workspaces --if-present` exit 0: largest chunk 488.4 kB ≤ 500, entry 93.8 kB ≤ 101, start-up 450.2 kB ≤ 495, no mock code;
+  the built CSS has `.empty\:absolute:empty{position:absolute}`. No cargo run (nothing in backend changed).
+- Tests added or changed: `policies.test.tsx` 20 → 26 (the box in the overtime form, new and edit; the delete sentence, and none on a policy
+  that cannot be deleted; none for excuse, punch correction and punch place; Arabic), `shortAbsence.test.tsx` +4 (the named part and the
+  hidden box, en + ar; the two limits and the one name, en + ar; three old sentences follow the new name), `shortAbsenceModel.test.ts` +1,
+  `leavePapers.test.tsx` +7 (plural en + ar; the status regions), `leaveTypes.test.tsx` +7 (column title en + ar, plural en + ar, unique ids).
+- Not verified: a real browser (the gap itself, RTL / LTR, 375 px, a screen reader on the empty region), the real API (mocks only), CI on
+  the pushed head (not waited for).
+- Left: the parts of the day a policy DOES allow are in no answer the request form gets (u878-1, second half: needs the server);
+  a change of order moves the overtime rate the same way and has no dialog to say it in; `types.floor.paper_after` and
+  `sickPaper.done.AFTER` still take a bare number of days.
+

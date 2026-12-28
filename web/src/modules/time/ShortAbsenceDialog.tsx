@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { addDays } from '@datropix/date-utils';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input } from '@/components/ui/field';
@@ -6,14 +6,18 @@ import { useApiClient } from '@/lib/api';
 import { type ApiFailure, type ClientResult, callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters, useTodayCivilDate } from '@/lib/date';
 import { FormDialog } from '@/modules/approvals/approvalsUi';
+import { DayEffectFigures, ExcusePolicyFacts, ExcuseProblemMessage } from './ShortAbsenceParts';
 import { timeApi } from './timeApi';
 import {
+  EXCUSE_PROBLEM_PLACE,
   type Hours,
   PROBLEM_FIELD,
+  REASON_KINDS,
   SHORT_DAYS_AHEAD,
   type ShortAbsenceField,
   type ShortAbsenceValues,
   edgesOf,
+  excuseProblemKey,
   hasFixedTimes,
   hoursOf,
   isRealDay,
@@ -22,7 +26,7 @@ import {
   validateShortAbsence,
 } from './shortAbsenceModel';
 import { type Errors, REASON_MAX } from './timeModel';
-import type { ShortAbsence, ShortAbsencePeriod, ShortAbsencePreview } from './timeTypes';
+import type { ExcusePolicyProblem, ExcuseReasonKind, ShortAbsence, ShortAbsencePeriod, ShortAbsencePreview } from './timeTypes';
 import { ClockRange, useDuration, useMonthLabel } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
@@ -44,6 +48,9 @@ const NO_PERIODS: readonly ShortAbsencePeriod[] = [];
 /**
  * Ask to be away for some hours of one work day (T-0207). While the form is filled the server says what the
  * hours cover, what is left of the month's limit and what an approval would do; nothing is stored before sending.
+ * Since T-0237 slice 2 the request names its kind of reason (personal / work): the employee's excuse policy limits
+ * each apart, and the preview answers with that policy, what it leaves, why it would refuse, and the day's minutes
+ * before and after an approval.
  * `employeeId` + `employeeName`: HR for somebody else; omitted = for myself.
  */
 export function ShortAbsenceDialog({
@@ -68,6 +75,10 @@ export function ShortAbsenceDialog({
   const [general, setGeneral] = useState<string[]>([]);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [saving, setSaving] = useState(false);
+  const [reasonKind, setReasonKind] = useState<ExcuseReasonKind>('PERSONAL');
+  /** The excuse policy's refusal of the request as it was sent; gone with the next change of the form. */
+  const [sentProblem, setSentProblem] = useState<ExcusePolicyProblem | null>(null);
+  const reasonKindId = useId();
 
   const askable = isRealDay(values.work_date) && values.work_date <= addDays(today, SHORT_DAYS_AHEAD) ? values.work_date : '';
   const day = useApiLoad<ShortAbsencePreview | null>(
@@ -84,24 +95,38 @@ export function ShortAbsenceDialog({
   const check = useApiLoad<ShortAbsencePreview | null>(
     () =>
       askable && starts_at && ends_at
-        ? timeApi.previewShortAbsence(client, { work_date: askable, starts_at, ends_at, employee_id: employeeId })
+        ? timeApi.previewShortAbsence(client, { work_date: askable, starts_at, ends_at, employee_id: employeeId, reason_kind: reasonKind })
         : Promise.resolve(NOTHING),
-    [client, askable, starts_at, ends_at, employeeId],
+    [client, askable, starts_at, ends_at, employeeId, reasonKind],
   );
   // The answer counts only for the hours that are in the form now.
   const current = hours !== null && typed === `${hours.starts_at}|${hours.ends_at}`;
-  const answer = current && check.state.status === 'ready' && check.state.data?.work_date === askable ? check.state.data : null;
+  const checked = current && check.state.status === 'ready' && check.state.data?.work_date === askable ? check.state.data : null;
+  // For one render after the kind of reason changed the hook still holds the answer for the other kind.
+  const answer = checked && (checked.reason_kind ?? reasonKind) === reasonKind ? checked : null;
   const problem = answer?.problem ?? schedule?.problem ?? null;
+  // His excuse policy is said only when the day and the hours themselves can be asked for.
+  const policyProblem = problem ? null : (sentProblem ?? answer?.policy_problem ?? null);
+  const policyPlace = policyProblem ? EXCUSE_PROBLEM_PLACE[policyProblem] : null;
+  const remaining = answer?.policy?.remaining ?? null;
 
   function set(field: ShortAbsenceField, value: string) {
     setValues((prev) => ({ ...prev, [field]: value }));
     setErrors((prev) => ({ ...prev, [field]: undefined }));
     setGeneral([]);
+    setSentProblem(null);
+  }
+
+  function chooseReasonKind(kind: ExcuseReasonKind) {
+    setReasonKind(kind);
+    setGeneral([]);
+    setSentProblem(null);
   }
 
   async function submit(): Promise<boolean> {
     setFailure(null);
     setGeneral([]);
+    setSentProblem(null);
     let known: Hours | null = hours;
     if (!schedule && askable) {
       // Sent before the day was read: where the night ends depends on it.
@@ -116,8 +141,20 @@ export function ShortAbsenceDialog({
       if (field) setErrors({ [field]: `time:short.refused.${problem}` });
       return field !== null;
     }
+    const refusedByPolicy = answer?.policy_problem ?? null;
+    if (refusedByPolicy) {
+      // Said already where it belongs (the field, the kind of reason, or with the figures): nothing is sent.
+      const place = EXCUSE_PROBLEM_PLACE[refusedByPolicy];
+      return place === 'from' || place === 'work_date';
+    }
     setSaving(true);
-    const body = { work_date: values.work_date, ...known, reason: values.reason.trim(), ...(employeeId ? { employee_id: employeeId } : {}) };
+    const body = {
+      work_date: values.work_date,
+      ...known,
+      reason: values.reason.trim(),
+      reason_kind: reasonKind,
+      ...(employeeId ? { employee_id: employeeId } : {}),
+    };
     const outcome = await callApi(() => timeApi.submitShortAbsence(client, body));
     setSaving(false);
     if (outcome.ok) {
@@ -128,15 +165,22 @@ export function ShortAbsenceDialog({
     const onFields = Object.keys(refusal.errors).length > 0;
     setErrors(refusal.errors);
     setGeneral(refusal.general);
-    if (onFields || refusal.general.length > 0) {
+    setSentProblem(refusal.policy);
+    if (onFields || refusal.general.length > 0 || refusal.policy) {
       // Another request or a new limit came in between: what is shown is read again.
       day.reload();
       check.reload();
     } else setFailure(outcome.failure);
-    return onFields;
+    const policyField = refusal.policy ? EXCUSE_PROBLEM_PLACE[refusal.policy] : null;
+    return onFields || policyField === 'from' || policyField === 'work_date';
   }
 
-  const shownProblem = (field: ShortAbsenceField) => (problem && PROBLEM_FIELD[problem] === field ? `time:short.refused.${problem}` : undefined);
+  const shownProblem = (field: ShortAbsenceField) =>
+    problem && PROBLEM_FIELD[problem] === field
+      ? `time:short.refused.${problem}`
+      : policyProblem && policyPlace === field
+        ? `time:${excuseProblemKey(policyProblem, answer?.kind)}`
+        : undefined;
   const error = (field: ShortAbsenceField) => {
     const key = errors[field] ?? shownProblem(field);
     return key ? t(key) : undefined;
@@ -216,7 +260,30 @@ export function ShortAbsenceDialog({
           </div>
         ))}
       </div>
-      <Outcome month={values.work_date.slice(0, 7)} schedule={schedule} answer={answer} checking={hours !== null && !answer && check.state.status !== 'failed'} />
+      <fieldset className="flex flex-col gap-1" aria-describedby={`${reasonKindId}-hint`}>
+        <legend className="text-sm font-medium">{t('short.form.reasonKind')}</legend>
+        <div className="flex flex-wrap gap-x-6">
+          {REASON_KINDS.map((kind) => (
+            <label key={kind} className="flex min-h-(--control-height) items-center gap-2 text-sm">
+              <input type="radio" name="reason_kind" className="size-4 accent-primary" checked={reasonKind === kind} onChange={() => chooseReasonKind(kind)} />
+              {t(`short.reasonKind.${kind}`)}
+            </label>
+          ))}
+        </div>
+        <p id={`${reasonKindId}-hint`} className="text-xs text-muted-foreground">
+          {t('short.form.reasonKindHint')}
+        </p>
+        {policyProblem && policyPlace === 'reason_kind' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
+      </fieldset>
+      <Outcome
+        month={values.work_date.slice(0, 7)}
+        schedule={schedule}
+        answer={answer}
+        checking={hours !== null && !answer && check.state.status !== 'failed'}
+        refusedByPolicy={policyProblem !== null}
+      />
+      {policyProblem && policyPlace === null ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
+      {answer?.day_effect && !policyProblem ? <DayEffectFigures effect={answer.day_effect} month={values.work_date.slice(0, 7)} /> : null}
       <Field label={t('short.form.reason')} required hint={t('short.form.reasonHint', { max: REASON_MAX })} error={error('reason')}>
         {(control) => (
           <textarea
@@ -240,11 +307,14 @@ function Outcome({
   schedule,
   answer,
   checking,
+  refusedByPolicy,
 }: {
   month: string;
   schedule: ShortAbsencePreview | null;
   answer: ShortAbsencePreview | null;
   checking: boolean;
+  /** The excuse policy refuses the request: what an approval would do is not said, nothing can be approved (u878-3). */
+  refusedByPolicy: boolean;
 }) {
   const { t } = useTimeTranslation();
   const duration = useDuration();
@@ -286,9 +356,12 @@ function Outcome({
       {answer && use.over > 0 ? (
         <InlineMessage tone={stopped ? 'danger' : 'warning'}>{t(stopped ? 'short.limit.stop' : 'short.limit.warn', { over: duration(use.over) })}</InlineMessage>
       ) : null}
-      <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
-        <p>{t(`short.effect.${shown.effect}`)}</p>
-      </InlineMessage>
+      {answer?.policy ? <ExcusePolicyFacts policy={answer.policy} /> : null}
+      {refusedByPolicy ? null : (
+        <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
+          <p>{t(`short.effect.${shown.effect}`)}</p>
+        </InlineMessage>
+      )}
     </div>
   );
 }

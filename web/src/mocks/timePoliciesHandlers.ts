@@ -9,8 +9,10 @@ import {
   type OvertimeRequestPolicy,
   type OvertimeRules,
   type TimePolicy,
+  type TimePolicyConflicts,
   type TimePolicyInput,
   type TimePolicyKind,
+  UNSAVED_POLICY_ID,
 } from '@/modules/time/policies/policyModel';
 import type { AttendanceDay } from '@/modules/time/timeTypes';
 
@@ -25,6 +27,11 @@ export interface PoliciesDb {
   seq: number;
   /** PUNCH_LOCATION (T-0242): set by the punch places mock — own-policy holders and known location groups. */
   punchLocation?: { holders: (policyId: string) => number; groupExists: (groupId: string) => boolean };
+  /**
+   * Employee groups as targets (T-0237 slice 2), set by whoever knows the people mock: the members of a group today
+   * (undefined = no such group), and the groups that read personal data this reader may not see.
+   */
+  groups?: { members: (groupId: string) => readonly string[] | undefined; hidden?: ReadonlySet<string> };
 }
 
 export const createPoliciesDb = (): PoliciesDb => ({ items: [], seq: 0 });
@@ -88,10 +95,12 @@ export function addPolicy(db: PoliciesDb, kind: TimePolicyKind, patch: Partial<T
     applies_to_all: true,
     org_unit_ids: [],
     employee_ids: [],
+    group_ids: [],
     ...rulesOf(kind),
     // The first location policy is the company default (exactly one per company).
     is_default: kind === 'PUNCH_LOCATION' && !db.items.some((item) => item.kind === kind),
     employee_count: 0,
+    employee_count_hidden: false,
     version: 1,
     created_at: AT,
     updated_at: AT,
@@ -107,19 +116,32 @@ function ensureDefault(db: PoliciesDb, kind: TimePolicyKind) {
   if (ofKind(db, kind).length === 0) addPolicy(db, kind);
 }
 
-const covers = (policy: TimePolicy, employee: Employee) =>
-  policy.applies_to_all || policy.employee_ids.includes(employee.id) || (employee.org_unit_id ? policy.org_unit_ids.includes(employee.org_unit_id) : false);
+/** The policy names him: by his org unit, by a group he is in today, or as an employee (not "everybody"). */
+const names = (db: PoliciesDb, policy: TimePolicy, employee: Employee) =>
+  policy.employee_ids.includes(employee.id) ||
+  (employee.org_unit_id ? policy.org_unit_ids.includes(employee.org_unit_id) : false) ||
+  (policy.group_ids ?? []).some((id) => db.groups?.members(id)?.includes(employee.id) ?? false);
+
+const covers = (db: PoliciesDb, policy: TimePolicy, employee: Employee) => policy.applies_to_all || names(db, policy, employee);
 
 /** The winning policy; `undefined` = the kind has no rows (the built-in default applies), null = none covers him. */
 export function winner(db: PoliciesDb, kind: TimePolicyKind, employee: Employee): TimePolicy | null | undefined {
   const list = ofKind(db, kind);
   if (list.length === 0) return undefined;
-  return list.find((policy) => covers(policy, employee)) ?? null;
+  return list.find((policy) => covers(db, policy, employee)) ?? null;
 }
+
+/** A policy of the list names a group that reads personal data the reader may not see: nobody is counted or listed. */
+const hides = (db: PoliciesDb, list: readonly TimePolicy[]) => list.some((policy) => (policy.group_ids ?? []).some((id) => db.groups?.hidden?.has(id) ?? false));
 
 function counted(db: PoliciesDb, employees: readonly Employee[], kind: TimePolicyKind): TimePolicy[] {
   const list = ofKind(db, kind);
-  for (const policy of list) policy.employee_count = 0;
+  const hidden = hides(db, list);
+  for (const policy of list) {
+    policy.employee_count = 0;
+    policy.employee_count_hidden = hidden;
+  }
+  if (hidden) return list;
   for (const employee of employees) {
     if (employee.status !== 'ACTIVE') continue;
     const won = winner(db, kind, employee);
@@ -128,13 +150,32 @@ function counted(db: PoliciesDb, employees: readonly Employee[], kind: TimePolic
   return list;
 }
 
+/**
+ * The active employees more than one policy of `list` (in position order) names: the highest one that covers him
+ * applies, the others that name him do not. A policy for everybody is only ever the winner.
+ */
+export function conflictsOf(db: PoliciesDb, employees: readonly Employee[], list: readonly TimePolicy[]): TimePolicyConflicts {
+  if (hides(db, list)) return { count: 0, items: [], hidden: true };
+  const items: TimePolicyConflicts['items'] = [];
+  for (const employee of [...employees].sort((a, b) => a.id.localeCompare(b.id))) {
+    if (employee.status !== 'ACTIVE') continue;
+    const won = list.find((policy) => covers(db, policy, employee));
+    const others = list.filter((policy) => policy.id !== won?.id && names(db, policy, employee));
+    if (won && others.length > 0) items.push({ employee_id: employee.id, winner_policy_id: won.id, other_policy_ids: others.map((policy) => policy.id) });
+  }
+  return { count: items.length, items: items.slice(0, 200), hidden: false };
+}
+
 function check(db: PoliciesDb, body: TimePolicyInput, employees: readonly Employee[], self?: TimePolicy) {
   const name = body.name.trim();
   if (name.length < 1 || name.length > 100) throw invalid('name', 'INVALID_LENGTH');
   const units = body.org_unit_ids ?? [];
   const people = body.employee_ids ?? [];
-  if (body.applies_to_all && (units.length > 0 || people.length > 0)) throw invalid('applies_to_all', 'TARGETS_WITH_ALL');
-  if (!body.applies_to_all && units.length === 0 && people.length === 0) throw invalid('applies_to_all', 'NO_TARGETS');
+  const groups = body.group_ids ?? [];
+  if (body.applies_to_all && (units.length > 0 || people.length > 0 || groups.length > 0)) throw invalid('applies_to_all', 'TARGETS_WITH_ALL');
+  if (!body.applies_to_all && units.length === 0 && people.length === 0 && groups.length === 0) throw invalid('applies_to_all', 'NO_TARGETS');
+  if (groups.some((id) => db.groups?.members(id) === undefined)) throw invalid('group_ids', 'UNKNOWN_ID');
+  if (groups.some((id) => db.groups?.hidden?.has(id))) throw new Refusal(403, 'FORBIDDEN');
   if (people.some((id) => !employees.some((employee) => employee.id === id))) throw invalid('employee_ids', 'UNKNOWN_ID');
   const own = { OVERTIME: 'overtime', EXCUSE: 'excuse', PUNCH_CORRECTION: 'punch_correction', PUNCH_LOCATION: 'punch_location' } as const;
   if (!body[own[body.kind]]) throw invalid(own[body.kind], 'REQUIRED');
@@ -182,6 +223,7 @@ function store(target: TimePolicy, body: TimePolicyInput) {
     applies_to_all: body.applies_to_all,
     org_unit_ids: body.applies_to_all ? [] : (body.org_unit_ids ?? []),
     employee_ids: body.applies_to_all ? [] : (body.employee_ids ?? []),
+    group_ids: body.applies_to_all ? [] : (body.group_ids ?? []),
     overtime: body.overtime && money ? { ...body.overtime, money: { ...money, multiplier_bp: money.rate === 'CUSTOM' ? money.multiplier_bp : RATE_BP[money.rate] } } : null,
     excuse: body.excuse ?? null,
     punch_correction: body.punch_correction ?? null,
@@ -201,13 +243,29 @@ function markDefault(db: PoliciesDb, policy: TimePolicy) {
   policy.is_default = true;
 }
 
+/**
+ * Whether a save puts a new policy directly above the last one of its list instead of below it (backend
+ * `policies::manage::goes_above_last`): only above a last policy that covers everybody, and then a policy that names
+ * people (it applies to them at once) or any location policy. Any other new policy goes to the bottom.
+ */
+const aboveLast = (saved: readonly TimePolicy[], body: Pick<TimePolicyInput, 'kind' | 'applies_to_all'>): boolean =>
+  saved.at(-1)?.applies_to_all === true && (!body.applies_to_all || body.kind === 'PUNCH_LOCATION');
+
+/** Joins the policies mock to the people mock's employee groups: who a group holds today. */
+export function linkPolicyGroups(db: PoliciesDb, members: (groupId: string) => readonly string[] | undefined) {
+  db.groups = { ...db.groups, members };
+}
+
 export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => readonly Employee[]): RequestHandler[] {
   const find = (id: unknown) => {
     const found = db.items.find((item) => item.id === id);
     if (!found) throw new Refusal(404, 'NOT_FOUND');
     return found;
   };
-  const list = (kind: TimePolicyKind) => HttpResponse.json({ items: counted(db, employees(), kind) });
+  const list = (kind: TimePolicyKind) => {
+    const items = counted(db, employees(), kind);
+    return HttpResponse.json({ items, conflicts: conflictsOf(db, employees(), items) });
+  };
   return [
     http.get('*/v1/time/policies/effective', ({ request }) =>
       guard(() => {
@@ -250,13 +308,39 @@ export function createTimePoliciesHandlers(db: PoliciesDb, employees: () => read
         return list(body.kind);
       }),
     ),
+    http.post('*/v1/time/policies/conflicts', ({ request }) =>
+      guard(async () => {
+        const body = (await request.json()) as TimePolicyInput;
+        const id = new URL(request.url).searchParams.get('policy_id');
+        const self = id ? find(id) : undefined;
+        ensureDefault(db, body.kind);
+        if (self && body.kind !== self.kind) throw invalid('kind', 'KIND_FIXED');
+        check(db, body, employees(), self);
+        // The policy as it would be saved: in its own place when changed, where a new one goes (nil id) when new.
+        const saved = ofKind(db, body.kind);
+        // Hidden by the groups of the SAVED policies, as on the list, also when the change takes such a group away.
+        if (hides(db, saved)) return HttpResponse.json(conflictsOf(db, employees(), saved));
+        const draft: TimePolicy = { ...(self ?? { ...saved[0]!, id: UNSAVED_POLICY_ID, is_default: false }) };
+        store(draft, body);
+        const at = saved.length - (aboveLast(saved, body) ? 1 : 0);
+        const drafted = self ? saved.map((policy) => (policy.id === self.id ? draft : policy)) : [...saved.slice(0, at), draft, ...saved.slice(at)];
+        return HttpResponse.json(conflictsOf(db, employees(), drafted));
+      }),
+    ),
     http.post('*/v1/time/policies', ({ request }) =>
       guard(async () => {
         const body = (await request.json()) as TimePolicyInput;
         ensureDefault(db, body.kind);
         check(db, body, employees());
+        const last = ofKind(db, body.kind).at(-1);
+        const above = aboveLast(ofKind(db, body.kind), body);
         const created = addPolicy(db, body.kind);
         store(created, body);
+        if (above && last) {
+          created.position = last.position;
+          last.position += 1;
+          last.version += 1;
+        }
         if (body.is_default === true) markDefault(db, created);
         counted(db, employees(), body.kind);
         return HttpResponse.json(created, { status: 201 });

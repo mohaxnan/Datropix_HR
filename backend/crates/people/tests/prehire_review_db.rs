@@ -63,6 +63,7 @@ impl AccessControl for AllBut {
 }
 static NO_PERSONAL: AllBut = AllBut(&[people::PERSONAL_READ, people::PERSONAL_WRITE]);
 static NO_PERSONAL_WRITE: AllBut = AllBut(&[people::PERSONAL_WRITE]);
+static NO_EMPLOYEE_WRITE: AllBut = AllBut(&[people::EMPLOYEE_WRITE]);
 
 struct Company {
     tenant: TenantContext,
@@ -754,6 +755,25 @@ async fn publish_writes_only_the_accepted_sections_and_moves_the_papers() {
         .unwrap();
     let error = HirePapers
         .authorize(&mut tx, &hr_caller, paper, FileAction::Attach)
+        .await
+        .unwrap_err();
+    assert_eq!(error.code, ErrorCode::Forbidden);
+    // s750-3: a second check of a paper is HR's work on the file (as before the hire): it needs the
+    // write right; reading alone still opens the paper.
+    HirePapers
+        .authorize(&mut tx, &hr_caller, paper, FileAction::CheckAgain)
+        .await
+        .unwrap();
+    let reader = Caller {
+        principal: company.hr,
+        access: &NO_EMPLOYEE_WRITE,
+    };
+    HirePapers
+        .authorize(&mut tx, &reader, paper, FileAction::Open)
+        .await
+        .unwrap();
+    let error = HirePapers
+        .authorize(&mut tx, &reader, paper, FileAction::CheckAgain)
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::Forbidden);

@@ -640,7 +640,10 @@ async fn select(
 ) -> Result<(Uuid, i32, Vec<StepSpec>), AppError> {
     let chains = chains_of(tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine.org.facts(tx, subject_ref).await?;
+    let employee = engine
+        .org
+        .facts(tx, subject_ref, saudi_date(engine.now()))
+        .await?;
     let facts = crate::condition::selection_facts(facts, on_behalf);
     let chosen = crate::chain::select_chain(&candidates, &facts, &employee).ok_or_else(|| {
         AppError::validation(vec![field_error("request_type_code", "NO_MATCHING_CHAIN")])

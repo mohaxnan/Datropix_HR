@@ -14,10 +14,11 @@ import { callNoContent } from '../scheduleUi';
 import { useDuration } from '../timeUi';
 import { TIME_PATHS } from '../paths';
 import { useScheduleTranslation } from '../useScheduleTranslation';
+import { PolicyConflicts } from './PolicyConflicts';
 import { PolicyDialog } from './PolicyDialog';
 import { policiesApi } from './policiesApi';
 import { POLICY_KINDS, type TimePolicy, type TimePolicyKind, limitsOf, movedIds, multiplierText, placedIds } from './policyModel';
-import { DeletePolicyDialog, PolicyRefusal } from './policyUi';
+import { DeletePolicyDialog, NoStartDateNotice, PolicyRefusal } from './policyUi';
 import { TimeOffDays } from './TimeOffDays';
 
 export const policiesPath = (kind: TimePolicyKind) => (kind === 'OVERTIME' ? TIME_PATHS.policies : `${TIME_PATHS.policies}?kind=${kind}`);
@@ -126,6 +127,8 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
   if (list.state.status === 'failed') return <ApiFailureState failure={list.state.failure} onRetry={list.reload} />;
   const items = list.state.data.items;
   const ids = items.map((item) => item.id);
+  const conflicts = list.state.data.conflicts;
+  const names = new Map(items.map((item) => [item.id, item.name]));
 
   return (
     <>
@@ -138,6 +141,12 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
         {add}
       </div>
       {kind === 'OVERTIME' ? <TimeOffDays canChange={canManage} /> : null}
+      {kind === 'EXCUSE' ? (
+        <InlineMessage tone="info" className="mb-4">
+          <p>{t('policies.excuse.applied')}</p>
+          <p className="mt-1">{t('policies.excuse.notYet')}</p>
+        </InlineMessage>
+      ) : null}
       <Notice text={notice} />
       {orderFailure ? (
         <div className="mb-4">
@@ -216,9 +225,15 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
           ))}
         </ol>
       )}
+      {conflicts ? (
+        <div className="mt-4">
+          <PolicyConflicts conflicts={conflicts} names={names} />
+        </div>
+      ) : null}
       {editing ? (
         <PolicyDialog
           kind={kind}
+          names={names}
           policy={editing === 'new' ? null : editing}
           onClose={() => setEditing(null)}
           onSaved={(saved) => {
@@ -247,8 +262,11 @@ export function PolicyList({ kind }: { kind: TimePolicyKind }) {
               ? t('policies.refused.LAST_POLICY')
               : removing.is_default
                 ? t('policies.refused.IS_DEFAULT')
-                : t('policies.deleteConfirm', { n: removing.employee_count })}
+                : removing.employee_count_hidden
+                  ? t('policies.deleteConfirmHidden')
+                  : t('policies.deleteConfirm', { n: removing.employee_count })}
           </p>
+          {items.length === 1 || removing.is_default ? null : <NoStartDateNotice kind={kind} deleting />}
         </DeletePolicyDialog>
       ) : null}
     </>
@@ -263,6 +281,7 @@ function PolicySummary({ policy }: { policy: TimePolicy }) {
     ? t('policies.covers.all')
     : [
         policy.org_unit_ids.length > 0 ? t('policies.covers.units', { n: policy.org_unit_ids.length }) : null,
+        (policy.group_ids?.length ?? 0) > 0 ? t('policies.covers.groups', { n: policy.group_ids?.length }) : null,
         policy.employee_ids.length > 0 ? t('policies.covers.people', { n: policy.employee_ids.length }) : null,
       ]
         .filter(Boolean)
@@ -300,7 +319,7 @@ function PolicySummary({ policy }: { policy: TimePolicy }) {
         {policy.is_default ? <span className="ms-2 rounded-badge border border-border px-2 text-xs font-normal text-muted-foreground">{t('policies.location.defaultBadge')}</span> : null}
       </p>
       <p className="text-muted-foreground">
-        {covers} · {t('policies.count', { n: policy.employee_count })}
+        {covers} · {policy.employee_count_hidden ? t('policies.countHidden') : t('policies.count', { n: policy.employee_count })}
       </p>
       <p className="text-muted-foreground">{facts.join(' · ')}</p>
     </div>

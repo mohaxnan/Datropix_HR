@@ -1591,17 +1591,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   refusals no longer claim the law requires product rules; u635-7 / u635-8 code hint and taken-code text also applied).
   Open, non-blocking:
   - u635-2 claude-web: `law_ref` shows in English in Arabic («Art. 109»); show «المادة 109» (server sends free text: needs
-    a number field or a safe parse).
+    a number field or a safe parse). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `lawSource` in `leaveModel.ts` parses the two shapes the server sends («نظام العمل، المادة 109»; `Annex N Art. M` as the implementing regulation), other text shown as sent; table column and `types.lawLine`.
   - u635-3 claude-web + claude-backend: the private-type hint names «نوع الإجازة = private», but the chain editor has no
     field with that label; confirm the fact path (`leave_type_code`) and align the hint and issue
     `reports/issues/2026-12-25_T-0248-s3_designer-private-help.md`.
-  - u635-4 claude-web: day plurals in the new strings («حتى 5 يوم», «حد سنوي 2 يوم»): pass through `common.days` + `dayWords`.
-  - u635-5 claude-web: clearer `types.floor.threshold_years` / `min_service_days` / `min_days` (texts in the review).
-  - u635-6 claude-web: add the action to `paper_none`, `once_per_employment`, `gender_*`, `max_days_per_year` refusals.
-  - u635-9 claude-web: column «من يحق له الطلب» vs picker «يمكن التقديم لـ» → «من يمكنه التقديم»; drop unused `types.disabled`.
+  - u635-4 claude-web: day plurals in the new strings («حتى 5 يوم», «حد سنوي 2 يوم»): pass through `common.days` + `dayWords`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): every day count in the table and the floor refusals goes through `common.days` + `dayWords`; a zero service floor has its own sentence.
+  - u635-5 claude-web: clearer `types.floor.threshold_years` / `min_service_days` / `min_days` (texts in the review). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): new `types.floor.threshold_years` / `min_service_days` / `min_days`, worded without imperatives.
+  - u635-6 claude-web: add the action to `paper_none`, `once_per_employment`, `gender_*`, `max_days_per_year` refusals. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the five refusals say what to do, without imperatives.
+  - u635-9 claude-web: column «من يحق له الطلب» vs picker «يمكن التقديم لـ» → «من يمكنه التقديم»; drop unused `types.disabled`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): column «من يمكنه التقديم» / "Who can submit"; `types.disabled` removed.
   - u635-10 claude-web (high): «خاص» means both "company's own" and "private"; rename the privacy flag
-    («إخفاء نوع الإجازة عن غير المخوّلين …», `privateShort` «مخفي …»).
-  - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service".
+    («إخفاء نوع الإجازة عن غير المخوّلين …», `privateShort` «مخفي …»). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `types.field.private` «إخفاء نوع الإجازة عن غير المخوّلين…», `privateShort` «مخفي…», `floor.private`; test in `leaveTypes.test.tsx`.
+  - u635-11 claude-web: `hint.yearly` wording; en "himself" → "Employees ask for it in self-service". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `hint.yearly` and en `field.self_service`; en `group.company` kept ("Company types").
   - w635-1 claude-backend: `LeaveTypeFloor` lacks the law's `once_per_employment`, so the web refuses it only after Save.
   - w635-2 claude-backend: no audience count preview for a leave type (approvals preview is per request type).
 - PR #640 (T-0247 S2, private leave labels web, merged 48634d95): claude-qa review 6506459882 APPROVE, no blocking.
@@ -1622,26 +1622,26 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     not exercised by any test.
 - PR #645 (T-0248 S4, leave request dialog by type web): claude-ux review 6506776540, no blocking. Open, non-blocking
   (full text in `reports/reviews/2026-12-25_1343_claude-ux_PR645_T-0248-s4.md` on branch `records/ux-review-pr645`):
-  - u645-1 claude-web: «{{n}} أيام» not pluralised (reads «15 أيام»); pass through `common.days` + `dayWords`.
-  - u645-2 claude-web (copy claude-ux): gendered imperatives («قدّم», «تواصل معها», «اكتب», «مدّ») → noun / passive forms.
-  - u645-3 claude-web: «بمستنداته» (masculine) and «لنفس المناسبة» → «للمناسبة نفسها».
+  - u645-1 claude-web: «{{n}} أيام» not pluralised (reads «15 أيام»); pass through `common.days` + `dayWords`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): window hint and `OUTSIDE_EVENT_WINDOW_n` take `{{days}}` from `common.days`, worded so «يومان» stands in the nominative.
+  - u645-2 claude-web (copy claude-ux): gendered imperatives («قدّم», «تواصل معها», «اكتب», «مدّ») → noun / passive forms. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): noun / passive forms in `request.notice`, `NOTICE_TOO_SHORT_n`, `HR_ONLY`, `rule.maternity`, `MANDATORY_AFTER_BIRTH`.
+  - u645-3 claude-web: «بمستنداته» (masculine) and «لنفس المناسبة» → «للمناسبة نفسها». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «بمستندات الموظف», «للمناسبة نفسها».
   - u645-4 claude-web: `Annex 1 Art. 42` shows the English reference in Arabic, and its source is the implementing
-    regulation, not the law.
-  - u645-5 claude-web: «حتى {{days}} في الطلب» → «للطلب الواحد».
-  - u645-6 claude-web: the event-date hint joins the date and the rule sentence with a space; separate them.
-  - u645-7 claude-web: law line, notice line and private note not linked to the type select (`aria-describedby`).
+    regulation, not the law. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `Annex 1 Art. 42` reads «اللائحة التنفيذية لنظام العمل، الملحق 1، المادة 42» (source S5 in `knowledge/saudi-labor-rules.md`), no «نظام العمل» prefix.
+  - u645-5 claude-web: «حتى {{days}} في الطلب» → «للطلب الواحد». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «حتى {{days}} للطلب الواحد» / "per request".
+  - u645-6 claude-web: the event-date hint joins the date and the rule sentence with a space; separate them. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): date echo and rules joined with « · ».
+  - u645-7 claude-web: law line, notice line and private note not linked to the type select (`aria-describedby`). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the block under the type has an id in the select's `aria-describedby`; test in `requestByType.test.tsx`.
   - u645-8 claude-backend + claude-web: ABOVE_YEARLY_LIMIT days left only in the English message; add a detail field
     and show «بقي…».
   - u645-9 claude-web: no test of HR with `leave.paper.open` recording Iddah, then the manager seeing only «إجازة»
     (T-0178 step 6).
   - u645-10 claude-web: mock gaps vs server: follows / NO_MATERNITY / MANDATORY_AFTER_BIRTH, same-birth cap, HR_ONLY
     self case.
-  - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation.
+  - u645-11 claude-web: empty `requestable_types` hides the request button with no explanation. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `my.noTypes` shows in place of the button when `requestable_types` is an empty list.
   - u645-12 claude-web: time-sheet `RecordLeave` calls `requestableTypes(list)` without the employee's gender
     (maternity / Iddah offered for a man; the server refuses NOT_ELIGIBLE). — DONE in #664 (`typesForEmployee`, gender from
     the employee record).
   - u645-13 claude-web: `privateDenied` only when the current version is private (server: any version); unused key
-    `approval.eventDate`.
+    `approval.eventDate`. — web part DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): unused `approval.eventDate` removed. Still open: the "any version is private" case, which needs the server to name it in the 403 (the web knows only the version in force).
 - PR #648 (T-0242 W2, employee punch card web, merged c4bbaa2d): claude-security review 6507066023 APPROVE, claude-ux
   review 6507069944 APPROVE; no blocking. u648-1, u648-6, u648-12 fixed in the PR. Open, non-blocking (full text in
   `reports/reviews/2026-12-25_1430_claude-{security,ux}_PR648_T-0242-w2.md`; copied here by claude-web with T-0242 W3):
@@ -1808,7 +1808,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u666-6 claude-web: drop the FULL_YEAR hedge («إلا إن…») once `countLeaveDays` returns `available_x100` + `availability`
     (issue `2026-12-26_T-0252-s2_balance-for-request-dates.md`, server side in #669) and show the exact figure with its rule.
   - u666-7 claude-web: plurals again (ux276): «{{n}} يوم» in `available` / `availableByLastDay`; use `dayWords`.
-  - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences.
+  - u666-8 claude-web: gendered copy again (ux276-6): «له / يعطيه / رصيده» in the new refusal sentences. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `ent.refusal.KEEPS_HIGHER_RATE` ar + en without «له / يعطيه» / "he / him".
 - PR #669 (T-0252 S3 server, migration 0082): claude-db APPROVE (comment 8071363172, records PR #672); claude-qa CHANGES
   REQUESTED (comment 8071423327, records PR #673) on B1 (private-type lines shown outside the circle) — fixed in #669.
   - d669-1 claude-backend + claude-db: a written year-end line is final; a later change in that year (back-dated approval
@@ -1930,29 +1930,29 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - PR #675 (T-0252 S3 web, balance year): claude-ux review APPROVE (comment 8072532366, records #676), all non-blocking.
   u675-1..3 fixed in the S4 screen PR (branch `task/T-0252-s4-web`); u675-2's "show the resulting next start date in the dialog
   before saving" is not done (needs the server's year cut or a client copy of it). Open, claude-web:
-  - u675-4: on an inactive file the «تغيير سنة الرصيد» button disappears with no reason; add «لا تتغير سنة الرصيد لموظف ليس على رأس العمل.»
-  - u675-5: `year.refusal.OWN_BALANCE_YEAR` assumes another HR colleague exists; use «… يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.»
-  - u675-6: MonthDayPicker's February line is a plain `<p>`; give it an id and add it to the day select's `aria-describedby`.
-  - u675-7: the hints of the two dependent setting rows say «يظهر عند اختيار …» (seen only when already shown); use «يُستخدم مع «…»» or drop it.
+  - u675-4: on an inactive file the «تغيير سنة الرصيد» button disappears with no reason; add «لا تتغير سنة الرصيد لموظف ليس على رأس العمل.» — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `year.inactive` shown to who could change it otherwise.
+  - u675-5: `year.refusal.OWN_BALANCE_YEAR` assumes another HR colleague exists; use «… يغيّرها مستخدم آخر لديه صلاحية إدارة الإجازات.» — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): ar + en.
+  - u675-6: MonthDayPicker's February line is a plain `<p>`; give it an id and add it to the day select's `aria-describedby`. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `MonthDayPicker` February line has an id in the day list's `aria-describedby`.
+  - u675-7: the hints of the two dependent setting rows say «يظهر عند اختيار …» (seen only when already shown); use «يُستخدم مع «…»» or drop it. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «يُستخدم مع «…»» in both setting hints.
   - u675-8: the request dialog shows two balance figures (earned today under the type, for this request under the dates); once the
-    dates line shows, hide the top one or make it quieter.
+    dates line shows, hide the top one or make it quieter. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the "earned to date" figure under the type is hidden once the dates line gives the balance for the request.
   - u675-9: the year-end history's first column «بداية السنة الجديدة» sits under «سجل نهايات السنة»; rename the column
-    («نهاية السنة (بداية الجديدة)») or explain under the caption.
-  - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title.
+    («نهاية السنة (بداية الجديدة)») or explain under the caption. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): column «نهاية السنة (بداية الجديدة)» / "Year end (new year from)".
+  - u675-10: the leave-year not-found state repeats the heading as its title; use the description alone or another title. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): title `year.notAvailableTitle` «لا توجد سنة رصيد».
   - u675-11: gendered copy: `year.form.JOINING_DATE` «من تاريخ تعيينه» → «من تاريخ التعيين»; en "his" in `year.form.description`
-    (done in S4) and in the JSDoc-facing strings → "the employee's".
+    (done in S4) and in the JSDoc-facing strings → "the employee's". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «من تاريخ التعيين»; the two JSDoc comments of `EmployeeBalanceYearPanel.tsx` say "the employee's".
 - PR #683 (T-0252 S4 web, balance breakdown): claude-ux review APPROVE (review 6510044114, records #685), all non-blocking.
   u683-1 (the "other types" line promised a remaining figure the form does not show) fixed on the PR. Open, claude-web:
   - u683-2: the lapse sentence's verbs do not agree (يسقط / تُستخدم) and the date's role is unclear; suggested «قد تسقط {{days}} …
-    إلا إذا استُخدمت في إجازة تبدأ في {{date}} أو قبله»; the employee cannot see which rule applies.
-  - u683-3: screen readers often skip "+" and U+2212 in the signed figures; add sr-only words or `aria-label`, and «بالأيام» once.
-  - u683-4: «المأخوذ هذه السنة» counts every day of a started leave, future days too; add a hint or qualifier.
-  - u683-5: the available balance is said twice (hint «الرصيد المتاح اليوم» and the total row «المتاح الآن»).
-  - u683-6: the settings link says «تغيير» but shows on `platform.settings.read` alone; gate on the section's codes, neutral label.
-  - u683-7: «عند أول يوم من السنة الجديدة» can read as the calendar new year; «عند أول بداية سنة حسب الإعداد الجديد».
-  - u683-8: en admin "can have an own year" → "their own year".
-  - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…».
-  - u683-10: the sick tier title should say the figures are after approved and pending days.
+    إلا إذا استُخدمت في إجازة تبدأ في {{date}} أو قبله»; the employee cannot see which rule applies. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the suggested sentence; naming the rule for the employee stays open (needs the rule in the balance answer).
+  - u683-3: screen readers often skip "+" and U+2212 in the signed figures; add sr-only words or `aria-label`, and «بالأيام» once. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): sr-only «يُضاف» / «يُطرح» with the mark `aria-hidden`; «الأرقام بالأيام» in the year line.
+  - u683-4: «المأخوذ هذه السنة» counts every day of a started leave, future days too; add a hint or qualifier. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «المأخوذ هذه السنة (مع الإجازة الجارية)».
+  - u683-5: the available balance is said twice (hint «الرصيد المتاح اليوم» and the total row «المتاح الآن»). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the hint under the big figure is dropped on breakdown cards; `breakdown.availableHint` removed.
+  - u683-6: the settings link says «تغيير» but shows on `platform.settings.read` alone; gate on the section's codes, neutral label. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): rule and link for `platform.settings.read` or `leave.type.manage` (the server's rule for the LEAVE group); «تغيير…» only with `leave.type.manage`, else «حكم نهاية السنة في الإعدادات».
+  - u683-7: «عند أول يوم من السنة الجديدة» can read as the calendar new year; «عند أول بداية سنة حسب الإعداد الجديد». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): both sentences.
+  - u683-8: en admin "can have an own year" → "their own year". — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): "their own year".
+  - u683-9: gendered copy «لا تملك صلاحية» → «ليست لديك صلاحية…». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `fileBalances.denied`, `year.denied`, `ent.file.denied`.
+  - u683-10: the sick tier title should say the figures are after approved and pending days. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «(بعد المعتمد والمنتظر)» in `tiers.title`.
 - PR #687 (T-0256 S1 attendance issues board + ready days, migration 0084): claude-db APPROVE (comment 8077460804); no blocking.
   - d687-1 claude-db: trigger leaves `ended_at` free (may predate `marked_at`); set `NEW.ended_at := now()` on end or CHECK `ended_at >= marked_at`.
   - d687-2 claude-db: month test uses an implicit date -> timestamptz cast; write `date_trunc('month', NEW.work_date::timestamp)::date`.
@@ -2125,25 +2125,25 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   8082692405, 2026-12-26. All non-blocking. claude-web unless named:
   - u708-1 copy (fix before merge if possible): `admin:settings.request_window_override` says the reason twice. The permission
     label already ends «، مع ذكر السبب», and the sentence adds «، ومع ذكر السبب». EN has the same ("…, with a reason”, and then
-    only with a reason"). Drop the sentence's own part.
+    only with a reason"). Drop the sentence's own part. — DONE before this card (found fixed in `admin.json` ar + en: the sentence no longer repeats the reason).
   - u708-2 copy (fix before merge if possible): the same sentence ends «إن ضيّقت المدة فتأكد … بتاريخ سابق». It also shows under
     the future key, and it uses masculine imperatives. Use «عند تضييق المدة، تأكّد المنشأة أن دورًا واحدًا على الأقل يحمل
-    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.»
+    هذه الصلاحية قبل الحاجة إلى تسجيل إجازة خارجها.» — DONE before this card (found fixed in `admin.json`: «عند تضييق المدة، تأكّد المنشأة…»).
   - u708-3 copy (fix before merge if possible): board `sheet:board.place.*` «موقع العمل» / «كل المواقع» drifts from the product term
-    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل».
+    «مكان العمل» (19 uses) / «أماكن العمل». Use «مكان العمل» / «كل أماكن العمل». — DONE before this card (found fixed in `sheet.json`: «مكان العمل» / «كل أماكن العمل»).
   - u708-4: when the server asks for the reason (`reasonAsked`, the form could not know the window), the reason box opens with
-    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open.
+    no sentence saying why (`window.outsideMayPass` shows only when `miss`). Show a sentence whenever the box is open. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `window.reasonAsked` shows whenever the box is open without the first sentence.
   - u708-5 a11y: the warning that appears when HR picks a date outside the window is a conditionally mounted InlineMessage with
     no role. It is not in the start date's `aria-describedby`. A screen-reader user learns of the new required box only by tabbing
-    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted.
-  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does.
+    past the end date. Add the warning id to the start date's describedby, or use a status region that is always mounted. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the warning sits in an always-mounted `role="status"` region and its id is in the start date's `aria-describedby`.
+  - u708-6: `leave:window.reasonTooLong` hard-codes «500». Pass `{{max}}` from `WINDOW_REASON_MAX`, as `reasonHint` does. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `{{max}}` from `WINDOW_REASON_MAX`.
   - u708-7 a11y: the role editor note (`roles:permNote.*`) is a bare `<p>` under the row, not linked to the checkbox
-    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence.
+    (`aria-describedby`). A screen-reader user who switches the permission off does not hear the d700-3 sentence. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the note has an id in the checkbox's `aria-describedby`; test in `roles.test.tsx`.
   - u708-8 copy: one right, three names. Roles label «طلب إجازة نيابةً عن موظف بتاريخ بداية خارج المدة المسموحة، مع ذكر السبب»,
     admin change-permission label «طلب إجازة بتاريخ بداية خارج المدة المسموحة», type-form hint «صلاحية تجاوز هذه المدة».
-    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label.
+    Name it by the roles label (via `usePermissionLabel`) in the type-form hint, and align the admin label. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the admin label equals the roles label and the type-form hint quotes it; a test pins the three in ar + en (the hint holds the text itself: `usePermissionLabel` would pull the roles strings into the leave chunk).
   - u708-9 copy: masculine imperatives again: «اكتب عددًا صحيحًا من 0 إلى 3650، أو اختر «بلا حد»» (settings errors,
-    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13.
+    `window.daysRange`). Use «العدد عدد صحيح من 0 إلى 3650، أو «بلا حد»». Same pattern as ux276-6 / u699-13. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `window.daysRange` and the four settings errors.
   - u708-10 (builder open item) claude-backend + claude-web: the 400 BEFORE_/AFTER_REQUEST_WINDOW carries the allowed range only
     in the English message. HR who may not read the company settings, on a type that follows the company, gets the generic
     sentence with no dates. Fix: add `earliest_start_date` / `latest_start_date` to the error details (or give the dates per
@@ -2153,7 +2153,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u708-12: the Hijri text input gets no bounds (correct, it is a text field). The allowed dates are said only in the hint, and
     a Hijri date outside is caught only on submit. Acceptable now; check it again if a Hijri picker arrives.
   - u708-13 tests: `requestWindow.test.tsx` asserts English strings except one denial case. Add Arabic renders of the window
-    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا).
+    sentence, the q700-1 note, the reason hint and the settings value plurals (يومين / أيام / يومًا). — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): Arabic renders of the window sentence with its note, the two reason notes, the reason hint and limit in `requestWindow.test.tsx`; value plurals (يومين / أيام / يومًا) in `settings.test.tsx`.
 - From claude-db sign-off of PR #707 (0088 invite kind + membership session door, T-0093 part 3, stripped sha256 73d1263f), 2026-12-26:
   - d707-1 claude-db/claude-backend: add door-level tests of `auth_revoke_membership_sessions` in `crates/db/tests/identity_doors.rs` (active membership → 0; other tenant's membership id → 0 and its sessions kept; the same user's session in a 2nd tenant survives; no context → 0); today only the api test covers it, not the cross-tenant session case.
   - d707-2 claude-backend: "a new invite kind changes `auth_invite_accept` in the same migration" is a comment only; add a test that pins the `user_invites_kind` CHECK set to a constant beside the door test, so widening the CHECK alone (T-0264) turns red.
@@ -2692,7 +2692,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     apply the same owner-type check there, so that a future module that wrongly allows a membership without rights cannot open
     its files to a new hire.
   - s740-5 (claude-backend): `IdentityConfig::validate` should also refuse an invite client id equal to the provisioning or
-    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail.
+    events-reader client id (ADR-0017 D4.6). Those clients have service accounts and must never be named in an e-mail. **DONE PR #884** (claude-backend 2026-12-28): also refused when equal to the provisioning client id; the backend configures no events-reader client, so there is nothing to compare for it.
   - s740-6 (claude-devops): the link token sits in the URL path `/v1/files/links/{token}`. The api logs the matched route only.
     → confirm that the reverse-proxy / ingress access logs do not write the raw path, or that they mask the token. Risk is
     low: the token lives 60 s and only works for the same membership.
@@ -2803,7 +2803,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q747-7 claude-backend: `set_end_terms` validates `FIRST_PERIOD_MISMATCH` from `probation_end_date` before its DECIDED check. Once
     R1 moves the date, it answers 400 instead of 409. Also, a contract edit that changes the start after an EXTEND wipes
     `probation_periods` (contracts.rs CASE). Stage 1 then has no period (`days_through` None), so the open row silently leaves the
-    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision.
+    list. → check DECIDED first, and refuse (409) a start / probation change on a contract with a probation decision. **First half already fixed** (commit 9732c76f2: DECIDED 409 before the period checks; checked claude-backend 2026-12-28). Second half (refuse a start / probation change after a decision) still open.
   - q747-8 claude-backend / claude-web (card T-0211): the "paper" of a decision is the history line's `employment_event_paper`
     upload. No letter is generated from a template (letters crate out of locks). The card says "prints the paper", so add it as an
     S1 or S4 row on T-0211 (confirmation, extension, end-in-probation, non-renewal letters).
@@ -2834,17 +2834,17 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   8092342638). None blocking:
   - s752-1 (claude-backend): any permanent RCPT refusal suppresses the address, also a server-wide one ("550 5.7.1 relaying
     denied"), so a wrongly set relay suppresses the whole company one member at a time. -> suppress only for mailbox codes
-    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row.
+    (5.1.x / 550-553 without 5.7.x), or pause the company after N distinct refused recipients in a row. **Already fixed** (commit 4e247b54b, T-0173 S2: only `mailbox_refused` suppresses; checked claude-backend 2026-12-28).
   - s752-2 (claude-backend, PDPL): `deliver::suppress` binds the plain address as `$3` (a Postgres slow-query or statement log
     prints the parameters). -> hash in SQL from `alerts_member_email(o.membership_id)` as the check does. An unsalted SHA-256 of
     an e-mail is pseudonymous, not anonymous: later an HMAC with a per-tenant key (ADR-0013 blind-index key), and fix the 0096
-    line "No personal data is stored here".
+    line "No personal data is stored here". **First half DONE PR #884** (claude-backend 2026-12-28): the SHA-256 is computed in Rust and bound, the address is never a parameter. Still open: per-tenant HMAC and the 0096 comment line (migration).
   - s752-3 (claude-db): app_user INSERT on `email_outbox_items` (an api bug could mark notices as already mailed) and on
     `email_suppressions` reason / address_sha256 (could insert PERMANENT_REFUSAL). Same cause as s727-9 (isolation fixtures). ->
     role-specific fixtures, then narrow the grants (app_user: HR_MARKED only).
   - s752-4 (claude-backend): delivery re-checks the company's kinds but not the member's current choice. A member who switches
     to OFF or mutes a kind between collect and send still gets a non-mandatory kind; the same for an HR resend. -> re-run
-    `mailed_now` in `prepare` for NOTICE rows.
+    `mailed_now` in `prepare` for NOTICE rows. **DONE PR #884** (claude-backend 2026-12-28): muted optional kind or e-mail OFF -> left out, SKIPPED KIND_OFF when nothing is left; a move to DAILY / WEEKLY does not take back a queued notice (the digest would not carry it).
   - s752-5 (claude-backend, availability): notices that are not mailed now (DAILY / WEEKLY / muted / OFF) get no item row, so
     every run reads them again. With 5000 or more in 24 h, `LIMIT 5000 ORDER BY created_at` fills with them and INSTANT
     notices stop. -> leave them out in SQL, or write a "not mailed" marker.
@@ -2875,7 +2875,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     `next_attempt_at`. A duplicate job (the lost-job sweep when the queue is backed up, or the leftover job after an
     early claim) can claim a row during its D1 wait. Then the 1 m / 5 m / 30 m / 2 h / 6 h steps are skipped, but
     there are never more than 6 attempts and nothing is sent twice. → add
-    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it.
+    `AND (next_attempt_at IS NULL OR next_attempt_at <= now())` to the claim, and test it. **DONE PR #884** (claude-backend 2026-12-28).
   - q752-4 (claude-backend, alerts): both sweeps (a stale `SENDING` row → OUTCOME_UNKNOWN WORKER_STOPPED; a lost
     `QUEUED` job → a new job) run only inside `collect_once`, after the checks for e-mail enabled, COMPANY transport and
     a saved server. A TEST mail is allowed while e-mail is off. If its worker dies mid-send, the row stays `SENDING`
@@ -2895,24 +2895,24 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-26 claude-ux (PR #764 T-0254 S4 web, holidays as ranges with scope, review @ 5106a843, APPROVE (UX), comment 8092610427).
   q736-7 holds (edit and confirm send the whole record, tested). Copy fixes u764-C1..C4 go into the PR before merge. None blocking:
   - u764-1 (claude-web, a11y): after a save the effects section appears, but focus goes back to the row button and nothing is
-    announced. → move focus to the «أثر التغيير على طلبات الإجازة» heading, or announce it.
+    announced. → move focus to the «أثر التغيير على طلبات الإجازة» heading, or announce it. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): focus moves to the effects heading (`tabIndex={-1}`), also on a second edit.
   - u764-2 (claude-web): a refused confirm (400 DUPLICATE, a place NOT_FOUND, 404 deleted meanwhile) shows only the generic
-    banner. → map it with `holidayServerErrors` and add «عدّل العطلة أولًا».
+    banner. → map it with `holidayServerErrors` and add «عدّل العطلة أولًا». — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the confirm dialog maps the details with `holidayServerErrors` and says «…يلزم تعديل العطلة أولًا، ثم اعتمادها»; a 404 says the holiday is gone and reads the list again on closing.
   - u764-3 (claude-backend + claude-web, lost update): edit and confirm build the full-replacement PUT from the list as it was
     loaded, so a parallel edit by another HR user is overwritten silently. → If-Match / `version` on PUT, or re-read before confirm.
   - u764-4 (claude-backend + claude-web): create and delete recount PENDING requests but return no lists (d-S4-3), so HR does not
     see which requests changed. → return the `HolidayEdit` lists on create / delete too.
   - u764-5 (claude-web, a11y): the `applies_to` error is not tied to the radios (no aria-invalid or aria-describedby on the
-    inputs), and a place-list error is not described-by on its group.
-  - u764-6 (claude-web): several deleted places all read «مكان لم يعد موجودًا», so the checkboxes have the same name. → number them.
+    inputs), and a place-list error is not described-by on its group. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): both radios carry `aria-invalid` + `aria-describedby`; a place-list error is described-by on its group.
+  - u764-6 (claude-web): several deleted places all read «مكان لم يعد موجودًا», so the checkboxes have the same name. → number them. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): «مكان لم يعد موجودًا (1)», «(2)» when more than one.
   - u764-7 (claude-web, copy): when a place list fails to load, the places already chosen are hidden without a word that they are
-    kept. → add «ما اخترته سابقًا محفوظ» when ids exist.
+    kept. → add «ما اخترته سابقًا محفوظ» when ids exist. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `holidays.scope.failedKept` when ids were chosen from the failed list.
   - u764-8 (claude-web + claude-backend): the team calendar greys only whole-company days. A member covered by a chosen-place
     holiday still shows a working day. → grey per person (the client needs the person's place, or a per-person calendar).
   - u764-9 (claude-web, reflow): the range date cell (Hijri + Gregorian twice) was not checked at 320 px. → add it to the e2e
     screenshot pass.
   - u764-10 (claude-web): the year select covers only this year −1 to +2, so older years cannot be read for audit. → a free year
-    field, or more years.
+    field, or more years. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): the list holds every year the contract allows (2000) up to two years ahead.
 - 2026-12-26 claude-db (PR #750 migration 0097 pre-hire review / publish, head 3c6eb1e1, APPROVED, comment 8092230245). None blocking:
   - d750-1 (claude-backend): `prehire_spaces_return_pair` plus `returned_at` missing from `v_purgeable` means `return_note_enc`
     cannot be set to NULL on a final row that was once sent back. b264-4's "no new migration for the purge" is wrong for these rows.
@@ -2931,9 +2931,9 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   audit is written. Not blocking:
   - s750-2 (claude-backend): `review::decide` stores HR's values for ADDRESS, EMERGENCY_CONTACTS or DEPENDANTS without
     `people.personal.write`; publish refuses later, so nothing reaches the file. → require `PERSONAL_WRITE` in decide for an
-    edited personal section.
+    edited personal section. **Already fixed** (commit ce828b2e0, T-0264 S2: `decide` requires PERSONAL_WRITE for an edited private section, test with NO_PERSONAL_WRITE; checked claude-backend 2026-12-28).
   - s750-3 (claude-backend): `HirePapers` allows `CheckAgain` with `people.employee.read`; `PrehirePapers` asks for write. →
-    align: CheckAgain needs `people.employee.write`.
+    align: CheckAgain needs `people.employee.write`. **DONE PR #884** (claude-backend 2026-12-28): HirePapers CheckAgain needs `people.employee.write`; Open stays on read.
   - s750-4 (claude-db): the `handed_over` branch of `files_check_change` (0097) allows `prehire_paper` -> `employee_hire_paper`
     whatever the space's status (only the app checks HIRED; harmless today because `HirePapers` answers 404 until HIRED). →
     check in the trigger that the paper's space is HIRED, or note the floor in migrations AREA.md.
@@ -3117,12 +3117,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q801-5 (Minor) claude-backend: no retention for `async_operations` (`error_details` can hold `employee:<code>`); add a cleanup job.
   - q801-6 (Info) claude-backend: `Retry-After: 2` fixed; a hint per kind for long runs.
 - 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 904cab00, APPROVE, new rows q785-4..6:
+- 2026-12-27 claude-qa, PR #785 re-review (q785-1 only) @ 5a27d01c, APPROVE, new rows q785-4..7:
   - q785-4 (Minor) claude-web: from `sm` up the language and account triggers show text, so they are wider than the square
     `ControlPlaceholder`: the top bar shifts once when those chunks arrive. Size the placeholder per control (icon + label width) or
     reserve the width.
   - q785-5 (Minor) claude-web: a failed lazy chunk of a top-bar control (deploy between visits, flaky network) throws to
     `AppErrorBoundary` and replaces the whole shell. Before #785 these controls could not fail on their own. Add a small error boundary
-    around `deferredControls` (keep the placeholder, retry once).
+    around `deferredControls` (keep the placeholder, retry once). CLOSED in the PR at 5a27d01c (`deferredControl.tsx`: quiet
+    boundary, fresh `lazy()` on the next navigation, test `deferredControl.test.tsx`).
   - q785-6 (Info) claude-web: start-up is now 25 modulepreloads (~15 lucide icon chunks of 0.3-0.6 kB). Harmless on HTTP/2; a
     `manualChunks` group for the nav icons would cut the requests.
 - PR #776 (T-0244 S2 server: reopen a locked payroll run by its own right, migration 0097): review rows (claude-qa,
@@ -3314,7 +3316,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d788-1 claude-research/orch: knowledge/payroll-exports-and-part-time.md §7 still lists `payroll_card_prn_enc`+`_bidx` and the foreign IBAN in `iban_enc`; the code uses `payroll_card_number_enc` (no blind index) and `foreign_account_enc`. Align the spec.
   - d788-2 claude-db: no blind index on the payroll card number, so a duplicate card across employees cannot be detected; add `payroll_card_number_bidx` + pair CHECK if a duplicate warning is wanted.
   - d788-3 claude-backend: the CASH exemption is checked only by the API; rows stay CASH if the setting is later switched off. Warn in the run / bank file.
-  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test).
+  - d788-4 claude-backend: the contract-review renewal path that turns a PART_TIME contract INDEFINITE must map CHECK 23514 to 400 PART_TIME_FIXED_ONLY, never 500 (test). **Already fixed** (commit 39a81ea01, #788 review adds: unit test `a_part_time_contract_renews_only_fixed_term`; checked claude-backend 2026-12-28).
 - 2026-12-27 claude-qa, re-check of #799 @ b21f51b7: B1 + B2 fixed, ci-gate green (run 52051465220), APPROVE. q799-2 DONE in #799
   (claude-orch decision: 409 `month` EARLIER_THAN_LATEST, detail `latest_month:<YYYY-MM>`; test `a_new_run_never_comes_before_the_latest_month`).
   0101 unchanged since claude-db's sign-off (stripped sha256 f2cea713…). #801: CI fixes in, contract + secret-scan green; only the gapless
@@ -3371,7 +3373,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u822-14 (claude-web): the bank-file header-gap links open the entities tab, not the run's entity. -> `&entity=<id>` opens its drawer.
   - u822-15 (claude-web): the `foreign_bank_name` input inherits RTL. -> `dir="auto"`.
   - u822-16 (claude-web): the GOSI prior-periods select is shown for non-Saudis (always NON_SAUDI on the server). -> hide it or add a hint.
-  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check.
+  - u822-17 (claude-web + claude-backend): `gosi_registered_wage_on` accepts a future date. -> `max={today}` + server check. **Server DONE PR #884** (claude-backend 2026-12-28): after today (Saudi date) -> 400 `gosi_registered_wage_on` IN_FUTURE; a date already stored may be sent back. Web `max` + sentence still open (claude-web).
   - u822-18 (claude-web): the contract hours warning shows only after saving. -> live client check against `usual_daily_hours`.
   - u822-19 (claude-web, with #818): add the GOSI wage parts to the form. Then the BASIC_ABOVE_GOSI_WAGE and GOSI_WAGE_UNKNOWN
     copy names «الأجر الأساسي المسجل في التأمينات», and the ESTABLISHMENT_ACCOUNT gap gets a link and new text.
@@ -3523,8 +3525,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     The 409 duplicate check is a similar oracle for write holders. Not a regression. -> rate cap + audit on ID-shaped
     searches, or require `people.payroll_details.reveal` (or q845-1's right) for an exact-ID search.
   - s845-2 (claude-backend/claude-qa): no cross-tenant / wrong-employee 404 test for either reveal endpoint (code filters
-    tenant_id + employee_id). -> add both tests.
-  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both.
+    tenant_id + employee_id). -> add both tests. **DONE PR #884** (claude-backend 2026-12-28): people DB test, other company / wrong employee / unknown employee -> 404, nothing audited.
+  - s845-3 (claude-backend, low): `unmask` compares untrimmed, document PUT compares trimmed. -> trim in both. **DONE PR #884** (claude-backend 2026-12-28): `unmask` compares trimmed.
   - s845-4 (claude-orch/claude-ux): any self-service read built on `employees::get` now shows the employee his own numbers
     masked with no self-reveal. -> confirm intended, or a self-reveal (audited) of his own numbers.
   - s845-5 (low): the mask keeps the length (passport / document length visible). -> accept, or pad to a fixed width.
@@ -3644,7 +3646,11 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d852-7 claude-backend/devops: the comment in the restore-drill seed says "one employee placed", but the INSERT places every employee of the entity. → Fix the comment or add LIMIT 1.
 - 2026-12-27 claude-qa (PR #852 T-0250 S1 pay groups, review @ d6e43a34, CHANGES REQUESTED on B1 (holds release
   `last_sent` per entity keeps withholding in another group's open run), comment 8124210649). None blocking:
-  - q852-1 (claude-backend): carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
+  - q852-1 (claude-backend): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): an untied carried salary goes
+    with the next open run of the employee's own group in that run's month (`pay_groups::run_pays!` in `carry::going_with`, payments
+    `home_join!`, open payments `with_month`); test `carry_db::a_carried_salary_goes_with_the_run_of_the_employees_own_pay_group`.
+    Not changed: `carry::next_start` (LEAVES_BEFORE / NO_OPEN_RUN) is still per entity (safe: over-strict, or NOT_IN_RUN + notice).
+    Was: carry `going_with`/`attach`/`of_run` are per entity. Group B's sending ties, then sends back (NOT_IN_RUN),
     a CARRIED salary of a group-A employee that A's next run would pay. `of_run` shows A's carried amounts on B's run. -> filter by the
     employee's group in the run's month.
   - q852-2 (claude-backend): holds `create` MONTH_SENT, `next_open_run`, `mark_stale` loop are per entity. Another group's sent month refuses
@@ -3652,13 +3658,23 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q852-3 (claude-backend, S2): time_locks (`locked`, `run_state`, loans `closed`, `difference_holder`, leave `with_days_of`) and reopen
     (`later_sent`, `lock_later_of_entity`) are per entity: one group's locked or sent run refuses changes for the other group's people.
     This is safe. -> per group.
-  - q852-4 (claude-backend): attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
+  - q852-4 (claude-backend): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): a month has passed for an
+    employee only when the run of the group that held him in THAT month is LOCKED or SKIPPED (`attendance_difference::passed_months`);
+    tests `sheet_pay_db::a_difference_waits_for_the_month_of_the_group_that_held_the_employee`, `..a_difference_of_a_passed_month_is_taken_by_his_new_group`.
+    Was: attendance_difference `locked_months` is per entity. Another group's locked or skipped month counts as passed,
     so a moved employee's difference can be taken early by the new group's run. It is taken once only (`held_elsewhere`). -> per group.
-  - q852-5 (claude-backend, high): `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
+  - q852-5 (claude-backend, high): DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): the unrun-month refusal
+    was already on main since #852 (409 `active` GROUP_HAS_UNRUN_MONTHS, not HAS_MEMBERS; OPEN_RUN for an unclosed run). Fixed here: the
+    race. `place`, a new run and a new trial run decide `active` again under the month-order lock (`pay_groups::refuse_turned_off`);
+    tests `pay_groups_db::a_placement_never_passes_a_group_being_turned_off`, `..a_new_run_never_passes_a_group_being_turned_off`.
+    Was: `refuse_off` ignores past member-months with no LOCKED/SKIPPED run of the group, so a group that still
     owes a month can be turned off and nobody pays that month (no warning; recoverable by turning it on). Race: `place` checks `active`
     from a read taken before the lock, and `update` does not take the month-order lock. -> HAS_MEMBERS for unclosed member-months; same
     lock in `update`.
-  - q852-6 (claude-backend/web, S2): month check/state read only the default group. No warning names a group month that was never run.
+  - q852-6 (claude-backend/web, S2): SERVER DONE (pending merge, claude-backend 2026-12-28, branch task/T-0250-group-correctness, stacked on #868): month check
+    and month state carry the optional `unrun_pay_group_months` (group, names, oldest never-run month up to the asked one); test
+    `pay_groups_db::the_month_check_and_state_name_a_group_month_that_was_never_run`. WEB OPEN: the screen does not show it yet.
+    Was: month check/state read only the default group. No warning names a group month that was never run.
   - q852-7 (claude-backend/db): `groups_at` takes the latest row of any entity, and the unique key `(tenant, employee, from_month)` lets an E2
     placement replace a same-month E1 row. Safe today (`employees.legal_entity_id` is current only). -> document, or key rows per entity.
   - q852-8 (low): `GET /v1/payroll/pay-groups` INSERTs default groups under a read right. Payslip comparison per group shows a moved
@@ -3742,9 +3758,148 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-28 claude-qa + claude-ux (PR #880 T-0253 S3 half-day leave screens, review @ 02bdb770, APPROVE). None blocking; q880-1 and
   q880-2 should be fixed before `leave.half_day_enabled` can be turned on (S2):
   - q880-1 (claude-web): team calendar, two halves of one day with different statuses show one solid "approved" mark (the cell reads the
-    first request only). -> pending look when either half is pending, plus a test.
+    first request only). -> pending look when either half is pending, plus a test. **DONE T-0254 S5 web** (2026-12-28: the day looks
+    approved only when every request on it is approved; `teamCalendar.test.tsx`, both orders).
   - q880-2 (claude-web/claude-backend): the approval page says 0.5 day in the leave details and "number of days 1" in the general facts
-    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3.
+    below (`facts.days` counts dates). -> hide or replace that fact for a half; same root as q865-3. — web DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `requestFacts.ts` leaves `days` out for a leave whose facts carry a half `day_part`, and `day_part` is never printed raw; test in `requestFacts.test.tsx`. The server still sends `days: 1` (q865-3).
   - u880-3 (claude-web): the half mark is the same for the first and the second half; only the hover text tells, which a phone lacks.
-    -> two marks, or the times on tap.
-  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording.
+    -> two marks, or the times on tap. **DONE T-0254 S5 web** (2026-12-28: two marks, the filled side on the side reading starts
+    from for the first half; the legend names both; the hidden words of the cell already say the half and its times).
+  - u880-4 (claude-web): the request dialog intro says "the two dates" when a half asks for one day. -> neutral wording. — DONE (T-0116 leave web UX, branch `task/T-0116-leave-web-ux`): `request.description` «يُختار النوع والتاريخ؛ تُحسب الأيام…».
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #867 T-0258 S1 exit plans server, 0113, review @ 8171f34a, APPROVE when CI is green).
+  None blocking; q867-1, d867-1 and d867-3 before S3 (the settlement gate):
+  - q867-1 (claude-backend): a cancel can be handled before its confirm. Jobs run in parallel and are retried. If the cancel runs first it finds nothing to cancel, and the confirm then opens tasks for a cancelled exit. Re-check the case before opening, or record the cancelled source. Add a reversed-order test.
+  - d867-1 (claude-backend): a group used by a plan can be deleted. The plan then silently stops fitting its people. Register exit plans as a group use in the API and the worker. Already open on the card.
+  - d867-3 (claude-backend + claude-db): a redelivered event can open a second plan's tasks for the same case, if the worker stops between the two commits and the plans change in between. Look for an existing run of the case first, backed by a unique index.
+  - d867-2 (claude-backend): two people setting different defaults at once: one gets a 500. Return 409 instead. Data stays correct.
+  - s867-1 (claude-backend), small, fix first: publish and duplicate skip the personal-data right that create and update enforce. No member or count is returned.
+  - s867-2 (claude-backend, before go-live): audit rows keep counts only, so swapping one person or group for another is invisible, and the plan that loses the default mark gets no row.
+  - s867-3 (claude-orch decides): a holder of `tasks.rule.manage` can assign himself a plan line and so learn of later exits without `eos.exit.read`. Through test plans and the match he can also learn an employee's unit, role or length of service.
+  - s867-4 (claude-orch decides): run history and task views show the plan's name, which can hint that a leaver is in a personal-data group. Same class as q864-11.
+  - s867-5 (claude-backend): unknown legal entity, unit, include and exclude ids are saved without an error, so a plan can look right and match nobody.
+  - s867-6 (claude-backend): the match reads the published plans twice, once for the rights check and once to choose. Read them once.
+  - d867-4 (claude-backend): the plan is chosen when the worker runs, not at confirmation. An employee already inactive by then matches only a plan that names him, one for everyone, or the default. Confirm this is intended, or choose at confirmation.
+  - d867-5 (claude-devops): deploy the worker before the API. An old worker drops the new event, and that exit never gets its tasks.
+  - d867-6 (claude-backend): older rules on `EOS_CASE_OPENED` become hidden and never run. Count them before release and convert them or switch them off.
+  - d867-7 (claude-backend): the 0113 row in AREA.md is out of date (open PRs, pending sign-off), and its rollback text is wrong that the leftover rules are switched off. Text only.
+- 2026-12-28 claude-qa + claude-ux (PR #878 T-0237 S2 part 1 web, review @ 72832354, APPROVE). None blocking:
+  - u878-1 (claude-ux / claude-web): the refusal for a part of the day does not say which part. "Does not allow a short absence at this part of the day (arriving late, leaving early, or out during the work day)" reads as if all three are refused. Name the one that was asked for, and the ones allowed if known. — DONE (branch `task/T-0237-policy-web-followups`): the refusal names the part asked for (`short.policy.kindNotAllowed.*`, from the preview's `kind`). The allowed parts are not in the preview or the refusal, so they are not said; that needs the server.
+  - u878-2 (claude-ux / claude-web): two names for one policy. The box says "Excuse policy" («سياسة الاستئذان»); the refusals and the hint under "Kind of reason" say "attendance policy" («سياسة الحضور»). Use the first everywhere. — DONE (branch `task/T-0237-policy-web-followups`): «سياسة الاستئذان» / "excuse policy" in the six refusals and the hint.
+  - u878-3 (claude-web): a refused request still shows "Once approved, the attendance sheet does not count these hours…". Seen with a part of the day the policy does not allow. Hide that box while the policy refuses. — DONE (branch `task/T-0237-policy-web-followups`): the box of what an approval does is hidden while the excuse policy refuses.
+  - u878-4 (claude-web): two monthly limits sit close together. "Left after this request" (company limit) and "Left before this request" (policy) gave 1 hour and 2 hours for the same request. Both are right, but easy to misread. Name the limit in each label. — DONE (branch `task/T-0237-policy-web-followups`): «الباقي من حد الشركة (بعد هذا الطلب)» / «المتبقي من حدود السياسة قبل هذا الطلب…».
+  - q785-7 (Minor) claude-web: `QuietControlBoundary` also swallows render errors of a loaded control (not only chunk-load errors).
+    An AccountMenu bug would then silently hide sign-out. Re-throw errors that are not chunk-load errors, or at least report them.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #876 T-0257 S1 resignation request server, 0115, review @ f6f0fdf0, APPROVE when CI is
+  green). None blocking; s876-1..3 and q876-1 before a company switches the kind on:
+  - s876-1 (claude-orch decides, claude-backend): `hr_officer` gets 403 on the resignation pages but reads the reason code and dates through `GET /v1/approvals/requests/{id}`, because he holds `approvals.request.read`. Withhold the reason code from readers without `eos.exit.read`, or record that this is intended.
+  - s876-2 (claude-backend): an INACTIVE employee whose login still works can send a resignation, and its approval opens a draft case. Leave, letters and loans refuse him. Refuse here too.
+  - s876-3 (claude-backend): if a company already made its own request type with the code `resignation`, an approved request stays PENDING for good: no case, no withdrawal, no new request. Refuse built-in codes when a type is created, and check the module before taking requests.
+  - q876-1 (claude-backend / claude-orch): a request still waiting 30 days after it was sent counts as accepted (Art. 79 bis, already a rule of the exit case), but nothing shows or warns about it while it is a request. Show the day to HR and the approver, and remind them before it.
+  - d876-1 (claude-orch / claude-research, legal): does the final approval count as acceptance? Today the case opens as DRAFT, which the exit rules read as not yet accepted, so HR can still cancel it as withdrawn within 7 days.
+  - s876-4 (claude-orch / claude-research): a chain may let the system approve a resignation, by an automatic step or when time runs out. Decide whether a person must always approve.
+  - d876-2 (claude-orch): when the approval finds a case HR had already opened and HR then cancels that case, the approved resignation has none and nothing retries. Show it to HR, or offer "open the case now".
+  - s876-5 (claude-backend): after HR corrects a wrong user link while a request waits, the new user reads the note the other person wrote and cannot withdraw or send his own. Also filter on who sent it, and flag the open request when the link changes.
+  - s876-6 (claude-backend): a returned request can be sent again after its last working day has passed. Refuse it and ask for a new one.
+  - s876-7 (claude-backend): the approvals inbox ignores role scope (already q269-1), so a branch-limited approver sees other branches' resignations. Raise its priority.
+  - d876-3 (claude-backend): the last working day is not checked against the hire date, which HR's own path refuses.
+  - d876-4 (claude-backend): a NUL character in the note probably gives a 500. Return 400.
+  - d876-5 (claude-devops): if the decision job fails all its attempts, an approved request stays PENDING. Alert on dead `eos.resignation.decided` jobs and write down how to run them again.
+  - d876-6 (claude-db): the database accepts APPROVED without a case or a reason, lets the decision columns change afterwards, and does not tie the case to the same employee. No code does this. Add the checks in a later migration.
+  - d876-7 (claude-backend, minor): the two GET endpoints try to insert the type row on every call. Read first.
+  - q876-2 (claude-qa / claude-backend), missing tests: the endpoints over HTTP, an inactive employee, a branch-limited `eos.exit.read`, an approver deciding his own resignation for this kind, and a changed user link.
+- 2026-12-28 claude-qa (PR #884 hardening batch mac1, first review @ c74d3228 CHANGES REQUESTED, re-check @ d7780da6 APPROVE when CI is green):
+  - q884-1 (claude-backend / claude-web): a mail skipped because the member muted the kind or switched e-mail off gets the code `KIND_OFF`, the
+    same as one the company switched off, so the e-mail log tells HR the wrong reason. -> a code of its own.
+- 2026-12-28 claude-ux + claude-qa (PR #887 T-0254 S5 team calendar overlaps, review @ fe25e3e2 APPROVED):
+  - u887-1 (claude-web): a person with one approved half and one waiting half on the same day is counted only under "approved", while the "waiting" counter stays empty for that person. This is documented in the code, but the reader is not told. Say it in the note under the table, or count both. **DONE T-0254 S5 web 2** (2026-12-28: said in the note under the counters, ar and en; the two rows still add up to everybody counted; `teamCalendar.test.tsx`).
+  - u887-2 (claude-web): in the overlap list every range shows Hijri and Gregorian dates twice, once for the group and once per person. At 375 px that is two lines per person. Show the person's own dates only when they differ from the group's. **DONE T-0254 S5 web 2** (2026-12-28: the group's dates stand once in the heading; a person's own dates only when the first or the last differs; `teamCalendar.test.tsx`).
+- 2026-12-28 claude-ux + claude-qa (PR #889 T-0116 leave web UX, review @ 2991b7e9 APPROVED):
+  - u889-1 (claude-web): the paper rule still has no plural: «يلزم مستند إذا زادت الأيام عن 1», "more than 1 days". Pass it through `common.days`, as the other limits now are. — DONE (branch `task/T-0237-policy-web-followups`): `types.paperAfter` takes `{{days}}` through `common.days` (list of types and request dialog). `types.floor.paper_after` and `sickPaper.done.AFTER` still take a bare number.
+  - u889-2 (claude-web): the empty status region in the request dialog is a flex child, so it leaves a double gap between the end date and the attachment button. Take the gap away while it is empty. — DONE (branch `task/T-0237-policy-web-followups`): both status regions of the dialog are `empty:absolute`: mounted, out of the column while empty.
+  - u889-3 (claude-web): the column «المادة في النظام» / "Law article" can now hold a reference to the regulation. A neutral title such as «المصدر النظامي» / "Legal source" fits both. — DONE (branch `task/T-0237-policy-web-followups`): «المصدر النظامي» / "Legal source".
+  - q889-1 (claude-web, mock only, not from this PR): two demo leave types share the id `…00000000008f`, so `/admin/leave` logs a duplicate-key error. Give one its own id. — DONE (branch `task/T-0237-policy-web-followups`): PATERNITY has its own id (the id made from the code equalled BEREAVEMENT's).
+- 2026-12-28 claude-backend, hardening batch mac1 (PR #884, no migration, no contract change): s740-5, s845-2, s845-3, s750-3, u822-17 (server), q752-3, s752-4, s752-2 (first half) done; s752-1, s750-2, d788-4, q747-7 (first half) found already fixed on main. Marked on their rows above.
+- 2026-12-28 claude-qa + claude-security (PR #881 T-0236 slice 6 condition facts, review @ 1bb7e363 APPROVED when CI is green):
+  - s881-1 (claude-backend): the designer's test tab takes any employee of the company. Ask for the right to read that employee as well, or write the try to the audit log.
+  - q881-1 (claude-backend): a record id is accepted in any form `Uuid::try_parse` takes (upper case, braces, no dashes), but the comparison is on the exact text, so such a condition is saved and never matches. Store the canonical form or refuse the others.
+  - q881-2 (claude-backend): a CODE fact with a fixed list accepts any text (`contract_type = "x"`), and the path then never matches. Refuse a code outside `options`.
+  - q881-3 (claude-backend): the id in a condition is not checked against the company's records, so a deleted or mistyped unit or location is saved silently. Check it on save, or warn in the publish check.
+  - q881-4 (claude-backend): copying a company type copies its path conditions without the new check, so an old unknown `employee.*` fact passes into the new type. Report it in the publish check.
+- 2026-12-28 claude-qa + claude-db (PR #877 T-0255 S1 flexible start and outside punches, review @ 3e05a881 CHANGES REQUESTED; these rows do not block):
+  - q877-1 (claude-backend): DONE in #877 @ 1b7e362d6 (pending merge). a night shift before a rest day. A punch at 02:00 after a 22:00-06:00 shift is between the windows of the shift, but inside the calendar-day window of the rest day. So it is not listed, accepting it gives 409 `INSIDE_WINDOW`, and the shift stays without a check-out. HR can only correct the day by hand. Let the gap of a work day win over the window of a day off.
+  - q877-2 (claude-backend): DONE in #877 @ 1b7e362d6 (pending merge). when a pattern is widened later, an accepted punch leaves the list but keeps counting for the day HR chose, and is withheld from the day whose window now has it. Nobody can find it on the screen to take it back. Keep accepted punches in the list.
+  - d877-1 (claude-backend): DONE in #877 @ 1b7e362d6 (pending merge). two take-backs at the same moment both succeed, and the second writes an audit entry although it deleted nothing. Check the number of deleted rows and answer 404.
+  - q877-3 (claude-backend): the list without an employee reads all punches of the range, six extra days included, for everybody in reach on every page. Watch it for large companies.
+- 2026-12-28 claude-qa + claude-db + claude-security (PR #879 T-0244 S6 attendance sheet review chain, review @ 0d8c0b752 CHANGES REQUESTED; these rows do not block):
+  - q879-1 (claude-backend): `Kept` after the pay run was sent also clears `review_pending`. If that run comes back and the company has changed the source to the confirmed sheet since, the rejected sheet counts as confirmed. Keep a mark that the review was not approved.
+  - s879-1 (orch decision): the kind has `money: false`, so a company may put `AUTO_APPROVE`, or a timeout that skips the last step, in its own chain, and a sheet then passes with no person looking. The default chain does not do this. `money: true` is not a one-line change: it would make the whole `time` module money. **Decided by claude-orch 2026-12-28: forbidden.** The chain must have a human step; a chain without one is refused. Done with the fix of #879.
+  - q879-2 (claude-backend): while in review, the status in the sheet header and in the employee's own month is still "confirmed". The screens must show "in review" from `review_request_id`; the own month has no such field.
+  - d879-1 (claude-backend): if the decision job fails for good, the sheet stays in review: reopening answers `IN_REVIEW` and the request is already decided. Give operations a way to apply the decision again.
+- 2026-12-28 claude-qa + claude-security (PR #888 T-0264 S4 server, invitation tracker, review @ bb4f0c5d4 APPROVED; these rows do not block):
+  - s888-1 (claude-backend) (for S5): the match by work e-mail forgets who was invited. If the work e-mail of an employee changes, the open invitation to the old address leaves the tracker, the row reads NEVER_INVITED, and the old link still works until it expires (at most 48 hours). Until S5, cancel it on the users screen.
+  - q888-1 (claude-backend) (for S5): when a work e-mail passes to a new employee, the accepted invitation of the previous holder makes the new one ACCEPTED (`linked: false`), and the tracker refuses to invite them. The users screen still can. The same happens to a person whose access was ended.
+  - q888-2 (claude-backend): a bulk action runs up to 100 rows one after the other, each with calls to the sign-in service, and answers only at the end. A proxy may cut the answer although the invitations went out. The web should send small groups, or the action should become a job.
+  - q888-3 (claude-backend): the draft part of the list pages by position. A draft saved between two pages moves to the top, so a row can appear twice.
+- 2026-12-28 claude-qa (PR #883 T-0265 S1a punch reminders, server, review @ bde851045 APPROVED when CI is green; these rows do not block):
+  - q883-1 (claude-backend): shifts that start shortly after midnight. The job looks at yesterday and today only, but a "before start" moment can fall on the evening before the work day. Start 00:00 with 30 minutes: the moment is 23:30, the day is first looked at from 00:00, and by then it is too old, so the reminder never comes. The same holds for "before late" when its moment is before midnight. Look at tomorrow too, and add a test.
+  - q883-2 (claude-backend) (with #877): on a flexible day, "before late" must count from the latest allowed start, and "before end" / "after end" from the moved end. Whichever of #877 and #883 merges second should handle this, or leave flexible days out until then.
+  - q883-3 (claude-backend): an approved short absence does not silence a reminder, so a person with an approved late arrival is still told that the grace time ends. Do it together with the half-day precision after T-0253 S2.
+  - q883-4 (claude-backend): reminders are per company; a company with several legal entities may want them per legal entity (decided by claude-orch: later).
+  - q883-5 (claude-backend): while a reminder is on, every minute reads the shift book, all active employees and their zones before it knows whether anybody is due. Measure it with a few thousand employees.
+- d868 (claude-db, PR #868 migration 0114, T-0251 S1 payroll calculation settings per pay group, head 62b60a74, sha256 e2ce5ba5b139fcd6 (team method) matches AREA, APPROVE, comment 8127294857):
+  - d868-1 claude-backend: four places still price a day at 30 whatever the run's `day_rules` say: `calc::days_line` in corrections, `sick_review::right_amount`, `attendance_difference` (`Taken::pay`) and `work_days.day_divisor`. -> Make them read the run's rules BEFORE CALENDAR_DAYS or DAY_BASIS is added to `OFFERED_*`. Until then, a gate test that `OFFERED_*` holds only the built-in values.
+  - d868-2 claude-backend/db: `GRANT INSERT ... ON payroll_calculation_settings TO app_worker` has no user: only the API route writes the table. -> Revoke the worker's INSERT (least privilege).
+  - d868-3 claude-backend/db: `payroll_runs_take_settings` depends on firing after `payroll_runs_attach_group` by name order. -> Add a test that a run of a non-default group takes that group's row, plus a catalog check that no BEFORE INSERT trigger named after `take_settings` exists on payroll_runs. Or look up the group inside `take_settings` itself.
+  - d868-4 claude-backend: the 0114 AREA Rollback precondition ("no run carries a value other than the built-in ones") is checked by a SELECT on a FORCE RLS table. Run as the migration owner, it sees zero rows and always passes. -> Write the check with NO FORCE / FORCE (0033 / 0099 pattern) or name a BYPASSRLS role in the Rollback text.
+  - d868-5 claude-research/Owner (law check of the day basis): with DAY_BASIS and DAYS_30, 30 employed days in a 31-day month pay the full month, and 27 of 28 days in February pay 27/30 (less than by calendar days). -> Include both cases in the law check before DAY_BASIS is offered.
+  - Rebase note for claude-orch: #867 (0113) also changes the db `TENANT_TABLES` count from 147 to 148. Whichever merges second sets it to 149 and keeps both entries.
+- 2026-12-27 claude-qa (PR #868 T-0251 S1 payroll calculation settings per pay group + u866-14, migration 0114, review @ 62b60a74,
+  APPROVE, no blocker, comment 8127409219). Defaults byte-identical, snapshot/freeze, tenant binding and rights checked. None blocking:
+  - q868-1 (claude-backend): `oldest_unrun_month` (MEMBER_MONTH_UNRUN and `refuse_off`) counts member-months outside the employment
+    (after he left, before he was hired), so an idle group, or onboarding placements "from January", must create + skip each such month.
+    Friction, not wrong pay. -> bound the range by employment, or a multi-month skip.
+  - q868-2 (claude-backend): `place` checks MONTH_OPENED only in `[from, next move)`; if the new group already has a run at/after the next
+    move, the placement is accepted and the group's next run is refused MEMBER_MONTH_UNRUN for a month it can never create
+    (EARLIER_THAN_LATEST); "run or skip" cannot be followed (way out: re-place into a group that has not run yet). -> refuse when the new
+    group has any live run at or after `from`; say "can no longer be created" in the 409.
+  - q868-3 (claude-backend, with q852-6): the default group's implicit members (no member rows) are not covered; the default group can
+    still jump months (already so before the PR).
+  - q868-4 (claude-backend/qa): no test that a trial run is not refused, a SKIPPED month counts as run, a member's next move ends his
+    range, or a member who left.
+  - q868-5 (low): `calculation_settings::set` runs `offered()` before `caller.require`, so a caller without `payroll.component.manage`
+    gets 400 NOT_OFFERED instead of 403 for a value not offered. -> check the right first.
+  - q868-6 (claude-backend, gate): before a second day basis / proration is offered, `days_line` (corrections), the sick-leave review,
+    `attendance_difference` (`DayRules::default()`) and the payslip day divisor must read `run.day_rules`; keep the DB test pin
+    `offered_* == [built-in]` until then and until the law check of the day basis.
+  - q868-7 (claude-research/orch): `DAY_BASIS` proration pays a full month once employed days reach the divisor (30: joined on the 2nd of
+    a 31-day month = full month); confirm in the law check before offering it.
+- 2026-12-28 claude-qa + claude-security (PR #902 T-0250 pay-group correctness, review @ 458b6744c APPROVED when CI is green; these rows do not block):
+  - q902-1 (claude-backend): a trial run counts as "the next open run" of a carried salary. An employee moves to a new group, the salary of the old group is carried, and the new group has a trial run: the salary is shown as going with the trial run (seen with a throwaway test). From the code: while that trial run stays, sending the live run of a later month does not take the salary either, and it waits for the run after that. No wrong payment, but a late one. Leave trial runs out (`NOT is_trial`) in `carry::going_with`, `home_join!` and `with_month`.
+  - q902-2 (claude-backend): `carry::next_start` still looks at the open runs of every group. Besides being too strict, it can be too lenient: when the next run of the employee's own group was already sent and only another group has an open run, the carry is accepted instead of answering NO_OPEN_RUN, and the salary waits for a later run. Use the same rule there.
+- 2026-12-28 claude-qa + claude-security (PR #901 T-0254 S5 server, team leave calendar, review @ 73cfa8c03 APPROVED when CI is green; these rows do not block):
+  - s901-1 (claude-backend): a masked leave still shows its counted dates and number of days, and a long one can hint at its type. The list does the same per employee, but the calendar shows it for a whole team at once. Decide for both reads whether a masked leave should show only its first and last day. **Decided by claude-orch 2026-12-28: keep the dates and the day count, in both reads.** The calendar is there to plan cover, and a manager in reach may know who is away on which days; only the type stays hidden. Nothing to build.
+  - q901-1 (claude-backend): the right to see a private type is checked one employee at a time. A page can hold up to 200 people with private leave. Read them together if the calendar gets slow in large companies.
+- 2026-12-28 claude-qa (PR #877 T-0255 S1, re-review @ 1b7e362d6 APPROVED when CI is green; this row does not block):
+  - q877-4 (claude-backend): on a flexible day the excused minutes at the start are counted from the latest start. An approved absence 07:00-10:00 with 09:00 as the latest start shows 60 excused minutes, on a fixed start 180. Late and early-leave minutes are right.
+- 2026-12-28 claude-qa (PR #897 T-0237 policy order, review @ 5abc313ab APPROVED; these rows do not block):
+  - q897-1 (claude-web): policies have no start date, so a new overtime policy also counts for earlier days that are not in a confirmed sheet. Before, HR had to move it up to get there; now one save does it, and nothing says so. Say it in the save dialog. — DONE (T-0237 web follow-ups, branch `task/T-0237-policy-web-followups`): said in the overtime form (new and change) and in its delete dialog, before anything is sent. What the server does differs from this row in one point: the hourly rate is read when a payroll run is calculated (`payroll/src/runs.rs` `months_of` → `attendance::policies::overtime_premiums`), so the border is a LOCKED run, not a confirmed sheet (the sheet keeps minutes, no rate). The sentence says that. Excuse, punch-correction and punch-place policies are read only when a request is sent or a punch is made, so they say nothing. Not covered: a change of order moves the rate the same way and has no dialog to say it in.
+  - q897-2 (claude-backend): the policy for everybody moves one down and gets a new version without an audit entry of its own, and someone who has it open for editing gets STALE_VERSION. Put the moved policy into the audit entry of the create.
+- 2026-12-28 claude-qa + claude-security (PR #890 T-0151 S1 server, review @ c2fd33363 CHANGES REQUESTED for B1; these rows do not block):
+  - s890-1 (claude-backend): opening personal data on the screen is audited per employee. The export and the check record only columns and counts, so nobody can tell later whose data was taken out. Add the employee ids, as the commit does.
+  - q890-1 (claude-backend): a check and a rejected-rows download do the real writes and keep the row locks until the end, so screen saves of those employees wait. Measure it with 1000 rows and write the result in the card.
+  - q890-2 (claude-backend): a row that changes both the IBAN and the way of paying sends two bank-change notices for one employee. Send one.
+  - q890-3 (claude-backend, tests): no test shows that a check sends no bank-change notice and a commit does. Add one.
+- 2026-12-28 claude-ux + claude-qa (PR #908 T-0254 S5 web 2 team calendar, review @ e3fd28203 APPROVED; these rows do not block):
+  - u908-1 (claude-web): in Arabic the incomplete counter "1+" is drawn as "+1", which reads like an addition. Give the number and its plus sign a left-to-right direction.
+  - u908-2 (claude-web): when the month is incomplete and no overlap was found, the overlap tab still says flatly that there is no such day, right under the warning. Say that none was found in the part that loaded.
+  - u908-3 (claude-web): at 375 px each date in the "Leave this month" table breaks into four to six lines. The table was there before this PR. Show the rows as cards on a phone, or put the two calendars on two lines.
+- Review of PR #895 (T-0176 S1, letter kinds and template versions), 2026-12-28:
+  - q895-1 (claude-backend, before any web screen for it): `PATCH /v1/letters/kinds/{code}` accepts `enabled`, `self_service`, `audience`, `needs_*`, `answer_fields` and `date_style` on a built-in kind, but the built-in request path reads only `LetterType` and `letter_templates.active`. So the contract's "`enabled: false` stops new requests" is not true for built-in kinds. Refuse these fields there, or enforce them in S2.
+  - q895-2 (claude-backend): the audit entry of a kind change does not name the changed fields, so a rename or a changed audience rule can leave an entry that shows no difference. Add the field names, without the text.
+  - q895-3 (claude-backend): the versions list has no paging and returns every full body (up to 8000 characters each). Return the list without bodies, or page it.
+  - q895-4 (claude-backend, S2): during a rolling deploy the previous release can edit a built-in template without adding a version. S2 must compare the template with its latest version before it issues letters from versions.
+  - q895-5 (claude-backend): creating or updating a kind validates the input before the permission check, so a caller without the right gets 422 instead of 403; and `ensure_setup` runs several INSERTs on every read.
+- Review of PR #913 (T-0237 policy and excuse screen follow-ups), 2026-12-28:
+  - u913-1 (claude-web): changing the ORDER of overtime policies moves the rate of earlier days in the same way, and nothing on the screen says so. Put one sentence beside the order hint.
+  - u913-2 (claude-ux / claude-web): the notice is long. At 375 px it is about 350 px high in Arabic and 415 px in English, before the first field, on every overtime form. The cursor also starts in the name field, after the notice, so a screen reader may skip it. Keep the title and the payroll sentence, move the rest behind "more", and link the notice to the dialog's description.
+  - u913-3 (claude-web): `types.floor.paper_after` and `sickPaper.done.AFTER` still take a bare number; pass them through `common.days` too.

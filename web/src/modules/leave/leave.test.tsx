@@ -119,6 +119,8 @@ describe('My leave', () => {
       await user.click(await screen.findByRole('button', { name: 'Request leave' }));
       const dialog = await screen.findByRole('dialog', { name: 'Request leave' });
       await user.selectOptions(within(dialog).getByLabelText(/^Leave type/), 'ANNUAL');
+      // Before the dates: the balance earned to date, under the type.
+      expect(within(dialog).getByText(/days available from leave earned to date$/)).toBeInTheDocument();
       await user.type(within(dialog).getByLabelText(/^From/), '2027-01-03');
       await user.type(within(dialog).getByLabelText(/^To/), '2027-01-07');
       expect(await within(dialog).findByText('Days counted from your balance: 5', {}, { timeout: DAY_COUNT_DELAY_MS + 2000 })).toBeInTheDocument();
@@ -129,7 +131,8 @@ describe('My leave', () => {
       const { db, user, dialog } = await askFiveDays();
       expect(within(dialog).getByText(/^Available for this request: 2\.12 days, earned by its last day \(.+\), pending requests taken off\.$/)).toBeInTheDocument();
       expect(within(dialog).getByText(/^That is more than your balance earned by the last day of the request, so the request will not be accepted/)).toBeInTheDocument();
-      expect(within(dialog).getByText(/days available from leave earned to date$/)).toBeInTheDocument();
+      // u675-8: one balance figure at a time: the one for today steps back once the one for the dates shows.
+      expect(within(dialog).queryByText(/days available from leave earned to date$/)).toBeNull();
       // The old hedge about the company's rule is gone: the figure is the one the server checks.
       expect(within(dialog).queryByText(/unless/)).toBeNull();
       const before = db.requests.length;
@@ -275,7 +278,7 @@ describe('Leave types and holidays', () => {
     const { client, db } = mockApi();
     const { user } = renderScreen(<LeaveAdminPage />, { client, locale: 'en' });
     const table = await screen.findByRole('table', { name: 'Labour law types' });
-    expect(within(table).getByText('21 days a year, then 30 after 5 years')).toBeInTheDocument();
+    expect(within(table).getByText('21 days a year, then 30 days after 5 years')).toBeInTheDocument();
     expect(within(table).getByText('30 days at 100% pay · 60 days at 75% pay · 30 days at 0% pay')).toBeInTheDocument();
     await user.click(within(table).getByRole('button', { name: 'New version: Annual leave' }));
     const dialog = await screen.findByRole('dialog', { name: 'New version of Annual leave' });
