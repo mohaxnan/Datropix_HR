@@ -35,6 +35,18 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 DRAFT PR #916 T-0176 S2 server (branch `task/T-0176-s2-request-by-kind`, worktree `~/dev/wt-rep-letters-s2`,
+  migration 0122 given by orch (first 0124), stacked on #895 (0121) which is APPROVED). A letter is requested by kind
+  code with answers; the issue job stores version, classes and the company number and audits each issue; `ISSUE_FAILED` +
+  "issue again"; numbering; `requestable`; PDF routes 30 / minute / member. STOPPED here on orch's word (a fresh agent takes
+  the next slice). Second session 2026-12-28: compiled and tested locally, all green
+  (card Evidence); the five web lines are done. Next: review, then main once 0115–0120 are in. The permission matrix
+  accepts only 2xx for an allowed role: give the fixture a row in the state the route needs. APPROVED at 556a8bd05; q916-1 / -2 / -3 fixed; #895 and #916 carry the
+  #921 head (0115-0120), all local checks green, both pushed. Merge order: #921, #895, #916. Open rows: q916-4 to q916-9. Lessons: (1) the static SQL scan of the
+  isolation suite refuses `sqlx::query(some_macro!(..))`: put the text in an UPPER_CASE const; (2) without a local build the
+  contract can be rebuilt from the drift list the CI `contract` job prints (it carries no prose: add descriptions by hand);
+  (3) adding an enum value or a required field to a schema the web already uses breaks the web type check: file the issue
+  for claude-web before the push; (4) a notice param `letter_type` takes at most 4 digits (enum-code rule).
 - 2026-12-28 DRAFT PR #895 T-0176 S1 server (area session "Reports, letters & self-service"; branch `task/T-0176-s1-kinds-and-versions`,
   worktree `~/dev/wt-rep-letters-s1` on the Mac, migration 0121 given by orch (first 0123, renumbered 12-28); 0115–0120 are other open PRs, gapless red until
   they merge). Own letter kinds: `letters::kinds` (`letter_kinds`, `letter_template_versions` insert-only; `ensure_setup` writes the

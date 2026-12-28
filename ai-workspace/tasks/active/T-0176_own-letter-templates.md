@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server in draft PR #895 (branch `task/T-0176-s1-kinds-and-versions`, migration 0121 (was 0123, renumbered by claude-orch, SQL unchanged)); S2–S5 not started |
+| Status | ACTIVE — S1 server PR #895 APPROVED (qa + db + security; migration 0121, was 0123); S2 server in draft PR #916 (branch `task/T-0176-s2-request-by-kind`, migration 0122, was 0124, stacked on S1); S3–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
@@ -306,6 +306,35 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
     `icu_calendar`; fixed in the next commit, their result is on the PR checks.
   - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
+- S2 (PR #916, 2026-12-28), first local compile and test run (own worktree target, own throwaway PostgreSQL 17), all green:
+  - `cargo test -p letters --locked` → unit 36 passed (1 ignored: writes sample PDFs); `letters_db` 4 passed, including
+    `requests_by_kind_are_issued_with_version_number_and_rights` (its first run).
+  - `cargo test -p db --locked --test catalog --test isolation` → 10 + 6 passed.
+  - `cargo test -p api --locked --test permission_matrix --test money_types` → 9 + 1 passed. First run: 1 failed, the
+    "issue again" case used a letter that had not failed (409, the matrix accepts 2xx only); the fixture now has an
+    `ISSUE_FAILED` letter.
+  - `cargo test --manifest-path tests/isolation/Cargo.toml --locked` → all passed, the static SQL scan too.
+  - `cargo clippy -p letters -p approvals -p db -p api --all-targets --all-features --locked -- -D warnings` → clean;
+    `cargo fmt --all --check` → clean.
+  - `npm --prefix contracts/tools run check -- --server-json <dump of this branch>` → OK.
+  - Web: `npm run typecheck -w @datropix/web` → 0 errors (was 5); eslint on the letters files clean; vitest `letters`
+    28 passed; `packages/i18n` 32 passed.
+  - NOT run locally: e2e, restore-drill, supply-chain, the other crates, the whole web suite, the web build (CI).
+  Earlier evidence, before the local run:
+  - Local, no Rust build: `cargo fmt --all`; `npm --prefix contracts/tools run check` → "lint clean … client up to date"
+    (against the contract itself; the server side of the check is the CI `contract` job);
+    `npm --workspace web run typecheck` → 5 errors, all in the web's letters files (issue
+    `reports/issues/2026-12-28_letters-s2-web-lines.md`).
+  - CI on head `7869bad8` (first compile): `supply-chain`, `node`, `restore-drill`, `web build`, guard jobs green;
+    `isolation`: 4 of 5 targets green including the new tables and FK probes (`sql7` …), red only on the static SQL scan
+    (two `sqlx::query(letter_select!(..))` calls; now UPPER_CASE constants); `contract`: red on 27 differences, all the S2
+    routes and schemas not yet in the yaml (now written; the yaml equals the server shape the job printed); `bench`: red
+    because the runner could not pull the Postgres image (`toomanyrequests: Data limit exceeded`), not this change.
+  - Tests written for the acceptance lines: `requests_by_kind_are_issued_with_version_number_and_rights` (version 1 /
+    edit / version 2 and the first letter unchanged; numbering consecutive with two workers; missing value at request and
+    at issue, issue again; rights by stored classes; kind off / self-service / audience; built-in kind rules; one audit
+    row per issue without values), unit tests in `answers`, `numbering`, `classes`, `letters`; permission matrix +4 cases;
+    isolation registry +2 tables +3 FK probes; restore-drill seed.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -342,3 +371,55 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
      field names (ADR-0005 rule 8).
   Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
   `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.
+- 2026-12-28 claude-backend: S2 server built (branch `task/T-0176-s2-request-by-kind` on top of the S1 branch, migration 0122 (first 0124)
+  given by claude-orch, draft PR #916).
+  **Built:** a request names a kind code and carries the answers to the kind's questions; `GET /v1/letters/requestable`;
+  the issue job prints the current wording version and stores version, classes and the company number on the letter, with
+  an audit row per issue (System actor); a company kind with a field without a value refuses the request and, after
+  approval, becomes `ISSUE_FAILED` until HR issues it again (`POST /v1/letters/{id}/issue`, new right
+  `letters.letter.reissue`); numbering (`GET` / `PUT /v1/letters/numbering`); read rights follow the classes stored at
+  issue time; the PDF routes are limited to 30 a minute per member; a kind's audience refuses unknown roles; built-in
+  kinds refuse a change of questions and date style, and their on / off, self-service and audience are enforced (q895-1).
+  **Deviations from the S2 text above:**
+  1. `hr_letters.letter_type` is checked by shape (the five codes or `co_…`), not by a foreign key to `letter_kinds`: the
+     release before this one and companies that never opened letters have no kind rows. The tie to the kind is the
+     wording version the issued letter records (FK). `letter_templates` is untouched (it holds the built-in letters only).
+  2. No company setting `letters.numbering` in `tenancy`: the mode is what the active series say (none = OFF, the
+     company's only = PER_COMPANY, any legal entity's = PER_LEGAL_ENTITY). A series left out of a save is switched off,
+     never deleted; counters hang on the series (`series_id`, year) and are never reset; a prefix is unique per company.
+  3. L4 keeps what main already does since the manager fix (`classes.rs`): a letter the reader may not open is NOT FOUND
+     (404) and left out of lists, instead of a listed row with `pdf_available: false` and a 403 on the PDF. So
+     `pdf_available` only says "issued". The pay right stays `payroll.run.read` (as on main), not `people.employee.read`.
+     On behalf without the right: 403 `letter_type` FIELD_RIGHTS, as written.
+  4. No notice for a failed issue (a new alerts kind touches the alerts crate, e-mail texts and the web): T-0116 b895-5.
+  5. A missing value is reported as `values.<field key>` MISSING_VALUE (one row per field); an unknown kind is
+     `letter_type` UNKNOWN; a kind switched off is `KIND_OFF` (NOT_ELIGIBLE is for self-service and audience).
+  6. `answers` may be 8192 bytes, not 2048: five Arabic answers of 200 characters do not fit 2048.
+  7. `approvals::audience::subject_admitted` became public (one line) so letters uses the same audience rule.
+  8. `LetterType` (the enum) stays on the built-in template routes and on the public check; a company kind's letter
+     answers the public check with validity and date and no type, so the public page shows nothing new.
+  9. "Issue again" answers 202 with the letter still ISSUE_FAILED: the job runs in the worker.
+  10. The web needs a few lines for the new status and fields before its type check passes: see the issue
+      `reports/issues/2026-12-28_letters-s2-web-lines.md` (claude-web).
+- 2026-12-28 claude-backend (second session): S2 compiled and tested locally for the first time (see Evidence). Changed: the
+  five web type errors and the ar / en text of `ISSUE_FAILED` (web files opened by claude-orch for this), the matrix
+  fixture. No product code of S2 or S1 changed; 0121 and 0122 unchanged. claude-orch accepted: 422 BUILTIN for
+  names, questions and date style on built-in kinds, with `enabled` and audience open. New backlog row: T-0116 b916-1.
+- 2026-12-28 claude-backend: fixes after the review of #916 at 556a8bd05 (claude-orch), 0122 unchanged:
+  q916-2, a built-in letter prints the text of the version it records, so the stored classes always describe the printed
+  text; q916-1, a used number ends in `ISSUE_FAILED` `NUMBER_TAKEN:<number>`, the counter moves past the used numbers and
+  the letter can be issued again; q916-3, "issue again" answers 404 to a caller who may not open the letter. Tests:
+  `a_built_in_letter_prints_the_version_its_classes_come_from`, `a_used_number_fails_the_issue_and_does_not_block_the_series`,
+  `issue_again_is_refused_for_a_letter_the_caller_may_not_open`. Not touched: `revoke` returns the letter in the same way.
+  Local results: `cargo test -p letters --locked` → 36 unit + 7 DB passed; the three new tests fail on the code of
+  556a8bd05; `cargo test -p api --locked --test permission_matrix` → 9 passed; fmt clean. NOT run after these fixes (disk
+  under 25 GB, then the stop of claude-orch): clippy and the contract check against the server (contract texts changed,
+  client regenerated). Run both with the merge of main, before the push. Nothing of this is pushed yet.
+- 2026-12-28 claude-backend: merged the #921 head (0115-0120, main 05fbf9fe2) into #895 and #895 into #916 for claude-orch.
+  Conflicts were additions on both sides in AREA.md, T-0116, the notebook and `contracts/openapi.yaml` (schemas); no code file
+  was edited by hand. 0121 and 0122 unchanged. Merge order: #921, then #895, then #916.
+  Local results on the merged code, all green, for #895 (`fe1e23df`) and #916 (`c8cbaa1e`, before this records commit):
+  `letters` + `kernel`; `db` lib (gapless), `catalog`, `isolation`, `migrate_bin`; `api` `permission_matrix`, `money_types`;
+  the `tests/isolation` crate; clippy `-D warnings` on letters, kernel, approvals, db, api; the contract check; web type check;
+  on #916 also the 28 web letters tests. This closes the two checks left open after the q916 fixes. NOT run locally: e2e,
+  restore-drill, supply-chain, web build, the other crates and web tests.

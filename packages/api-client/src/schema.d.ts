@@ -2754,6 +2754,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/letters/{letter_id}/issue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reissueLetter"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/letters/{letter_id}/pdf": {
         parameters: {
             query?: never;
@@ -2850,6 +2866,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/letters/numbering": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getLetterNumbering"];
+        put: operations["updateLetterNumbering"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/letters/placeholders": {
         parameters: {
             query?: never;
@@ -2876,6 +2908,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["previewLetterTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/letters/requestable": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listRequestableLetterKinds"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13744,6 +13792,11 @@ export interface components {
             before: string | null;
             field: string;
         };
+        /**
+         * @description A class of data a letter prints that `letters.letter.read` alone does not open: PAY (salary figures), ID (identity numbers), PERSONAL (personal data).
+         * @enum {string}
+         */
+        FieldClass: "ID" | "PAY" | "PERSONAL";
         /** @description One field-level problem. `field` is a schema field path (never a client-chosen key or value); `code` is UPPER_SNAKE. */
         FieldError: {
             code: string;
@@ -15970,6 +16023,10 @@ export interface components {
         /** @description An HR letter (the PDF itself: `GET /v1/letters/{id}/pdf`). */
         Letter: {
             addressee: string | null;
+            /** @description The answers to the kind's questions (key → text as typed; a date as `YYYY-MM-DD`). */
+            answers: {
+                [key: string]: string;
+            };
             /**
              * Format: uuid
              * @description `/v1/approvals/requests/{id}`.
@@ -15979,30 +16036,49 @@ export interface components {
             decided_at: components["schemas"]["Timestamp"] | null;
             /** Format: uuid */
             employee_id: string;
+            /** @description For ISSUE_FAILED: `MISSING_VALUE:<field key>`, or `NUMBER_TAKEN:<number>` (another letter carries that number; issuing again takes a free one). */
+            failure_code: null | string;
             /** Format: uuid */
             id: string;
             issued_at: components["schemas"]["Timestamp"] | null;
             issued_on: components["schemas"]["CivilDate"] | null;
+            kind_name_ar: string;
+            kind_name_en: string;
             language: components["schemas"]["Language"];
-            letter_type: components["schemas"]["LetterType"];
+            /** @description The company letter number (`null`: not issued, or numbering was off). */
+            letter_number: null | string;
+            /** @description The kind code: a built-in one (`SALARY_CERTIFICATE`, `EXPERIENCE`, `NOC`, `EMBASSY`, `SALARY_TRANSFER`) or the company's own `co_<slug>`. */
+            letter_type: string;
+            /** @description The PDF can be downloaded (the letter is ISSUED). */
+            pdf_available: boolean;
             purpose: string | null;
-            /** @description Printed on the letter: `HR-` + 8 hex digits. */
+            /** @description `HR-` + 8 hex digits of the id: printed on the letter unless it carries a `letter_number`. */
             reference: string;
             revoked_at: components["schemas"]["Timestamp"] | null;
             status: components["schemas"]["LetterStatus"];
+            /**
+             * Format: int32
+             * @description The version of the wording the letter was printed with (`null` until issued).
+             */
+            template_version_no: number | null;
         };
         /** @description A new letter request. */
         LetterInput: {
-            /** @description To whom (≤ 200 characters): required for EMBASSY (the country) and SALARY_TRANSFER (the bank). */
+            /** @description To whom (≤ 200 characters): required when the kind says `needs_addressee`. */
             addressee?: string | null;
+            /** @description The answers to the kind's questions (`answer_fields`): key → text; a DATE as `YYYY-MM-DD`, a CHOICE as one of its options. */
+            answers?: {
+                [key: string]: string;
+            };
             /**
              * Format: uuid
              * @description The employee; omit for yourself.
              */
             employee_id?: string | null;
             language: components["schemas"]["Language"];
-            letter_type: components["schemas"]["LetterType"];
-            /** @description Why (≤ 500 characters): required for NOC. */
+            /** @description The kind code, as `GET /v1/letters/requestable` lists it. */
+            letter_type: string;
+            /** @description Why (≤ 500 characters): required when the kind says `needs_purpose`. */
             purpose?: string | null;
         };
         /** @description A letter kind. */
@@ -16063,6 +16139,16 @@ export interface components {
             needs_purpose?: boolean | null;
             self_service?: boolean | null;
         };
+        /** @description The numbering of the company's letters. */
+        LetterNumbering: {
+            mode: components["schemas"]["NumberingMode"];
+            series: components["schemas"]["NumberSeries"][];
+        };
+        LetterNumberingInput: {
+            mode: components["schemas"]["NumberingMode"];
+            /** @description OFF: none. PER_COMPANY: exactly the company's series. PER_LEGAL_ENTITY: one per legal entity that numbers its letters, and optionally the company's series for the others. */
+            series?: components["schemas"]["NumberSeriesInput"][];
+        };
         LetterPage: {
             items: components["schemas"]["Letter"][];
             page: components["schemas"]["PageInfo"];
@@ -16098,8 +16184,11 @@ export interface components {
             /** @description 1–200 characters. */
             title: string;
         };
-        /** @enum {string} */
-        LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+        /**
+         * @description PENDING (waiting for approval), ISSUED (the PDF is ready), REJECTED, CANCELLED, REVOKED (withdrawn after issue), ISSUE_FAILED (approved, but not issued, `failure_code` says why: HR fixes the data if a value is missing, and issues it again).
+         * @enum {string}
+         */
+        LetterStatus: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED" | "ISSUE_FAILED";
         /** @description A letter template. */
         LetterTemplate: {
             /** @description An inactive template cannot be requested. */
@@ -17207,6 +17296,42 @@ export interface components {
         NotificationUnreadCount: {
             /** Format: int64 */
             unread: number;
+        };
+        /**
+         * @description Which letters are numbered: OFF (the reference stays `HR-` + 8 hex digits), PER_COMPANY (one series), PER_LEGAL_ENTITY (a series per legal entity; the company's series, if given, serves the others).
+         * @enum {string}
+         */
+        NumberingMode: "OFF" | "PER_COMPANY" | "PER_LEGAL_ENTITY";
+        /** @description A number series as stored. */
+        NumberSeries: {
+            /** @description Off = kept (with its counters) but not used. */
+            active: boolean;
+            /**
+             * Format: uuid
+             * @description `null` = the company's series.
+             */
+            legal_entity_id: null | string;
+            /** @description The number the next letter issued today would take from this series. */
+            next_number: string;
+            /** Format: int32 */
+            padding: number;
+            prefix: string;
+            year_basis: components["schemas"]["YearBasis"];
+        };
+        NumberSeriesInput: {
+            /**
+             * Format: uuid
+             * @description `null` (or omitted) = the company's series.
+             */
+            legal_entity_id?: null | string;
+            /**
+             * Format: int32
+             * @description 3–8: the sequence is padded with zeros to this many digits.
+             */
+            padding: number;
+            /** @description 1–12 characters of `A`–`Z` and `0`–`9`; no two series share one. */
+            prefix: string;
+            year_basis: components["schemas"]["YearBasis"];
         };
         /**
          * @description An employee's written objection (grievance) to an approved penalty (Labour Law Art. 72, card
@@ -20224,6 +20349,20 @@ export interface components {
             org_unit_id: string | null;
             org_unit_name_ar: string | null;
             org_unit_name_en: string | null;
+        };
+        /** @description A letter kind the caller may request for an employee. */
+        RequestableKind: {
+            answer_fields: components["schemas"]["AnswerField"][];
+            code: string;
+            /** @description The protected data the letter prints (`PAY`: "this letter shows the salary"). */
+            includes: components["schemas"]["FieldClass"][];
+            name_ar: string;
+            name_en: string;
+            needs_addressee: boolean;
+            needs_purpose: boolean;
+        };
+        RequestableKindList: {
+            items: components["schemas"]["RequestableKind"][];
         };
         /** @description A leave type the employee may ask for (T-0178). */
         RequestableLeaveType: {
@@ -25600,6 +25739,11 @@ export interface components {
          * @description An Excel workbook (.xlsx): Arabic headers, right-to-left sheets, number and date cells.
          */
         XlsxWorkbook: string;
+        /**
+         * @description The year printed in a number: GREGORIAN, HIJRI (Umm al-Qura), or NONE (no year part: the sequence never restarts).
+         * @enum {string}
+         */
+        YearBasis: "GREGORIAN" | "HIJRI" | "NONE";
     };
     responses: never;
     parameters: never;
@@ -32132,7 +32276,7 @@ export interface operations {
                 employee_id?: string;
                 /** @description Page size, 1–200 (default 50). */
                 limit?: number;
-                status?: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED";
+                status?: "PENDING" | "ISSUED" | "REJECTED" | "CANCELLED" | "REVOKED" | "ISSUE_FAILED";
             };
             header?: never;
             path?: never;
@@ -32173,7 +32317,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The PENDING letter; the approvals request is created in the same transaction. The PDF is generated when it is approved. */
+            /** @description The PENDING letter of a kind (`letter_type` = a code of `GET /v1/letters/requestable`); the approvals request is created in the same transaction. The PDF is generated when it is approved. 422: `letter_type` UNKNOWN / KIND_OFF / NOT_ELIGIBLE / TEMPLATE_INACTIVE, `employee_id` INACTIVE / NO_CONTRACT, `addressee` / `purpose` REQUIRED / TOO_LONG, `answers.<key>` UNKNOWN / REQUIRED / TOO_LONG / NOT_AN_OPTION / INVALID_DATE, `values.<field key>` MISSING_VALUE (a field of a company kind's wording has no value for the employee). 403 `letter_type` FIELD_RIGHTS: on behalf, the letter prints pay or personal data the caller may not read for that employee. */
             201: {
                 headers: {
                     [name: string]: unknown;
@@ -32224,6 +32368,37 @@ export interface operations {
             };
         };
     };
+    reissueLetter: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                letter_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The issue of an ISSUE_FAILED letter is queued again (today's data, the wording in force now); read the letter to see ISSUED or why it failed again. 409 `status` NOT_FAILED for any other letter. Needs letters.letter.reissue on the employee and the right to open the letter (404 otherwise). At most 30 PDF requests per minute and member (429). Audited. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Letter"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     downloadLetterPdf: {
         parameters: {
             query?: never;
@@ -32235,7 +32410,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise. */
+            /** @description The PDF of an ISSUED letter (attachment, not cached). 409 NOT_ISSUED / REVOKED otherwise. At most 30 PDF requests per minute and member (429). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32364,7 +32539,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` BUILTIN for a built-in kind, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited. */
+            /** @description The kind after the change; only the fields sent change. A kind is never deleted: `enabled: false` stops new requests. 422: `name_ar` / `name_en` / `answer_fields` / `date_style` BUILTIN for a built-in kind (its other fields are enforced when it is requested), `audience.role_codes[i]` UNKNOWN for a role the company does not have, `answer_fields` IN_USE when the current wording still prints a removed question. Needs letters.template.manage. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -32454,6 +32629,68 @@ export interface operations {
             };
         };
     };
+    getLetterNumbering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description How issued letters are numbered: the mode and every series with the number its next letter would take today. OFF = the reference stays `HR-` + 8 hex digits. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterNumbering"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateLetterNumbering: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LetterNumberingInput"];
+            };
+        };
+        responses: {
+            /** @description The numbering as saved. A series left out is switched off, never deleted, and no counter is reset: a number is never used twice. Letters already issued keep their number. 422: `series` REQUIRED / NOT_ALLOWED / OUT_OF_RANGE, `series[i].prefix` INVALID_VALUE / DUPLICATE, `series[i].padding` OUT_OF_RANGE, `series[i].legal_entity_id` UNKNOWN / DUPLICATE / NOT_ALLOWED. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LetterNumbering"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLetterPlaceholders: {
         parameters: {
             query?: {
@@ -32499,13 +32736,45 @@ export interface operations {
             };
         };
         responses: {
-            /** @description A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage. */
+            /** @description A preview PDF of the wording for an INVENTED employee (never a real person), with a preview watermark and without a verification code or QR code. Checked like a save; nothing is stored. Needs letters.template.manage. At most 30 PDF requests per minute and member (429). */
             200: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
                     "application/pdf": components["schemas"]["PdfDocument"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listRequestableLetterKinds: {
+        parameters: {
+            query?: {
+                /** @description The employee the letter is for (needs request-on-behalf on him); omit for yourself. */
+                employee_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The letter kinds the caller may request for the employee (himself when omitted): switched on; for oneself also self-service; the employee inside the kind's audience; on behalf, the caller may read every class of data the letter prints. `includes` names the protected data a letter prints (PAY = it shows the salary). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RequestableKindList"];
                 };
             };
             /** @description Any error, in the standard error format. */

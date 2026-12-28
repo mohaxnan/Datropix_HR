@@ -341,6 +341,26 @@ fn audience_problems(audience: Option<&Audience>) -> Vec<FieldError> {
     }
 }
 
+/// The role codes of `audience` that are not roles of this company (`audience.role_codes[i]`
+/// UNKNOWN): a kind limited to a role nobody can hold could never be requested.
+async fn unknown_roles(
+    tx: &mut TenantTx,
+    audience: Option<&Audience>,
+) -> Result<Vec<FieldError>, AppError> {
+    let mut problems = Vec::new();
+    for (i, code) in audience
+        .map(|audience| audience.role_codes.as_slice())
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+    {
+        if access::roles::find_role(tx, code).await?.is_none() {
+            problems.push(field_error(format!("audience.role_codes[{i}]"), "UNKNOWN"));
+        }
+    }
+    Ok(problems)
+}
+
 /// `None` for "everyone" (no rule and no list), so the column stays NULL.
 fn stored_audience(audience: Option<&Audience>) -> Result<Option<Value>, AppError> {
     match audience {
@@ -511,6 +531,19 @@ pub(crate) async fn find(tx: &mut TenantTx, code: &str) -> Result<Option<LetterK
         .map_err(query_failed("decode letter kind"))
 }
 
+/// Every kind of this company: the built-in ones first, then the company's own.
+pub(crate) async fn all(tx: &mut TenantTx) -> Result<Vec<LetterKind>, AppError> {
+    let rows = sqlx::query(LIST_KINDS)
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("list letter kinds"))?;
+    rows.iter()
+        .map(to_kind)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("decode letter kind"))
+}
+
 /// Inserts the next version of a kind's wording in a language. The caller holds the kind's row
 /// lock (or has just created the kind), so two saves never take the same number.
 pub(crate) async fn record_version(
@@ -604,16 +637,7 @@ pub async fn list(module: &Letters, caller: &Caller<'_>) -> Result<LetterKindLis
         .await?;
     caller.require(&mut tx, TEMPLATE_READ).await?;
     ensure_setup(&mut tx).await?;
-    let rows = sqlx::query(LIST_KINDS)
-        .bind(tx.tenant().tenant_id.as_uuid())
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(query_failed("list letter kinds"))?;
-    let items = rows
-        .iter()
-        .map(to_kind)
-        .collect::<Result<Vec<_>, _>>()
-        .map_err(query_failed("decode letter kind"))?;
+    let items = all(&mut tx).await?;
     tx.commit().await?;
     Ok(LetterKindList { items })
 }
@@ -652,6 +676,10 @@ pub async fn create(
         .await?;
     caller.require(&mut tx, TEMPLATE_MANAGE).await?;
     ensure_setup(&mut tx).await?;
+    let unknown = unknown_roles(&mut tx, input.audience.as_ref()).await?;
+    if !unknown.is_empty() {
+        return Err(AppError::validation(unknown));
+    }
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en, self_service, audience, \
          needs_addressee, needs_purpose, answer_fields, date_style) \
@@ -754,15 +782,29 @@ pub async fn update(
     let (origin, _) = lock_kind(&mut tx, code)
         .await?
         .ok_or_else(AppError::not_found)?;
+    if let Some(audience) = &patch.audience {
+        let unknown = unknown_roles(&mut tx, audience.as_ref()).await?;
+        if !unknown.is_empty() {
+            return Err(AppError::validation(unknown));
+        }
+    }
     let before = find(&mut tx, code).await?.ok_or_else(AppError::internal)?;
     if origin == KindOrigin::Builtin {
-        let renamed: Vec<FieldError> = [("name_ar", &patch.name_ar), ("name_en", &patch.name_en)]
-            .into_iter()
-            .filter(|(_, name)| name.is_some())
-            .map(|(field, _)| field_error(field, "BUILTIN"))
-            .collect();
-        if !renamed.is_empty() {
-            return Err(AppError::validation(renamed));
+        // A built-in letter keeps its names, and what its fixed layout does not read: it prints
+        // Gregorian dates and has no request questions. Everything else in the patch (on / off,
+        // self-service, who may ask, addressee / purpose asked) is enforced when it is requested.
+        let fixed: Vec<FieldError> = [
+            ("name_ar", patch.name_ar.is_some()),
+            ("name_en", patch.name_en.is_some()),
+            ("answer_fields", patch.answer_fields.is_some()),
+            ("date_style", patch.date_style.is_some()),
+        ]
+        .into_iter()
+        .filter(|(_, sent)| *sent)
+        .map(|(field, _)| field_error(field, "BUILTIN"))
+        .collect();
+        if !fixed.is_empty() {
+            return Err(AppError::validation(fixed));
         }
     }
     if let Some(fields) = &patch.answer_fields {

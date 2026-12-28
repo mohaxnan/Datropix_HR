@@ -1359,6 +1359,29 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT k.tenant_id, k.code, 'EN', 1, p.marker, 'Fixture {{employee.name}}' FROM k, p"
         ),
     },
+    // T-0176 S2: a letter number series of a new legal entity (one series per entity; the prefix
+    // derives from the fresh tag), and a counter of a series created in the same statement.
+    TenantTable {
+        name: "public.letter_number_series",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                    SELECT tenant_id, 'منشأة', marker FROM p RETURNING tenant_id, id) \
+             INSERT INTO letter_number_series (tenant_id, legal_entity_id, prefix, year_basis, padding) \
+             SELECT l.tenant_id, l.id, upper(left(md5(p.tag), 12)), 'GREGORIAN', 3 FROM l, p"
+        ),
+    },
+    TenantTable {
+        name: "public.letter_number_counters",
+        insert: with_params!(
+            ", l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+                    SELECT tenant_id, 'منشأة', marker FROM p RETURNING tenant_id, id), \
+               s AS (INSERT INTO letter_number_series (tenant_id, legal_entity_id, prefix, year_basis, padding) \
+                    SELECT l.tenant_id, l.id, upper(left(md5('c' || p.tag), 12)), 'NONE', 3 FROM l, p \
+                    RETURNING tenant_id, id) \
+             INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value) \
+             SELECT tenant_id, id, 0, 1 FROM s"
+        ),
+    },
     // T-0173 S2 e-mail outbox: a mail; a mail and a notice made in the statement, then its item; a
     // refused address hashed from the fresh user (one open row per address).
     TenantTable {
@@ -1762,6 +1785,10 @@ pub enum FkTarget {
     LetterTemplate,
     /// The code of a company letter kind of B (T-0176; a text key, not an id).
     LetterKindCode,
+    /// A wording version of a letter kind of B (T-0176 S2).
+    LetterTemplateVersion,
+    /// A letter number series of B (T-0176 S2).
+    LetterNumberSeries,
     /// A Today-board alert of B (T-0119).
     TodayAlert,
     /// A custody asset of B (T-0124).
@@ -3673,6 +3700,26 @@ pub const FK_PROBES: &[FkProbe] = &[
                     RETURNING tenant_id, code) \
                     INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body, \
                     saved_by_membership_id) SELECT tenant_id, code, 'EN', 1, 'probe', 'probe', $1::uuid FROM k",
+    },
+    // T-0176 S2: a letter printed with another tenant's wording version; a number series of another
+    // tenant's legal entity; a counter of another tenant's series.
+    FkProbe {
+        constraint: "public.hr_letters.hr_letters_template_version_fk",
+        target: FkTarget::LetterTemplateVersion,
+        statement: "UPDATE hr_letters SET template_version_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM hr_letters WHERE tenant_id = $2 AND status = 'PENDING' ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.letter_number_series.letter_number_series_legal_entity_fk",
+        target: FkTarget::LegalEntity,
+        statement: "INSERT INTO letter_number_series (tenant_id, legal_entity_id, prefix, year_basis, padding) \
+                    VALUES ($2, $1::uuid, upper(left(md5($1), 12)), 'GREGORIAN', 3)",
+    },
+    FkProbe {
+        constraint: "public.letter_number_counters.letter_number_counters_series_fk",
+        target: FkTarget::LetterNumberSeries,
+        statement: "INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value) \
+                    VALUES ($2, $1::uuid, 0, 1)",
     },
     FkProbe {
         constraint: "public.hr_letters.hr_letters_revoked_by_fk",

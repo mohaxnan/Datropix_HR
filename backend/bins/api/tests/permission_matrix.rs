@@ -754,6 +754,8 @@ struct Fixture {
     eos: EosIds,
     /// T-0123: an ISSUED letter of the fixture employee (read, download, revoke).
     letter: Uuid,
+    /// T-0176 S2: an approved letter of the fixture employee whose issue failed (issue again).
+    failed_letter: Uuid,
     /// T-0124: custody assets / an assignment and a recorded violation of the fixture employee.
     custody: CustodyIds,
     /// T-0200: rows of the fixture employee's file and a work location.
@@ -3348,11 +3350,12 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
 /// T-0123: `/v1/letters/*`. The company list, the fixture employee's letter and its PDF need
 /// `letters.letter.read` covering him (HR: he is nobody's own and in no team); a request on his
 /// behalf `letters.letter.request_on_behalf` (HR); revoke `letters.letter.revoke` (owner,
-/// hr_admin); templates and kinds read HR, edit and preview owner + hr_admin. Order: the PDF before the
-/// revoke.
+/// hr_admin); templates, kinds and numbering read HR, edit and preview owner + hr_admin; issue again
+/// HR. Order: the PDF before the revoke.
 fn letters_cases(fixture: &Fixture) -> Vec<Case> {
     let employee = fixture.employee_id;
     let letter = fixture.letter;
+    let failed_letter = fixture.failed_letter;
     let case = |method, template, uri: String, body, allowed| Case {
         method,
         template,
@@ -3470,6 +3473,37 @@ fn letters_cases(fixture: &Fixture) -> Vec<Case> {
             })),
             ADMINS,
         ),
+        // T-0176 S2: the kinds one may request for the fixture employee (on behalf = HR), issuing
+        // a letter whose issue failed once more (`letters.letter.reissue`: HR), and the numbering
+        // (read HR, change owner + hr_admin).
+        case(
+            "GET",
+            "/v1/letters/requestable",
+            format!("/v1/letters/requestable?employee_id={employee}"),
+            None,
+            HR,
+        ),
+        case(
+            "POST",
+            "/v1/letters/{letter_id}/issue",
+            format!("/v1/letters/{failed_letter}/issue"),
+            None,
+            HR,
+        ),
+        case(
+            "GET",
+            "/v1/letters/numbering",
+            "/v1/letters/numbering".into(),
+            None,
+            HR,
+        ),
+        case(
+            "PUT",
+            "/v1/letters/numbering",
+            "/v1/letters/numbering".into(),
+            Some(json!({"mode": "OFF", "series": []})),
+            ADMINS,
+        ),
     ]
 }
 
@@ -3494,6 +3528,39 @@ async fn issued_letter(db: &TestDb, tenant: TenantContext, employee_id: Uuid) ->
     )
     .bind(t)
     .bind(id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+/// A letter of the fixture employee whose issue failed on a missing value, tied to
+/// `approval_request` (the letters module only needs the id of a request).
+async fn failed_letter(
+    db: &TestDb,
+    tenant: TenantContext,
+    employee_id: Uuid,
+    approval_request: Uuid,
+) -> Uuid {
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let t = *tenant.tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO hr_letters (tenant_id, employee_id, letter_type, language) \
+         VALUES ($1, $2, 'NOC', 'AR') RETURNING id",
+    )
+    .bind(t)
+    .bind(employee_id)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE hr_letters SET status = 'ISSUE_FAILED', decided_at = now(), approval_request_id = $3, \
+         failure_code = 'MISSING_VALUE:employee.job_title' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(id)
+    .bind(approval_request)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -5702,6 +5769,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
     let time = time_ids(db, tenant, legal_entity_id, employee_id).await;
     let eos = eos_ids(db, tenant, legal_entity_id, employee_id).await;
     let letter = issued_letter(db, tenant, employee_id).await;
+    let failed_letter = failed_letter(db, tenant, employee_id, approvals.to_decide).await;
     let custody = custody_ids(db, tenant, employee_id).await;
     let file = file_ids(db, tenant, employee_id, target.membership_id).await;
     // Last: the rows above (employees, loans) would make its calculated runs out of date (T-0217).
@@ -5723,6 +5791,7 @@ async fn make_fixture(db: &TestDb) -> (TenantContext, Fixture) {
             payroll,
             eos,
             letter,
+            failed_letter,
             custody,
             file,
         },
@@ -6492,6 +6561,7 @@ fn the_matrix_lists_every_documented_operation() {
             exit_to_cancel: Uuid::nil(),
         },
         letter: Uuid::nil(),
+        failed_letter: Uuid::nil(),
         custody: CustodyIds {
             asset: Uuid::nil(),
             free_asset: Uuid::nil(),

@@ -15,4 +15,4 @@ export type LetterVerification = Schemas['LetterVerification'];
 
 export const LETTER_TYPES: readonly LetterType[] = ['SALARY_CERTIFICATE', 'EXPERIENCE', 'NOC', 'EMBASSY', 'SALARY_TRANSFER'];
 export const LETTER_LANGUAGES: readonly LetterLanguage[] = ['AR', 'EN'];
-export const LETTER_STATUSES: readonly LetterStatus[] = ['PENDING', 'ISSUED', 'REJECTED', 'CANCELLED', 'REVOKED'];
+export const LETTER_STATUSES: readonly LetterStatus[] = ['PENDING', 'ISSUED', 'REJECTED', 'CANCELLED', 'REVOKED', 'ISSUE_FAILED'];

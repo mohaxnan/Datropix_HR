@@ -200,8 +200,10 @@ pub(crate) async fn roles_of(
     Ok(out)
 }
 
-/// Is `subject_ref` admitted by `audience` now? Reads the subject through the org port.
-pub(crate) async fn subject_admitted(
+/// Is `subject_ref` admitted by `audience` now? Reads the subject through the org port. Public
+/// for modules that keep an audience of their own (the letter kinds, T-0176): one rule for "who
+/// may ask".
+pub async fn subject_admitted(
     engine: &crate::Approvals,
     tx: &mut TenantTx,
     audience: &Audience,

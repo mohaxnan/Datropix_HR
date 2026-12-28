@@ -4,7 +4,8 @@
     "ISSUED": "Issued",
     "REJECTED": "Rejected",
     "CANCELLED": "Cancelled",
-    "REVOKED": "Revoked"
+    "REVOKED": "Revoked",
+    "ISSUE_FAILED": "Issue failed"
   },
   "type": {
     "SALARY_CERTIFICATE": "Salary certificate",

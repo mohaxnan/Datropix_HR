@@ -4,7 +4,8 @@
     "ISSUED": "صادر",
     "REJECTED": "مرفوض",
     "CANCELLED": "ملغى",
-    "REVOKED": "مسحوب"
+    "REVOKED": "مسحوب",
+    "ISSUE_FAILED": "تعذّر الإصدار"
   },
   "type": {
     "SALARY_CERTIFICATE": "تعريف بالراتب",

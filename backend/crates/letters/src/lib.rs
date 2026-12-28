@@ -14,18 +14,22 @@
 //!   versions of their wording (card T-0176 S1, migration 0121);
 //! - [`catalog`] — the merge fields of a company letter with their class and date forms;
 //! - [`preview`] — the PDF of a wording before it is saved, for an invented employee;
+//! - [`answers`] — the answers given with a request to the questions of its kind (T-0176 S2);
+//! - [`numbering`] — the company letter numbers, taken when a letter is issued (migration 0122);
 //! - [`classes`] — who besides the employee may open a letter that prints pay (or ID / personal
 //!   data): the matching right on the employee, otherwise 404 and hidden from lists.
 //!
 //! Every API service opens the caller's tenant transaction, checks its permission FIRST (scoped on
 //! the employee through the people directory), and audits every write in the same transaction.
 
+pub mod answers;
 pub mod catalog;
 pub mod classes;
 pub mod decision;
 pub mod kinds;
 #[allow(clippy::module_inception)]
 pub mod letters;
+pub mod numbering;
 pub mod preview;
 pub mod render;
 pub mod templates;
@@ -52,6 +56,8 @@ pub const LETTER_REQUEST_ON_BEHALF: Permission =
     Permission::new("letters.letter.request_on_behalf");
 /// Revoke an issued HR letter.
 pub const LETTER_REVOKE: Permission = Permission::new("letters.letter.revoke");
+/// Issue an approved HR letter again after a failed issue.
+pub const LETTER_REISSUE: Permission = Permission::new("letters.letter.reissue");
 /// View the letter templates.
 pub const TEMPLATE_READ: Permission = Permission::new("letters.template.read");
 /// Edit the letter templates.
@@ -65,7 +71,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migration 0023.
+/// descriptions equal the catalog rows of migrations 0023 and 0122.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: LETTER_READ,
@@ -86,6 +92,11 @@ pub const PERMISSIONS: &[PermissionDef] = &[
         permission: LETTER_REVOKE,
         description: "Revoke an issued HR letter",
         roles: &[DefaultRole::HrAdmin],
+    },
+    PermissionDef {
+        permission: LETTER_REISSUE,
+        description: "Issue an approved HR letter again after a failed issue",
+        roles: &[DefaultRole::HrAdmin, DefaultRole::HrOfficer],
     },
     PermissionDef {
         permission: TEMPLATE_READ,

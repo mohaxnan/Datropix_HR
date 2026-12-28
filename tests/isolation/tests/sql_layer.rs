@@ -409,6 +409,8 @@ fn probe_value(tenant: &Tenant, target: FkTarget) -> String {
         FkTarget::AsyncOperation => tenant.async_operation.to_string(),
         FkTarget::PayGroup => tenant.pay_group.to_string(),
         FkTarget::LetterKindCode => tenant.letter_kind_code.clone(),
+        FkTarget::LetterTemplateVersion => tenant.letter_template_version.to_string(),
+        FkTarget::LetterNumberSeries => tenant.letter_number_series.to_string(),
     }
 }
 

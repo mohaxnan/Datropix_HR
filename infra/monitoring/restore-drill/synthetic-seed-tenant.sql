@@ -533,6 +533,11 @@ VALUES (:'tenant'::uuid, 'co_training', 'COMPANY', 'خطاب تدريب', 'Train
 INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body)
 VALUES (:'tenant'::uuid, 'co_training', 'AR', 1, 'خطاب تدريب', 'يحضر {{employee.name}} دورة تدريبية.'),
        (:'tenant'::uuid, 'co_training', 'EN', 1, 'Training letter', '{{employee.name}} attends a training course.');
+-- T-0176 S2 (migration 0122): the company's letter number series and its counter of the year.
+INSERT INTO letter_number_series (tenant_id, prefix, year_basis, padding)
+VALUES (:'tenant'::uuid, 'HR', 'GREGORIAN', 4);
+INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value)
+SELECT tenant_id, id, 2026, 1 FROM letter_number_series WHERE tenant_id = :'tenant'::uuid AND prefix = 'HR';
 -- T-0124 custody + discipline (migration 0022): a laptop per employee with its OPEN assignment, one violation
 -- type and one approved money penalty per employee. status columns are not INSERT columns (grants): set them the
 -- way the services / the decision job do.
