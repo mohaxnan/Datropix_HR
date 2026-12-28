@@ -29,6 +29,7 @@ const ROUTES = [
   '/people/positions',
   '/people/expiring-documents',
   '/people/import',
+  '/people/file-update',
   '/custody/assets',
   '/custody/mine',
   '/discipline/violations',
