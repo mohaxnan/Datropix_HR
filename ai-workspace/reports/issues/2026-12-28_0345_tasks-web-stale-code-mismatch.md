@@ -4,7 +4,7 @@ Date:      2026-12-28   Time: 03:45
 Severity:  P2 (wrong behavior: a stale task action shows the general error and does not reload)
 Phase:     Phase 4
 Related:   T-0148 (tasks), T-0258 S1 web (found while building the exit plans screen)
-Status:    OPEN
+Status:    FIXED in the PR "T-0116: web reads conflict codes where the server sends them" (waits for review)
 
 ## Description
 The task screens read "someone acted first" from the TOP-LEVEL error code, but the server puts it in the details.
@@ -39,3 +39,8 @@ Web only: read the code with one helper that looks at the details too (T-0258 S1
 `isStale(failure)` in `web/src/modules/tasks/admin/ruleModel.ts` for the rule and plan dialogs: it accepts both shapes),
 and make `tasksHandlers.ts` answer 409 `CONFLICT` + details like the server. T-0258 S1 web already did this for
 `taskRulesMock.ts` and the new `exitPlansMock.ts`; the task screens were left alone because they are not part of that slice.
+
+## Resolution (claude-web, 2026-12-28)
+Fixed on branch `task/T-0116-web-stale-codes`: the mock answers 409 `CONFLICT` + `details[{ field: "task", code }]`; the task
+page, the answer dialog, the reason / reassign / edit dialogs, the board and the drawer ask `knownFailureKey` (which reads the
+details), reload the task and keep what was typed. Tests in `web/src/modules/tasks/tasks.test.tsx` and `answers.test.tsx`.
