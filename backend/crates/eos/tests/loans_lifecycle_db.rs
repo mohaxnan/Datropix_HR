@@ -42,6 +42,8 @@ use payroll::Payroll;
 use payroll::runs::{PayrollRunInput, RunStatus};
 use uuid::Uuid;
 
+mod loan_months;
+
 /// T-0244 S5: `payroll::runs::create`, also behind an earlier month that is still open (409 PREVIOUS_UNCLOSED) or
 /// before the latest month (409 EARLIER_THAN_LATEST). These tests need several open months at once, or build months
 /// newest first, as a reopened month or the release before S5 leaves them; such a run is written as `runs::create`
