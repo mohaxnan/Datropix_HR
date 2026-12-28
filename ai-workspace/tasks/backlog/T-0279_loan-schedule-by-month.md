@@ -7,8 +7,8 @@
 | Role | claude-backend (claude-db for the migration) → claude-web |
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG — S1 starts 2027-01-02 beside T-0278 S0 |
-| Priority | P0 (S1, S2) · P1 (S3, S4) |
-| Size | M (4 slices) |
+| Priority | P0 (S1, S2) · P1 (S3–S5) |
+| Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
 | Reviewer | claude-qa; claude-db for a migration |
 | Branch | task/T-0279-s<N>-<slug> |
@@ -54,8 +54,13 @@
   and his money movements. Guarantors are stored here (q948-5). After a loan is submitted, guarantors and
   description are never changed, only added to: the server and the database refuse a change.
 - **S4 — the company's own loan types,** kept in settings. A type in use can be renamed or stopped, not deleted.
+  The general loan policy is compared with ours (T-0154) first; the private list says which wording to confirm.
 
-A second demonstration by the Owner is being recorded. Its rows are added to the private list before S2 and S3 start.
+- **S5 — server and web: how a loan is paid out,** chosen per type: outside the system (today's way, recorded by hand) or as an addition in the monthly
+  run. New money path: it needs its own design note, a claude-security look and the rule that one loan is never paid by both ways.
+
+The Owner's second demonstration (2026-12-28) is in the private list (rows K5a–K5e). The schedule shows the whole history of the loan, closed
+loans included (read only).
 
 ## Rules that stay
 - The instalments always add up to the principal. A deducted instalment, or one held by a sent run, never moves.
