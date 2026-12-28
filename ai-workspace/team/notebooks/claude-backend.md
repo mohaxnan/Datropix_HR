@@ -1853,3 +1853,7 @@
   The isolation job's static scan (I-SQL-6) refuses `sqlx::query(variable)` even for a `&'static str` parameter: write
   each statement as a literal at the call (an enum + match for savepoints). Run it locally before pushing:
   `cd tests/isolation && cargo test --test static_scan` (no database, under a minute).
+- 2026-12-28 lesson (PR #890 B1): a bulk writer that reads "the stored values" once and then writes row by row loses
+  screen saves made meanwhile. Lock the employee rows FIRST (one statement, `ORDER BY id FOR UPDATE`), read after the
+  lock, and prove it with a test that holds an open write on a second connection until `pg_stat_activity` shows the
+  wait. Check the new test fails with the lock line switched off before trusting it.

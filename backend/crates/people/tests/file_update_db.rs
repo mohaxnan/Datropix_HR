@@ -933,6 +933,88 @@ async fn rights_decide_the_columns_and_reach_decides_the_rows() {
     w.db.drop_database().await;
 }
 
+/// Work e-mail, work phone, mobile and hire date of an employee, as stored.
+type Kept = (Option<String>, Option<String>, Option<String>, String);
+
+/// Waits until a session of this database stands in front of a lock.
+async fn one_waits(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 1 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("the file never waited for the employee row");
+}
+
+/// Review of PR #890 (B1): somebody saves on the screen while the file is being saved. The file waits for the
+/// employee rows, then judges every row by what is stored at that moment: a row over a changed value is
+/// OUTDATED, and nothing the file has no column for is put back to an older value.
+#[tokio::test]
+async fn a_save_made_while_the_file_waits_is_never_written_over() {
+    let w = World::new().await;
+    let ids = w.hire(&["E1", "E2"]).await;
+    let mut book = w.export(&[C::WorkEmail, C::Iban]).await;
+    book.set("E1", C::WorkEmail, "file@example.test");
+    book.set("E2", C::Iban, IBAN_2);
+
+    // The other person's save: written, not yet committed, so the file meets its row locks.
+    let mut theirs = w.read().await;
+    sqlx::query(
+        "UPDATE employees SET work_email = 'theirs@example.test', work_phone = '0110000009' \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.a.tenant.tenant_id.as_uuid())
+    .bind(ids[0])
+    .execute(&mut *theirs)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE employees SET mobile = '0500000077', hire_date = DATE '2025-06-01' \
+         WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.a.tenant.tenant_id.as_uuid())
+    .bind(ids[1])
+    .execute(&mut *theirs)
+    .await
+    .unwrap();
+    let (result, ()) = tokio::join!(w.commit(&book), async {
+        one_waits(&w).await;
+        theirs.commit().await.unwrap();
+    });
+
+    // E1: the e-mail its export showed is no longer the stored one.
+    assert_eq!(problems(row(&result, "E1")), ["row:OUTDATED"]);
+    // E2: nothing the file shows of him changed, so his IBAN is saved, beside the other person's save.
+    assert_eq!(row(&result, "E2").status, Changed);
+    let kept: Vec<Kept> = sqlx::query_as(
+        "SELECT work_email, work_phone, mobile, hire_date::text FROM employees WHERE tenant_id = $1 \
+         ORDER BY employee_code",
+    )
+    .bind(w.a.tenant.tenant_id.as_uuid())
+    .fetch_all(&mut *w.read().await)
+    .await
+    .unwrap();
+    assert_eq!(kept[0].0.as_deref(), Some("theirs@example.test"));
+    assert_eq!(kept[0].1.as_deref(), Some("0110000009"));
+    assert_eq!(kept[1].2.as_deref(), Some("0500000077"));
+    assert_eq!(kept[1].3, "2025-06-01");
+    assert_eq!(
+        w.whole(ids[1], PayrollNumberField::Iban).await.as_deref(),
+        Some(IBAN_2)
+    );
+    w.db.drop_database().await;
+}
+
 /// The payroll tables of company A as one text.
 async fn payroll_state(w: &World) -> String {
     let runs: Vec<String> =

@@ -156,6 +156,8 @@ list (same filters, `lacking_only` = only files that lack a value in a chosen co
   file and in the preview; a change of where the salary goes is marked `sensitive`.
 - Each row carries a stamp (keyed MAC over the values its export covered, `current.rs`). A row that asks for a change
   while those values are no longer the stored ones is OUTDATED; a row that asks for what is stored is UNCHANGED.
+  The employees of the filled rows are locked (by id order) before their values are read, so a save made on the
+  screen while a file is saved is never written over (review of PR #890, B1).
 - An employee number that is unknown or outside the caller's reach gives the same code (NOT_FOUND); twice in the file
   is REPEATED_IN_FILE. The file gate, size and row limits are those of the roster file (`files::workbook`, 1000 rows).
 - No value of a file reaches a log, an error text or an audit row. People writes no payroll table: a run keeps the

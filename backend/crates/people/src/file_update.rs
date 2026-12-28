@@ -17,6 +17,9 @@
 //!   showed, see `current.rs`); a row that asks for a change while those values are no longer the stored ones
 //!   is rejected as OUTDATED. A row that asks for what is stored already (the same file sent again) is
 //!   UNCHANGED and writes nothing, whatever its stamp says.
+//!   The employees of the filled rows are locked (in the order of their ids) before their values are read, so the
+//!   comparison, the stamp check and the writers all see what is stored when the row is written; a part the file
+//!   has no column for is laid back as it is stored under that lock.
 //! - **Rights.** The rows are the employees the caller reads in the list (`people.employee.read` at any scope);
 //!   an employee outside that reach is rejected exactly like an unknown number, so the file cannot probe who
 //!   exists. A column is exported only with its read right and saved only with the read and the write right of
@@ -30,7 +33,7 @@ mod columns;
 mod current;
 mod sheet;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use db::TenantTx;
@@ -407,6 +410,20 @@ async fn render(
     Ok(FileUpdateWorkbook { file_name, bytes })
 }
 
+/// Locks the employee rows `ids` in the order of their ids (one order for every file, so two requests never
+/// wait on each other in a circle). One that is gone is simply not locked.
+async fn lock_employees(tx: &mut TenantTx, ids: &[Uuid]) -> Result<(), AppError> {
+    sqlx::query(
+        "SELECT id FROM employees WHERE tenant_id = $1 AND id = ANY($2) ORDER BY id FOR UPDATE",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(ids)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("lock employees of a file update"))?;
+    Ok(())
+}
+
 /// One file update at a time per company: two at once would wait on each other's employee rows.
 async fn lock_updates(tx: &mut TenantTx) -> Result<(), AppError> {
     sqlx::query(
@@ -608,8 +625,19 @@ async fn run(
         .filter_map(|row| row.stamp.as_text().and_then(current::stamp_columns))
         .fold(ColumnSet::default(), ColumnSet::with);
     let read = ColumnSet::of(&readable).with(stamped);
-    let ids: Vec<Uuid> = staff.values().copied().collect();
-    let stored = current::load(tx, ctx.keyring, &ids, read).await?;
+    // Every employee whose row fills a cell is locked BEFORE anything of him is read: what the row is compared
+    // with, what its stamp is checked against and what the writers lay the cells over is then what is stored
+    // when the row is written, and stays so until the end. A save made on the screen meanwhile is either seen
+    // (the row is OUTDATED) or waits; it is never written over.
+    let asking: BTreeSet<Uuid> = sheet
+        .rows
+        .iter()
+        .filter(|row| !row.cells.iter().all(Cell::is_empty))
+        .filter_map(|row| staff.get(&code_of(row)).copied())
+        .collect();
+    let asking: Vec<Uuid> = asking.into_iter().collect();
+    lock_employees(tx, &asking).await?;
+    let stored = current::load(tx, ctx.keyring, &asking, read).await?;
     // The preview shows only what the caller may see.
     let visible: Vec<FileUpdateColumn> = current::read_with(read)
         .columns()
@@ -642,7 +670,18 @@ async fn run(
             changes: Vec::new(),
             problems: Vec::new(),
         };
-        let (Some(employee), Some(before)) = (employee, before) else {
+        let Some(employee) = employee else {
+            judged.problems = problems;
+            rows.push(judged);
+            continue;
+        };
+        let Some(before) = before else {
+            // No cell is filled (he was not locked or read), or he left the records since his number was found.
+            if problems.is_empty() && row.cells.iter().all(Cell::is_empty) {
+                judged.status = FileUpdateRowStatus::Unchanged;
+            } else if problems.is_empty() {
+                problems.push(field_error("employee_code", "NOT_FOUND"));
+            }
             judged.problems = problems;
             rows.push(judged);
             continue;

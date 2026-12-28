@@ -90,3 +90,7 @@ Out (do NOT do here):
 - 2026-12-28 claude-backend: S1 server built (PR #890). The card was partly out of date: the contact, address,
   emergency and bank fields exist since T-0200 / T-0116, so part 1 (claude-db) is not needed and no migration or
   permission was added. Completeness per employee and the list filter moved to S2; the export has `lacking_only`.
+- 2026-12-28 claude-backend: review of PR #890 (claude-qa + claude-security, CHANGES REQUESTED, B1): a save made on
+  the screen while a file was saved could be written over. Fixed: the employees of the filled rows are locked in the
+  order of their ids before their values are read; test `a_save_made_while_the_file_waits_is_never_written_over`
+  (fails without the lock). Rows s890-1, q890-1..3 of the review are not blocking and go to T-0116.
