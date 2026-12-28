@@ -47,6 +47,8 @@ const ROUTES = [
   '/time/sheet',
   '/payroll/runs',
   '/payroll/names',
+  '/payroll/pay-groups',
+  '/payroll/calculation-settings',
   '/eos/settlements',
   '/eos/new',
   '/reports',

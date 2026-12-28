@@ -1,0 +1,74 @@
+import type { Schemas } from '@datropix/api-client';
+import type { ApiFailure } from '@/lib/apiResult';
+
+/**
+ * Payroll calculation settings (T-0251 S1), as the server rules them (`/v1/payroll/calculation-settings` and
+ * `/v1/payroll/pay-groups/{id}/calculation-settings`). Pure: no React, no client.
+ *
+ * Two settings: the day basis (what the monthly wage is divided by for the wage of a day) and the proration (how a
+ * month worked in part is paid: joined or left inside it, never the unpaid days, which follow the day basis). A pay
+ * group that states nothing follows the company; the company that states nothing has the value the system starts
+ * with. Only the values the answer lists as offered may be chosen; the screen never names another one as a choice.
+ */
+
+export type CalculationSettings = Schemas['CalculationSettings'];
+export type CalculationSettingsInput = Schemas['CalculationSettingsInput'];
+export type DayRules = Schemas['DayRules'];
+
+export const SETTINGS = ['day_basis', 'proration'] as const;
+export type Setting = (typeof SETTINGS)[number];
+
+/** The values that have words (`payroll:calc.<setting>.value.<value>`); another one (a newer server) is never offered or printed. */
+const WORDED: Record<Setting, readonly string[]> = {
+  day_basis: ['DAYS_30', 'CALENDAR_DAYS'],
+  proration: ['CALENDAR_DAYS', 'DAY_BASIS'],
+};
+export const hasWords = (setting: Setting, value: string): boolean => WORDED[setting].includes(value);
+
+/** The value in force for the next run opened. */
+export const valueOf = (settings: CalculationSettings | DayRules, setting: Setting): string => settings[setting];
+
+/** Not stated in this scope: a group follows the company, the company the value the system starts with. */
+export const isInherited = (settings: CalculationSettings, setting: Setting): boolean =>
+  setting === 'day_basis' ? settings.day_basis_inherited : settings.proration_inherited;
+
+/** What the server offers for a setting, in its order, without what the screen has no words for. */
+export function offeredOf(settings: CalculationSettings, setting: Setting): string[] {
+  const offered: readonly string[] = setting === 'day_basis' ? settings.offered_day_bases : settings.offered_prorations;
+  return [...new Set(offered)].filter((value) => hasWords(setting, value));
+}
+
+/**
+ * There is something to choose: more than one offered value, or an offered value that is not the one in force.
+ * With the one offered value in force the screen only says what holds.
+ */
+export function hasChoice(settings: CalculationSettings, setting: Setting): boolean {
+  const offered = offeredOf(settings, setting);
+  return offered.length > 1 || (offered.length === 1 && offered[0] !== valueOf(settings, setting));
+}
+
+/** What a scope states per setting: a value, or null = not stated (inherited). */
+export type Stated = Record<Setting, string | null>;
+
+export const statedOf = (settings: CalculationSettings): Stated => ({
+  day_basis: settings.day_basis_inherited ? null : settings.day_basis,
+  proration: settings.proration_inherited ? null : settings.proration,
+});
+
+export const sameStated = (a: Stated, b: Stated): boolean => SETTINGS.every((setting) => a[setting] === b[setting]);
+
+/** The body of a save: it replaces everything the scope stated, so both settings are always sent. */
+export const inputOf = (stated: Stated): CalculationSettingsInput => ({
+  day_basis: stated.day_basis as CalculationSettingsInput['day_basis'],
+  proration: stated.proration as CalculationSettingsInput['proration'],
+});
+
+/** 400 `day_basis` / `proration` NOT_OFFERED: the settings the server refused the value of. */
+export function notOffered(failure: ApiFailure | null | undefined): Setting[] {
+  if (!failure) return [];
+  return SETTINGS.filter((setting) => failure.details.some((detail) => detail.field === setting && detail.code === 'NOT_OFFERED'));
+}
+
+/** A run was opened with other values than its group's settings say now: it keeps its own. */
+export const differsFrom = (rules: DayRules, settings: CalculationSettings): Setting[] =>
+  SETTINGS.filter((setting) => valueOf(rules, setting) !== valueOf(settings, setting));

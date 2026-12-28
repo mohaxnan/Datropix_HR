@@ -13,6 +13,8 @@ import { monthOf } from '@/modules/leave/leaveModel';
 import { MonthCheckList } from './MonthCheckList';
 import { MonthSteps } from './MonthSteps';
 import { WAITING } from './monthModel';
+import { unrunGroupsOf } from './payGroups/payGroupsModel';
+import { UnrunGroupMonths } from './payGroups/UnrunGroupMonths';
 import { PAYROLL_PATHS, isMonth, readMonthQuery } from './paths';
 import { payrollApi } from './payrollApi';
 import { useLegalEntities } from './payrollUi';
@@ -96,6 +98,9 @@ function MonthView({ entity, month }: { entity: string; month: string }) {
     if (fresh.ok) setData(fresh.data);
   }
 
+  // Said once, from the newer of the two answers: the steps when they are read, else the last check.
+  const unrun = unrunGroupsOf(state.status === 'ready' ? state.data : check.last?.data);
+
   // One refusal is enough for the whole page.
   if (state.status === 'failed' && state.failure.kind !== 'error') return <ApiFailureState failure={state.failure} onRetry={reload} />;
   return (
@@ -114,6 +119,7 @@ function MonthView({ entity, month }: { entity: string; month: string }) {
           }}
         />
       )}
+      <UnrunGroupMonths entity={entity} groups={unrun} />
       <MonthCheckList {...check} onCheck={() => void again()} wanted={wanted} onWanted={setWanted} headingRef={heading} />
     </>
   );

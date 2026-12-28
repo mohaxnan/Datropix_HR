@@ -269,6 +269,13 @@ fn registry(
         discipline::decision::DecisionHandler,
         JobOptions::default(),
     )?;
+    // Resignation requests (T-0257): approved → one exit case is opened and tied to the request;
+    // rejected / cancelled → closed.
+    registry.register_job(
+        eos::resignation_decision::DECISION_JOB,
+        eos::resignation_decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
     // Every request kind's decisions go to its module's job, in the order of the kinds. A kind whose
     // job is not registered above stops the worker here (`subscribe` refuses an unknown job).
     for decision in approvals::kinds::decision_jobs() {
@@ -392,7 +399,7 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 12] = [
+        let wired_kinds: [(BuiltinType, JobKind); 13] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
             (
                 attendance::approval_type(),
@@ -419,6 +426,10 @@ mod tests {
             (
                 discipline::approval_type(),
                 discipline::decision::DECISION_JOB,
+            ),
+            (
+                eos::resignations::resignation_type(),
+                eos::resignation_decision::DECISION_JOB,
             ),
         ];
         assert_eq!(wired_kinds.len(), approvals::kinds::REQUEST_KINDS.len());
@@ -475,6 +486,7 @@ mod tests {
             custody::decision::DECISION_JOB,
             letters::decision::DECISION_JOB,
             discipline::decision::DECISION_JOB,
+            eos::resignation_decision::DECISION_JOB,
             tasks::engine::APPLY_JOB,
         ];
         for event in [
