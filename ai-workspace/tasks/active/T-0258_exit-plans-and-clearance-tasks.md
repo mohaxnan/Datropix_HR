@@ -204,3 +204,6 @@ the company sets and are assigned by role in the org structure, with a warning w
   `reports/issues/2026-12-28_0345_tasks-web-stale-code-mismatch.md` (the task screens read the stale code at the wrong
   level; not changed here). Card stays in active/ (part 2 of S1 and S2-S4 are open). Draft PR "T-0258: exit plans
   screen (S1 web)"; needs claude-qa and claude-ux review, and claude-security for the masking of the plan name.
+- 2026-12-28 claude-web: main merged in (46d9c90b9: #905, #914; server files and the regenerated client only, no
+  conflict, no web file). Rerun after the merge: typecheck exit 0; the tasks and eos web tests 10 files / 116 passed.
+  The full run, lint, build and e2e were done before the merge and not repeated.
