@@ -326,6 +326,21 @@ describe('/notifications', () => {
     expect(screen.getByText(/^تصرّف منى سالم في خطوتك: /)).toBeInTheDocument();
   });
 
+  it('says why a waiting request was closed when the roster removed its shift, and opens the request (T-0262 S3)', async () => {
+    const closed = (n: number, request_type_code: string) =>
+      notification({ id: notificationId(n), kind: 'REQUEST_CLOSED_SHIFT_REMOVED', entity_type: 'APPROVAL_REQUEST', entity_id: `r${n}`, params: { request_type_code, due_date: '2027-01-11' } });
+    const items = [closed(1, 'overtime_request'), closed(2, 'short_absence')];
+    const arabic = renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client });
+    const overtime = await screen.findByRole('link', {
+      name: /^أُغلق طلب العمل الإضافي لـموظف تجريبي ليوم .*2027.* دون قرار، لأن دوام ذلك اليوم أُزيل أو تغيّر في الجدول\. إن بقيت الحاجة إليه فقدّم طلبًا جديدًا\.$/,
+    });
+    expect(overtime).toHaveAttribute('href', '/requests/r1');
+    expect(screen.getByRole('link', { name: /^أُغلق طلب الاستئذان لـموظف تجريبي ليوم / })).toHaveAttribute('href', '/requests/r2');
+    arabic.unmount();
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client, locale: 'en' });
+    expect(await screen.findByRole('link', { name: /^The overtime request for Test Employee on .*2027.* was closed without a decision, because the shift of that day was removed or changed in the roster\./ })).toBeInTheDocument();
+  });
+
   describe('payroll run (T-0191)', () => {
     const KINDS = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'] as const;
     const legal_entity = { id: 'le1', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' };

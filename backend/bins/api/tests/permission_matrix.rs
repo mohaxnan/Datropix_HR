@@ -371,6 +371,14 @@ const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/time/roster/import/rejected"),
 ];
 
+/// T-0151 S1: the three calls that carry an employee file-update Excel file (raw bytes, not JSON): every
+/// default role, another company and a member without a role are in tests/file_update_api.rs.
+const FILE_UPDATE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/people/employees/file-update/check"),
+    ("POST", "/v1/people/employees/file-update/commit"),
+    ("POST", "/v1/people/employees/file-update/rejected"),
+];
+
 /// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
 /// 2xx here. Every role, a colleague and another company are in crates/people tests/drafts_db.rs.
 const DRAFT_OWNED: [(&str, &str); 4] = [
@@ -4314,6 +4322,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             None,
         ),
         case(
+            "GET",
+            "/v1/people/employees/file-update/export",
+            "/v1/people/employees/file-update/export?columns=WORK_EMAIL,MOBILE&lacking_only=true"
+                .into(),
+            None,
+        ),
+        case(
             "POST",
             "/v1/people/employees",
             "/v1/people/employees".into(),
@@ -6399,6 +6414,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
+        .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())

@@ -195,7 +195,7 @@ describe('following and taking back', () => {
     const cancel = await screen.findByRole('dialog');
     await user.click(within(cancel).getByRole('button', { name: 'Cancel request' }));
     expect(await screen.findByText('The request was withdrawn. Its minutes no longer count in the month.')).toBeInTheDocument();
-    expect(screen.getByText('Withdrawn before a decision')).toBeInTheDocument();
+    expect(screen.getByText('Cancelled before a decision')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /^Cancel the short absence of / }));
     const dialog = await screen.findByRole('dialog', { name: 'Cancel an approved short absence' });

@@ -359,7 +359,7 @@
       "PENDING": "Waiting for approval",
       "APPROVED": "Approved",
       "REJECTED": "Rejected",
-      "CANCELLED": "Withdrawn before a decision",
+      "CANCELLED": "Cancelled before a decision",
       "WITHDRAWN": "Cancelled after approval"
     },
     "form": {
