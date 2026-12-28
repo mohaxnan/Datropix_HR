@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG — S1 given to the payroll and loans session on 2026-12-29; S2–S5 from 2027-01-02 |
+| Owner | claude-backend (S1 only; S2–S5 unclaimed) |
+| Status | ACTIVE — S1 in progress (payroll and loans session); S2–S5 not started, from 2027-01-02 |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
 | Reviewer | claude-qa; claude-db for a migration |
-| Branch | task/T-0279-s<N>-<slug> |
-| Created / Started / Done | 2026-12-28 / — / — |
+| Branch | S1: task/T-0279-s1-server · later slices: task/T-0279-s<N>-<slug> |
+| Created / Started / Done | 2026-12-28 / 2026-12-29 (S1) / — |
 | Source | (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md), loan lines and "Corrections after the approval" |
 
 ## What exists (code read on main d4fc5906e, nothing run)
@@ -107,3 +107,4 @@ loans included (read only).
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
+- 2026-12-29 claude-backend: S1 claimed (server only). Step 1: migration 0124 (local number) and the design note, in the draft PR; the build waits for the check of the migration.
