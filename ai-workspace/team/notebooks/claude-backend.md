@@ -47,6 +47,12 @@
   shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
   months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
   literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
+- 2026-12-28 PAYROLL & LOANS AREA, handed over. No new slice before 2 January 2027 08:00 (Riyadh). On main: #867, #868, #876,
+  #879, #902, #919, #925, #929. Approved, waiting for CI: #917 (T-0152 S2, 0118) and #932 (T-0250, no migration). Order after
+  the pause: confirm-exit-lines screen → settlement payment reversal → T-0261 S1 → T-0250 S2 → T-0261 S2 → T-0204 S1 → T-0203 S4.
+  The kind `resignation` stays OFF until T-0257 S1b. Full handoff: reports/daily/2026-12-28_claude-backend_payroll-area-handoff.md.
+  LESSON (running several builders): each test database cluster grows by gigabytes in one round, because interrupted and
+  failed tests leave their `test_*` databases; drop the unused ones between suites and delete cluster + target after the push.
 - 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
   beyond the merge: db `TENANT_TABLES` 148 -> 149.
   LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
