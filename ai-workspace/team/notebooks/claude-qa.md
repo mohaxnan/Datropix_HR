@@ -10,6 +10,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #932 T-0250 `place` @ f12049c0: APPROVED as claude-qa + claude-ux, read only (comment 8136293332); merge when full CI is green,
+  clippy included. q919-4 is closed by it; groups already stuck stay in q919-6. Row u932-1.
 - 2026-12-28 (newest): #916 fixes 556a8bd0 -> be556e3c7 (q916-1..3): APPROVED as claude-qa + claude-security, read only, commit not pushed yet
   (comment 8136248409); 0122 unchanged. Rows q916-6..9 (q916-9: `revoke`, comment 8136258494). #928 merged tree 79ea534a4: approval stands, the merge changed no line of the PR.
   #877 final head b641d32d3: approval stood, only main came in; merged (b6f8e3f01).
