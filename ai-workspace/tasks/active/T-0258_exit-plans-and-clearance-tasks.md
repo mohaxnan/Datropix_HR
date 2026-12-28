@@ -88,8 +88,35 @@ the company sets and are assigned by role in the org structure, with a warning w
 - **Group in use**: a group named by a plan's audience can still be deleted (it then admits nobody and the leaver
   falls to the default). Add `GroupUseKind::ExitPlanAudience` + a `GroupUseSource` in the tasks crate once the
   people files are free (T-0240 active, T-0250 #852 adds a kind in the same enum).
-- **Screen** (claude-web): the plans list and builder under settings, publish / default / duplicate, the match
-  preview; mocks and ar / en texts. The contract and the client are ready.
+- **Screen** (claude-web): built 2026-12-28, see "S1 web as built" below.
+
+### S1 web as built (2026-12-28) — what a later slice must know
+- Page `/tasks/exit-plans` (`web/src/modules/tasks/exitPlans/`). Reached from: Tasks → automatic tasks (rules page) →
+  "open exit plans"; the settings hub card of the automatic tasks; the settlement page section "exit plan and its
+  tasks" (`/eos/settlements/<id>`), which also links each task. `?employee=<id>` opens the page with the match preview
+  for that person.
+- The plan editor is the task-rule one: the steps block moved to `tasks/admin/StepsEditor.tsx` and `LineFields` takes
+  `limits`, so a plan shows only what the server accepts for a plan line (no path, no receivers of the result, no
+  "last approver" / "requester"). `blocks_settlement` is kept as stored and not shown (nobody reads it yet).
+- Texts say when a change applies (checked in `exit_plans.rs`): publish, edit and default reach only the cases
+  confirmed afterwards; a confirmed case keeps the tasks opened for it.
+- Rights: the whole page and every action need `tasks.rule.manage` (the only right the server has for plans). The case
+  section shows nothing without `eos.exit.read`; with it but without `tasks.rule.manage` it says the plan and its
+  tasks need that right. An OFFBOARDING task shows the plan name only to a holder of `eos.exit.read`; anyone else
+  reads the generic "خطة إنهاء خدمة" label (masking in the web only: the server still sends the name).
+- Server gaps found (nothing was faked in the screen):
+  1. No exit-case screen exists in web; the section is on the settlement page, so a DRAFT case (no settlement) shows nothing.
+  2. The case does not answer which plan ran. The screen reads the run log by `source_ref` (needs `tasks.rule.manage`);
+     a run names the rule, and `ExitPlan` has no `rule_id`, so there is no link from a run to its plan card and no
+     run log per plan.
+  3. No read-only right for plans: a reader of exits who cannot manage rules sees no plan and no tasks list.
+  4. The server sends the plan name (rule name) on tasks and the timeline to readers without `eos.exit.read`; the task
+     title, details and notifications are not masked either (the planned server privacy slice).
+  5. A group named by a plan can still be deleted (already listed above).
+  6. The people picker reads the first 200 employees; no search endpoint is used.
+  7. The shared audience editor of approvals could not be reused without editing files of another card; the plan has
+     its own small one (`PlanAudience.tsx`). Candidate for one shared component (T-0116).
+  8. The step texts of the run log speak of a "request" (written for request rules); an exit run has none.
 
 ## Scope
 - In: the four slices; the settlement gate of T-0152 S3 reads the clearance tasks of this card.
@@ -101,6 +128,9 @@ the company sets and are assigned by role in the org structure, with a warning w
 - `backend/crates/tasks/**`, `backend/crates/eos/**`, `backend/crates/custody/**` (S2 read only), their routes under `backend/bins/api/src/routes/`
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
 - `web/src/modules/eos/**`, `web/src/modules/tasks/**`, mocks and i18n files
+- S1 web (claude-web, 2026-12-28): also `web/src/app/App.tsx` (one route), `web/src/lib/permissions.tsx` (one name),
+  `web/src/modules/settings/settingsSections.ts` (one link), `web/AREA.md`, `packages/i18n/locales/{ar,en}/{tasks,admin}.json`,
+  `tests/e2e/specs/narrow-screens.spec.ts` (three routes added; the file is claude-qa's)
 
 ## Acceptance criteria
 - [ ] S1: two published plans for different groups: each leaver gets his plan's tasks; an employee in neither gets the default.
@@ -127,6 +157,20 @@ the company sets and are assigned by role in the org structure, with a warning w
 - Not verified: AC S1-2 (not built: part 2); the screen; a real exit case driving the worker end to end in one test
   (the eos test proves the events, the tasks test proves what the engine does with them).
 - Screenshots / logs:
+- S1 web (claude-web, 2026-12-28), run locally on the Mac, node 24, vitest `--maxWorkers=2`:
+  lint exit 0; typecheck exit 0; full web tests 218 files / 3434 tests passed (under `~/dev/_fulltest.lock`);
+  `packages/i18n` tests 32 passed; build with the budget check exit 0 (entry 94.4 kB of 101, start-up 450.8 kB of 495,
+  largest chunk 488.4 kB of 500, no mock code in the build); narrow-screens e2e in mock mode 73 passed, with the three
+  new routes (`/tasks/rules`, `/tasks/exit-plans`, the demo settlement). A real browser at 390 px, Arabic and English:
+  no sideways scroll on the plans page, the dialog in each of the three audience modes and the settlement section; the
+  click paths worked; no console errors.
+  New tests: `web/src/modules/tasks/exitPlans/planModel.test.ts` (8) and `exitPlans.test.tsx` (17): list (Arabic),
+  empty and the "nobody is covered" warning (English), create, edit a published plan, publish + default, unpublish /
+  duplicate / archive / restore, stale version, match preview, a hidden group (403), no permission, the entry on the
+  rules page, the settlement section, a reader with `eos.exit.read` only, no `eos.exit.read`, a settlement without a
+  case, what an assignee without `eos.exit.read` sees on the task.
+  Not verified: against a running server (mock mode only); AC S1-1 end to end in the browser (the server tests prove
+  it); the other e2e specs; CI (not waited for). After the merge of main: see the log.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-27). Nothing built or run.
@@ -154,3 +198,9 @@ the company sets and are assigned by role in the org structure, with a warning w
   compile of this slice (new machine): fmt and clippy clean, contract check clean, the tasks / eos / db catalog /
   db isolation / permission matrix tests and both gapless migration tests pass, isolation suite passes. The full
   workspace run was stopped part way for machine load; CI does the full run. Details in the daily report of 2026-12-28.
+- 2026-12-28 claude-web: S1 screen built on branch `task/T-0258-s1-web` (from main af7c90e9f), web and strings only, no
+  server, contract or migration change. Checked first: no earlier web PR for this card. Section "S1 web as built" holds
+  the click paths, the rights and eight server gaps; nothing the server lacks is shown. Issue filed:
+  `reports/issues/2026-12-28_0345_tasks-web-stale-code-mismatch.md` (the task screens read the stale code at the wrong
+  level; not changed here). Card stays in active/ (part 2 of S1 and S2-S4 are open). Draft PR "T-0258: exit plans
+  screen (S1 web)"; needs claude-qa and claude-ux review, and claude-security for the masking of the plan name.

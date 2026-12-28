@@ -1,21 +1,18 @@
-import { ArrowDownIcon, ArrowUpIcon, PencilIcon, PlusIcon, Trash2Icon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { Field, InlineMessage, Input, Select } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
-import { moveItem } from '@/modules/approvals/approvalsForms';
 import { CheckboxField, FormDialog, usePick } from '@/modules/approvals/approvalsUi';
 import { tasksApi } from '../tasksApi';
 import { useTasksTranslation } from '../useTasksTranslation';
-import { LineFields, RoleField } from './LineFields';
-import { StepText } from './RulePath';
+import { RoleField } from './LineFields';
+import { StepsEditor, errorsAt } from './StepsEditor';
 import { scopeOf, useRequestSources } from './conditionSources';
 import {
   CONDITION_MAX,
   ESCALATION_MAX,
-  LINES_MAX,
   type LineDraft,
   NAME_MAX,
   REQUEST_APPROVED,
@@ -23,14 +20,12 @@ import {
   type RuleErrors,
   type TaskEventDef,
   type TaskRule,
-  apiLines,
-  canMove,
   defaultDays,
   draftOf,
+  isStale,
   newLine,
   newRule,
   reconcile,
-  removeLine,
   serverRuleErrors,
   validateRule,
 } from './ruleModel';
@@ -44,13 +39,13 @@ export interface RuleForType {
 }
 
 /** Why a save was refused; a rule someone else changed meanwhile offers to load it again. */
-export function RuleFailure({ failure, onReload }: { failure: ApiFailure; onReload: () => void }) {
+export function RuleFailure({ failure, onReload, staleText }: { failure: ApiFailure; onReload: () => void; staleText?: string }) {
   const { t } = useTasksTranslation();
-  if (failure.code !== 'STATE_CHANGED') return <SaveFailureMessage failure={failure} />;
+  if (!isStale(failure)) return <SaveFailureMessage failure={failure} />;
   return (
     <InlineMessage tone="warning" role="alert" className="mb-4">
       <span className="flex flex-wrap items-center justify-between gap-2">
-        {t('rule.stale')}
+        {staleText ?? t('rule.stale')}
         <Button type="button" size="sm" variant="outline" onClick={onReload}>
           {t('rule.reload')}
         </Button>
@@ -59,7 +54,7 @@ export function RuleFailure({ failure, onReload }: { failure: ApiFailure; onRelo
   );
 }
 
-function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
+export function Group({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <fieldset className="flex min-w-0 flex-col gap-3 rounded-card border border-border p-4">
       <legend className="px-1 text-sm font-semibold">{title}</legend>
@@ -69,15 +64,17 @@ function Group({ title, hint, children }: { title: string; hint?: string; childr
   );
 }
 
-type Named = { id: string; name: string };
+export type Named = { id: string; name: string };
 
 /** A tick list of names; a ticked id without a name stays, and can be removed. */
-function Choices({
+export function Choices({
   label,
   items,
   chosen,
   onChange,
   error,
+  hint,
+  max = CONDITION_MAX,
 }: {
   label: string;
   /** `undefined` = still loading, `null` = could not load. */
@@ -85,12 +82,16 @@ function Choices({
   chosen: readonly string[];
   onChange: (ids: string[]) => void;
   error?: string;
+  /** What ticking a name does. */
+  hint?: string;
+  max?: number;
 }) {
   const { t } = useTasksTranslation();
   const missing = items ? chosen.filter((id) => !items.some((item) => item.id === id)) : [];
   return (
     <fieldset className="flex min-w-0 flex-col gap-1">
       <legend className="mb-1 text-sm font-medium">{label}</legend>
+      {hint ? <p className="mb-1 text-xs text-muted-foreground">{hint}</p> : null}
       {items === undefined ? <p className="text-sm text-muted-foreground">{t('rule.names_loading')}</p> : null}
       {items === null ? <p className="text-sm text-muted-foreground">{t('rule.form.list_failed')}</p> : null}
       {items?.length === 0 ? <p className="text-sm text-muted-foreground">{t('rule.form.list_empty')}</p> : null}
@@ -102,7 +103,7 @@ function Choices({
                 type="checkbox"
                 className="size-4 shrink-0 accent-primary"
                 checked={chosen.includes(item.id)}
-                disabled={!chosen.includes(item.id) && chosen.length >= CONDITION_MAX}
+                disabled={!chosen.includes(item.id) && chosen.length >= max}
                 onChange={(event) => onChange(event.target.checked ? [...chosen, item.id] : chosen.filter((id) => id !== item.id))}
               />
               {item.name}
@@ -180,8 +181,6 @@ export function RuleDialog({
   };
   const oneType = draft.eventCode !== REQUEST_APPROVED || draft.typeCodes.length === 1;
   const request = useRequestSources(scopeOf(draft.eventCode, draft.typeCodes, lookups.types), { form: true, leaveTypes: true });
-  const steps = apiLines(draft.lines);
-  const errorsAt = (index: number, found: RuleErrors) => Object.keys(found).some((field) => field.startsWith(`lines[${index}]`));
   const openFirstError = (found: RuleErrors) => {
     const line = draft.lines.find((_, index) => errorsAt(index, found));
     if (line) setOpenStep(line.key);
@@ -216,7 +215,7 @@ export function RuleDialog({
       onSaved(outcome.data);
       return false;
     }
-    const refused = serverRuleErrors(outcome.failure);
+    const refused = isStale(outcome.failure) ? {} : serverRuleErrors(outcome.failure);
     setErrors(refused);
     openFirstError(refused);
     setFailure(outcome.failure);
@@ -299,110 +298,19 @@ export function RuleDialog({
       </Group>
 
       <Group title={t('rule.form.then')} hint={draft.lines.length > 1 && draft.lines.every((line) => line.after === null) ? t('rule.form.together') : undefined}>
-        {err('lines', { max: LINES_MAX }) ? <p className="text-xs font-medium text-danger-fg">{err('lines', { max: LINES_MAX })}</p> : null}
-        <ol className="flex flex-col gap-4">
-          {draft.lines.map((line, index) => {
-            const n = index + 1;
-            const open = openStep === line.key;
-            return (
-              <li key={line.key}>
-                <div
-                  role="group"
-                  aria-label={t('rule.form.step', { n })}
-                  className="flex min-w-0 flex-col gap-4 rounded-card border border-border bg-background p-4"
-                >
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h3 className="text-sm font-semibold">{t('rule.form.step', { n })}</h3>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {open && draft.lines.length === 1 ? null : (
-                        <Button
-                          type="button"
-                          size="sm"
-                          variant="outline"
-                          aria-expanded={open}
-                          aria-label={t(open ? 'rule.form.close_step' : 'rule.form.open_step', { n })}
-                          onClick={() => setOpenStep(open ? null : line.key)}
-                        >
-                          {open ? null : <PencilIcon aria-hidden="true" />}
-                          {t(open ? 'rule.form.close' : 'rule.edit')}
-                        </Button>
-                      )}
-                      {draft.lines.length > 1 ? (
-                        <>
-                          {([-1, 1] as const).map((delta) => (
-                            <Button
-                              key={delta}
-                              type="button"
-                              size="icon"
-                              variant="ghost"
-                              aria-label={t(delta < 0 ? 'rule.form.move_up' : 'rule.form.move_down', { n })}
-                              disabled={!canMove(draft.lines, index, delta)}
-                              onClick={() => reorder((lines) => moveItem([...lines], index, delta))}
-                            >
-                              {delta < 0 ? <ArrowUpIcon aria-hidden="true" /> : <ArrowDownIcon aria-hidden="true" />}
-                            </Button>
-                          ))}
-                          <Button
-                            type="button"
-                            size="icon"
-                            variant="ghost"
-                            aria-label={t('rule.form.remove_step', { n })}
-                            onClick={() => reorder((lines) => removeLine(lines, line.key))}
-                          >
-                            <Trash2Icon aria-hidden="true" />
-                          </Button>
-                        </>
-                      ) : null}
-                    </div>
-                  </div>
-                  {open ? (
-                    <LineFields
-                      line={line}
-                      lines={draft.lines}
-                      index={index}
-                      lookups={lookups}
-                      request={request}
-                      oneType={oneType}
-                      error={(field, params) => {
-                        const at = `lines[${index}].${field.replace('!', '')}`;
-                        // A checklist item or an asked field is named by its own place: `lines[0].checklist[2]`.
-                        const inside = field.endsWith('!') ? undefined : Object.entries(errors).find(([key]) => key.startsWith(`${at}[`))?.[1];
-                        return message(errors[at] ?? inside, params);
-                      }}
-                      onChange={(change) => setLines((lines) => lines.map((other) => (other.key === line.key ? change(other) : other)))}
-                    />
-                  ) : (
-                    <div className="text-sm">
-                      <StepText lines={steps} index={index} lookups={lookups} request={request} opens />
-                      {errorsAt(index, errors) ? <p className="mt-2 text-xs font-medium text-danger-fg">{t('rule.form.step_incomplete')}</p> : null}
-                    </div>
-                  )}
-                  {draft.lines.length < LINES_MAX ? (
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="ghost"
-                      className="self-start"
-                      aria-label={t('rule.form.add_after_named', { n })}
-                      onClick={() => addStep(line.key)}
-                    >
-                      <PlusIcon aria-hidden="true" />
-                      {t('rule.form.add_after')}
-                    </Button>
-                  ) : null}
-                </div>
-              </li>
-            );
-          })}
-        </ol>
-        {draft.lines.length < LINES_MAX ? (
-          <div>
-            <Button type="button" variant="outline" onClick={() => addStep(null)}>
-              <PlusIcon aria-hidden="true" />
-              {t('rule.form.add_step')}
-            </Button>
-          </div>
-        ) : null}
+        <StepsEditor
+          lines={draft.lines}
+          errors={errors}
+          message={message}
+          openStep={openStep}
+          onOpenStep={setOpenStep}
+          onChange={setLines}
+          onReorder={reorder}
+          onAdd={addStep}
+          lookups={lookups}
+          request={request}
+          oneType={oneType}
+        />
       </Group>
 
       <Group title={t('rule.form.late')} hint={t('rule.form.late_hint')}>

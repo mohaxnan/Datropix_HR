@@ -838,7 +838,8 @@
       "special_cases": "Special cases",
       "custody_types": "Custody types and undertaking",
       "time_policies": "Attendance policies",
-      "punch_places": "Punch places"
+      "punch_places": "Punch places",
+      "exit_plans": "Exit plans"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -889,7 +890,8 @@
       "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات",
       "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي",
       "punch_places": "punch places, geofence, fence, location policy, location groups, self check-in, phone punch, أماكن تسجيل الحضور، نطاق",
-      "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف"
+      "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف",
+      "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",

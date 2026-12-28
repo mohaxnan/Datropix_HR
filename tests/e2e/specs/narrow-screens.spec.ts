@@ -18,6 +18,11 @@ const ROUTES = [
   '/tasks?view=board',
   '/tasks?tab=all',
   '/tasks/7a000000-0000-4000-8000-000000000001',
+  // Exit plans (T-0258 S1): the plans with the match preview, and the settlement of the demo's confirmed exit
+  // (the plan that ran and its tasks).
+  '/tasks/rules',
+  '/tasks/exit-plans',
+  '/eos/settlements/b0000000-0000-4000-8000-000000000001',
   '/notifications',
   '/people/employees',
   '/people/org',

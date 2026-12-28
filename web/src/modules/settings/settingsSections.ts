@@ -207,7 +207,8 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'tasks.rule.manage',
     readCodes: ['tasks.rule.manage'],
-    links: [],
+    // Exit plans (T-0258): the tasks an exit opens, kept with the rules (same right).
+    links: [{ id: 'exit_plans', href: '/tasks/exit-plans' }],
     needs: 'tasks.rule.manage',
   },
   {
