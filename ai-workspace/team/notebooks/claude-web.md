@@ -2068,3 +2068,11 @@
   `confirmedOtherAmounts` warns when they differ from the screen (q917-10).
 - Mock: `giveMockExit(db, settlement, facts)`; demo settlements ...001 (notice debt) and ...002 (both amounts).
 - Trap: after a refusal the page moves the focus in the next frame; a test must wait for that focus before typing.
+
+## 2026-12-28 — T-0176 S3 web: letter kinds and the text editor (PR open, branch `task/T-0176-s3-web` from main 595d1ab69)
+- `letters/kindsModel.ts` holds the rules and refusal texts, keyed by the SERVER's field paths (`templates.ar.body`), so client and server
+  problems share one map. `WordingFields` serves both the new-letter form and `WordingDialog`.
+- Built-in letters: text through the old PUT with their own field list; names / questions / date style never sent (BUILTIN).
+- Preview: the tab is opened inside the click (`window.open('')`), then gets the blob; blocked → download. Headless Chromium has no PDF
+  viewer, there the tab receives a download.
+- Not done: numbering page (q916-6), changing who may ask (w176-1). S4 = request dialog and lists.

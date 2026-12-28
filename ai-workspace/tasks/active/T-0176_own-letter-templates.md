@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server merged (PR #895, migration 0121); S2 server merged (PR #916, migration 0122), both 2026-12-28; S3–S5 not started |
+| Status | ACTIVE — S1 server merged (PR #895, migration 0121); S2 server merged (PR #916, migration 0122), both 2026-12-28; S3 web in review (branch `task/T-0176-s3-web`) WITHOUT the numbering page and WITHOUT changing who may ask; S4–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
@@ -335,6 +335,14 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
     at issue, issue again; rights by stored classes; kind off / self-service / audience; built-in kind rules; one audit
     row per issue without values), unit tests in `answers`, `numbering`, `classes`, `letters`; permission matrix +4 cases;
     isolation registry +2 tables +3 FK probes; restore-drill seed.
+- S3 web (2026-12-28, local, node 24): on 595d1ab69: whole web suite, unsharded → 223 files, 3525 tests passed;
+  `packages/i18n` 32 passed; type check, lint (0 warnings) and web build green (start-up 451.3 of 495 kB).
+  - New tests: `kinds.test.tsx` (screens) and `kindsModel.test.ts`. Checked that they fail without the change by breaking six
+    lines one at a time (gender switch, pay right, audience sent, preview tab left open, hidden language tab, on / off): each
+    was caught.
+  - Looked at in Chromium on the mocks, ar + en, 1280 and 390 px (list, editor, picker, versions, new letter with errors): no
+    sideways scroll, no console errors; the preview tab receives the PDF. A few texts were reworded after that look.
+  - NOT run: against the real server (the mock PDF is a stub, so the look of a real preview is unseen), e2e suite, CI.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
@@ -423,3 +431,26 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   the `tests/isolation` crate; clippy `-D warnings` on letters, kernel, approvals, db, api; the contract check; web type check;
   on #916 also the 28 web letters tests. This closes the two checks left open after the q916 fixes. NOT run locally: e2e,
   restore-drill, supply-chain, web build, the other crates and web tests.
+- 2026-12-28 claude-web: S3 web built (branch `task/T-0176-s3-web` from main 595d1ab69).
+  **Built:** `/admin/letter-templates` lists the kinds (built-in and company) with on / off, who may ask, protected data
+  printed and the number of versions per language; the kind form (names, code, self-service, addressee / purpose, up to 5
+  questions, date style, link to the approval path of the `letter` type in a new tab); a new company letter is created with
+  both wordings; the text editor per language with the fields by class, class badges, the three date forms, unknown fields
+  named while typing and on save, the preview PDF in a new tab, and the versions to read. No delete anywhere. Without
+  `letters.template.manage` only the list and the versions.
+  Also fixed: a built-in text with `{{gender:…|…}}` was refused by the web as an unknown field.
+  **Left out, needs others:**
+  1. Numbering page: waits for q916-6 (server). No entry for it is shown.
+  2. Changing WHO MAY ASK (step 2 of "How to try it" cannot pass yet): the audience picker of the request designer
+     (`approvals/designer/AudienceTab.tsx`) loads, counts and saves on a request type itself, so it cannot be used for a
+     letter kind without a change there. The kind form shows the present rule in words and never sends `audience`, so a rule
+     set through the API stays. Needed: a picker with `value` / `onChange` taken out of `AudienceTab` (approvals area).
+  **Notes on the contract:** no route says which field classes the reader may use; the web applies the rights of
+  `letters::classes` (PAY → `payroll.run.read`, ID / PERSONAL → `people.personal.read`) to what it OFFERS; a field already
+  in the text is accepted, as on the server. A version carries a membership id without a name, so another person's save
+  reads "another user". Built-in letters: old PUT, their own field list, no header / footer / date forms.
+  **S4 needs:** the request dialog on `GET /v1/letters/requestable` (today it lists the five only, so a company letter
+  cannot be requested on screen yet, and a letter switched off is refused with the general "value is not correct");
+  texts for `KIND_OFF`, `NOT_ELIGIBLE`, `FIELD_RIGHTS`, `MISSING_VALUE`, `answers.<key>`; letter names from
+  `kind_name_ar` / `kind_name_en` in the lists and `co_` kinds in `requestFacts.ts`. The mock has kinds, questions, versions and
+  KIND_OFF; `requestable`, `issue` and `answers` checks are still to be mocked.
