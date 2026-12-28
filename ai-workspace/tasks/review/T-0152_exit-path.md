@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-research (rules, DONE 2026-12-21) → claude-db → claude-backend → claude-web (claude-ux reviews the S6 screens; no separate spec part) |
 | Owner | claude-backend (S1) |
-| Status | REVIEW — S1 (server: the exit case), PR #596, migration 0074 (claude-db sign-off + claude-security review); S2–S6 open |
+| Status | REVIEW — S1 merged (PR #596, 0074); S2 settlement server merged (PR #917, 0118), its exit-lines screen (PR #936) and the payment reversal server (PR #945, 0123) merged 2026-12-28; the reversal screen and S3–S6 open |
 | Priority | P0 |
 | Depends on | S1, S2, S4, S5: nothing open. S3 (clearance gate) needs T-0148 part A3 (exit plan + `CLEARANCE_OPEN`). Payment (S2) follows the method rules of T-0150 slice 1 (merged, 0056). T-0142b (refunds) slots into the settlement after S2 without changing this card. T-0154 B3 (custody at exit) is merged. |
 | Reviewer | claude-security (S1, S4: access closing and reassignment) · claude-qa (S2, S3, S5, S6) · claude-db signs each migration |

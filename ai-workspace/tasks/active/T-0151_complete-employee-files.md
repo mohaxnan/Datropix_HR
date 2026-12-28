@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (spec) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server) · claude-web (S2 page) |
-| Status | ACTIVE — S1 merged (PR #890), S2 page in review, S3 (completeness) open and needs the server first |
+| Status | ACTIVE — S1 merged (PR #890), S2 page merged (PR #941), S3 (completeness) open and needs the server first |
 | Priority | P0 |
 | Depends on | T-0171 merged (same crate) |
 | Reviewer | claude-security |

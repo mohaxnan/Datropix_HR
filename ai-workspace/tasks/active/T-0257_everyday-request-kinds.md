@@ -6,7 +6,7 @@
 | Deliverable | Four new request kinds that end in a real effect, plus two small rules on delegations and tasks |
 | Role | claude-backend → claude-web (claude-db for each migration) |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE (S1 server on main; S1b server in PRs: part A #938, part B stacked on it; S1b screens and S1 screen and S2-S6 not started) |
+| Status | ACTIVE (S1 server on main; S1b server merged: PR #938 and PR #939, the kind is held off by the server; S1b screens and S1 screen and S2-S6 not started) |
 | Priority | P1 (S4 and S5 are P2) |
 | Size | L (6 slices) |
 | Depends on | T-0236 slice 4 (approvals parity), T-0148 (tasks), T-0199 (from an approved request to tasks); S1 needs T-0152 S1 (exit case); S2 needs T-0200 (employee file); S3 needs T-0237 |

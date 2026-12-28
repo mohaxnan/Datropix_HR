@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server merged (PR #895, migration 0121); S2 server merged (PR #916, migration 0122), both 2026-12-28; S3 web in review (branch `task/T-0176-s3-web`) WITHOUT the numbering page and WITHOUT changing who may ask; S4–S5 not started |
+| Status | ACTIVE — S1 server merged (PR #895, migration 0121); S2 server merged (PR #916, migration 0122), both 2026-12-28; S3 web merged (PR #943) WITHOUT the numbering page and WITHOUT changing who may ask; S4–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
