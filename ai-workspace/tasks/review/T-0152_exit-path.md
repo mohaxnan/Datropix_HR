@@ -256,6 +256,32 @@ confirmed, with a reason (T-0258 S1 "no plan"); (b) the case completes when the 
 settlement may still be unpaid: the steps strip keeps "payment" open and the list keeps the row under "settlement
 not paid"; (c) the access end stays its own choice, apart from the last working day (`access_ends`, built in S1).
 
+### First web item after 2 January 2027: confirm the exit lines
+Order: this screen first, then the reversal record (next section). No server work is needed for it; the endpoint is
+in PR #917.
+
+- **What.** A screen for `PUT /v1/eos/settlements/{id}/exit-lines` (`eos.settlement.manage`; contract in
+  `contracts/openapi.yaml`, handler in `backend/bins/api/src/routes/eos.rs`, service
+  `eos::settlements::resolve_exit_lines_of`). On a DRAFT settlement of an exit case HR needs to:
+  - see the worker's notice debt (`exit.notice_owed_calculated`, days and wage beside it) and confirm that it is set
+    off against the dues (`deduct_notice_owed`);
+  - confirm that both the notice pay and the Art. 77 compensation are due when the settlement carries both
+    (`confirm_notice_and_compensation`);
+  - type the compensation amount the contract fixes (`contract_compensation`), for type ART_77_UNLAWFUL.
+- **What fails today without it.** The worker's notice debt is shown (warning NOTICE_OWED_NOT_DEDUCTED) but never
+  deducted, and a settlement with both the notice pay and the Art. 77 compensation cannot be sent at all (409
+  NOTICE_AND_COMPENSATION_BOTH on submit). Nobody can do either from the web.
+- **Also in this item.**
+  - Hide "change terms" on a settlement that has `exit` (the server answers 409 `last_working_day` /
+    `termination_type` TERMS_FROM_EXIT_CASE); point to the exit case instead.
+  - Handle 409 `exit_lines` CONFIRMATION_OUTDATED on submit: nothing was sent and nothing was stored; recalculate
+    (`POST .../recalculate` without terms), show the new amounts, ask HR to confirm the exit lines again, then send.
+  - Texts for both codes (T-0116 q917-5). The leave line can be a few halalas above shown days x rate: do not
+    recompute it on the page.
+- **Refusals to show** (400): `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed`
+  NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT.
+- **Needed before** a customer uses settlements for exits with a notice debt or Art. 77 (T-0116 o917-8).
+
 ### Next slice: reversal of a wrong settlement payment (not before 2 January 2027, 08:00 Riyadh)
 A handoff for whoever builds it without having seen slice S2. Nothing of it is built; no code for it is in PR #917.
 
@@ -301,6 +327,14 @@ A handoff for whoever builds it without having seen slice S2. Nothing of it is b
      unpaid.
   6. Idempotency of the reversal and of the payment that follows it (a reversed payment's key must not answer a new
      payment with the old result).
+- **Built with this slice: T-0116 q917-6.** A recalculation or a change of the case can take back a deduction HR
+  had confirmed. Sending is refused only when the recalculation inside `submit` itself takes it back (409
+  CONFIRMATION_OUTDATED). When it was taken back earlier (by `recalculate`, or by a change of the exit case) and HR
+  then sends without confirming again, the settlement goes out without the deduction and only the general warning
+  NOTICE_OWED_NOT_DEDUCTED says so. Sending must stop with a clear message that an earlier confirmation was taken
+  back (the row has to remember that a confirmation was withdrawn, until HR confirms again or says the debt is not
+  deducted). Open question with a recommendation: a column "confirmation withdrawn at" on the settlement, cleared
+  by the next `PUT .../exit-lines`; submit refuses while it is set.
 - **Tests it must have.** Reverse then record again: exactly one live payment, the net is counted once in every
   read and report; reverse twice refused; a second live payment refused in the service and in the database (two
   transactions at the same time too); reversal of another company's payment gives 404 and is refused by RLS; nobody
