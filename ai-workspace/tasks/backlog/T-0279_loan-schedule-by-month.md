@@ -35,6 +35,15 @@
 - **q948-4, undo with two skips:** no gap stays. The added months always follow the last month directly, so the later one moves earlier.
 - **q948-5, guarantors:** S3 stores them and lets them be entered with the request. Until then S2 hides the field.
 
+- **q948-8 (wrong pay if missed):** `settle_after_skip` finds the last schedule change among four fixed event kinds. The new kinds are added to it.
+- **q948-9 (wrong pay if missed), undo has a limit in time:** refused when the skipped month is locked or its run was sent, or when the added
+  instalment is deducted or held by a sent run.
+- **q948-10:** `replace_free` gives new `seq` values and drops `postponed_from_month`. S1 stores the skipped months, so they show as 0 and can be
+  undone.
+- **q948-11:** payroll locks the run before the loan. "Let go and mark" starts in payroll or behind a trait, the run locked first; otherwise it can
+  deadlock with a calculation.
+- Skip, undo and the one-month change all pass through `before_change` and `refuse_heavier` (consent, T-0228).
+
 ## Slices
 - **S1 — server.** Skip one month (the existing move, shown as a skipped month of 0 plus one full month at the end); undo (the month returns
   and the added month goes); change one month's amount (only that month changes, the difference goes to the last instalment).
@@ -64,6 +73,8 @@ A second demonstration by the Owner is being recorded. Its rows are added to the
 - [ ] Skip two months that are not next to each other: both read 0, two full months stand at the end, every other month is unchanged.
 - [ ] Undo of one of them removes one added month, leaves the other skip as it is, and no month is missing before the added one.
 - [ ] Skip this month while the run is calculated and not sent: saved, the run asks for a new calculation, and after it the deduction is 0.
+- [ ] Undo is refused for a closed month and for an added instalment already taken; no month ever takes two instalments because of an undo.
+- [ ] After an officer's change, skipping the whole payroll month (T-0244 S5) does not move an outdated schedule (q948-8).
 - [ ] A third skip by the officer in one year works; the employee's own request above the limit is still refused.
 - [ ] One month changed by an amount: the last instalment takes exactly that difference. Decided and tested: a new amount above the
       remaining balance, and a last instalment that would fall to zero or below.
