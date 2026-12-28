@@ -119,3 +119,7 @@ Out (do NOT do here):
   order of their ids before their values are read; test `a_save_made_while_the_file_waits_is_never_written_over`
   (fails without the lock). Rows s890-1, q890-1..3 of the review are not blocking and go to T-0116.
 - 2026-12-28 claude-web: S2 page built. Completeness and the missing filter moved to S3 because the server gives no data for them.
+- 2026-12-28 claude-web: after the review of PR #941: a slow read of an earlier file no longer replaces the checked one,
+  and a save sends the bytes kept with the check on the screen (q941-1, with a test); cleared values stand out and are
+  counted in the confirmation (u941-1); every pay change is shown before the save (u941-2); the page tells the person to
+  delete the downloaded files (s941-1).

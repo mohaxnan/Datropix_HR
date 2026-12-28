@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useApiClient } from '@/lib/api';
 import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
@@ -20,7 +20,11 @@ export function useFileUpdate() {
   const client = useApiClient();
   const today = useTodayCivilDate();
   const [file, setFile] = useState<ChosenFile | null>(null);
-  const [result, setResult] = useState<FileUpdateResult | null>(null);
+  /** The answer with the very bytes it is about: a save sends these, whatever is chosen since. */
+  const [checked, setChecked] = useState<{ result: FileUpdateResult; content: ArrayBuffer } | null>(null);
+  const result = checked?.result ?? null;
+  /** Counts the choices: a slow read (a network folder) of an earlier file must not replace a later one. */
+  const choice = useRef(0);
   /** How many files the preview said would change, when it was saved. */
   const [confirmed, setConfirmed] = useState<number | null>(null);
   const [busy, setBusy] = useState<Busy | null>(null);
@@ -38,31 +42,35 @@ export function useFileUpdate() {
   }
 
   async function choose(picked: File) {
+    if (busy) return;
+    const mine = ++choice.current;
     clear();
     setFile(null);
-    setResult(null);
+    setChecked(null);
     const tooLarge = localRefusal(picked.size);
     if (tooLarge) return setRefusal(tooLarge);
     try {
-      setFile({ name: picked.name, content: await picked.arrayBuffer() });
+      const content = await picked.arrayBuffer();
+      if (mine === choice.current) setFile({ name: picked.name, content });
     } catch {
-      setRefusal({ code: 'UNREADABLE', columns: [] });
+      if (mine === choice.current) setRefusal({ code: 'UNREADABLE', columns: [] });
     }
   }
 
   async function send(what: 'check' | 'commit') {
-    if (!file || busy) return;
+    const content = what === 'check' ? file?.content : checked?.content;
+    if (!content || busy) return;
     clear();
     setBusy(what);
-    const outcome = await callApi(() => (what === 'check' ? peopleApi.checkFileUpdate(client, file.content) : peopleApi.commitFileUpdate(client, file.content)));
+    const outcome = await callApi(() => (what === 'check' ? peopleApi.checkFileUpdate(client, content) : peopleApi.commitFileUpdate(client, content)));
     setBusy(null);
     if (outcome.ok) {
       setConfirmed(what === 'commit' ? (result?.changed ?? null) : null);
-      setResult(outcome.data);
+      setChecked({ result: outcome.data, content });
       return;
     }
     // Whatever was on the screen may no longer be true: only a new check says what is left to save.
-    setResult(null);
+    setChecked(null);
     if (isUnsure(outcome.failure)) return setUnsure(what);
     const ofFile = fileRefusalOf(outcome.failure);
     if (ofFile) setRefusal(ofFile);
@@ -70,10 +78,10 @@ export function useFileUpdate() {
   }
 
   async function downloadRejected() {
-    if (!file || busy) return;
+    if (!checked || busy) return;
     clear();
     setBusy('rejected');
-    const outcome = await callApi<unknown>(() => peopleApi.rejectedFileUpdateRows(client, file.content));
+    const outcome = await callApi<unknown>(() => peopleApi.rejectedFileUpdateRows(client, checked.content));
     setBusy(null);
     if (!outcome.ok) return setFailure(outcome.failure);
     saveBlob(`employee-file-update-rejected-${today}.xlsx`, outcome.data as Blob);

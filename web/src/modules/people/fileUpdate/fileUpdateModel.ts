@@ -88,6 +88,9 @@ export function changesApart(result: FileUpdateResult): { pay: ChangedRow[]; oth
   return { pay: part(true), other: part(false) };
 }
 
+/** How many values the rows clear. */
+export const clearedValues = (rows: readonly ChangedRow[]) => rows.reduce((sum, { changes }) => sum + changes.filter((change) => change.new_value === null).length, 0);
+
 export const rejectedRows = (result: FileUpdateResult) => result.rows.filter((row) => row.status === 'REJECTED');
 
 /** Its stamp is of no use any more: only a new export helps. */

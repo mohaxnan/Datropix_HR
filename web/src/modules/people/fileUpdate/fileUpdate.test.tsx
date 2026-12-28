@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import * as XLSX from 'xlsx';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { syntheticIban } from '@/mocks/synthetic';
 import { renderScreen } from '@/test/fakeApi';
 import { EmployeesPage } from '../EmployeesPage';
 import { FileUpdatePage } from './FileUpdatePage';
-import { type FileUpdateColumn, offeredColumns } from './fileUpdateModel';
+import { type FileUpdateColumn, type FileUpdateRow, offeredColumns } from './fileUpdateModel';
 
 // Many employee files from one Excel file (T-0151 S2): export → fill in → check → save → rejected rows.
 vi.setConfig({ testTimeout: 30_000 });
@@ -145,6 +145,7 @@ describe('steps 2 to 4: check, save, rejected rows', () => {
     });
     const { user } = start();
     expect(screen.getByText('الخلية الفارغة تُبقي القيمة كما هي، ولا تمسحها.')).toBeInTheDocument();
+    expect(screen.getByText(/احذفها عند الانتهاء\.$/)).toBeInTheDocument();
     await check(user, file, 'افحص الملف');
 
     expect(await screen.findByText('ملفان سيتغيّران')).toBeInTheDocument();
@@ -165,6 +166,8 @@ describe('steps 2 to 4: check, save, rejected rows', () => {
     const dialog = await screen.findByRole('dialog', { name: 'تغيير ملفي موظفين؟' });
     expect(dialog).toHaveTextContent('منها ملف واحد يتغيّر فيه أين يُصرف الراتب.');
     expect(dialog).toHaveTextContent('صف واحد مرفوض لن يُحفظ.');
+    expect(dialog).toHaveTextContent('تُمسح قيمة واحدة.');
+    expect(dialog).not.toHaveTextContent('من بيانات صرف الراتب');
     expect(two!.mobile).not.toBe('0555000111');
     await user.click(within(dialog).getByRole('button', { name: 'نعم، احفظ' }));
 
@@ -175,7 +178,7 @@ describe('steps 2 to 4: check, save, rejected rows', () => {
     expect(screen.queryByRole('button', { name: /احفظ التغييرات/ })).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'نزّل الصفوف المرفوضة' }));
-    await screen.findByText('نُزّلت الصفوف المرفوضة.');
+    await screen.findByText(/^نُزّلت الصفوف المرفوضة\./);
     const rejected = cells(await blobs[0]!.blob.arrayBuffer());
     expect(rejected).toHaveLength(2);
     expect(rejected[1]![0]).toBe(three!.employee_code);
@@ -233,6 +236,57 @@ describe('steps 2 to 4: check, save, rejected rows', () => {
     cut = false;
     await user.click(screen.getByRole('button', { name: 'Check the file again' }));
     expect(await screen.findByText('1 file will change')).toBeInTheDocument();
+  });
+
+  it('a slow read of an earlier file never replaces the one that was checked: the save sends the checked bytes', async () => {
+    const { db, start, filled } = setup();
+    const [one, two] = db.employees;
+    const slow = await filled(['MOBILE'], { [one!.employee_code]: { MOBILE: '0555000111' } });
+    const bytes = await slow.arrayBuffer();
+    let arrive!: (bytes: ArrayBuffer) => void;
+    const read = new Promise<ArrayBuffer>((resolve) => (arrive = resolve));
+    Object.defineProperty(slow, 'name', { value: 'slow.xlsx' });
+    slow.arrayBuffer = () => read;
+    const before = one!.mobile;
+    const { user } = start();
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]')!;
+    await user.upload(input, slow);
+    await check(user, await filled(['MOBILE'], { [two!.employee_code]: { MOBILE: '0555000222' } }));
+    await screen.findByText('1 file will change');
+    await act(async () => {
+      arrive(bytes);
+      await read;
+    });
+    expect(screen.getByText('filled.xlsx')).toBeInTheDocument();
+    expect(screen.queryByText('slow.xlsx')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Save the changes of 1 file' }));
+    await user.click(await screen.findByRole('button', { name: 'Yes, save' }));
+    expect(await screen.findByText('The changes of 1 file were saved.')).toBeInTheDocument();
+    expect(two!.mobile).toBe('0555000222');
+    expect(one!.mobile).toBe(before);
+  });
+
+  it('shows every pay change before the save, and says how many values are cleared', async () => {
+    const row = (n: number): FileUpdateRow => ({
+      row: n + 1,
+      status: 'CHANGED',
+      employee_code: `X${n}`,
+      employee_id: null,
+      problems: [],
+      changes: [
+        { column: 'IBAN', old_value: '****1111', new_value: n <= 2 ? null : '****2222', sensitive: true },
+        { column: 'WORK_EMAIL', old_value: 'a@example.com', new_value: n === 1 ? null : 'b@example.com', sensitive: false },
+      ],
+    });
+    const rows = Array.from({ length: 25 }, (_, index) => row(index + 1));
+    const answer = http.post(`${PATH}/check`, () => HttpResponse.json({ committed: false, changed: 25, unchanged: 0, rejected: 0, refused_columns: [], rows }));
+    const { user } = setup({ extra: [answer] }).start();
+    await check(user, new File(['x'], 'filled.xlsx'));
+    const pay = within(await screen.findByRole('region', { name: 'Changes of where the salary goes' }));
+    expect(pay.getAllByRole('listitem')).toHaveLength(25);
+    expect(within(screen.getByRole('region', { name: 'Other changes' })).getAllByRole('listitem')).toHaveLength(20);
+    await user.click(screen.getByRole('button', { name: 'Save the changes of 25 files' }));
+    expect(await screen.findByRole('dialog')).toHaveTextContent('3 values will be cleared. 2 of them say where the salary goes.');
   });
 
   it('refuses a file as a whole in words, with the columns it lacks', async () => {

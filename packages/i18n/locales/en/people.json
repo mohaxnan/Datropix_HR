@@ -2662,6 +2662,7 @@
     "back": "Back to employees",
     "comma": ", ",
     "privacy": "The file is not kept, neither in the system nor in the browser. Account numbers show only their last 4 characters.",
+    "deleteFiles": "The files you download and fill in stay on your computer. They hold personal data and may hold full account numbers. Delete them when you are done.",
     "step1": "1. Download the file",
     "step2": "2. Fill it in and upload it",
     "step3": "3. Check the changes",
@@ -2777,7 +2778,7 @@
     "rejectedText": "Nothing of these rows is saved. Download them as a file with the reason, correct them, and upload them alone.",
     "outdatedText": "Correcting a row whose data changed is not enough: download a new file for it from step 1.",
     "rejectedDownload": "Download the rejected rows",
-    "rejectedDownloaded": "The rejected rows were downloaded.",
+    "rejectedDownloaded": "The rejected rows were downloaded. The file holds the values you typed in full, so delete it when you are done.",
     "problem": {
       "employee_code": {
         "REQUIRED": "The employee number is required.",
@@ -2815,6 +2816,10 @@
       "pay_other": "In {{count}} of them, where the salary is paid changes.",
       "rejected_one": "1 rejected row will not be saved.",
       "rejected_other": "{{count}} rejected rows will not be saved.",
+      "cleared_one": "1 value will be cleared.",
+      "cleared_other": "{{count}} values will be cleared.",
+      "clearedPay_one": "1 of them says where the salary goes.",
+      "clearedPay_other": "{{count}} of them say where the salary goes.",
       "submit": "Yes, save"
     }
   }

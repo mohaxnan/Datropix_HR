@@ -66,7 +66,10 @@ function Flow() {
       </Link>
       <PageHeader title={t('fileUpdate.title')} subtitle={t('fileUpdate.subtitle')} />
       <div className="flex max-w-4xl flex-col gap-4">
-        <p className="text-sm text-muted-foreground">{t('fileUpdate.privacy')}</p>
+        <div className="flex flex-col gap-1 text-sm">
+          <p className="text-muted-foreground">{t('fileUpdate.privacy')}</p>
+          <p className="font-medium">{t('fileUpdate.deleteFiles')}</p>
+        </div>
         <Step title={t('fileUpdate.step1')}>
           <ExportStep />
         </Step>

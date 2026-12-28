@@ -12,6 +12,7 @@ import {
   type FileUpdateResult,
   type FileUpdateRow,
   changesApart,
+  clearedValues,
   columnOfField,
   isOutdated,
   rejectedRows,
@@ -25,6 +26,8 @@ export function FileUpdateResultView({ state, result }: { state: FileUpdate; res
   const [confirming, setConfirming] = useState(false);
   const { pay, other } = changesApart(result);
   const rejected = rejectedRows(result);
+  const clearedPay = clearedValues(pay);
+  const cleared = clearedPay + clearedValues(other);
   const done = result.committed;
   // The answer has employee numbers only; the names of the people the list gives are put beside them.
   const people = useVisibleEmployees();
@@ -109,6 +112,11 @@ export function FileUpdateResultView({ state, result }: { state: FileUpdate; res
           submitLabel={t('fileUpdate.confirm.submit')}
         >
           {pay.length > 0 ? <InlineMessage tone="warning">{t('fileUpdate.confirm.pay', { count: pay.length })}</InlineMessage> : null}
+          {cleared > 0 ? (
+            <InlineMessage tone="warning">
+              {t('fileUpdate.confirm.cleared', { count: cleared })} {clearedPay > 0 ? t('fileUpdate.confirm.clearedPay', { count: clearedPay }) : null}
+            </InlineMessage>
+          ) : null}
           {result.rejected > 0 ? <p className="text-sm">{t('fileUpdate.confirm.rejected', { count: result.rejected })}</p> : null}
         </FormDialog>
       ) : null}
@@ -116,7 +124,7 @@ export function FileUpdateResultView({ state, result }: { state: FileUpdate; res
   );
 }
 
-/** Rows shown before "show all": the file may have a thousand. */
+/** Rows shown before "show all": the file may have a thousand. Changes of where the salary goes are all shown. */
 const FIRST_ROWS = 20;
 
 function Rows<T>({
@@ -136,7 +144,7 @@ function Rows<T>({
 }) {
   const { t } = usePeopleTranslation();
   const heading = useId();
-  const [all, setAll] = useState(false);
+  const [all, setAll] = useState(warn);
   return (
     <section aria-labelledby={heading} className="flex flex-col gap-2">
       <h3 id={heading} className="text-base font-semibold">
@@ -190,7 +198,11 @@ function Changed({ item: { row, changes }, name, done }: { item: ChangedRow; nam
             </dd>
             <dd className="min-w-0 font-medium break-words">
               <span className="text-xs font-normal text-muted-foreground">{t(done ? 'fileUpdate.after' : 'fileUpdate.next')}: </span>
-              <Value change={change} value={change.new_value} empty={t(done ? 'fileUpdate.clearedDone' : 'fileUpdate.clearedValue')} />
+              {change.new_value === null ? (
+                <span className="font-semibold text-danger-fg">{t(done ? 'fileUpdate.clearedDone' : 'fileUpdate.clearedValue')}</span>
+              ) : (
+                <Value change={change} value={change.new_value} />
+              )}
             </dd>
           </div>
         ))}
@@ -200,7 +212,7 @@ function Changed({ item: { row, changes }, name, done }: { item: ChangedRow; nam
 }
 
 /** A value as people read it: a listed code by its word, a hidden number left to right, anything else as typed. */
-function Value({ change, value, empty }: { change: FileUpdateChange; value: string | null; empty: string }) {
+function Value({ change, value, empty }: { change: FileUpdateChange; value: string | null; empty?: string }) {
   const { t } = usePeopleTranslation();
   if (value === null) return <span className="text-muted-foreground italic">{empty}</span>;
   if (change.column === 'EMERGENCY_RELATIONSHIP') return <>{t(`file.emergencyRelationship.${value}`, { defaultValue: value })}</>;
