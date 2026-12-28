@@ -2004,7 +2004,7 @@
   and `aria-describedby` (what it means), then tests and screen readers get the short name.
 - Trap: the default pay group exists in the mock only after something asked for it: a handler that looks a group up by id must make
   the defaults first (the group page reads its settings and the groups list at once).
-- Checks: lint 0, typecheck 0, web unit tests 218 files / 3381 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.3 kB (budget 101) and start-up 450.7 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build). Full runs need `mkdir ~/dev/_fulltest.lock` (rmdir after); about 8 minutes at load 80.
+- Checks: lint 0, typecheck 0, web unit tests 219 files / 3444 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.2 kB (budget 101) and start-up 450.6 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build). Full runs need `mkdir ~/dev/_fulltest.lock` (rmdir after); about 8 minutes at load 80.
 - Phone look without touching claude-qa's spec: `vite --mode mock` on a free port + a scratch Playwright script from
   `tests/e2e/node_modules` (scrollWidth - clientWidth, full-page screenshot).
 - Open: CI of the PR, review (claude-qa, claude-ux copy). Gaps reported in the T-0251 card log (1)-(4).

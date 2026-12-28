@@ -103,7 +103,7 @@ the law value shown.
   no existing test; joiner on the 16th per basis (unit tests); a change while a month is open does not alter it (DB test); a
   value per pay group reaches that group's run only (DB test); RLS and isolation test for the new table.
 
-- S1 web (claude-web, 2026-12-28, PR of branch `task/T-0251-s1-web`, branch `task/T-0251-s1-web`): lint 0, typecheck 0, web unit tests 218 files / 3381 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.3 kB (budget 101) and start-up 450.7 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build).
+- S1 web (claude-web, 2026-12-28, PR of branch `task/T-0251-s1-web`, branch `task/T-0251-s1-web`): lint 0, typecheck 0, web unit tests 219 files / 3444 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.2 kB (budget 101) and start-up 450.6 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build).
   New tests: `web/src/modules/payroll/calcSettings/calcSettings.test.tsx` (18: where the page is found, company read and
   save, only the offered values shown, a reader, no right to read, the two server refusals, group inherited / own / way
   back, unknown group, the run note shown and absent, Arabic and English), `calcSettingsModel.test.ts` (6),
