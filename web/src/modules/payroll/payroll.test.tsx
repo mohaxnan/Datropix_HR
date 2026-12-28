@@ -132,6 +132,7 @@ describe('Payroll run', () => {
     await openFilters(user);
     await user.click(screen.getByRole('checkbox', { name: 'المتغيّر عن الشهر السابق فقط' }));
     // Overtime (employee 1) and the phone allowance (employee 2) changed.
+    expect(screen.getByText('يظهر 2 من 5 موظف')).toBeInTheDocument();
     expect(within(screen.getByRole('table')).getAllByRole('row').at(-1)).toHaveTextContent(/^موظفان • إجمالي الظاهرين/);
   });
 

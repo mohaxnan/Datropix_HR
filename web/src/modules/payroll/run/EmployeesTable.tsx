@@ -286,7 +286,7 @@ export function EmployeesTable({
   /** Every column on screen in its order, the opened items after their total. */
   const onScreen = visible.flatMap((id): ColumnId[] => (id === 'allowances' || id === 'deductions' ? [id, ...open[id].map(({ key }) => key).filter(isItemColumn)] : [id]));
   const amountOf = (person: Person | null, column: string, label: string, halalas: number, signed = false) => (
-    <AmountButton quiet={grouped} halalas={halalas} signed={signed} about={[label, person ? person.name : t('amount.ofShown')].join(t('common.comma'))} onOpen={() => setParts({ person, column, label })} />
+    <AmountButton quiet={grouped} halalas={halalas} signed={signed} about={[label, person ? person.name : t(partial ? 'amount.ofShown' : 'runPage.foot.run')].join(t('common.comma'))} onOpen={() => setParts({ person, column, label })} />
   );
   const partsOf = parts?.person ? all.find((payslip) => payslip.employee_id === parts.person?.id) : undefined;
   const itemSums = new Map(printed.map((column) => [itemKey(column), column.amount]));
@@ -390,11 +390,19 @@ export function EmployeesTable({
     return (
       <>
         <PersonButton id={rowNameId(id)} name={name} onOpen={() => setPanel({ id, name })} />
-        <span className={small}>
+        <span className={cn(small, grouped && 'whitespace-nowrap')}>
           <bdi id={rowCodeId(id)} dir="ltr" className={grouped ? '' : 'font-mono'}>
             {payslip.employee_code}
           </bdi>
-          {grouped && under ? ` · ${under}` : null}
+          {grouped && under ? (
+            // One line: a long name of a department ends in dots, and is whole when pointed at.
+            <>
+              {' · '}
+              <span className="inline-block max-w-40 truncate align-bottom" title={under}>
+                {under}
+              </span>
+            </>
+          ) : null}
           {generalWarnings(payslip).length > 0 ? (
             <span className="ms-2 inline-flex items-center gap-1 align-middle text-warning-fg" title={grouped ? t('table.hasWarnings', { count: generalWarnings(payslip).length }) : undefined}>
               <TriangleAlertIcon className="size-3.5" aria-hidden="true" />
@@ -797,7 +805,7 @@ export function EmployeesTable({
         <PrintResult print={print} scope="chosen" run={run} outdated={changed} nameOf={nameOf} />
       </SelectionBar>
       {parts && !parts.person ? (
-        <TotalPanel run={run} payslips={summed.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} groups={itemGroups} onClose={() => setParts(null)} />
+        <TotalPanel run={run} payslips={summed.map(({ payslip }) => payslip)} column={parts.column} columnLabel={parts.label} lineLabel={lineLabel} groups={itemGroups} whole={!partial} onClose={() => setParts(null)} />
       ) : null}
       {parts?.person && partsOf ? (
         <AmountPanel

@@ -232,11 +232,14 @@ export function TotalPanel({
   columnLabel,
   lineLabel,
   groups,
+  whole,
   onClose,
 }: {
   run: PayrollRun;
-  /** The people shown. */
+  /** The people shown, or everybody. */
   payslips: readonly Payslip[];
+  /** Everybody of the run, whoever the table shows now. */
+  whole: boolean;
   /** The server's group of each item: the lines of the salary and of the additions. */
   groups?: ItemGroups;
   column: string;
@@ -280,7 +283,7 @@ export function TotalPanel({
   };
   return (
     <Frame
-      title={t('amount.totalTitle', { column: columnLabel })}
+      title={whole ? t('amount.title', { column: columnLabel, name: t('runPage.foot.run') }) : t('amount.totalTitle', { column: columnLabel })}
       description={`${t('amount.people', { count: payslips.length })} · ${t('panel.month', { month: monthLabel(run.month) })}`}
       onClose={onClose}
     >

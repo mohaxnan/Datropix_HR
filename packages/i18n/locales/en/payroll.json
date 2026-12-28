@@ -3113,7 +3113,6 @@
     "leftOut": "Left-out employees",
     "leftOutCount": "Left-out employees ({{n}})",
     "more": "More actions for this run",
-    "recordReport": "Names and net report",
     "close": "Close",
     "stage": {
       "calculate": "Calculate",
@@ -3194,6 +3193,7 @@
       "people_other": "{{count}} employees",
       "total": "Total amount",
       "shown": "Total of those shown",
+      "run": "total of the run",
       "whole_zero": "Whole run",
       "whole_one": "Whole run, 1 of them left out",
       "whole_two": "Whole run, {{count}} of them left out",

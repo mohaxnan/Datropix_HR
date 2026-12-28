@@ -128,11 +128,11 @@ describe('the parts of an amount', () => {
     expect(items.map((item) => item.textContent).join(' ')).toContain('300.00');
   });
 
-  it('the total of those shown opens into its items, with how many people have each', async () => {
+  it('the total of the run opens into its items, with how many people have each', async () => {
     const page = await setup([{ who: 0 }, { who: 1, amount: 7_500 }, { who: 1, code: 'TRAFFIC_FINE', amount: 100 }]);
     const total = within(screen.getByRole('table')).getByRole('row', { name: /المبلغ الإجمالي/ });
-    await page.user.click(within(total).getByRole('button', { name: /^126\.00 \(الحسميات، إجمالي الظاهرين/ }));
-    const panel = within(await screen.findByRole('dialog', { name: 'تفصيل الحسميات: إجمالي الظاهرين' }));
+    await page.user.click(within(total).getByRole('button', { name: /^126\.00 \(الحسميات، إجمالي المسير/ }));
+    const panel = within(await screen.findByRole('dialog', { name: 'تفصيل الحسميات: إجمالي المسير' }));
     expect(panel.getByRole('row', { name: /^فاتورة هاتف موظفان 125\.00/ })).toBeInTheDocument();
     expect(panel.getByRole('row', { name: /^مخالفة مرورية موظف واحد 1\.00/ })).toBeInTheDocument();
     expect(panel.getByRole('row', { name: /^المجموع 126\.00/ })).toBeInTheDocument();
