@@ -1862,6 +1862,11 @@
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
 
+- 2026-12-27 T-0255 S1 server (WIP, draft PR, branch task/T-0255-s1-server, migration 0117): stopped for the machine move before
+  routes, contract, registrations and DB tests; nothing compiled. Resume from the HANDOFF of
+  `reports/daily/2026-12-27_2359_claude-backend_T-0255-s1-server-wip.md`. Lessons so far: `Tolerance`, `DayFacts`, `PatternSettings`
+  literals live only in the attendance crate, but `WorkPatternInput` literals are in 8 files (payroll tests too); punches are read
+  for a day in two places only (`report.rs`, `now.rs`); `time_punches` has no UPDATE grant, so no row lock on it.
 - 2026-12-27 T-0257 S1 server (branch task/T-0257-s1-server, migration 0115): a kind that must be "off until the company
   switches it on" = `approvals::config::ensure_optional_builtin_type` (row written disabled, no chain, default_steps empty)
   plus `switch_of().takes_requests()` before offering or taking a request; never a default chain. A new kind in
@@ -1882,6 +1887,16 @@
   is a cheap way to prove a decision job cannot cross companies.
   A new request kind also goes into `bins/api/tests/money_types.rs` (`all_builtin_types`).
 
+- 2026-12-28 T-0255 S1 server (#877, 0117): first compile on the Mac was clean. Added contract + `routes/time_outside.rs`, registrations, `attendance/tests/outside_punches_db.rs`,
+  matrix rows. Lessons: a legacy shift made by `shifts::create` HAS `time_shift_periods` rows, so a test that changes its hours by raw UPDATE must change
+  them too (`start_time` / `end_time` of `time_shifts` alone change nothing); `ErrorCode::ValidationFailed` and `PageInfo::next_cursor()` are the names;
+  `cargo test -p db` stops after the lib when the gapless test is red: use `--no-fail-fast` to reach the integration tests; build with
+  `CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0` (target 1.3 GB instead of 7+ GB); `npm --prefix contracts/tools run check` works on the Mac
+  (cargo allowed) and proves the server document equals the contract. State and next steps: `reports/daily/2026-12-28_claude-backend_T-0255-s1-server.md`.
+- 2026-12-28 T-0255 review lesson (#877): a new rule of the judged day must be thought through WITH an approved short absence (`DayFacts::away`):
+  every new instant derived from a period start or end (a moved end, a window edge) has to go through `uncovered` / `back_from` / `leave_from`,
+  or approved minutes come back as late / early leave and are deducted. After a merge of main, count the `TenantTable {` entries: a clean text
+  merge leaves the array length one short (148 vs 149 here).
 - 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
   list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
   needs its row there or `every_builtin_fact_has_its_type_and_nothing_else_has_one` fails (open PRs that add a kind, e.g.
@@ -1928,6 +1943,11 @@
   an api test target costs ~5 GB and 9 min; under machine load ~150 an api test can answer 500 once (rerun alone before
   believing it). Contract check without a second build: `target/debug/dump-openapi > file`, then
   `npm --prefix contracts/tools run check -- --server-json file`.
+- 2026-12-28 T-0255 S1 review round: a value that moves a boundary of the day (flexible end, window gap) must be computed from
+  the same approved absences the day itself reads, in ONE function every reader calls (day, list, accept, now view); a view
+  that calls `compute_day` without the absences repeats the bug. To prove a "zero rows" branch for certain, let a second
+  transaction delete the row and hold it open, not two racing calls. Probe each fix by reverting it locally and naming the
+  tests that turn red.
 - 2026-12-28 T-0265 S1a (branch task/T-0265-s1, no migration; Attendance operations area on the Mac): punch reminders =
   four tenancy settings (`time.punch_reminder.*_minutes`, 0 = off; a key in `tenancy::settings::SETTINGS` needs no migration,
   only the array length and the contract text) + `attendance::punch_reminders` (per-minute job, 10-minute look-back, dedupe
@@ -1948,10 +1968,10 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
-- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
-  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
-  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
-  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
+- 2026-12-28 T-0255 q883-2 (reminders on flexible days): a moment that depends on the person's own punch cannot be found by
+  the cheap "who is due this minute" search; hold it as a candidate over the whole range it can move in, read the per-person
+  facts batched, then decide with the one function the judged day uses (`compute_day` for the check-in +
+  `DayPlan::end_moved_by`). BSD `sed` needs `-E` for `|`: a basic-regex `\|` silently matches nothing (conflict markers stayed).
 - 2026-12-28 T-0257 S1 last head (PR #876): in this codebase "fact a module sends" and "fact a condition may ask"
   are ONE list (`kinds::condition_facts` = `fact_catalog::BUILTIN_FACTS` = what the api fact-check test allows on a
   stored request). A value that must not choose a path (here: why he resigns) therefore cannot be an approval fact at
