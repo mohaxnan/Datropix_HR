@@ -6,7 +6,7 @@
 | Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
 | Role | claude-backend (claude-db for the migration) → claude-web |
 | Owner | _(unclaimed)_ |
-| Status | BACKLOG — S1 starts 2027-01-02 beside T-0278 S0 |
+| Status | BACKLOG — S1 given to the payroll and loans session on 2026-12-29; S2–S5 from 2027-01-02 |
 | Priority | P0 (S1, S2) · P1 (S3–S5) |
 | Size | L (5 slices) |
 | Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
@@ -59,8 +59,15 @@
 - **S5 — server and web: how a loan is paid out,** chosen per type: outside the system (today's way, recorded by hand) or as an addition in the monthly
   run. New money path: it needs its own design note, a claude-security look and the rule that one loan is never paid by both ways.
 
-The Owner's second demonstration (2026-12-28) is in the private list (rows K5a–K5e). The schedule shows the whole history of the loan, closed
+The Owner approved the loan design on 2026-12-29. The private list holds it (rows K1–K8). The schedule shows the whole history of the loan, closed
 loans included (read only).
+
+## Rules by the Owner (2026-12-28, rows K6–K8)
+- Once a run is sent, a loan is not skipped, changed or rescheduled from it: the buttons are gone and the server refuses.
+  q950-1: an instalment held by a sent, approved or locked run answers 409 `IN_PAYROLL` from every route; later free months can still be
+  changed in the employee file.
+- A settlement is made only in the employee file, never from the run.
+- A settlement can carry notes and an image or a file.
 
 ## Rules that stay
 - The instalments always add up to the principal. A deducted instalment, or one held by a sent run, never moves.
@@ -79,7 +86,11 @@ loans included (read only).
 - [ ] Undo of one of them removes one added month, leaves the other skip as it is, and no month is missing before the added one.
 - [ ] Skip this month while the run is calculated and not sent: saved, the run asks for a new calculation, and after it the deduction is 0.
 - [ ] Undo is refused for a closed month and for an added instalment already taken; no month ever takes two instalments because of an undo.
-- [ ] After an officer's change, skipping the whole payroll month (T-0244 S5) does not move an outdated schedule (q948-8).
+- [ ] The payroll month is skipped, the officer then changes the loan, and the skipped instalment is then recorded as paid outside:
+      refused, no instalment moves (q948-8).
+- [ ] An instalment held by a sent, approved or locked run: skip, undo and amount change are refused with 409 `IN_PAYROLL`; a later free month
+      of the same loan is saved (K6, S1). The sent run's page shows no loan action (S2) and no settlement action in any stage (K7, S2).
+- [ ] A settlement keeps its notes and its file, and the file opens from its name (K8, S3).
 - [ ] A third skip by the officer in one year works; the employee's own request above the limit is still refused.
 - [ ] One month changed by an amount: the last instalment takes exactly that difference. Decided and tested: a new amount above the
       remaining balance, and a last instalment that would fall to zero or below.
@@ -95,3 +106,4 @@ loans included (read only).
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
+- 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
