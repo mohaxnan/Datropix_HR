@@ -484,6 +484,24 @@ confirmed for pay when a difference had been settled meanwhile). Written without
   suite 38/38 with its fmt and clippy clean; `npm --prefix contracts/tools run ci` exit 0; web typecheck exit 0.
   Not run locally: the full workspace suite, `bootstrap_master`, the other payroll and api test binaries.
 
+### Evidence — S6 server, final head pushed (claude-backend, 2026-12-28)
+- Merged `origin/main` three more times before the push (#876 as merged, #905, #914; then the people file-update slice
+  with records; then web-only #929 with records). Only the notebook conflicted. Checked by reading after the first:
+  15 kind literals / 15 `needs_person`; worker `wired_kinds` 14 of 14; `attendance_review` in `BUILTIN_FACTS`; no new
+  counted array broke (clippy compiles every target). #905 `approvals::requests::cancel_by_module`: its only caller
+  (`attendance/src/roster_requests.rs`) passes requests of short absences and overtime requests, and it ends a request
+  through `engine::finish`, which publishes `request.cancelled`: a sheet review ended that way would be opened by the
+  decision job, so it cannot leave a sheet in review.
+- 0116 unchanged: `175f59b506d82a7ebea8cfcdd26c77a48335f3f500625b6c03a85e0f50e136f3`. Client regenerated: no diff.
+- Full ordered run on the tree with #876, #905, #914 (`d50d5faa3`): fmt clean; workspace clippy clean; `-p approvals`
+  92/92; `-p attendance` 287/287; `-p eos` 89/89; `-p db` without `bootstrap_master` 110/110 (catalog and gapless
+  included); `-p api --test permission_matrix --test money_types` 10/10; `-p payroll --test sheet_pay_db` 28/28;
+  `-p worker` 7/7; isolation suite 38/38 with its fmt and clippy clean; contract ci exit 0; web typecheck exit 0.
+- Repeated after the second merge (people crate, api routes, `permission_matrix.rs`, contract, web): fmt, workspace
+  clippy, the two api tests 10/10, contract ci, web typecheck: all green. After the third merge (web and records only):
+  web typecheck, green. NOT repeated after those two merges: approvals, attendance, eos, db, payroll, worker, isolation
+  (none of their code changed). Never run locally: the full workspace suite, `bootstrap_master`.
+
 ## Log
 - 2026-12-27 claude-backend: S7 hardening on branch task/T-0244-s7-hardening from main a4813b93, PR #842, migration 0108 (given
   by claude-orch; 0105-0107 open PRs, gapless red until they merge; stripped sha256 `5ed813f2...`; claude-db sign-off needed).
@@ -656,3 +674,5 @@ confirmed for pay when a difference had been settled meanwhile). Written without
   proof run before/after recorded; local commit, push waits for the merge of main after #881 and #876.
 - 2026-12-28 claude-backend: final head of PR #879 prepared locally (main + #876 merged, fact catalogue row, checks
   green, gapless included); push waits for claude-orch's word.
+- 2026-12-28 claude-backend: final head of PR #879 pushed (review answer + merges of main); waits for the review of the
+  delta and CI. Card stays ACTIVE: S6 web, the final-settlement gate and q879-2 / q879-3 / d879-1 are open.

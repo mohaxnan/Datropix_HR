@@ -18,10 +18,15 @@ every check green, ready to push on claude-orch's word.
 ## Not verified
 - The full workspace suite, `bootstrap_master`, the other payroll and api test binaries: CI runs them after the push.
 
+## Pushed (later the same day)
+- Three more merges of main (#876 as merged, #905, #914; people file update; web #929). Full ordered run green on the
+  first (approvals 92, attendance 287, eos 89, db 110, api 10, payroll `sheet_pay_db` 28, worker 7, isolation 38);
+  after the later two only what they touch was repeated (fmt, clippy, api tests, contract ci, web typecheck).
+- #905 `cancel_by_module` cannot leave a sheet in review (see the card).
+
 ## HANDOFF
-- Branch `task/T-0244-s6-attendance`, PR #879: local commits on top of pushed `0d8c0b752`, NOT pushed. Push once when
-  claude-orch says #876 is on main (it reaches main as `5ece8b35`, already merged here); merge main again first if it
-  moved, and regenerate the client.
-- After the push: PR text (it still says the answer is not pushed), then review of the delta.
-- Open rows: q879-2 (web), q879-3 (new migration), d879-1; the final-settlement gate (claude-orch).
-- Local build folders and the test database of this run were removed: a new run needs a new cluster.
+- Branch `task/T-0244-s6-attendance`, PR #879: pushed; head in the final message to claude-orch. PR text updated.
+- Next: review of the delta since `0d8c0b752` and the CI jobs (rust, contract, isolation); claude-orch merges.
+- Open rows: q879-2 (web: "in review" state, labels, the wording of NOT_ALLOWED_FOR_MONEY on a non-money kind),
+  q879-3 (same sheet sent for review again: new migration), d879-1; the final-settlement gate (claude-orch decides).
+- Local build folders and the test cluster of this run are removed: a new run needs a new cluster.
