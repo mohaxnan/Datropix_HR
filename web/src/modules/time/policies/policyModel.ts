@@ -32,6 +32,20 @@ export const PUNCH_LOCATION_MODES: readonly PunchLocationMode[] = ['SCHEDULE', '
 /** Channel order of the contract; a new policy starts with the phone only (web off, Owner O2). */
 export const PUNCH_CHANNELS: readonly PunchChannel[] = ['MOBILE', 'WEB'];
 export const OVERTIME_RATES: readonly OvertimeRate[] = ['NORMAL', 'DOUBLE', 'CUSTOM'];
+
+/**
+ * Whether saving, changing or deleting a policy of the kind also changes what is counted for earlier days (q897-1).
+ * A policy has no start date: the server reads the policies as they are saved at the moment it asks.
+ * - OVERTIME: yes. Payroll takes the hourly rate of the employee's policy when a run is calculated, for the whole
+ *   month of the run, so a run that is not locked yet prices earlier days with what is saved now; a confirmed
+ *   attendance sheet keeps minutes, not the rate. A locked run is not calculated again.
+ * - EXCUSE and PUNCH_CORRECTION: no. They are read only when a request is previewed or sent; a request already sent
+ *   is not checked again, and nothing that was counted is counted anew.
+ * - PUNCH_LOCATION: no. It is read at the moment of a punch.
+ */
+export function countsForEarlierDays(kind: TimePolicyKind): boolean {
+  return kind === 'OVERTIME';
+}
 export const EXCUSE_KINDS: readonly ExcuseKind[] = ['FULL_DAY', 'LATE_ARRIVAL', 'EARLY_LEAVE', 'MID_DAY'];
 export const EXCUSE_REASONS: readonly ExcuseReasons[] = ['PERSONAL_AND_WORK', 'PERSONAL_ONLY', 'WORK_ONLY'];
 export const REASON_LIMITS = ['monthly_requests', 'monthly_minutes', 'daily_minutes', 'past_days'] as const;

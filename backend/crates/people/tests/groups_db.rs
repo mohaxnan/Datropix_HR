@@ -1377,3 +1377,80 @@ async fn a_choice_field_groups_by_value_and_a_personal_one_follows_the_personal_
         .unwrap();
     assert_eq!(removed.result, CustomFieldRemoval::Archived);
 }
+
+/// T-0236 slice 6: the `employee.*` facts of a path condition are the facts a group reads, by the
+/// same rules, under exactly the names of the approvals catalogue; somebody who left still has them.
+#[tokio::test]
+async fn the_condition_facts_of_an_employee_are_those_of_the_catalogue() {
+    use approvals::org::OrgDirectory;
+    let w = World::new().await;
+    let boss = w.person("BOSS", w.warehouse, -1).await;
+    let trainee = w.person("TRAINEE", w.shelves, 30).await;
+    w.set_manager(trainee.employee, Some(boss.employee)).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let today: chrono::NaiveDate =
+        sqlx::query_scalar("SELECT (now() AT TIME ZONE 'Asia/Riyadh')::date")
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+    let facts = PeopleDirectory
+        .facts(&mut tx, trainee.employee, today)
+        .await
+        .unwrap();
+    let known: Vec<&str> = approvals::fact_catalog::EMPLOYEE_FACTS
+        .iter()
+        .map(|fact| fact.key)
+        .collect();
+    for key in facts.keys() {
+        assert!(
+            known.contains(&key.as_str()),
+            "{key} is not in the catalogue"
+        );
+    }
+    assert_eq!(facts["legal_entity_id"], w.legal_entity.to_string());
+    assert_eq!(facts["org_unit_id"], w.shelves.to_string());
+    assert_eq!(facts["manager_id"], boss.employee.to_string());
+    assert_eq!(facts["contract_type"], "INDEFINITE");
+    assert_eq!(facts["in_probation"], true);
+    let months = approvals::audience::full_months(
+        chrono::NaiveDate::from_ymd_opt(2020, 1, 1).unwrap(),
+        today,
+    );
+    assert_eq!(facts["service_months"], months);
+    // Not held: no work location, no position.
+    assert!(!facts.contains_key("work_location_id") && !facts.contains_key("position_id"));
+    // Past probation; and the day after the last day of probation it has ended.
+    let senior = PeopleDirectory
+        .facts(&mut tx, boss.employee, today)
+        .await
+        .unwrap();
+    assert_eq!(senior["in_probation"], false);
+    assert!(!senior.contains_key("manager_id"));
+    let later = PeopleDirectory
+        .facts(
+            &mut tx,
+            trainee.employee,
+            today + chrono::TimeDelta::days(31),
+        )
+        .await
+        .unwrap();
+    assert_eq!(later["in_probation"], false);
+    // Somebody who has left keeps his facts (a request about him still finds its path).
+    sqlx::query("UPDATE employees SET status = 'INACTIVE', end_date = CURRENT_DATE WHERE tenant_id = $1 AND id = $2")
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(trainee.employee)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    let left = PeopleDirectory
+        .facts(&mut tx, trainee.employee, today)
+        .await
+        .unwrap();
+    assert_eq!(left["org_unit_id"], w.shelves.to_string());
+    // Nobody of this company: no fact.
+    let nobody = PeopleDirectory
+        .facts(&mut tx, Uuid::now_v7(), today)
+        .await
+        .unwrap();
+    assert!(nobody.is_empty());
+}

@@ -23,6 +23,7 @@ use crate::config::{
     chains_of, find_type, to_type, type_columns,
 };
 use crate::engine::{self, Parties};
+use crate::fact_catalog::ConditionFactCatalogue;
 use crate::form::{self, FieldType, FormChange, FormField, KeyBook};
 use crate::requests::facts_come_from_record;
 use crate::{
@@ -324,6 +325,37 @@ async fn lock_type(tx: &mut TenantTx, id: Uuid) -> Result<RequestType, AppError>
         .transpose()
         .map_err(query_failed("read request type"))?
         .ok_or_else(AppError::not_found)
+}
+
+/// The facts a path condition of this type may read, typed, with their operators (T-0236 slice 6,
+/// A2): the module's facts of a built-in type, the form fields a condition can read (of the draft,
+/// else of the published form), `request.on_behalf` and the employee facts. What it lists is what
+/// saving a path accepts ([`crate::fact_catalog::problems`]). Needs `approvals.type.manage`.
+pub async fn condition_facts(
+    engine: &Approvals,
+    caller: &Caller<'_>,
+    request_type_id: Uuid,
+) -> Result<ConditionFactCatalogue, AppError> {
+    let mut tx = engine
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    caller.require(&mut tx, TYPE_MANAGE).await?;
+    let request_type = find_type(&mut tx, request_type_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    let rows = versions(&mut tx, request_type_id).await?;
+    tx.commit().await?;
+    let published = request_type
+        .published_form_version
+        .and_then(|v| rows.iter().find(|row| row.version == v));
+    let draft = rows.iter().find(|row| row.published_at.is_none());
+    let fields = draft.or(published).map_or(&[][..], |row| &row.fields);
+    Ok(crate::fact_catalog::of_type(
+        &request_type.code,
+        request_type.module.as_deref(),
+        fields,
+    ))
 }
 
 /// `version`: `draft` (default: the draft, else the published version, else an empty draft),
@@ -1134,7 +1166,7 @@ pub async fn dry_run(
         };
     let chains = chains_of(&mut tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine.org.facts(&mut tx, subject_ref).await?;
+    let employee = engine.org.facts(&mut tx, subject_ref, today).await?;
     let facts = crate::condition::selection_facts(&facts, on_behalf);
     let chosen = select_chain(&candidates, &facts, &employee)
         .and_then(|chosen| chains.iter().find(|chain| chain.id == chosen.id));

@@ -16,6 +16,7 @@
 //! - `recount` — a changed holiday counts the PENDING requests it touches again and lists the APPROVED ones (T-0254 S4);
 //! - [`half_day`] — the first or second half of one work day, cut from the employee's shift (T-0253);
 //! - [`requests`] — submit (the leave row and its approval request in ONE transaction), read, list;
+//! - [`team_calendar`] — the leave of everyone the reader reaches, for a date range (T-0254 S5);
 //! - [`window`] — how many days before and after today a request may start (company setting, per type; T-0254);
 //! - [`paper`] — the paper of a request, and who may open it (T-0208);
 //! - `tiers` — the leaves with pay tiers and the sick year they make, read in one place (T-0228);
@@ -31,7 +32,7 @@
 //!
 //! Every API service opens the caller's tenant transaction and checks its permission FIRST
 //! (scoped on the employee through the people directory), and audits every write in the same
-//! transaction. People data comes only through `people::directory`.
+//! transaction. People data comes only through `people::directory` (names on the team calendar: `people::insights`).
 
 pub mod absences;
 pub mod approval_check;
@@ -54,6 +55,7 @@ pub mod probation;
 mod recount;
 pub mod reporting;
 pub mod requests;
+pub mod team_calendar;
 mod tiers;
 pub mod types;
 pub mod window;

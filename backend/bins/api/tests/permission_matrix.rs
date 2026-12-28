@@ -5078,6 +5078,14 @@ fn leave_cases(fixture: &Fixture) -> Vec<Case> {
             None,
             EVERYONE,
         ),
+        // T-0254 S5: the team calendar, `leave.request.read` at any scope.
+        case(
+            "GET",
+            "/v1/leave/calendar",
+            "/v1/leave/calendar?from=2026-12-01&to=2026-12-31".into(),
+            None,
+            EVERYONE,
+        ),
         case(
             "GET",
             "/v1/leave/requests",
@@ -5220,6 +5228,14 @@ fn approval_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/approvals/request-types/{request_type_id}/chains",
             format!("/v1/approvals/request-types/{type_id}/chains"),
+            None,
+            ADMINS,
+        ),
+        // T-0236 slice 6: the catalogue of condition facts is designer configuration.
+        case(
+            "GET",
+            "/v1/approvals/request-types/{request_type_id}/condition-facts",
+            format!("/v1/approvals/request-types/{type_id}/condition-facts"),
             None,
             ADMINS,
         ),

@@ -50,6 +50,12 @@ export const leaveApi = {
     client.GET('/v1/leave/day-count', { params: { query: compact(query) } }),
   listRequests: (client: ApiClient, query: RequestQuery = {}) =>
     client.GET('/v1/leave/requests', { params: { query: compact({ limit: LEAVE_PAGE_SIZE, ...query }) } }),
+  /**
+   * T-0254 S5: the pending and approved leave that touches `from`..`to` (at most 62 days), of everyone the reader's
+   * `leave.request.read` covers and his own, earliest start first. One page; read on while `page.has_more`.
+   */
+  calendar: (client: ApiClient, query: { from: string; to: string; limit?: number; cursor?: string }) =>
+    client.GET('/v1/leave/calendar', { params: { query: compact(query) } }),
   getRequest: (client: ApiClient, id: string) =>
     client.GET('/v1/leave/requests/{leave_request_id}', { params: { path: { leave_request_id: id } } }),
   submitRequest: (client: ApiClient, body: LeaveRequestInput) => client.POST('/v1/leave/requests', { body }),

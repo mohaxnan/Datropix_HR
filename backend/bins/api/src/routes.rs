@@ -224,6 +224,7 @@ fn company_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(approvals::check_request_type_publish))
         .routes(routes!(approvals::publish_request_type))
         .routes(routes!(approvals::dry_run_request))
+        .routes(routes!(approvals::list_condition_facts))
         .routes(routes!(approvals::list_chains, approvals::create_chain))
         .routes(routes!(approvals::update_chain))
         .routes(routes!(
@@ -318,6 +319,7 @@ fn people_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(leave::recalculate_leave_entitlements))
         .routes(routes!(leave::get_my_leave))
         .routes(routes!(leave::count_leave_days))
+        .routes(routes!(leave::list_leave_calendar))
         .routes(routes!(
             leave::list_leave_requests,
             leave::submit_leave_request
