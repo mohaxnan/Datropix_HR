@@ -19,13 +19,12 @@ any level", which one-valued facts could not say.
 - people: `groups::resolve::condition_facts` answers the two org lists (line above capped at 50 levels, circle-safe);
   `groups::uses` gains APPROVAL_PATH_CONDITION, so a group named in a path is not deleted (409 IN_USE).
 - Contract (3 enum values, descriptions) + generated client; approvals README, AREA row 28; card section, acceptance,
-  web brief; T-0116 row q881-1 (strict CODE / REFERENCE values, by orch's answer); issue file for claude-devops.
+  web brief; issue file for claude-devops.
 
 ## Files Changed
 backend/crates/approvals/{src/{condition,fact_catalog,config,designer,requests}.rs, tests/designer_db.rs, README.md, AREA.md} ·
 backend/crates/people/{src/groups/{resolve,uses}.rs, tests/groups_db.rs} · contracts/openapi.yaml ·
 packages/api-client/src/schema.d.ts · ai-workspace/tasks/active/T-0236_approvals-parity.md ·
-ai-workspace/tasks/backlog/T-0116_hardening-backlog.md (one row) ·
 ai-workspace/reports/issues/2026-12-28_0300_local-postgres-bootstrap-exit-126.md · my notebook · this report.
 
 ## Decisions Made

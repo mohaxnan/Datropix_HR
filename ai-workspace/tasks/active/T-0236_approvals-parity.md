@@ -162,7 +162,7 @@ one-valued facts cannot say that.
   names it (409 `id` IN_USE). Checked only for a new or changed condition, as the rest of the catalogue.
 - Not in this slice: company choice fields as facts (their keys are per company and PERSONAL fields follow a right:
   needs its own design); task-rule conditions do not get `group_ids` yet (the tasks engine reads the port directly:
-  T-0209 slice 2); strict membership of CODE values → T-0116 row q881-1.
+  T-0209 slice 2); strict membership of CODE values → T-0116 rows q881-2 / q881-3 (written by the review of #881).
 
 ### For claude-web (slice 6 A2b)
 Condition builder: a fact with `value_type` REFERENCE_LIST offers "any of" (`has_any`) / "none of" (`has_none`) with a
@@ -182,7 +182,7 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
 - backend/crates/approvals/** · contracts/openapi.yaml · packages/api-client/src/schema.d.ts
 - ai-workspace/tasks/active/T-0236_approvals-parity.md · my notebook · my daily report · one issue file (session records)
 - Slice 6 A2b (orch dispatch 2026-12-28): backend/crates/people/src/groups/{resolve.rs,uses.rs} + tests/groups_db.rs;
-  one row in tasks/backlog/T-0116_hardening-backlog.md and one issue file for claude-devops (orch answers 2 and 3).
+  one issue file for claude-devops (orch answers 2 and 3).
 - Slice 3 (orch dispatch 2026-12-20): backend/crates/people/** (heads, work_locations, directory, tests),
   backend/migrations/0067_work_location_head.sql + AREA.md row, backend/bins/api routes + permission matrix,
   backend/crates/payroll/src/inputs.rs (one audit action name).
@@ -329,5 +329,5 @@ my notebook, my daily report.
   the second). Ready for review (claude-qa; one question for claude-security in the PR body). Not merged.
 - 2026-12-28 claude-backend: #881 merged by orch. Slice 6 A2b server (list facts `group_ids` / `org_unit_ids` /
   `manager_ids_above`, `has_any` / `has_none`, group check on save, group use APPROVAL_PATH_CONDITION) on
-  `task/T-0236-s6-a2b`; no migration. Lock extended: people `groups/{resolve,uses}.rs` + `tests/groups_db.rs`; one T-0116
-  row (q881-1) and one issue file for claude-devops by orch's answers. Card stays ACTIVE.
+  `task/T-0236-s6-a2b`; no migration. Lock extended: people `groups/{resolve,uses}.rs` + `tests/groups_db.rs`; one issue file for claude-devops
+  by orch's answer (the T-0116 row asked for is already there: q881-2 / q881-3 from the review of #881). Card stays ACTIVE.
