@@ -270,9 +270,13 @@ window = the whole day stays leave" for the live read AND the sheet (`half_leave
 - Tests: moved, longer and night shift after the approval; one period changed to two; shift removed; the exception in both places and
   gone when the old shift returns; an approved and a paid run unchanged.
 
-Open, ask claude-orch before building: (a) the new plan has work but no halves (hours-only pattern, more than two periods,
-`compute::NoHalves`): suggested = as "no shift" (judge nothing, deduct nothing, exception). (b) An UNPAID half on a day whose shift was
-removed: does "deduct nothing" also drop the deduction of the unpaid half itself? Until answered do not choose silently.
+- The new plan has work but no halves (hours-only pattern, more than two periods, `compute::NoHalves`): as "no shift": judge nothing,
+  deduct nothing, show the exception.
+- An UNPAID half keeps its own deduction (50 hundredths) when the shift was removed or cannot be cut; only the other half is left
+  unjudged. HR sees the exception and can cancel the leave. This is the whole-day rule of today, read in the code 2026-12-28: a whole
+  unpaid day is deducted by calendar day whatever the shift (`leave::payroll::unpaid_days_x100` reads no plan;
+  `compute::compute_day` answers OnLeave before NotScheduled; `attendance_difference::Taken::of` counts that status). Add one test
+  that puts a whole unpaid day and an unpaid half on a day whose shift was removed, live and from a sheet: 100 and 50, nothing else.
 
 **Also before step 5** (review of #928 by claude-qa, records PR #930): **q928-1** the payslip PDF prints "Days paid 30 of 30" beside a
 deduction for half an unpaid day (`days_paid` rounds the unpaid days down): print 29.5. **q928-2** a payslip correction takes the days
