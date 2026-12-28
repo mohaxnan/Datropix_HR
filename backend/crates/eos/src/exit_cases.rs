@@ -273,6 +273,9 @@ pub struct ExitCase {
     /// The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resignation_request_id: Option<Uuid>,
+    /// The day the company accepted that request (its final approval); absent when HR opened the case.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resignation_accepted_on: Option<CivilDate>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancel_reason: Option<ExitCancelReason>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -403,9 +406,10 @@ pub struct ExitConfirmInput {
 #[serde(deny_unknown_fields)]
 pub struct ExitCancelInput {
     pub version: i32,
-    /// WITHDRAWN only for a resignation not yet accepted, within 7 days of its submission.
+    /// WITHDRAWN only for a resignation not yet accepted, within 7 days of its submission; for the case of an
+    /// approved resignation request the only reason taken, at any time, with `note`.
     pub reason: ExitCancelReason,
-    /// Up to 500 characters.
+    /// Up to 500 characters; required for the case of an approved resignation request.
     pub note: Option<String>,
 }
 
@@ -637,7 +641,11 @@ async fn view(
         warnings.push("ONLY_ADMIN".to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
-    let resignation_request_id = crate::resignations::of_exit_case(tx, stored.id).await?;
+    let (resignation_request_id, resignation_accepted_on) =
+        match crate::resignations::of_exit_case(tx, stored.id).await? {
+            Some((id, accepted)) => (Some(id), accepted),
+            None => (None, None),
+        };
     let terms = &stored.terms;
     let resignation = terms
         .resignation_submitted_on
@@ -681,6 +689,7 @@ async fn view(
         settlement_id: settlement.map(|(id, _)| id),
         settlement_status: settlement.map(|(_, status)| status),
         resignation_request_id,
+        resignation_accepted_on,
         cancel_reason: stored.cancel_reason,
         cancel_note: stored.cancel_note,
         warnings,
@@ -1515,7 +1524,9 @@ pub async fn confirm(
 /// Needs `eos.exit.manage`. 404; 409 STALE_VERSION, NOT_OPEN; R12: an IN_PROGRESS case only up to
 /// and including its last working day (409 AFTER_LAST_DAY); WITHDRAWN (R7) only for a resignation
 /// still DRAFT (409 ALREADY_ACCEPTED) within 7 days of its submission (409 WITHDRAWAL_CLOSED;
-/// 400 NOT_FOR_REASON otherwise). The settlement DRAFT of the case is cancelled with it; a sent or
+/// 400 NOT_FOR_REASON otherwise). The case of an approved resignation request (T-0257) is cancelled only
+/// as WITHDRAWN with a `note` (400 REQUIRED): the recorded, agreed withdrawal, without the 7 days; any
+/// other reason is 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE. The settlement DRAFT of the case is cancelled with it; a sent or
 /// confirmed settlement blocks (409 SETTLEMENT_PENDING / SETTLEMENT_CONFIRMED). History + audit.
 pub async fn cancel(
     module: &Eos,
@@ -1541,7 +1552,22 @@ pub async fn cancel(
             "AFTER_LAST_DAY",
         ));
     }
-    if input.reason == ExitCancelReason::Withdrawn {
+    // The case of an approved resignation (d876-2): the company accepted it, so the case goes only with a
+    // recorded withdrawal: WITHDRAWN and why; the history says who and when.
+    let resignation = crate::resignations::approved_on_case(&mut tx, id).await?;
+    if resignation.is_some() {
+        if input.reason != ExitCancelReason::Withdrawn {
+            return Err(conflict(
+                "The employee's resignation is approved: its exit case can be cancelled only by recording that the \
+                 resignation was withdrawn, with the reason.",
+                "reason",
+                "RESIGNATION_APPROVED_NEEDS_CASE",
+            ));
+        }
+        if note.is_none() {
+            return Err(invalid("note", "REQUIRED"));
+        }
+    } else if input.reason == ExitCancelReason::Withdrawn {
         let Some(submitted) = terms
             .resignation_submitted_on
             .filter(|_| terms.legal_reason.is_resignation())
@@ -1643,7 +1669,7 @@ pub async fn cancel(
             action: EXIT_CASE_CANCELLED,
             entity_type: "exit_case",
             entity_id: Some(id),
-            before: Some(json!({ "status": stored.status })),
+            before: Some(json!({ "status": stored.status, "resignation_request_id": resignation })),
             after: Some(changes),
         },
     )

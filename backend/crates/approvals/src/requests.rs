@@ -820,6 +820,77 @@ pub async fn is_decider(
         .is_some())
 }
 
+/// Is the caller a step of request `id`'s own path (s876-8)? He decided on it or it was handed to him, he may
+/// decide it now, or a step of the path (also a later one, or once the request is closed) is his as the
+/// path resolves today. Never the requester or the subject; cancelling a request is no step of it. False
+/// for an unknown request. No permission check, in the caller's transaction.
+pub async fn is_in_path(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    principal: &Principal,
+    id: Uuid,
+) -> Result<bool, AppError> {
+    match engine::load(tx, id, false).await? {
+        Some(request) => in_path(engine, tx, principal, &request).await,
+        None => Ok(false),
+    }
+}
+
+async fn in_path(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    principal: &Principal,
+    request: &RequestRow,
+) -> Result<bool, AppError> {
+    let me = principal.membership_id;
+    let parties = engine::parties(
+        engine,
+        tx,
+        request.requester,
+        request.subject_ref,
+        request.subject_membership,
+    )
+    .await?;
+    if parties.is_excluded(me) {
+        return Ok(false);
+    }
+    let took_part: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM approval_history WHERE tenant_id = $1 AND request_id = $2 \
+           AND ((event IN ('APPROVE', 'REJECT', 'RETURN') \
+                 AND (actor_membership_id = $3 OR on_behalf_of_membership_id = $3)) \
+                OR (event <> 'REMIND' AND to_membership_id = $3)))",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.id)
+    .bind(me)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("check the deciders of a request"))?;
+    if took_part
+        || authority(engine, tx, request, principal, engine.now())
+            .await?
+            .is_some()
+    {
+        return Ok(true);
+    }
+    let subject = engine.org.subject(tx, request.subject_ref).await?;
+    for (index, step) in request.steps.iter().enumerate() {
+        let resolution = engine::resolve(engine, tx, &parties, step).await?;
+        let last = index + 1 == request.steps.len();
+        if engine::skip_reason(step, &resolution, last).is_some() {
+            continue;
+        }
+        let his = match &resolution.assignee {
+            Assignee::Member(member) => *member == me,
+            Assignee::Role(code) => holds_role_for(tx, me, code, subject.as_ref()).await?,
+        };
+        if his {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
 /// Do the facts of this type come from a module's record (T-0186)? True for every built-in type, by
 /// owning module or by code. The module writes them with its record, which does not change while the
 /// request waits or is returned: a resubmit keeps them. A company-defined type has no record, its
@@ -1091,16 +1162,25 @@ async fn may_cancel(
 /// Would [`resubmit`] take `request` from the caller now? The same questions, without a refusal; what he
 /// changes is judged when he sends it.
 async fn may_resubmit(
+    engine: &Approvals,
     tx: &mut TenantTx,
     caller: &Caller<'_>,
     request: &RequestRow,
 ) -> Result<bool, AppError> {
-    Ok(request.requester == caller.principal.membership_id
+    let open = request.requester == caller.principal.membership_id
         && request.status == RequestStatus::Returned
         && !return_is_final(&request.type_code)
         && crate::config::find_type(tx, request.request_type_id)
             .await?
-            .is_some_and(|request_type| request_type.enabled))
+            .is_some_and(|request_type| request_type.enabled);
+    if !open {
+        return Ok(false);
+    }
+    match engine.check_resubmit(tx, request).await {
+        Ok(()) => Ok(true),
+        Err(error) if error.is_server_error() => Err(error),
+        Err(_) => Ok(false),
+    }
 }
 
 /// The owning module takes the request of its own record back for its requester, inside the module's
@@ -1241,6 +1321,7 @@ pub async fn resubmit(
         refused.details = vec![field_error("request_type_code", "SENT_FROM_RECORD")];
         return Err(refused);
     }
+    engine.check_resubmit(&mut tx, &request).await?;
     let request_type = crate::config::find_type(&mut tx, request.request_type_id)
         .await?
         .filter(|request_type| request_type.enabled)
@@ -1488,7 +1569,7 @@ pub async fn get(
             .covers(&caller.principal, &target)
     };
     let can_cancel = may_cancel(engine, &mut tx, caller, &request).await?;
-    let can_resubmit = may_resubmit(&mut tx, caller, &request).await?;
+    let can_resubmit = may_resubmit(engine, &mut tx, caller, &request).await?;
     crate::names::fill(
         engine,
         &mut tx,
@@ -1581,6 +1662,18 @@ pub(crate) async fn sees_answers(
     request: &RequestRow,
 ) -> Result<bool, AppError> {
     let me = caller.principal.membership_id;
+    // A kind only its path and the owning module's readers open (s876-1): `approvals.request.read` alone
+    // is not enough, and a step of the path needs no other right.
+    let right = crate::kinds::kind(&request.type_code).and_then(|kind| kind.reader_right);
+    if let Some(right) = right
+        && request.requester != me
+        && request.subject_membership != Some(me)
+    {
+        if in_path(engine, tx, &caller.principal, request).await? {
+            return Ok(true);
+        }
+        caller.require_for(tx, right, &Target::Tenant).await?;
+    }
     let decider = acted_on(tx, request.id, me).await?
         || authority(engine, tx, request, &caller.principal, engine.now())
             .await?

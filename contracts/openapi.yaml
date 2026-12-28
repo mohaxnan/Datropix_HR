@@ -21591,7 +21591,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED).
+          description: "The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). The case of an approved resignation request is cancelled only as WITHDRAWN with a note (400 `note` REQUIRED), at any time; another reason: 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE."
           content:
             application/json:
               schema:
@@ -21778,7 +21778,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: "One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404."
+          description: "One resignation request with the employee's reason and note, the approval request that decides it and the exit case it opened. For holders of eos.exit.read and for whoever is a step of the request's own approval path (this is where an approver reads the reason: it is never an approval fact); anyone else: 403. Unknown or another company's: 404 for a holder of the right."
           content:
             application/json:
               schema:
@@ -52148,6 +52148,11 @@ components:
           type: [string, "null"]
           format: uuid
           description: The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+        resignation_accepted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: The day the company accepted that request (its final approval); absent when HR opened the case.
         cancel_reason:
           oneOf:
             - $ref: "#/components/schemas/ExitCancelReason"
@@ -52370,6 +52375,9 @@ components:
         - exit_case_id
         - case_problem
         - decided_at
+        - accepted_on
+        - open_days
+        - withdrawal_recorded_on
         - created_at
       properties:
         id:
@@ -52417,6 +52425,20 @@ components:
           oneOf:
             - $ref: "#/components/schemas/Timestamp"
             - type: "null"
+        accepted_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "The day the company accepted the resignation: the Saudi day of the final approval. Null unless APPROVED; nothing is ever accepted by the passing of days."
+        open_days:
+          type: [integer, "null"]
+          format: int32
+          description: "Days since it was sent, while it waits for a decision (0 = sent today); null once decided."
+        withdrawal_recorded_on:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: "APPROVED, then taken back with the company's agreement: the day HR recorded it by cancelling the exit case as WITHDRAWN (who and why are on the case)."
         created_at:
           $ref: "#/components/schemas/Timestamp"
     ResignationRequestPage:

@@ -168,7 +168,7 @@ pub async fn list_resignation_requests(
     operation_id = "getResignationRequest",
     params(ResignationRequestPath),
     responses(
-        (status = 200, description = "One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404.", body = ResignationRequest),
+        (status = 200, description = "One resignation request with the employee's reason and note, the approval request that decides it and the exit case it opened. For holders of eos.exit.read and for whoever is a step of the request's own approval path (this is where an approver reads the reason: it is never an approval fact); anyone else: 403. Unknown or another company's: 404 for a holder of the right.", body = ResignationRequest),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

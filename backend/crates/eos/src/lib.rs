@@ -129,7 +129,8 @@ pub struct Eos {
 impl Eos {
     pub fn new(database: Database, clock: Arc<dyn Clock>) -> Self {
         Eos {
-            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock),
+            approvals: Approvals::new(database.clone(), Arc::new(PeopleDirectory), clock.clone())
+                .with_decide_guard(resignations::decide_guard(clock)),
             database,
         }
     }

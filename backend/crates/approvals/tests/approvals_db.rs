@@ -172,6 +172,8 @@ impl World {
     ) -> Uuid {
         let engine = self.engine();
         let hr = self.caller(self.hr);
+        // A kind nobody may switch on yet (s938-1) is made switched off; the fixture switches it on.
+        let held = approvals::kinds::NOT_READY_KINDS.contains(&code);
         let created = approvals::config::create_type(
             &engine,
             &hr,
@@ -181,13 +183,25 @@ impl World {
                 name_ar: "طلب تجريبي".into(),
                 name_en: "Synthetic request".into(),
                 module: module.map(Into::into),
-                enabled: Some(true),
+                enabled: Some(!held),
                 submit_mode: Some(SubmitMode::Both),
                 ..RequestTypeInput::default()
             },
         )
         .await
         .unwrap();
+        if held {
+            let mut tx = self.db.app_user().begin_tenant(&self.tenant).await.unwrap();
+            sqlx::query(
+                "UPDATE approval_request_types SET enabled = true WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant.tenant_id.as_uuid())
+            .bind(created.id)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            tx.commit().await.unwrap();
+        }
         for (priority, condition, steps) in chains {
             approvals::config::create_chain(
                 &engine,
@@ -2023,7 +2037,7 @@ async fn a_person_must_approve(w: &World, module: &str, code: &str) {
             TimeoutOutcome::Escalated,
             "{on_timeout}"
         );
-        let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
+        let after = approvals::requests::get(&w.engine(), &w.caller(w.employee), waiting.id)
             .await
             .unwrap()
             .request;
@@ -2064,6 +2078,111 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
 async fn a_resignation_is_never_approved_by_the_system_or_the_clock() {
     let w = World::new().await;
     a_person_must_approve(&w, "exit", "resignation").await;
+}
+
+/// s938-2: the system does not reject a resignation either. The step is refused when a path is saved; one
+/// stored before waits for a person. A money kind keeps its automatic rejection.
+#[tokio::test]
+async fn a_resignation_is_never_rejected_by_the_system() {
+    let w = World::new().await;
+    let kind = w
+        .request_type_of(
+            Some("exit"),
+            "resignation",
+            vec![(0, None, vec![role_step("hr_admin")])],
+        )
+        .await;
+    let rejecting = |priority| ChainInput {
+        name: "automatic".into(),
+        priority,
+        condition: None,
+        steps: vec![system_step(StepActor::AutoReject)],
+        active: true,
+    };
+    let error = approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        kind,
+        &rejecting(7),
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(error.code, ErrorCode::ValidationFailed);
+    assert_eq!(error.details[0].field, "steps[0].actor");
+    w.store_steps(
+        kind,
+        json!([{"actor": "AUTO_REJECT", "sla_days": 0, "on_timeout": "ESCALATE"}]),
+    )
+    .await;
+    let held = w
+        .submit(w.employee, "resignation", json!({}))
+        .await
+        .unwrap();
+    assert_eq!(held.status, RequestStatus::InApproval);
+    assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
+    let loan = w.request_type_of(Some("loans"), "loan", Vec::new()).await;
+    approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        loan,
+        &rejecting(0),
+    )
+    .await
+    .unwrap();
+}
+
+/// s938-1: a held kind cannot be switched on: not when its type is created (switched on by default), and not
+/// by an update. Switched off, both work.
+#[tokio::test]
+async fn a_kind_that_is_not_ready_cannot_be_switched_on() {
+    let w = World::new().await;
+    for code in approvals::kinds::NOT_READY_KINDS {
+        let module = approvals::kinds::kind(code).unwrap().module;
+        let input = |enabled| RequestTypeInput {
+            code: Some((*code).into()),
+            name_ar: "طلب تجريبي".into(),
+            name_en: "Synthetic request".into(),
+            module: Some(module.into()),
+            enabled,
+            ..RequestTypeInput::default()
+        };
+        let (engine, hr) = (w.engine(), w.caller(w.hr));
+        let meta = RequestMeta::default();
+        for enabled in [None, Some(true)] {
+            let error = approvals::config::create_type(&engine, &hr, &meta, &input(enabled))
+                .await
+                .unwrap_err();
+            assert_eq!(error.code, ErrorCode::Conflict, "{code}");
+            assert_eq!(error.details[0].field, "enabled");
+            assert_eq!(error.details[0].code, "KIND_NOT_READY");
+        }
+        let made = approvals::config::create_type(&engine, &hr, &meta, &input(Some(false)))
+            .await
+            .unwrap();
+        let change = |enabled| approvals::config::RequestTypeUpdate {
+            name_ar: "اسم آخر".into(),
+            name_en: "Another name".into(),
+            enabled,
+            submit_mode: SubmitMode::OwnSelf,
+            category: None,
+            description_ar: None,
+            description_en: None,
+            submit_limit: None,
+            requester_can_cancel: None,
+            reference_prefix: None,
+        };
+        let error = approvals::config::update_type(&engine, &hr, &meta, made.id, &change(true))
+            .await
+            .unwrap_err();
+        assert_eq!(error.details[0].code, "KIND_NOT_READY");
+        let renamed = approvals::config::update_type(&engine, &hr, &meta, made.id, &change(false))
+            .await
+            .unwrap();
+        assert!(!renamed.enabled);
+        assert_eq!(renamed.name_en, "Another name");
+    }
 }
 
 /// s876-3: a company's own type cannot take the code of a built-in kind, with no module or another one:

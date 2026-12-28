@@ -125,6 +125,12 @@ pub fn needs_person(code: &str, module: Option<&str>) -> bool {
     is_money_type(code, module) || crate::kinds::kind(code).is_some_and(|kind| kind.needs_person)
 }
 
+/// Must a person also reject a request of this kind (s938-2)? Then an AUTO_REJECT step is refused when a
+/// path is saved, and one stored before waits for a person.
+pub fn person_rejects(code: &str) -> bool {
+    crate::kinds::kind(code).is_some_and(|kind| kind.person_rejects)
+}
+
 /// Is `code` a built-in type, so classified money or not (it has a descriptor)?
 pub fn is_classified_builtin(code: &str) -> bool {
     crate::kinds::kind(code).is_some()
@@ -159,12 +165,27 @@ fn refused(index: usize, name: &str) -> FieldError {
     field_error(format!("steps[{index}].{name}"), NOT_ALLOWED_FOR_MONEY)
 }
 
-/// [`step_problems`] as a 400 when a person must approve the type ([`needs_person`]); `Ok` otherwise.
-pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Result<(), AppError> {
+/// What a path of this type may not say: [`step_problems`] when a person must approve it, and an
+/// AUTO_REJECT step when a person must reject it too. Empty for every other type.
+pub fn problems_of(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Vec<FieldError> {
     if !needs_person(code, module) {
-        return Ok(());
+        return Vec::new();
     }
-    let problems = step_problems(steps);
+    let mut problems = step_problems(steps);
+    if person_rejects(code) {
+        let rejecting = steps.iter().enumerate();
+        problems.extend(
+            rejecting
+                .filter(|(_, step)| step.actor == StepActor::AutoReject)
+                .map(|(i, _)| refused(i, "actor")),
+        );
+    }
+    problems
+}
+
+/// [`problems_of`] as a 400 when a person must approve the type ([`needs_person`]); `Ok` otherwise.
+pub fn check_steps(code: &str, module: Option<&str>, steps: &[StepSpec]) -> Result<(), AppError> {
+    let problems = problems_of(code, module, steps);
     if problems.is_empty() {
         Ok(())
     } else {
@@ -428,6 +449,13 @@ mod tests {
         }
         // Rejecting by the system moves no money: allowed on a money type.
         assert!(check_steps("loan", None, &[system(StepActor::AutoReject)]).is_ok());
+        // s938-2: a resignation is rejected by a person too.
+        let error = check_steps(
+            "resignation",
+            Some("exit"),
+            &[system(StepActor::AutoReject)],
+        );
+        assert_eq!(error.unwrap_err().details[0].field, "steps[0].actor");
         // Not a money type: the system may approve.
         assert!(check_steps("leave", Some("leave"), &path).is_ok());
     }

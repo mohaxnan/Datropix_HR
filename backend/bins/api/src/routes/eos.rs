@@ -522,7 +522,7 @@ pub async fn confirm_exit_case(
     params(ExitCasePath),
     request_body = ExitCancelInput,
     responses(
-        (status = 200, description = "The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED).", body = ExitCase),
+        (status = 200, description = "The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). The case of an approved resignation request is cancelled only as WITHDRAWN with a note (400 `note` REQUIRED), at any time; another reason: 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE.", body = ExitCase),
         (status = "default", description = "Any error, in the standard error format.", body = ErrorResponse)
     )
 )]

@@ -2154,3 +2154,8 @@
   built-in code belongs to its module (`kinds::is_taken_builtin_code`, also read by `config::switch_of`). Lessons: (1) test helpers
   that create a built-in type through `config::create_type` must name its real module now ("loan" with module "leave" is refused).
   (2) Check that the port of a throwaway Postgres is free before `initdb`/`pg_ctl`. NEXT (after 2027-01-02): the open bullets of S1b.
+- 2026-12-28 T-0257 S1b part B (branch `task/T-0257-s1b-b`, stacked on #938): the kind is held off by `kinds::NOT_READY_KINDS`; tests that
+  need it on write `enabled` by SQL. New seams: `DecideGuard::check_resubmit` (default: allowed), descriptor fields `person_rejects` and
+  `reader_right`, `requests::is_in_path` (a step of the path, also a later one). Lessons: (1) `acted_on` counts the requester and
+  whoever cancelled, so it does not answer "is he an approver". (2) A decision job runs later than the decision: take the day from
+  `approvals::requests::decided_at`, not `now()`. (3) Compare `created_at` only with a column the database clock wrote.
