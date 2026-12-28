@@ -5,6 +5,7 @@ import { isMonth } from '@/modules/payroll/paths';
 import type { PayrollRun } from '@/modules/payroll/payrollTypes';
 import { wasLocked } from '@/modules/payroll/trial/trialModel';
 import { MOCK_LEGAL_ENTITIES } from './peopleData';
+import { dayRulesOf } from './calcSettingsMock';
 import type { PayrollDb } from './payrollHandlers';
 
 /**
@@ -128,6 +129,48 @@ function nameOf(value: unknown): string | null {
   return text.length >= 1 && [...text].length <= 100 ? text : null;
 }
 
+/**
+ * The oldest month before `before` in which somebody was placed in the group (from his row up to his next move) and
+ * the group has no live run, a skipped one counted as a run and a trial run not (as the server's `oldest_unrun_month`).
+ */
+export function oldestUnrunMonth(db: PayrollDb, groupId: string, before: string): string | null {
+  const { members } = payGroupsOf(db);
+  const unrun: string[] = [];
+  for (const row of members.filter((one) => one.pay_group_id === groupId && one.from_month < before)) {
+    const next = members
+      .filter((other) => other.employee_id === row.employee_id && other.from_month > row.from_month)
+      .map((other) => other.from_month)
+      .sort()[0];
+    const until = next && next < before ? next : before;
+    for (let month = row.from_month; month < until; month = shiftMonth(month, 1)) {
+      if (!db.runs.some((run) => groupIdOfRun(db, run) === groupId && run.month === month && !run.is_trial)) unrun.push(month);
+    }
+  }
+  return unrun.sort()[0] ?? null;
+}
+
+/** 409 `month` MEMBER_MONTH_UNRUN for a live run of `month` (as `refuse_after_unrun_month`, u866-14); null = it may be made. */
+export function refuseAfterUnrunMonth(db: PayrollDb, groupId: string, month: string) {
+  const unrun = oldestUnrunMonth(db, groupId, month);
+  return unrun ? conflict('month', 'MEMBER_MONTH_UNRUN', [{ field: `unrun_month:${unrun}`, code: 'NO_RUN' }]) : null;
+}
+
+/**
+ * The pay groups of a legal entity that have somebody placed for a month up to `month` and no live run of it, each
+ * with its oldest such month; the default group first, then by Arabic name (as `unrun_months`, q852-6).
+ */
+export function unrunMonthsOf(db: PayrollDb, legalEntityId: string, month: string): Array<Schemas['PayGroupUnrunMonth']> {
+  const { groups, members } = payGroupsOf(db);
+  const after = shiftMonth(month, 1);
+  return groups
+    .filter((group) => group.legal_entity_id === legalEntityId && members.some((row) => row.pay_group_id === group.id && row.from_month <= month))
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default) || a.name_ar.localeCompare(b.name_ar, 'ar') || a.id.localeCompare(b.id))
+    .flatMap((group) => {
+      const unrun = oldestUnrunMonth(db, group.id, after);
+      return unrun ? [{ pay_group_id: group.id, name_ar: group.name_ar, name_en: group.name_en ?? null, is_default: group.is_default, month: unrun }] : [];
+    });
+}
+
 /** Why the group is not turned off, in the server's order (`refuse_off`); null = it may be. */
 function refuseOff(db: PayrollDb, group: PayGroup) {
   if (group.is_default) return conflict('active', 'DEFAULT_GROUP');
@@ -140,18 +183,8 @@ function refuseOff(db: PayrollDb, group: PayGroup) {
   );
   if (held) return conflict('active', 'HAS_MEMBERS');
   // A past month somebody spent in the group, without a live run of it: that month would never be paid (q852-5).
-  const unrun: string[] = [];
-  for (const row of mine.filter((one) => one.from_month < thisMonth)) {
-    const next = members
-      .filter((other) => other.employee_id === row.employee_id && other.from_month > row.from_month)
-      .map((other) => other.from_month)
-      .sort()[0];
-    const until = next && next < thisMonth ? next : thisMonth;
-    for (let month = row.from_month; month < until; month = shiftMonth(month, 1)) {
-      if (!db.runs.some((run) => groupIdOfRun(db, run) === group.id && run.month === month && !run.is_trial)) unrun.push(month);
-    }
-  }
-  if (unrun.length > 0) return conflict('active', 'GROUP_HAS_UNRUN_MONTHS', [{ field: `unrun_month:${unrun.sort()[0]}`, code: 'NO_RUN' }]);
+  const unrun = oldestUnrunMonth(db, group.id, thisMonth);
+  if (unrun) return conflict('active', 'GROUP_HAS_UNRUN_MONTHS', [{ field: `unrun_month:${unrun}`, code: 'NO_RUN' }]);
   const open = db.runs.some((run) => groupIdOfRun(db, run) === group.id && run.status !== 'LOCKED' && run.status !== 'SKIPPED');
   return open ? conflict('active', 'OPEN_RUN') : null;
 }
@@ -245,7 +278,16 @@ export function createPayGroupHandlers(db: PayrollDb, newRun: (legalEntityId: st
       if (!group.active) return conflict('pay_group_id', 'GROUP_OFF');
       if (input.is_trial && groupEverLocked(db, group.id)) return conflict('legal_entity_id', 'LIVE_RUN_LOCKED');
       if (db.runs.some((run) => groupIdOfRun(db, run) === group.id && run.month === input.month)) return conflict('month', 'DUPLICATE');
-      const run: PayrollRun = { ...newRun(group.legal_entity_id, input.month), ...runGroupFields(db, group.legal_entity_id, group), is_trial: input.is_trial === true };
+      // A trial run is not checked (the server checks live runs only).
+      const unrun = input.is_trial ? null : refuseAfterUnrunMonth(db, group.id, input.month);
+      if (unrun) return unrun;
+      const run: PayrollRun = {
+        ...newRun(group.legal_entity_id, input.month),
+        ...runGroupFields(db, group.legal_entity_id, group),
+        // A run takes the day rules of its group when it is opened (T-0251 S1).
+        day_rules: dayRulesOf(db, group.id),
+        is_trial: input.is_trial === true,
+      };
       db.runs.push(run);
       return HttpResponse.json(run, { status: 201 });
     }),

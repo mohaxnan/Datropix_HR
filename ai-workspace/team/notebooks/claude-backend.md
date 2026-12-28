@@ -1893,6 +1893,22 @@
   `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Build rules of orch (final, same night): `source ~/dev/BUILD-LIMITS.env` before cargo / npm; NO shared cargo target
   (it can run another branch's binary: a test there once failed to find my own new module); own `backend/target`, `-p` tests only,
   `rm -rf backend/target` after the push; a full run only with `~/dev/_fulltest.lock`. PR #881 green at 46b99490.
+- 2026-12-28 T-0236 slice 6 A2b (branch task/T-0236-s6-a2b, no migration): a condition fact can be a LIST (JSON array in
+  `Facts`): `employee.group_ids`, `org_unit_ids` (own unit first, then upwards), `manager_ids_above`; asked with `has_any` /
+  `has_none` (`condition::Op`), type REFERENCE_LIST in the catalogue. Group membership is NOT in the port's `facts`: the
+  engine adds it (`fact_catalog::employee_facts`) by asking `OrgDirectory::group_members` only about the groups the
+  candidate paths name; so `group_ids` takes no `is_set` / `is_not_set` ("in no group" would hold for everybody; review B1
+  of #914, `FactDef::operators`), while the two org lists do. LESSON: a fact the engine fills only in part must not offer
+  an operator that speaks about the whole. The tasks engine still calls the port's `facts` directly, so task rules have no `group_ids`
+  (T-0209 slice 2). A setting that names a group = `lock_groups` + `require_group_reader` on save and one block in
+  `people::groups::uses::uses_of` (new kind APPROVAL_PATH_CONDITION; the web labels kinds by a dynamic i18n key, so a
+  new kind compiles). Adding a fact to `EMPLOYEE_FACTS` breaks the exact list in
+  `designer_db.rs::a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`: update it in the same change.
+  Local: approvals + people check, tests and clippy on the worktree's own target cost 1.1 GB without the api crate; the
+  api build was left to CI (disk fell to 22 GB). The B1 fix itself was not built locally (machine load): CI of #914 proves it.
+  Issue for claude-devops on the compose Postgres (exit 126) filed.
+  NEXT: A3 (step record marks, reader action flags). A1 is dropped as a slice by orch (audiences exist for leave types,
+  #895 brings them for letter kinds; the rest is a T-0116 row).
 
 - 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
   (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
@@ -1943,6 +1959,10 @@
   approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
   Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
   the next step; kill by pid and check `ps` after.
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
 - 2026-12-27 T-0244 S6 (branch `task/T-0244-s6-attendance`, migration 0116, WIP pushed before the machine move):
   the card's S6 is the sheet REVIEW CHAIN as pay gate, not minute pricing (pricing already exists in payroll). Design that
   kept payroll untouched: a sheet in review keeps `current_version_id` (days frozen) + `time_sheets.review_pending`; the

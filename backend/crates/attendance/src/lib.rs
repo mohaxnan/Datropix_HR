@@ -65,6 +65,7 @@ pub mod retention;
 pub mod roster;
 pub mod roster_check;
 pub mod roster_import;
+pub mod roster_requests;
 pub mod roster_view;
 pub mod rules;
 pub mod self_punch;

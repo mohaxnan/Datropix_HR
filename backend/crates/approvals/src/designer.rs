@@ -866,6 +866,13 @@ pub(crate) fn source_fits(
             if !form::is_field_key(&leaf.key) {
                 return !custom;
             }
+            // A form answer is one value: the list operators never hold on it.
+            if matches!(
+                leaf.op,
+                crate::condition::Op::HasAny | crate::condition::Op::HasNone
+            ) {
+                return false;
+            }
             let Some(field) = fields.iter().find(|field| field.key() == leaf.key) else {
                 return false;
             };
@@ -1167,7 +1174,14 @@ pub async fn dry_run(
         };
     let chains = chains_of(&mut tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine.org.facts(&mut tx, subject_ref, today).await?;
+    let employee = crate::fact_catalog::employee_facts(
+        engine,
+        &mut tx,
+        subject_ref,
+        today,
+        candidates.iter().filter_map(|one| one.condition.as_ref()),
+    )
+    .await?;
     let facts = crate::condition::selection_facts(&facts, on_behalf);
     let chosen = select_chain(&candidates, &facts, &employee)
         .and_then(|chosen| chains.iter().find(|chain| chain.id == chosen.id));

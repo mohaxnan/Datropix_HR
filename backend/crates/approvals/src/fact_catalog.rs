@@ -22,7 +22,7 @@ use kernel::FieldError;
 use serde::Serialize;
 use uuid::Uuid;
 
-use crate::condition::{Condition, Leaf, ON_BEHALF, Op, Operand, Scalar, Source};
+use crate::condition::{Condition, Facts, Leaf, ON_BEHALF, Op, Operand, Scalar, Source};
 use crate::field_error;
 use crate::form::{FieldType, FormField};
 
@@ -54,6 +54,9 @@ pub enum FactValueType {
     Time,
     /// Free or joined text: only "is present" / "is empty" can be asked.
     Text,
+    /// Several record ids at once (the groups he is in, the units above him): "has one of" /
+    /// "has none of" a list (`reference` says which records).
+    ReferenceList,
 }
 
 /// The record a REFERENCE or company-defined CODE points at: where the screen reads its choices.
@@ -74,6 +77,8 @@ pub enum FactReference {
     Violation,
     /// The loan a change request is about.
     Loan,
+    /// An employee group of this company.
+    EmployeeGroup,
 }
 
 /// A condition operator. On the wire it is the text a leaf takes in `op` ([`FactOperator::wire`]).
@@ -89,6 +94,8 @@ pub enum FactOperator {
     NotIn,
     IsSet,
     IsNotSet,
+    HasAny,
+    HasNone,
 }
 
 impl FactOperator {
@@ -105,6 +112,8 @@ impl FactOperator {
             FactOperator::NotIn => "not_in",
             FactOperator::IsSet => "is_set",
             FactOperator::IsNotSet => "is_not_set",
+            FactOperator::HasAny => "has_any",
+            FactOperator::HasNone => "has_none",
         }
     }
 
@@ -120,11 +129,22 @@ impl FactOperator {
             Op::NotIn => FactOperator::NotIn,
             Op::IsSet => FactOperator::IsSet,
             Op::IsNotSet => FactOperator::IsNotSet,
+            Op::HasAny => FactOperator::HasAny,
+            Op::HasNone => FactOperator::HasNone,
         }
     }
 }
 
 const PRESENCE: &[FactOperator] = &[FactOperator::IsSet, FactOperator::IsNotSet];
+const MEMBERSHIP: &[FactOperator] = &[
+    FactOperator::HasAny,
+    FactOperator::HasNone,
+    FactOperator::IsSet,
+    FactOperator::IsNotSet,
+];
+/// A list the engine fills only for the ids a condition names: nothing can be said about the
+/// whole list, so presence is not offered.
+const NAMED_ONLY: &[FactOperator] = &[FactOperator::HasAny, FactOperator::HasNone];
 const EQUALITY: &[FactOperator] = &[
     FactOperator::Eq,
     FactOperator::Ne,
@@ -172,6 +192,7 @@ impl FactValueType {
             FactValueType::Code | FactValueType::Reference => LIST,
             FactValueType::YesNo => EQUALITY,
             FactValueType::Text => PRESENCE,
+            FactValueType::ReferenceList => MEMBERSHIP,
         }
     }
 
@@ -192,6 +213,7 @@ impl FactValueType {
                 ) && !text.is_empty()
                     || Uuid::try_parse(text).is_ok()
             }
+            (FactValueType::ReferenceList, Scalar::Text(text)) => Uuid::try_parse(text).is_ok(),
             (FactValueType::Date, Scalar::Text(text)) => {
                 text.len() == 10 && NaiveDate::parse_from_str(text, "%Y-%m-%d").is_ok()
             }
@@ -215,6 +237,20 @@ pub struct FactDef {
     pub reference: Option<FactReference>,
     /// The codes of a CODE fact whose list is fixed in the code (empty: see `reference`).
     pub options: &'static [&'static str],
+}
+
+impl FactDef {
+    /// The operators a leaf on this fact may use: those of its type, except `employee.group_ids`,
+    /// which is asked only about named groups (`has_any` / `has_none`). The engine reads the
+    /// membership of the groups the candidate paths name and of no other ([`employee_facts`]), so
+    /// "is in no group at all" has no true answer: it would hold for everybody.
+    pub fn operators(&self) -> &'static [FactOperator] {
+        if self.key == GROUP_IDS && self.value_type == FactValueType::ReferenceList {
+            NAMED_ONLY
+        } else {
+            self.value_type.operators()
+        }
+    }
 }
 
 const fn fact(key: &'static str, value_type: FactValueType) -> FactDef {
@@ -244,6 +280,15 @@ const fn reference(key: &'static str, to: FactReference) -> FactDef {
     }
 }
 
+const fn reference_list(key: &'static str, to: FactReference) -> FactDef {
+    FactDef {
+        key,
+        value_type: FactValueType::ReferenceList,
+        reference: Some(to),
+        options: &[],
+    }
+}
+
 /// The `contracts.contract_type` codes (people `groups::rules::CONTRACT_TYPES`).
 pub const CONTRACT_TYPES: &[&str] = &["FIXED", "INDEFINITE"];
 
@@ -261,7 +306,73 @@ pub const EMPLOYEE_FACTS: &[FactDef] = &[
     fact("service_months", FactValueType::Number),
     // The probation of the latest contract has not ended.
     fact("in_probation", FactValueType::YesNo),
+    // His unit and every unit above it: "in this unit or below it" = has_any [unit].
+    reference_list("org_unit_ids", FactReference::OrgUnit),
+    // Everybody above him in the reporting line, at any depth: "under this employee".
+    reference_list("manager_ids_above", FactReference::Employee),
+    // The employee groups he is a member of on that day. Not from the org port's facts: the engine
+    // asks the port about the groups the conditions name ([`employee_facts`]).
+    reference_list(GROUP_IDS, FactReference::EmployeeGroup),
 ];
+
+/// `employee.group_ids`: the fact the engine fills from the groups the conditions name.
+pub const GROUP_IDS: &str = "group_ids";
+
+/// The group ids the `employee.group_ids` leaves of `condition` name (as written; not yet checked).
+pub fn groups_named(condition: &Condition) -> Vec<Uuid> {
+    match condition {
+        Condition::All(items) | Condition::Any(items) => {
+            items.iter().flat_map(groups_named).collect()
+        }
+        Condition::Leaf(leaf) if leaf.source == Source::Employee && leaf.key == GROUP_IDS => {
+            match &leaf.value {
+                Operand::List(values) => values
+                    .iter()
+                    .filter_map(|value| match value {
+                        Scalar::Text(text) => Uuid::try_parse(text).ok(),
+                        _ => None,
+                    })
+                    .collect(),
+                _ => Vec::new(),
+            }
+        }
+        Condition::Leaf(_) => Vec::new(),
+    }
+}
+
+/// The `employee.*` facts of `subject_ref` on `today` for choosing among `conditions`: the org
+/// port's facts, plus `group_ids` = those of the groups the conditions name that he is a member of
+/// (one read through [`crate::org::OrgDirectory::group_members`], none when no condition names a
+/// group). A group that no longer exists has no member.
+pub async fn employee_facts<'a>(
+    engine: &crate::Approvals,
+    tx: &mut db::TenantTx,
+    subject_ref: Uuid,
+    today: NaiveDate,
+    conditions: impl IntoIterator<Item = &'a Condition>,
+) -> Result<Facts, kernel::AppError> {
+    let mut facts = engine.org.facts(tx, subject_ref, today).await?;
+    let mut groups: Vec<Uuid> = conditions.into_iter().flat_map(groups_named).collect();
+    groups.sort_unstable();
+    groups.dedup();
+    if !groups.is_empty() {
+        let members = engine
+            .org
+            .group_members(tx, &groups, Some(subject_ref), today)
+            .await?;
+        let mut held: Vec<String> = members
+            .iter()
+            .filter(|(_, people)| people.contains(&subject_ref))
+            .map(|(group, _)| group.to_string())
+            .collect();
+        held.sort_unstable();
+        facts.insert(
+            GROUP_IDS.to_owned(),
+            serde_json::Value::Array(held.into_iter().map(serde_json::Value::String).collect()),
+        );
+    }
+    Ok(facts)
+}
 
 /// `request.*` of every built-in type: (type code, its facts in the order its module sends them).
 pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
@@ -550,7 +661,11 @@ impl ConditionFact {
             source,
             key: def.key.to_owned(),
             value_type: def.value_type,
-            operators: wire(def.value_type),
+            operators: def
+                .operators()
+                .iter()
+                .map(|operator| operator.wire().to_owned())
+                .collect(),
             reference: def.reference,
             options: def
                 .options
@@ -671,11 +786,7 @@ fn leaf_problems(leaf: &Leaf, path: &str, known: &[FactDef], found: &mut Vec<Fie
         found.push(field_error(format!("{path}.field"), "UNKNOWN_FACT"));
         return;
     };
-    if !def
-        .value_type
-        .operators()
-        .contains(&FactOperator::of(leaf.op))
-    {
+    if !def.operators().contains(&FactOperator::of(leaf.op)) {
         found.push(field_error(format!("{path}.op"), "NOT_FOR_THIS_FACT"));
         return;
     }
@@ -721,7 +832,9 @@ mod tests {
         for def in all {
             match def.value_type {
                 FactValueType::Code => assert!(!def.options.is_empty(), "{}", def.key),
-                FactValueType::Reference => assert!(def.reference.is_some(), "{}", def.key),
+                FactValueType::Reference | FactValueType::ReferenceList => {
+                    assert!(def.reference.is_some(), "{}", def.key)
+                }
                 _ => assert!(
                     def.options.is_empty() && def.reference.is_none(),
                     "{}",
@@ -761,6 +874,7 @@ mod tests {
                 FactValueType::Month => json!("2026-12"),
                 FactValueType::Time => json!("07:30"),
                 FactValueType::Text => Value::Null,
+                FactValueType::ReferenceList => json!(Uuid::now_v7().to_string()),
             }
         };
         for kind in crate::kinds::REQUEST_KINDS {
@@ -771,7 +885,7 @@ mod tests {
                 for op in &fact.operators {
                     let value = match op.as_str() {
                         "is_set" | "is_not_set" => Value::Null,
-                        "in" | "not_in" => json!([sample(fact)]),
+                        "in" | "not_in" | "has_any" | "has_none" => json!([sample(fact)]),
                         _ => sample(fact),
                     };
                     assert_eq!(
@@ -986,13 +1100,16 @@ mod tests {
 
     #[test]
     fn the_wire_names_of_the_operators_are_those_a_leaf_takes() {
-        for operator in ORDERED {
+        for operator in ORDERED.iter().chain(MEMBERSHIP) {
             let op = operator.wire();
             let parsed = Condition::parse(&match operator {
                 FactOperator::IsSet | FactOperator::IsNotSet => {
                     json!({"field": "request.x", "op": op})
                 }
-                FactOperator::In | FactOperator::NotIn => {
+                FactOperator::In
+                | FactOperator::NotIn
+                | FactOperator::HasAny
+                | FactOperator::HasNone => {
                     json!({"field": "request.x", "op": op, "value": [1]})
                 }
                 _ => json!({"field": "request.x", "op": op, "value": 1}),
@@ -1002,5 +1119,78 @@ mod tests {
             };
             assert_eq!(FactOperator::of(leaf.op), *operator);
         }
+    }
+
+    /// A list fact takes only "has one of" / "has none of" and presence, and ids only; a single
+    /// value fact never takes them.
+    #[test]
+    fn a_list_fact_takes_membership_operators_and_ids_only() {
+        let group = Uuid::now_v7().to_string();
+        assert_eq!(
+            check(
+                "leave",
+                leaf("employee.group_ids", "has_any", json!([group]))
+            ),
+            []
+        );
+        assert_eq!(
+            check(
+                "leave",
+                leaf("employee.org_unit_ids", "has_none", json!([group]))
+            ),
+            []
+        );
+        for (condition, field, problem) in [
+            (
+                leaf("employee.group_ids", "in", json!([group])),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                leaf("employee.group_ids", "eq", json!(group)),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            // Review B1 of #914: the engine knows only the groups a path names, so "in no group at
+            // all" / "in some group" cannot be asked (it would hold for everybody / nobody).
+            (
+                json!({"field": "employee.group_ids", "op": "is_set"}),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "is_not_set"}),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                leaf("employee.org_unit_id", "has_any", json!([group])),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                leaf("request.days", "has_any", json!([3])),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                leaf("employee.manager_ids_above", "has_any", json!(["boss"])),
+                "condition.value",
+                "INVALID_VALUE",
+            ),
+        ] {
+            assert_eq!(
+                check("leave", condition),
+                [(field.to_owned(), problem.to_owned())]
+            );
+        }
+        let named = Condition::parse(&json!({"all": [
+            leaf("employee.group_ids", "has_any", json!([group])),
+            {"any": [leaf("employee.group_ids", "has_none", json!([group, "x"])),
+                     leaf("employee.org_unit_ids", "has_any", json!([Uuid::now_v7().to_string()]))]}
+        ]}))
+        .unwrap();
+        let id = Uuid::try_parse(&group).unwrap();
+        assert_eq!(groups_named(&named), [id, id]);
     }
 }
