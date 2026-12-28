@@ -17795,7 +17795,7 @@ export interface components {
              * @description An employee of the group's legal entity employed in that month or later.
              */
             employee_id: string;
-            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet. */
+            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never before the latest live run of the new group. */
             from_month: string;
         };
         /** @description A change of a pay group; a field left out stays. */
@@ -34856,7 +34856,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
+            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`): a run of his old or new group covers that month, or this group has a live run of a later month (a skipped month counts, a trial run does not); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

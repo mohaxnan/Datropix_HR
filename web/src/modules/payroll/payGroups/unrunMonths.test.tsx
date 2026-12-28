@@ -146,6 +146,8 @@ describe('a group that has a run of a later month: the server refuses the older 
     expect(await block.findByText(new RegExp(`^للمجموعة مسير لشهر بعده، فلا يُنشأ مسير ${month} الآن`))).toBeInTheDocument();
     // Both ways out: the later run is deleted, or, once it was sent, the people go back to their previous group.
     expect(block.getByText(new RegExp(`إلى مجموعتهم السابقة ابتداءً من ${month} نفسه`))).toBeInTheDocument();
+    // q919-5: that second way works only while the previous group has no run of that month or a later one.
+    expect(block.getByText(new RegExp(`يُقبل هذا النقل ما دام ليس لمجموعتهم السابقة مسير لشهر ${month} ولا لشهر بعده، وإلا رُفض\\.$`))).toBeInTheDocument();
     expect(block.queryByRole('link')).toBeNull();
     expect(block.queryByText(/^أنشئ مسير المجموعة لذلك الشهر/)).toBeNull();
   });
@@ -163,8 +165,8 @@ describe('a group that has a run of a later month: the server refuses the older 
   });
 
   it.each([
-    ['ar', 'إنشاء المسير', /ولها مسير لشهر بعده.*إلى مجموعتهم السابقة/, /^اختر /],
-    ['en', 'Create run', /It also has a run of a later month.*back in their previous group/, /^Choose /],
+    ['ar', 'إنشاء المسير', /ولها مسير لشهر بعده.*إلى مجموعتهم السابقة.*يُقبل هذا النقل ما دام ليس لمجموعتهم السابقة مسير لشهر .* ولا لشهر بعده، وإلا رُفض\.$/, /^اختر /],
+    ['en', 'Create run', /It also has a run of a later month.*back in their previous group.*accepted only while their previous group has no run of .* or of a later month; otherwise it is refused\.$/, /^Choose /],
   ] as const)('the new run dialog says it without a button (%s)', async (locale, create, sentence, choose) => {
     const api = setup();
     await laterRunOf(api, api.lastMonth);
