@@ -343,10 +343,44 @@ pub(crate) async fn found_in(
             difference_ids: Vec::new(),
         });
     }
+    let moved_before = moved_before(tx, run.id).await?;
+    let new = |held: &Held| items.iter().all(|item| item.item_id != held.item_id);
+    let moved_before: Vec<Held> = moved_before.into_iter().filter(new).collect();
+    items.extend(moved_before);
     Ok(Found {
         wages_due: Some(wages_due),
         items,
     })
+}
+
+/// The loan installments an EARLIER skip of this same run moved and that still wait in their added month (the month was
+/// opened again, the loan's skip was not undone): nothing of them is due in the month, so they would not be found, and
+/// what was taken outside could not be recorded. An officer's own skip of the month is not one of them.
+async fn moved_before(tx: &mut TenantTx, run: Uuid) -> Result<Vec<Held>, AppError> {
+    let rows: Vec<(Uuid, Uuid, Vec<DateTime<Utc>>)> = sqlx::query_as(
+        "SELECT item_id, employee_id, array_agg(skipped_at) FROM payroll_skip_items \
+         WHERE tenant_id = $1 AND run_id = $2 AND kind = 'LOAN_INSTALLMENT' \
+         GROUP BY item_id, employee_id HAVING bool_and(outcome IS NULL) ORDER BY employee_id, item_id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(run)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read what earlier skips of a month moved"))?;
+    let mut items = Vec::new();
+    for (item_id, employee, skipped_at) in rows {
+        if let Some(amount) = loans::payroll::still_moved(tx, item_id, &skipped_at).await? {
+            items.push(Held {
+                kind: PayrollSkipItemKind::LoanInstallment,
+                item_id,
+                employee,
+                amount,
+                deducted_before: 0,
+                difference_ids: Vec::new(),
+            });
+        }
+    }
+    Ok(items)
 }
 
 /// The open `run`'s month as it would be paid now, and its people: calculated inside a savepoint that is rolled back,
@@ -971,9 +1005,18 @@ async fn close_installment(
     reason: &str,
     by: Uuid,
 ) -> Result<Option<Uuid>, AppError> {
-    let skipped_at = skipped.skipped_at.ok_or_else(AppError::internal)?;
-    let skipped_at = skipped_at.as_datetime();
-    let holder = loans::payroll::holder_of(tx, row.item_id, skipped_at).await?;
+    // The month may have been opened and skipped again: the first of these skips moved it, a later one only listed it.
+    let skipped_at: Vec<DateTime<Utc>> = sqlx::query_scalar(
+        "SELECT skipped_at FROM payroll_skip_items WHERE tenant_id = $1 AND run_id = $2 AND kind = 'LOAN_INSTALLMENT' \
+           AND item_id = $3 ORDER BY skipped_at",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(skipped.id)
+    .bind(row.item_id)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("find the skips of an installment"))?;
+    let holder = loans::payroll::holder_of(tx, row.item_id, &skipped_at).await?;
     let mut later: Vec<Uuid> = sqlx::query_scalar(
         "SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.legal_entity_id = $2 AND r.period_start > $3 \
            AND r.status = 'CALCULATED' \
@@ -1005,8 +1048,15 @@ async fn close_installment(
         }
     }
     let month = skipped.period_start.as_naive();
-    let settled =
-        loans::lifecycle::settle_after_skip(tx, row.item_id, month, skipped_at, holder, reason, by);
+    let settled = loans::lifecycle::settle_after_skip(
+        tx,
+        row.item_id,
+        month,
+        &skipped_at,
+        holder,
+        reason,
+        by,
+    );
     match settled.await? {
         loans::lifecycle::SkipSettlement::Settled { others_moved } => {
             if !others_moved {

@@ -481,3 +481,138 @@ async fn a_true_reason_when_nothing_can_be_recorded() {
     refuses(&w, plan, run, item, "LOAN_NOT_ACTIVE").await;
     w.db.drop_database().await;
 }
+
+async fn open_again(w: &World, run: Uuid) {
+    payroll::month_order::unskip(&w.payroll, &caller(&w.hr), &meta(), run)
+        .await
+        .unwrap();
+}
+
+/// The company opens the month and skips it again, and the loan's skip stands: the installment is listed again (the
+/// preview says so too), once, and nothing moves a second time.
+#[tokio::test]
+async fn a_month_skipped_again_lists_what_its_earlier_skip_moved() {
+    for rounds in [1, 3] {
+        let w = world().await;
+        let plan = loan(&w, 3, "2027-01").await.id;
+        let (run, _) = skipped(&w, "2027-01").await;
+        let moved = loan_of(&w, plan).await;
+        let mut item = None;
+        for _ in 0..rounds {
+            open_again(&w, run).await;
+            let preview = payroll::skip_items::preview(&w.payroll, &caller(&w.hr), run).await;
+            let preview = preview.unwrap();
+            let again = skip_run(&w, run).await;
+            for list in [&preview, &again] {
+                let loans = list.items.iter();
+                let loans = loans.filter(|i| i.kind == PayrollSkipItemKind::LoanInstallment);
+                let amounts: Vec<i64> = loans.map(|i| i.amount.halalas()).collect();
+                assert_eq!(amounts, [50_000]);
+            }
+            item = Some(loan_items(&again)[0]);
+            let now = loan_of(&w, plan).await;
+            assert_eq!(now.installments, moved.installments);
+            assert_eq!(now.schedule_version, moved.schedule_version);
+        }
+        // The run of the added month holds it: found and marked, although a later skip listed it.
+        for month in ["2027-02", "2027-03"] {
+            lock_month(&w, month).await;
+        }
+        let april = calculated_run(&w, "2027-04").await;
+        assert_eq!(payslip_line(&w, april, w.senior, LINE).await, Some(50_000));
+        record(&w, run, item.unwrap()).await.unwrap();
+        assert!(stale(&w, april).await);
+        assert_eq!(recalculate_and_lock(&w, april).await, None);
+        let schedule = "01:0 02:500 03:500 04:500";
+        ends(&w, plan, schedule, 0, &[("2027-05", 0)]).await;
+        w.db.drop_database().await;
+    }
+}
+
+/// Listed again only while it waits: not after it was recorded, and not twice when the loan's skip was undone and the
+/// installment is due in the month again.
+#[tokio::test]
+async fn a_month_skipped_again_lists_nothing_that_does_not_wait() {
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, item) = skipped(&w, "2027-01").await;
+    record(&w, run, item).await.unwrap();
+    open_again(&w, run).await;
+    assert!(loan_items(&skip_run(&w, run).await).is_empty());
+    let runs = [("2027-02", 500), ("2027-03", 500), ("2027-04", 0)];
+    let schedule = "01:0 02:500 03:500 04:500";
+    ends(&w, plan, schedule, 1000, &runs).await;
+    w.db.drop_database().await;
+
+    let w = world().await;
+    let plan = loan(&w, 3, "2027-01").await.id;
+    let (run, _) = skipped(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let now = loan_of(&w, plan).await;
+    undo(&w, &now, "2027-01").await.unwrap();
+    let once = loan_items(&skip_run(&w, run).await);
+    assert_eq!(once.len(), 1);
+    // Once more, now without the undo: the second move is the one that counts.
+    open_again(&w, run).await;
+    let once = loan_items(&skip_run(&w, run).await);
+    assert_eq!(once.len(), 1);
+    record(&w, run, once[0]).await.unwrap();
+    ends(&w, plan, schedule, 1000, &runs).await;
+    w.db.drop_database().await;
+}
+
+/// A paid-out loan of the other employee: three times 200 SAR from January.
+async fn other_loan(w: &World) -> Uuid {
+    let wanted = input(None, 60_000, 3, "2027-01");
+    let loan = approved(w, &w.hr, &wanted).await.id;
+    let paid = DisburseInput {
+        paid_on: civil(2026, 12, 11),
+        method: PayoutMethod::Cash,
+        reference: None,
+        note: None,
+    };
+    loans::lifecycle::disburse(&w.loans, &caller(&w.owner), &meta(), loan, &paid)
+        .await
+        .unwrap();
+    loan
+}
+
+/// The officer skipped the month on one loan himself: this run never moved that installment, so it is not listed. The
+/// other loan's is, and each item settles its own.
+#[tokio::test]
+async fn a_month_skipped_again_mixes_no_loans() {
+    let w = world().await;
+    let own = loan(&w, 3, "2027-01").await;
+    let own = skip(&w, &own, "2027-01").await.unwrap();
+    let first = paid(&w, 90_000, 3, "2027-01").await.id;
+    let other = other_loan(&w).await;
+    let (run, _) = company_skips(&w, "2027-01").await;
+    open_again(&w, run).await;
+    let again = skip_run(&w, run).await;
+    let loans = again.items.iter();
+    let loans = loans.filter(|i| i.kind == PayrollSkipItemKind::LoanInstallment);
+    let mut listed: Vec<(Uuid, i64)> = loans.map(|i| (i.employee.id, i.amount.halalas())).collect();
+    listed.sort_unstable();
+    let mut wanted = vec![(w.senior, 30_000), (w.junior, 20_000)];
+    wanted.sort_unstable();
+    assert_eq!(listed, wanted);
+    let item = again
+        .items
+        .iter()
+        .find(|i| i.employee.id == w.senior && i.amount.halalas() == 30_000);
+    record(&w, run, item.unwrap().id.unwrap()).await.unwrap();
+    assert_eq!(loan_of(&w, first).await.outstanding.halalas(), 60_000);
+    assert_eq!(loan_of(&w, other).await.outstanding.halalas(), 60_000);
+    let same = loan_of(&w, own.id).await;
+    assert_eq!(same.installments, own.installments);
+    for month in ["2027-02", "2027-03", "2027-04", "2027-05"] {
+        lock_month(&w, month).await;
+    }
+    const DEDUCTED: &str = "SELECT coalesce(sum(amount), 0)::bigint FROM loan_installments \
+         WHERE loan_id = $1 AND status = 'DEDUCTED'";
+    for (loan, taken) in [(own.id, 150_000), (first, 60_000), (other, 60_000)] {
+        assert_eq!(number(&w, DEDUCTED, loan).await, taken);
+        assert_eq!(loan_of(&w, loan).await.outstanding.halalas(), 0);
+    }
+    w.db.drop_database().await;
+}

@@ -14,7 +14,7 @@ the payroll port that locks the runs first, API, contract, client, texts of the 
 migration 0124, `contracts/openapi.yaml`, the generated client, `payroll.json` in both languages, `tests/isolation`, the db fixtures, the restore-drill seed.
 
 ## Test numbers (local, PostgreSQL 17)
-loans 39 · eos 159 (52 in `loans_lifecycle_db`, 25 of them new) · payroll 201 unit and 263 database · db `isolation`, `catalog`, `sql_text_scan`, `roles` 27 ·
+loans 39 · eos 162 (55 in `loans_lifecycle_db`, 28 of them new) · payroll 201 unit and 263 database · db `isolation`, `catalog`, `sql_text_scan`, `roles` 27 ·
 isolation suite 38 · api permission matrix 9, money types 1, loan and payroll api 8 · contract ci green · i18n 32 · payroll skip pages 40.
 Twelve guards were switched off one by one; each time at least one test failed.
 Not run: the whole api and web suites, the restore drill, e2e.
@@ -22,7 +22,9 @@ Not run: the whole api and web suites, the restore drill, e2e.
 ## After the review of #951 (B1: an installment taken outside was deducted again after a second skip)
 "Paid outside" finds the installment through its skip, whatever changed on the loan since, and settles only the skipped amount. Six refusal codes
 with a true reason and a next step. An early payment may be as small as a skipped month's amount. l951-3 is closed, q951-1 and q951-2 added.
-Nine of the ten new tests in `eos/tests/loan_months/paid_outside.rs` fail on the code before it; the tenth holds the old rule for loans shifted before 0124.
+Twelve of the thirteen new tests in `eos/tests/loan_months/paid_outside.rs` fail on the code before it; the other holds the old rule for loans shifted before 0124.
+A payroll month opened and skipped again also lists what its earlier skip moved (`moved_before` in `payroll/src/skip_items.rs`): before, it could not be
+recorded and was deducted again.
 
 ## Issues Encountered
 Rows l951-1 and l951-2 in T-0116 (postpone / reschedule and a sent run; new plans and skipped months).

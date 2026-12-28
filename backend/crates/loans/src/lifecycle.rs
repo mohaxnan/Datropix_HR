@@ -1351,9 +1351,16 @@ impl Moved {
     pub(crate) fn holder(&self) -> Option<Uuid> {
         self.held_by.filter(|_| self.status == "SCHEDULED")
     }
+
+    /// What the skipped month had, while the installment still waits to be deducted.
+    pub(crate) fn waits(&self) -> Option<i64> {
+        let waits = !self.undone && self.status == "SCHEDULED";
+        waits.then_some(self.skipped_amount)
+    }
 }
 
-/// The installment a payroll month skipped at `skipped_at` moved, found through its skip and never by a month.
+/// The installment a payroll month moved when it was skipped at one of `skipped_at`, found through its skip and never by
+/// a month. A month opened and skipped again has several times: only the skip that really moved it left a record.
 /// `installment` = its id at the skip. A later change may have written it again under another id (the link to the skip
 /// stays), or its added month was skipped too (`source_skip_id`, any number of times): the open installment at the end
 /// of that chain, or the last one written there when none is open. The skip and the payroll month are written in one
@@ -1361,7 +1368,7 @@ impl Moved {
 pub(crate) async fn moved_by_skip(
     tx: &mut TenantTx,
     installment: Uuid,
-    skipped_at: DateTime<Utc>,
+    skipped_at: &[DateTime<Utc>],
 ) -> Result<Option<Moved>, AppError> {
     type Row = (Uuid, String, Option<Uuid>, NaiveDate, i64, i64, bool);
     let row: Option<Row> = sqlx::query_as(
@@ -1372,7 +1379,7 @@ pub(crate) async fn moved_by_skip(
            UNION ALL \
            SELECT s.id, s.source_skip_id, s.amount, s.created_at, s.undone_at FROM back \
            JOIN loan_skipped_months s ON s.tenant_id = $1 AND s.id = back.source_skip_id \
-         ), own AS (SELECT * FROM back WHERE created_at = $3), \
+         ), own AS (SELECT * FROM back WHERE created_at = ANY($3) ORDER BY created_at LIMIT 1), \
          onward AS ( \
            SELECT id, 0 AS step FROM own \
            UNION ALL \
@@ -1407,7 +1414,7 @@ pub(crate) async fn moved_by_skip(
 /// q828-9): only that installment, never the rest of the loan. It becomes SETTLED (no payment record) in the month
 /// the skip added for it (T-0279), and nothing else moves, so later changes of the loan do not matter: it is found
 /// through its skip ([`moved_by_skip`]). Only the amount the skipped month had is settled, never another one.
-/// `skipped_at` = when the payroll month was skipped. `holder` = the run that holds the installment now
+/// `skipped_at` = when the payroll month was skipped, every time it was. `holder` = the run that holds the installment now
 /// ([`crate::payroll::holder_of`]), as the caller locked it (payroll locks runs first); the installment is let go by
 /// it. The loan is COMPLETED (EARLY_SETTLEMENT) when nothing is left.
 ///
@@ -1419,7 +1426,7 @@ pub async fn settle_after_skip(
     tx: &mut TenantTx,
     installment_id: Uuid,
     skipped_month: NaiveDate,
-    skipped_at: DateTime<Utc>,
+    skipped_at: &[DateTime<Utc>],
     holder: Option<Uuid>,
     reason: &str,
     actor: Uuid,

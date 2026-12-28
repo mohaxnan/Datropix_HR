@@ -303,13 +303,24 @@ pub async fn due_in_month(
         .collect())
 }
 
-/// The run that holds now what the payroll month skipped at `skipped_at` moved as installment `id`, if any: the same
+/// What the skipped month had of installment `id` (halalas), when a skip of the payroll month at one of `skipped_at` moved
+/// it, that skip stands and no run deducted it yet: the month skipped again lists it again, nothing moves twice.
+pub async fn still_moved(
+    tx: &mut TenantTx,
+    id: Uuid,
+    skipped_at: &[DateTime<Utc>],
+) -> Result<Option<i64>, AppError> {
+    let moved = crate::lifecycle::moved_by_skip(tx, id, skipped_at).await?;
+    Ok(moved.and_then(|moved| moved.waits()))
+}
+
+/// The run that holds now what the payroll month skipped at one of `skipped_at` moved as installment `id`, if any: the same
 /// row [`crate::lifecycle::settle_after_skip`] settles, which payroll calls after it locked this run (T-0244 S5). Not
 /// locked here.
 pub async fn holder_of(
     tx: &mut TenantTx,
     id: Uuid,
-    skipped_at: DateTime<Utc>,
+    skipped_at: &[DateTime<Utc>],
 ) -> Result<Option<Uuid>, AppError> {
     if let Some(moved) = crate::lifecycle::moved_by_skip(tx, id, skipped_at).await? {
         return Ok(moved.holder());

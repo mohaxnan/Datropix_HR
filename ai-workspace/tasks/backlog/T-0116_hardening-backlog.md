@@ -3499,6 +3499,8 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     schedule then shows the installment, not 0. Decide whether a new plan should keep skipped months free.
   - ~~l951-3 two installments of ONE loan in one skipped payroll month: only the first could be recorded as paid outside.~~ Closed in PR #951:
     each is found through its own skip (`two_installments_of_one_loan_in_one_month_are_both_recorded`).
+  - l951-5 claude-backend: only for loans shifted by a company skip before 0124: when the loan changed later, "paid outside" is refused with
+    NOT_WAITING, whose text (a run deducted it, or someone else closed it) can be untrue. HR records an early payment on the loan.
   - q951-1 claude-backend (claude-qa, review of #951): a trial run calculated after a live run does not show the installments the live run holds,
     so its loan deduction can read too low. Display only.
   - q951-2 claude-backend (claude-qa, review of #951): `undo` after the company skipped a month with two installments of one loan: the second undo
