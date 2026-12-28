@@ -103,6 +103,13 @@ export function unrunMonthRefusal(failure: ApiFailure | null | undefined): { mon
   return { month: monthIn(failure, 'unrun_month:') };
 }
 
+/**
+ * Has the pay group a live run of a month after `month`? The server then refuses a run of `month`
+ * (409 EARLIER_THAN_LATEST), so no screen offers to create it. A trial run holds no month order.
+ */
+export const hasLaterRun = (runs: ReadonlyArray<{ month: string; is_trial?: boolean }>, month: string): boolean =>
+  runs.some((run) => !run.is_trial && run.month > month);
+
 export type PayGroupUnrunMonth = Schemas['PayGroupUnrunMonth'];
 
 /** The groups with a month they never ran, as the month check and the month state send them; none when left out. */

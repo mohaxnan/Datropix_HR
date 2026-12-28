@@ -40,7 +40,8 @@
       "earlierMonth": "an earlier month",
       "notClosed": "not locked",
       "memberMonthUnrun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
-      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose."
+      "memberMonthUnrunNoMonth": "The run was not created: the main group of this legal entity has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: the main group of this legal entity has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created."
     }
   },
   "col": {
@@ -3002,6 +3003,7 @@
       "previousSent": "The run of {{month}} of this group is not locked yet (status: {{status}}). Finish its approval and lock it before creating a later run.",
       "memberMonthUnrun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. Create the run of {{month}} first, then lock it or skip its month from its page; after that create the run of the month you chose.",
       "memberMonthUnrunNoMonth": "The run was not created: this group has employees in an earlier month and no run for that month, so they were not paid for it. Create the run of that month first, then lock it or skip its month from its page; after that create the run of the month you chose.",
+      "memberMonthLaterRun": "The run was not created: this group has employees in {{month}} and no run for that month, so they were not paid for it. It also has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created.",
       "pickUnrunMonth": "Choose {{month}}"
     },
     "nobody": {
@@ -3015,6 +3017,7 @@
       "about": "Each group below has employees in the month shown and no run for that month, so no run pays them for it. The steps and the check on this page are about the run of the main group only.",
       "oldest": "Oldest month with no run: {{month}}",
       "create": "Create the run of {{month}}",
+      "laterRun": "The group has a run of a later month, so the run of {{month}} cannot be created now. If the later run was never sent for approval, delete it, then create the run of {{month}} first. If it was sent or locked, put the employees who were placed in the group for that month back in their previous group, starting from {{month}} itself; the group's next runs can then be created.",
       "next": "Create the group's run for that month, then complete and lock it, or skip the month from the run's page if no wage was due in it or its wages were paid outside this system. Until then no run of a later month can be created for the group.",
       "nextReader": "Creating the run needs the “Prepare and calculate a payroll run and send it for approval” permission. Tell whoever prepares payroll."
     }

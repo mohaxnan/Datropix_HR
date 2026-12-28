@@ -13,8 +13,9 @@ import { renderScreen } from '@/test/fakeApi';
 import { MonthPage } from '../MonthPage';
 import { PAYROLL_PATHS } from '../paths';
 import { PayrollRunsPage } from '../PayrollRunsPage';
+import { payrollApi } from '../payrollApi';
 import { payGroupsApi } from './payGroupsApi';
-import { unrunGroupsOf, unrunMonthRefusal } from './payGroupsModel';
+import { hasLaterRun, unrunGroupsOf, unrunMonthRefusal } from './payGroupsModel';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -119,6 +120,65 @@ describe('a pay group whose month was never run, as the server tells it (T-0250 
   });
 });
 
+/** A live run of the factory in `month`, stored as data from before the month order was kept per group. */
+async function laterRunOf(api: Api, month: string) {
+  await payGroupsApi.createRun(api.client, api.factory.id, { month });
+  expect(api.payroll.runs.some((run) => run.pay_group_id === api.factory.id && run.month === month)).toBe(true);
+}
+
+describe('a group that has a run of a later month: the server refuses the older one', () => {
+  it('counts live runs of later months only', () => {
+    expect(hasLaterRun([{ month: '2026-12', is_trial: false }], '2026-11')).toBe(true);
+    expect(hasLaterRun([{ month: '2026-12' }], '2026-11')).toBe(true);
+    expect(hasLaterRun([{ month: '2026-12', is_trial: true }], '2026-11')).toBe(false);
+    expect(hasLaterRun([{ month: '2026-11' }, { month: '2026-10' }], '2026-11')).toBe(false);
+    expect(hasLaterRun([], '2026-11')).toBe(false);
+  });
+
+  it('the month page names the month and says why, without a button', async () => {
+    const api = setup();
+    await laterRunOf(api, api.thisMonth);
+    placeInGroup(api.payroll, api.employee.id, api.factory, api.lastMonth);
+    showMonth(api);
+    const block = within(await screen.findByRole('region', { name: TITLE_ONE }));
+    const month = sayMonth(api.lastMonth);
+    expect(block.getByText(`أقدم شهر بلا مسير: ${month}`)).toBeInTheDocument();
+    expect(await block.findByText(new RegExp(`^للمجموعة مسير لشهر بعده، فلا يُنشأ مسير ${month} الآن`))).toBeInTheDocument();
+    // Both ways out: the later run is deleted, or, once it was sent, the people go back to their previous group.
+    expect(block.getByText(new RegExp(`إلى مجموعتهم السابقة ابتداءً من ${month} نفسه`))).toBeInTheDocument();
+    expect(block.queryByRole('link')).toBeNull();
+    expect(block.queryByText(/^أنشئ مسير المجموعة لذلك الشهر/)).toBeNull();
+  });
+
+  it('offers no button when the runs of the group cannot be read', async () => {
+    const api = setup();
+    placeInGroup(api.payroll, api.employee.id, api.factory, api.lastMonth);
+    const read = vi.spyOn(payrollApi, 'listRuns').mockRejectedValue(new Error('offline'));
+    showMonth(api);
+    const block = within(await screen.findByRole('region', { name: TITLE_ONE }));
+    await waitFor(() => expect(read).toHaveBeenCalled());
+    await screen.findByText(/^آخر فحص/);
+    expect(block.queryByRole('link')).toBeNull();
+    expect(block.queryByText(/^للمجموعة مسير لشهر بعده/)).toBeNull();
+  });
+
+  it.each([
+    ['ar', 'إنشاء المسير', /ولها مسير لشهر بعده.*إلى مجموعتهم السابقة/, /^اختر /],
+    ['en', 'Create run', /It also has a run of a later month.*back in their previous group/, /^Choose /],
+  ] as const)('the new run dialog says it without a button (%s)', async (locale, create, sentence, choose) => {
+    const api = setup();
+    await laterRunOf(api, api.lastMonth);
+    placeInGroup(api.payroll, api.employee.id, api.factory, shiftMonth(api.thisMonth, -2));
+    window.history.replaceState(null, '', PAYROLL_PATHS.newRun(LIVE.id, api.thisMonth, api.factory.id));
+    const { user } = renderScreen(<PayrollRunsPage />, { client: api.client, permissions: HR, locale });
+    const dialog = within(await screen.findByRole('dialog'));
+    await waitFor(() => expect(dialog.getAllByRole('combobox')).toHaveLength(2));
+    await user.click(dialog.getByRole('button', { name: create }));
+    expect(await dialog.findByText(sentence)).toBeInTheDocument();
+    expect(dialog.queryByRole('button', { name: choose })).toBeNull();
+  });
+});
+
 describe('the month page names the groups with a month never run', () => {
   it('names each group with its oldest month and leads to where that run is opened', async () => {
     const api = setup();
@@ -127,7 +187,7 @@ describe('the month page names the groups with a month never run', () => {
     const block = within(await screen.findByRole('region', { name: TITLE_ONE }));
     const item = within(block.getByText(FACTORY).closest('li')!);
     expect(item.getByText(`أقدم شهر بلا مسير: ${sayMonth(api.lastMonth)}`)).toBeInTheDocument();
-    expect(item.getByRole('link', { name: `أنشئ مسير ${sayMonth(api.lastMonth)} (${FACTORY})` })).toHaveAttribute(
+    expect(await item.findByRole('link', { name: `أنشئ مسير ${sayMonth(api.lastMonth)} (${FACTORY})` })).toHaveAttribute(
       'href',
       `/payroll/runs?entity=${LIVE.id}&group=${api.factory.id}&new=${api.lastMonth}`,
     );
@@ -143,11 +203,19 @@ describe('the month page names the groups with a month never run', () => {
     // Moved to the factory and back: the main group has him again from this month, and its run of this month exists.
     placeInGroup(api.payroll, api.employee.id, api.factory, shiftMonth(api.thisMonth, -3));
     placeInGroup(api.payroll, api.employee.id, main, shiftMonth(api.thisMonth, -2));
+    const first = showMonth(api);
+    const before = within(await screen.findByRole('region', { name: 'مجموعتا رواتب لهما شهر بلا مسير' }));
+    // The run of this month stands after the main group's month: only the factory's run can be created.
+    expect(await before.findByText(/^للمجموعة مسير لشهر بعده/)).toBeInTheDocument();
+    expect(before.getAllByRole('link')).toHaveLength(1);
+    expect(before.queryByRole('link', { name: new RegExp(`\\(${main.name_ar}\\)$`) })).toBeNull();
+    first.unmount();
+    api.payroll.runs = api.payroll.runs.filter((run) => run.legal_entity_id !== LIVE.id);
     showMonth(api);
     const block = within(await screen.findByRole('region', { name: 'مجموعتا رواتب لهما شهر بلا مسير' }));
     const names = block.getAllByRole('listitem').map((item) => item.querySelector('bdi')!.textContent);
     expect(names).toEqual([main.name_ar, FACTORY]);
-    expect(block.getByRole('link', { name: new RegExp(`\\(${main.name_ar}\\)$`) })).toHaveAttribute(
+    expect(await block.findByRole('link', { name: new RegExp(`\\(${main.name_ar}\\)$`) })).toHaveAttribute(
       'href',
       `/payroll/runs?entity=${LIVE.id}&new=${shiftMonth(api.thisMonth, -2)}`,
     );
@@ -188,7 +256,7 @@ describe('the month page names the groups with a month never run', () => {
     const block = within(await screen.findByRole('region', { name: '1 pay group has a month with no run' }));
     expect(block.getByText('Factory workers')).toBeInTheDocument();
     expect(block.getByText(`Oldest month with no run: ${sayMonth(api.lastMonth, 'en')}`)).toBeInTheDocument();
-    expect(block.getByRole('link', { name: `Create the run of ${sayMonth(api.lastMonth, 'en')} (Factory workers)` })).toBeInTheDocument();
+    expect(await block.findByRole('link', { name: `Create the run of ${sayMonth(api.lastMonth, 'en')} (Factory workers)` })).toBeInTheDocument();
   });
 });
 

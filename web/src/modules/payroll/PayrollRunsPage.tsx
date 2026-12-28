@@ -16,7 +16,7 @@ import { useMonthLabel } from '@/modules/time/timeUi';
 import { useDeletedRun } from './DeleteRun';
 import { MonthCard } from './MonthCard';
 import { payGroupsApi } from './payGroups/payGroupsApi';
-import { type PayGroup, groupIsOff, groupsOf, hasGroupChoice, hasOwnGroups, openGroupsOf, unrunMonthRefusal } from './payGroups/payGroupsModel';
+import { type PayGroup, groupIsOff, groupsOf, hasGroupChoice, hasLaterRun, hasOwnGroups, openGroupsOf, unrunMonthRefusal } from './payGroups/payGroupsModel';
 import { PayGroupBadge, isNobodyToPay, useGroupName, usePayGroups } from './payGroups/PayGroupUi';
 import { PAYROLL_PATHS, isMonth, readRunsQuery } from './paths';
 import { RunPaymentState } from './payments/paymentsUi';
@@ -331,9 +331,20 @@ function NewRunDialog({
   const [order, setOrder] = useState<ReturnType<typeof monthOrderRefusal>>(null);
   /** The group has people from an earlier month it never ran (409 MEMBER_MONTH_UNRUN): that month, to be run first. */
   const [unrunMonth, setUnrunMonth] = useState<string | null>(null);
+  /** That month may be created: the group has no run of a later month, for which the server would refuse it. */
+  const [unrunOpen, setUnrunOpen] = useState(false);
   const monthInput = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
+
+  /** Has the group of the new run a live run after `ofMonth`? Null = not known. */
+  async function laterRunThan(ofMonth: string): Promise<boolean | null> {
+    const group = chosenGroup ?? groups.find((item) => item.legal_entity_id === entityId && item.is_default);
+    if (!group) return null;
+    // Newest month first, so the first page answers it.
+    const runs = await callApi(() => payrollApi.listRuns(client, { pay_group_id: group.id }));
+    return runs.ok ? hasLaterRun(runs.data.items, ofMonth) : null;
+  }
 
   async function submit() {
     const next: typeof errors = {};
@@ -370,8 +381,14 @@ function NewRunDialog({
     const ofGroupKey = (key: string) => (chosenGroup ? key.replace('runs.error.', 'groups.run.') : key);
     const unrun = unrunMonthRefusal(outcome.failure);
     if (unrun) {
+      // Not known (the read failed) offers nothing: the sentence alone is always true.
+      setSaving(true);
+      const later = unrun.month ? await laterRunThan(unrun.month) : null;
+      setSaving(false);
       setUnrunMonth(unrun.month);
-      setErrors({ month: ofGroupKey(unrun.month ? 'runs.error.memberMonthUnrun' : 'runs.error.memberMonthUnrunNoMonth') });
+      setUnrunOpen(later === false);
+      const key = !unrun.month ? 'memberMonthUnrunNoMonth' : later ? 'memberMonthLaterRun' : 'memberMonthUnrun';
+      setErrors({ month: ofGroupKey(`runs.error.${key}`) });
       return true;
     }
     const outOfOrder = monthOrderRefusal(outcome.failure);
@@ -478,7 +495,7 @@ function NewRunDialog({
           />
         )}
       </Field>
-      {unrunMonth && errors.month ? (
+      {unrunMonth && unrunOpen && errors.month ? (
         // The next step, one press away: the month that must be run first.
         <div>
           <Button

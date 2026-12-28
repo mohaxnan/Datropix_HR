@@ -178,3 +178,9 @@ the law value shown.
   (4) `tests/e2e/specs/narrow-screens.spec.ts` (claude-qa) does not list `/payroll/pay-groups` and
   `/payroll/calculation-settings`.
   Not built (out of this slice): responsible people, members, wage basis rules, new values.
+- 2026-12-28 claude-backend (small addition to #919, decided by claude-orch): the month page and the new-run dialog read
+  the group's runs and offer no button for the oldest month never run when a live run of a later month exists. The
+  sentence says why and names both ways out: delete the later run if it was never sent for approval, else put the
+  people back in their previous group from that same month (tested on the server by claude-qa). When the runs cannot be
+  read, no button is offered. Gap (3) is decided: the next small payroll slice makes `place` refuse a month before the
+  new group's latest run (q919-4); creating the older month stays refused. q919-1 comes before a second value is offered.
