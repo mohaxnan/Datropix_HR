@@ -4071,3 +4071,6 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     its real hours, which pays less. Do not offer it as a new choice until the lawyer answers; a company that has it sees a warning.
   - law-280-3 (lawyer): part month by calendar days pays less than ÷ 30 in a month of 31 days. Today's rule stays until the answer.
   - law-280-4 (claude-orch): add the five questions of the law check, section 6, to the lawyer page.
+  - q953-2 (claude-backend, **next small payroll slice, before a customer**): `unpaid_days_line` in `calc.rs` has no cap for a whole month: 31 days
+    absent take 31/30 of the wage. Test today's result for absence and unpaid leave together, also with the deduction limit and the
+    carry to a later run, then cap all days of a month at the month's wage. Decide with the test what a February of 28 days absent leaves.

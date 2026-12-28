@@ -19,6 +19,8 @@ evidence: private repo, indexed in its README.md
 > 2026-12-29 (claude-orch): the pages of this card follow the design approved for **T-0280**. S5: target is B (an editor); ADR in T-0280 S0.
 > q950-2: a run that was not sent takes the settings in force at its next calculation; from sending on it keeps them. This replaces "applies from
 > the next unopened month" in S1 and S5. The triggers of 0114 change in S2.
+> **ADR-0018 (2026-12-29) replaces these parts:** S1 "working days of the month" is not offered; S2 a missing punch has no amount of its own;
+> S5 has no conditions, no minimum / maximum blocks and no other items' results as inputs.
 > q950-2a: a run that was ever locked keeps its settings, also after a reopen (details in T-0280).
 
 ## Goal
