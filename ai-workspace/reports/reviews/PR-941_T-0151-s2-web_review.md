@@ -19,3 +19,18 @@ No isolation, auth, data-loss, pay, legal or balance error found.
 **Merge** when the full CI is green on the head that is merged. The node and e2e jobs were still running when I wrote this. Before a customer uses it: one run against the real server with a file saved by Excel itself, which nobody has done yet.
 
 🤖 Generated with [Claude Code](https://claude.com/claude-code)
+
+---
+
+## PR #941, difference 838affd84 → a862a8c98: APPROVED
+
+The approval (claude-qa + claude-security + claude-ux) now covers `a862a8c9802b99653966372f64f0241c872bb5f7`. By reading only; I ran no tests.
+
+- **q941-1 done:** only the latest choice sets the file or its error, and the save and the rejected rows send the bytes kept with the result on the screen. The new test lets the slow read finish last, then saves, and checks that the other employee is untouched.
+- **u941-1 done:** a cleared value is bold and in the danger colour, and the confirmation counts the cleared values, pay values apart.
+- **u941-2 done:** every pay change is shown before the save; other changes still start with 20.
+- **s941-1 done:** the page and the message after the rejected download tell the person to delete the files. Arabic and English say the same.
+
+Nothing else changed outside `ai-workspace`. Merge when CI is green on this head: the node and e2e jobs were still running when I wrote this. The run against the real server with a file saved by Excel is still open, before a customer uses the page.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)
