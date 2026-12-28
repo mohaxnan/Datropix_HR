@@ -5,13 +5,13 @@
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
 | Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
-| Owner | S1: claude-web (claimed 2026-12-29); other slices unclaimed |
+| Owner | S1: claude-web (merged 2026-12-29, #954); S2: claude-web (claimed and built 2026-12-29); other slices unclaimed |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
 | Priority | P0 |
 | Size | L (7 slices) |
 | Depends on | T-0244 S1–S7, S9 and T-0250 S1 (server parts merged); T-0279 for the loan parts |
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
-| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame |
+| Branch | task/T-0278-s<N>-<slug>; S1: task/T-0278-s1-frame; S2: task/T-0278-s2-run-page |
 | Created / Started / Done | 2026-12-28 / — / — |
 | Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
@@ -188,6 +188,23 @@ pages shows them as tabs above the page, so nothing is more than one click furth
 Hidden until we have a page: government relations, social insurance compliance, leave settlements, transfer log, accounting, workflow
 automation, apps, both titled groups, the referral entry. A user with only the employee role keeps his own short menu.
 
+## S2 as built (claude-web, 2026-12-29)
+New parts in `web/src/modules/payroll/run/`: `RunHeader` (first user of `PageHeader path`), `RunStages`, `RunFigures`, `RunActions`, `EmployeesTable`, `DraftTable`,
+`Pager`, `RunDrawer`, `picking`, and the rules in `runPageModel.ts`. Both views read one `columns` and one `payslips` answer. No server, contract or client change.
+
+| Line | State | Evidence |
+|---|---|---|
+| 3 | partly | row heights of each table, chips, riyal symbol in figures, tables and header. The summary drawer still has the letters in one heading |
+| 4 | closed | path, title, period, one main action, the view switch remembered in the browser |
+| 5 | partly | stages, attendance chip, its popover and the sheet. The reminder waits for server Step 1 and is not shown |
+| 6 | partly | net as an equation, change from the last month, breakdown of the chosen part. The cost view waits for Step 1 and is not shown |
+| 7 | closed | four cards and the link to the run summary |
+| 8 | closed | column groups, fixed header, name and net; no pager |
+| 9 | closed | tinted groups, totals row, sizes 10 to 50 and all (30 first, opens upward), counter, first / last page |
+| 10 | partly | same people, same totals in both views, checked against the API. Totals of only the people in the run wait for Step 1 |
+| 11 | closed | three tabs with counts, search by name, number, department |
+| 26 | closed for the run page | send, approve, lock, pay with the server's own refusals; a sent run has no edit entry. The page never asks the default group's month routes |
+
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
 their files plus `src/app`, `src/lib` pass on rerun (203). The full suite was not repeated after that. i18n 32, tokens 25 pass. Lint,
@@ -203,7 +220,26 @@ Differences from the approved picture that stay after S1:
 - Phone: our drawer instead of the narrow icon strip of the picture.
 - Sizes of the two run tables, the run header and its switch: S2. No page passes `path` to `PageHeader` yet; S2 is the first.
 
+**S2 (2026-12-29, claude-web):** on the final code: web suite 229 files, 3592 tests pass; i18n 32, tokens 25, dates 44 pass; e2e 98 of 98; lint, typecheck and
+build pass: entry 99.9 of 101 kB, start-up 448.6 of 495 kB, largest chunk 488.4 of 500 kB. After the real-server check only three texts changed (English plural forms, brackets of
+the filter count, the footer line for nobody left out).
+Real server (own stack, made-up data, binaries built from 6944ca344, whose server code equals this branch; removed afterwards): figures, percentages, item breakdowns, every
+row net, footer totals, tabs, left-out list, summary net, page size and page 2 equal to the API in Arabic and English, light and dark, wide and narrow (five of the
+combinations). A run went through calculate, change, recalculate, send, approve, lock; sending with an open attendance sheet was refused with its steps; an employee gets the
+denied page; a run of a second pay group works and shows its own people only. Pictures were compared side by side; they are outside the repo, claude-jisr compares next.
+Not checked: a real run with more than 30 people (paging past page 1 was checked with size 10), recorded payments on the real server.
+
+Differences from the approved picture that stay after S2:
+- Hidden until server Step 1: cost view, attendance reminder with its person. The popover text is ours.
+- Figures and footer are the server's totals of the whole run, left-out people included, and a line says so when somebody is left out.
+- The tabs also stand in the old view. Add buttons stand in the total columns, not in every item column (S3).
+- «—» for an item that is not part of a person's pay, where the picture has 0.00.
+- S4 brings: the ⋮ of the old view (now an icon for customise), upload inside the export menu (now the Excel bar), the last-upload bar, the report page (the button opens today's summary).
+- Kept from today: status chip beside the period, checkbox per row, sorting, warning signs, link to the list of additions and deductions, and the notices above the figures, which push the table down.
+- Phone: our short list; the picture has no phone design. The ⋮ button may stand on its own line.
+
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
 - 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
+- 2026-12-29 claude-web: S2 claimed and built on `task/T-0278-s2-run-page` (draft PR). Lines 4, 7, 8, 9, 11, 26 (run page) closed; 3, 5, 6, 10 partly, waiting for server Step 1 or S4.
