@@ -499,3 +499,8 @@ effect on service (Q9).
     chosen for a waiting request is not chosen again. A resignation for today is stored with 0 days given (it would
     have failed on the old CHECK). `resignations::create` reads fixed term from the contract that covers the last
     working day, as the exit case does. Release note (4): a waiting resignation request shows one day of notice less.
+- 2026-12-28 claude-backend: S2 final head of PR #917. Merged #877 at b641d32d3 (0116, 0117), then main b6f8e3f01 (same
+  tree). 0118 unchanged, stripped sha256 `ff1ad23203a5508265bb9ab8ac1dcf8cdb9986612c454eb4790e3656280535bd`. Checks run
+  once on that tree, local Postgres 17: fmt clean; workspace clippy clean (`-D warnings`); nextest eos + leave 259 of 259; people + loans + custody 308 of 308; reports + approvals 165 of 165 (2 skipped by the suite); db without bootstrap_master 110 of 110 (gapless tests green: 0116 and 0117 are on main); api permission_matrix + money_types 10 of 10; contract tools ci: 21 of 21 tests, "lint clean, server matches contracts/openapi.yaml, client up to date", typecheck clean; web typecheck clean; isolation suite: fmt clean, clippy clean, 38 passed, 0 failed.
+  Not run locally: the full workspace test run (attendance, payroll, tenancy, worker and the other crates),
+  `db::bootstrap_master`, doc tests, web tests and lint, e2e.
