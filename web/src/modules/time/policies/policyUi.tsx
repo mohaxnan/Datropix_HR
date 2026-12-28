@@ -5,7 +5,26 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } f
 import { InlineMessage } from '@/components/ui/field';
 import type { ApiFailure } from '@/lib/apiResult';
 import { useScheduleTranslation } from '../useScheduleTranslation';
-import { POLICY_REFUSALS } from './policyModel';
+import { POLICY_REFUSALS, type TimePolicyKind, countsForEarlierDays } from './policyModel';
+
+/**
+ * Said before a policy is saved or deleted (q897-1): it has no start date, so what is saved also counts for earlier
+ * days. Only for the kinds where that is so (`countsForEarlierDays`); the other kinds get no sentence.
+ * `deleting`: the sentence of the delete dialog instead of those of the form.
+ */
+export function NoStartDateNotice({ kind, deleting = false }: { kind: TimePolicyKind; deleting?: boolean }) {
+  const { t } = useScheduleTranslation();
+  if (!countsForEarlierDays(kind)) return null;
+  if (deleting) return <InlineMessage tone="warning">{t('policies.noStartDate.delete')}</InlineMessage>;
+  return (
+    <InlineMessage tone="warning">
+      <p className="font-medium">{t('policies.noStartDate.title')}</p>
+      <p className="mt-1">{t('policies.noStartDate.pay')}</p>
+      <p className="mt-1">{t('policies.noStartDate.requests')}</p>
+      <p className="mt-1">{t('policies.noStartDate.changes')}</p>
+    </InlineMessage>
+  );
+}
 
 /** Yes / no for deleting a policy; a refusal (LAST_POLICY, STALE_VERSION) stays in the dialog in our words. */
 export function DeletePolicyDialog({

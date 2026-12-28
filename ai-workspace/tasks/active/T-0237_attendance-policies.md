@@ -41,6 +41,14 @@
 - `web/src/mocks/timePoliciesHandlers.ts`, `web/src/modules/time/policies/policies.test.tsx`
 - `contracts/openapi.yaml` (prose of `createTimePolicy` only), `packages/api-client/src/schema.d.ts` (generated)
 
+### Locks of the web review follow-ups (2026-12-28, claude-web, branch `task/T-0237-policy-web-followups`)
+- `web/src/modules/time/policies/{PolicyDialog,PoliciesPage,policyUi}.tsx`, `web/src/modules/time/policies/{policyModel.ts,policies.test.tsx}`
+- `web/src/modules/time/{ShortAbsenceDialog,ShortAbsenceParts}.tsx`, `web/src/modules/time/{shortAbsenceModel.ts,shortAbsenceModel.test.ts,shortAbsence.test.tsx}`
+- `web/src/modules/leave/{LeaveTypesPage,RequestLeaveDialog}.tsx`, `web/src/modules/leave/{leaveTypes,leavePapers}.test.tsx`,
+  `web/src/mocks/leaveHandlers.ts` (one id of a demo type; not the calendar endpoint)
+- `packages/i18n/locales/{ar,en}/{schedule,time,leave}.json` (values in place, new keys at the end of their block; no calendar key), `web/AREA.md`
+- `ai-workspace/tasks/backlog/T-0116_hardening-backlog.md` (nine rows marked DONE, no other row)
+
 ## Goal (one line)
 A company names its own overtime, excuse and punch-correction rules, orders them, applies them to everybody or to chosen units
 and employees, and the rule higher in the list wins for an employee in several.
@@ -203,6 +211,10 @@ The rule now (`manage::goes_above_last`, one function for the save and for the c
   `packages/i18n/locales/{ar,en}/{schedule,time}.json`, `web/AREA.md`. The card stays in active/ (time off in lieu, whole-day excuse, whole lateness open).
 - 2026-12-28 claude-backend: follow-up "where a new policy goes" on `task/T-0237-policy-order` (from main 14141b40e): the rule above,
   server + web mock + tests, contract prose of `createTimePolicy`. No migration, no contract shape change. To claude-qa.
+- 2026-12-28 claude-web: review follow-ups on `task/T-0237-policy-web-followups` (from main dcbb858a4): q897-1 (the overtime form and
+  its delete dialog say that a policy has no start date and what that changes), u878-1..4 (short absence), u889-1..3 and q889-1
+  (leave types, request dialog, mock). Web and strings only; no backend, no contract. To claude-qa / claude-ux. The card stays in
+  active/ (time off in lieu, whole-day excuse, whole lateness open).
 
 ## Evidence
 - PR #568. Migration 0066 SQL hash `210fa2481a1690f8` (`tr -d '\r' < FILE | grep -vE '^[[:space:]]*(--|$)' | sha256sum`).
@@ -306,3 +318,44 @@ Run locally on the Mac against a throwaway PostgreSQL 17, own target folder:
   department" (direct save, order Warehouse then default) and one added order assertion for a new policy for everybody.
 - Not run locally: the rest of the workspace (other crates, isolation suite, contract drift check with the server document, e2e,
   mobile); CI on the pushed head was not waited for. No real browser, mocks only on the web side.
+
+### Evidence — web review follow-ups (claude-web, 2026-12-28, branch `task/T-0237-policy-web-followups`)
+- q897-1, what the server does, read before a word was written:
+  - No kind has a start date: `attendance/src/policies/mod.rs` `load_kind_for` (l. 612-641) reads the policies of a kind with no date
+    in its query; `on` only judges the members of a group (`fill_group_members`, l. 646).
+  - Overtime, requests: read at the preview and at the send only (`overtime_request.rs` l. 695 and 759 → `check` → `check_policy` l. 474-481);
+    `decide` (l. 1023) reads no policy, so a request already sent is not checked again.
+  - Overtime, pay: the rate is read when a run is calculated, for every employee and the whole month (`payroll/src/runs.rs` `months_of`
+    l. 1869-1871 and 1978-1981 → `policies::overtime_premiums`, mod.rs l. 866-885). A calculation needs an open run (`calculate_up_to` l. 2021-2024);
+    a calculated run with another rate is marked for a new calculation (`payroll/src/overtime.rs` l. 21-75), a sent or approved one is
+    compared when it is sent and at the lock, and reopened there (`runs.rs` l. 2422 and 2583), a locked one keeps its figures until someone reopens it (`reopen.rs`).
+    The attendance sheet holds no rate (nothing in `attendance/src/sheet/**` reads a policy), so a confirmed sheet does not hold the rate back.
+    This differs from the wording of the row ("not in a confirmed sheet"): the border is a locked run.
+  - A change (rate, people) and a delete go the same way; after a delete the next policy that covers the employee gives the rate, else the
+    legal one (`overtime_premiums`: `map_or(LEGAL_PREMIUM_BP, …)`).
+  - Excuse (`short_absence.rs` l. 582, called from `preview` l. 850 and `submit` l. 929; `decide` l. 1241 reads none) and punch correction
+    (`corrections.rs` l. 126-132, called from `submit` l. 256): read only when a request is previewed or sent. Punch place: read at the punch
+    (`punch_location/overrides.rs` `resolve_for` l. 195-207). None of the three recounts anything, so they say nothing.
+- On the screen: `/admin/time/policies`, tab «العمل الإضافي»: «سياسة عمل إضافي جديدة» or the pencil of a policy → a yellow box above the
+  name «بلا تاريخ بداية: ما تحفظه هنا يسري أيضًا على الأيام السابقة» with what it does for pay, for requests, and that a change works the
+  same; the bin of a policy → the same for a delete. The excuse, punch-correction and punch-place forms have no such box.
+- Short absence (`/time/short-absences` → «طلب استئذان»): the refusal of a part of the day names it (u878-1), «سياسة الاستئذان» everywhere
+  (u878-2), no "once approved" box while the policy refuses (u878-3), «الباقي من حد الشركة…» and «المتبقي من حدود السياسة…» (u878-4).
+- Leave: «يلزم مستند إذا تجاوزت الإجازة هذه المدة: يوم واحد» / "more than 1 day" (u889-1), the empty status regions out of the column
+  (u889-2), column «المصدر النظامي» / "Legal source" (u889-3), PATERNITY with its own demo id (q889-1).
+- Checks (Node 24.24.0, `source /Users/uq/dev/BUILD-LIMITS.env`, after `npm ci`):
+  `npm run lint --workspaces --if-present` exit 0; `npm run typecheck --workspaces --if-present` exit 0;
+  `npm test -w @datropix/web -- --maxWorkers=2` exit 0: 215 files, 3371 tests passed (500.87 s, load 99 on the machine, nothing timed out);
+  `npm test` in i18n 32, design-tokens 25, date-utils 44, all passed;
+  `npm run build --workspaces --if-present` exit 0: largest chunk 488.4 kB ≤ 500, entry 93.8 kB ≤ 101, start-up 450.2 kB ≤ 495, no mock code;
+  the built CSS has `.empty\:absolute:empty{position:absolute}`. No cargo run (nothing in backend changed).
+- Tests added or changed: `policies.test.tsx` 20 → 26 (the box in the overtime form, new and edit; the delete sentence, and none on a policy
+  that cannot be deleted; none for excuse, punch correction and punch place; Arabic), `shortAbsence.test.tsx` +4 (the named part and the
+  hidden box, en + ar; the two limits and the one name, en + ar; three old sentences follow the new name), `shortAbsenceModel.test.ts` +1,
+  `leavePapers.test.tsx` +7 (plural en + ar; the status regions), `leaveTypes.test.tsx` +7 (column title en + ar, plural en + ar, unique ids).
+- Not verified: a real browser (the gap itself, RTL / LTR, 375 px, a screen reader on the empty region), the real API (mocks only), CI on
+  the pushed head (not waited for).
+- Left: the parts of the day a policy DOES allow are in no answer the request form gets (u878-1, second half: needs the server);
+  a change of order moves the overtime rate the same way and has no dialog to say it in; `types.floor.paper_after` and
+  `sickPaper.done.AFTER` still take a bare number of days.
+
