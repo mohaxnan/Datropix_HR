@@ -1939,3 +1939,7 @@
   approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
   Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
   the next step; kill by pid and check `ps` after.
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
