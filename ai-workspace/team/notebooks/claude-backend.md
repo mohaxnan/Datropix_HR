@@ -1979,7 +1979,7 @@
   approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
   Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
   the next step; kill by pid and check `ps` after.
-- 2026-12-28 T-0265 S1b (branch task/T-0265-s1b, migration 0122) + T-0262 S3 (PR #905, built by a builder I briefed):
+- 2026-12-28 T-0265 S1b (branch task/T-0265-s1b, migration 0119, first written as 0122) + T-0262 S3 (PR #905, built by a builder I briefed):
   a job that reads "today" per person must also read tomorrow when an event lies BEFORE a time of day (q883-1: a shift at
   00:00 has its reminder the evening before); a new default shift applies from the day after the clock, so a test that
   needs other hours creates the shift first and runs two days later. One new tenant table = migration + AREA row + db

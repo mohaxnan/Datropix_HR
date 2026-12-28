@@ -26,7 +26,7 @@
 //! dedupe key of that employee, day and reminder: a job retry or an overlapping look-back adds nothing.
 //!
 //! Slice 1b: the employee may mute "before start" and "before end" for himself ([`PunchReminderMutes`],
-//! `time_punch_reminder_mutes`, migration 0122; `/v1/me/punch-reminders`). The other two follow the company only.
+//! `time_punch_reminder_mutes`, migration 0119; `/v1/me/punch-reminders`). The other two follow the company only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;

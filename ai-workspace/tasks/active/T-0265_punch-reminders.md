@@ -6,7 +6,7 @@
 | Deliverable | Four reminders around the shift so an employee does not forget to punch |
 | Role | claude-backend (then the mobile app) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE — S1a merged (#883); S1b server in review (branch task/T-0265-s1b, migration 0122); S2 (screen, push) open |
+| Status | ACTIVE — S1a merged (#883); S1b server in review (branch task/T-0265-s1b, migration 0119); S2 (screen, push) open |
 | Priority | P1 |
 | Size | M (3 slices: S1a, S1b, S2) |
 | Depends on | T-0242 S2 (self punch), T-0173 (notifications), the mobile app (push); until push exists S1 delivers in-app and by email |
@@ -33,7 +33,7 @@ An employee who punches himself gets a reminder at the moments that matter, set 
 S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
 - **S1a (no migration)**: the four company settings (`time.punch_reminder.*`, minutes, 0 = off), the per-minute job, the
   in-app notification PUNCH_REMINDER. Mergeable on its own.
-- **S1b (migration 0122)**: the employee's own mute of reminders 1 and 3 (`/v1/me/...`), one small table. E-mail delivery is
+- **S1b (migration 0119)**: the employee's own mute of reminders 1 and 3 (`/v1/me/...`), one small table. E-mail delivery is
   decided there too (open question below).
 
 ### S2 — settings screen and mobile push
@@ -67,7 +67,7 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
   self check-in off, reminder off; a site in another time zone at its local time; the schedule follows the settings.
 - Library reused: none new. The job queue (`jobs` crate: `CronSchedule`, `upsert_schedule`), `alerts::notify` (dedupe key),
   `jiff` zones through `attendance::zones`, the shift book and `DayPlan` as they are (compute.rs and sheet/** untouched).
-- S1b (branch task/T-0265-s1b, migration `0122_punch_reminder_mutes.sql`, stripped sha256 `826519f47e0bd6b0...`): results in
+- S1b (branch task/T-0265-s1b, migration `0119_punch_reminder_mutes.sql`, stripped sha256 `826519f47e0bd6b0...`): results in
   the PR. Tests added to `attendance/tests/punch_reminders_db.rs`:
   `an_employee_mutes_before_start_and_before_end_for_himself_only` (muted ones not sent, the other two still sent, own row
   only, audited once per change, a member without an employee 404) and
@@ -96,7 +96,7 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
 - 2026-12-28 claude-backend: PR #883 opened; first CI run red on one tenancy test that lists the attendance keys a shift
   manager sees (`tenancy_db::setting_rights_follow_the_key_group_and_meta_comes_from_audit`); the four keys added there
   (a shift manager may change them: not a pay rule). Second run green on 4f4c5827. Waits for claude-qa.
-- 2026-12-28 claude-backend: #883 merged (main ea303571c). S1b built on main: table `time_punch_reminder_mutes` (0122),
+- 2026-12-28 claude-backend: #883 merged (main ea303571c). S1b built on main: table `time_punch_reminder_mutes` (0119, first written as 0122),
   `GET` / `PUT /v1/me/punch-reminders` (time.punch.self on one's own employee, audited `time.punch_reminder.mute`), the job
   skips a muted "before start" / "before end". q883-1 fixed here: the job also looks at tomorrow's shift, so a start shortly
   after midnight gets its "before start" on the evening before. Decisions of claude-orch recorded above. Finished job rows
