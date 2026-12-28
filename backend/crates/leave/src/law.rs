@@ -1108,6 +1108,32 @@ impl YearEndRule {
     }
 }
 
+/// The unit a balance walk counts in (T-0152 S2). Stored values, API fields and every `_x100` function are
+/// [`DayUnit::Hundredths`]: the accrual is floored to a hundredth of a day. [`DayUnit::Exact`] keeps what that floor
+/// drops: one unit is 1/36500 of a day (a hundredth of a day / 365), in which a day of service at any whole rate is
+/// a whole number. Money that is paid for days (the leave encashment of a settlement) is calculated from the exact
+/// days and rounded once, on the money.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DayUnit {
+    Hundredths,
+    Exact,
+}
+
+impl DayUnit {
+    /// How many of this unit make a hundredth of a day.
+    pub const fn per_hundredth(self) -> i64 {
+        match self {
+            DayUnit::Hundredths => 1,
+            DayUnit::Exact => DAYS_PER_YEAR,
+        }
+    }
+
+    /// How many of this unit make a day.
+    pub const fn per_day(self) -> i64 {
+        100 * self.per_hundredth()
+    }
+}
+
 /// The facts a year-end computation reads ([`year_ends`]).
 #[derive(Debug, Clone, Copy)]
 pub struct YearEndInput<'a> {
@@ -1141,9 +1167,22 @@ pub struct YearEnd {
 /// (a later change of the rule, the year or the entitlement never rewrites a written year end). After the last
 /// recorded one, the years follow `year`.
 pub fn year_ends(input: &YearEndInput<'_>, recorded: &BTreeMap<NaiveDate, i64>) -> Vec<YearEnd> {
-    let accrued_to = |date: NaiveDate| input.schedule.accrued_x100(input.hire_date, date);
+    year_ends_in(input, recorded, DayUnit::Hundredths)
+}
+
+/// [`year_ends`] counted in `unit`: the same walk, the one implementation. The input and `recorded` stay in
+/// hundredths of a day (they are stored so); `held_x100` and `lapsed_x100` of the result are in `unit`. With
+/// [`DayUnit::Hundredths`] this is [`year_ends`] itself.
+pub fn year_ends_in(
+    input: &YearEndInput<'_>,
+    recorded: &BTreeMap<NaiveDate, i64>,
+    unit: DayUnit,
+) -> Vec<YearEnd> {
+    let scale = unit.per_hundredth();
+    let cap = input.cap_x100.saturating_mul(scale);
+    let accrued_to = |date: NaiveDate| input.schedule.accrued_in(unit, input.hire_date, date);
     let mut out = Vec::new();
-    let mut held = input.opening_x100;
+    let mut held = input.opening_x100 * scale;
     let mut year_start = input.hire_date;
     loop {
         let next = recorded
@@ -1165,14 +1204,11 @@ pub fn year_ends(input: &YearEndInput<'_>, recorded: &BTreeMap<NaiveDate, i64>) 
             .filter(|(start, _)| *start >= year_start && *start < next)
             .map(|(_, taken_x100)| *taken_x100)
             .sum();
-        held += accrued_to(next) - accrued_to(year_start) - used;
-        let lapsed = recorded.get(&next).copied().unwrap_or_else(|| {
-            if held > input.cap_x100 {
-                held - input.cap_x100
-            } else {
-                0
-            }
-        });
+        held += accrued_to(next) - accrued_to(year_start) - used * scale;
+        let lapsed = recorded.get(&next).map_or_else(
+            || if held > cap { held - cap } else { 0 },
+            |written| *written * scale,
+        );
         out.push(YearEnd {
             date: next,
             held_x100: held,
@@ -1369,6 +1405,12 @@ impl RateSchedule {
     /// day of service at its rate / 365, one integer floor at the end. For [`RateSchedule::of_accrual`] the result
     /// equals [`accrued_x100`].
     pub fn accrued_x100(&self, hire_date: NaiveDate, as_of: NaiveDate) -> i64 {
+        self.accrued_in(DayUnit::Hundredths, hire_date, as_of)
+    }
+
+    /// [`RateSchedule::accrued_x100`] counted in `unit`: [`DayUnit::Exact`] is the same sum before its floor
+    /// (days × rate × 100, in 1/36500 of a day), so `accrued_in(Exact) / 365`, floored, is `accrued_x100`.
+    pub fn accrued_in(&self, unit: DayUnit, hire_date: NaiveDate, as_of: NaiveDate) -> i64 {
         let mut numerator = 0i64;
         for (i, (from, rate)) in self.pieces.iter().enumerate() {
             let to = self.pieces.get(i + 1).map_or(as_of, |(next, _)| *next);
@@ -1377,7 +1419,10 @@ impl RateSchedule {
             let days = (end - start).num_days().max(0);
             numerator += days * i64::from(*rate) * 100;
         }
-        numerator / DAYS_PER_YEAR
+        match unit {
+            DayUnit::Hundredths => numerator / DAYS_PER_YEAR,
+            DayUnit::Exact => numerator,
+        }
     }
 }
 
@@ -1387,6 +1432,80 @@ mod tests {
 
     fn date(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
+    }
+
+    /// T-0152 S2: the exact unit is the same walk before its floor. Over many hire dates and days: the exact
+    /// accrual floored to a hundredth is the accrual everybody reads; a year-end walk without a cap gives the
+    /// same lapses (none) and a held amount that floors to the hundredths; with a cap, what is held after the cut
+    /// is the cap in both units.
+    #[test]
+    fn the_exact_unit_floors_to_the_hundredths() {
+        let per_hundredth = DayUnit::Exact.per_hundredth();
+        assert_eq!(
+            (DayUnit::Hundredths.per_day(), DayUnit::Exact.per_day()),
+            (100, 36_500)
+        );
+        let recorded = BTreeMap::new();
+        let mut checked = 0;
+        for hire_step in 0..40 {
+            let hire = date(2015, 1, 1) + chrono::Days::new(hire_step * 97);
+            let schedule = RateSchedule::of_accrual(hire, annual_floor());
+            for step in 0..120 {
+                let as_of = hire + chrono::Days::new(step * 37 + hire_step);
+                let exact = schedule.accrued_in(DayUnit::Exact, hire, as_of);
+                let x100 = schedule.accrued_x100(hire, as_of);
+                assert_eq!(schedule.accrued_in(DayUnit::Hundredths, hire, as_of), x100);
+                assert_eq!(exact.div_euclid(per_hundredth), x100, "{hire} {as_of}");
+                for cap_x100 in [i64::MAX, 3_000] {
+                    let input = YearEndInput {
+                        hire_date: hire,
+                        until: as_of,
+                        schedule: &schedule,
+                        year: BalanceYear::JoiningDate,
+                        cap_x100,
+                        opening_x100: 250,
+                        approved: &[(hire + chrono::Days::new(200), 700)],
+                    };
+                    let hundredths = year_ends_in(&input, &recorded, DayUnit::Hundredths);
+                    assert_eq!(hundredths, year_ends(&input, &recorded));
+                    let exact = year_ends_in(&input, &recorded, DayUnit::Exact);
+                    assert_eq!(exact.len(), hundredths.len());
+                    for (e, h) in exact.iter().zip(&hundredths) {
+                        assert_eq!(e.date, h.date);
+                        if cap_x100 == i64::MAX {
+                            assert_eq!((e.lapsed_x100, h.lapsed_x100), (0, 0));
+                            assert_eq!(e.held_x100.div_euclid(per_hundredth), h.held_x100);
+                        } else if h.lapsed_x100 > 0 {
+                            assert_eq!(h.held_x100 - h.lapsed_x100, cap_x100);
+                            assert_eq!(e.held_x100 - e.lapsed_x100, cap_x100 * per_hundredth);
+                        }
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        assert!(checked > 1_000);
+    }
+
+    /// What is written at a year end stands in both units (it is stored in hundredths).
+    #[test]
+    fn a_recorded_lapse_is_the_same_days_in_the_exact_unit() {
+        let hire = date(2020, 1, 1);
+        let schedule = RateSchedule::of_accrual(hire, annual_floor());
+        let input = YearEndInput {
+            hire_date: hire,
+            until: date(2022, 6, 1),
+            schedule: &schedule,
+            year: BalanceYear::JoiningDate,
+            cap_x100: 3_000,
+            opening_x100: 0,
+            approved: &[],
+        };
+        let first = year_ends(&input, &BTreeMap::new())[0].date;
+        let recorded = BTreeMap::from([(first, 123)]);
+        let exact = year_ends_in(&input, &recorded, DayUnit::Exact);
+        assert_eq!(exact[0].lapsed_x100, 123 * DayUnit::Exact.per_hundredth());
+        assert_eq!(year_ends(&input, &recorded)[0].lapsed_x100, 123);
     }
 
     #[test]

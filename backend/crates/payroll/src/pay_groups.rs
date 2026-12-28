@@ -7,7 +7,8 @@
 //! - Membership is dated ([`place`]): from a month on, the employee is paid by a group, until his next row. A row is
 //!   written only for a month that no run of the old or the new group has opened yet, so the group of a month never
 //!   changes once a run of it exists: an employee moved during a month is paid once, by the group that held him when
-//!   the month was opened, and the new group pays him from the next month.
+//!   the month was opened, and the new group pays him from the next month. Nobody joins a group from a month before
+//!   its latest live run either (q919-4): a group never adds a run before its latest one, so it could not pay him.
 //! - The month order of T-0244 S5 (PREVIOUS_UNCLOSED, EARLIER_THAN_LATEST, skip) and the trial run of S9 hold per
 //!   group ([`crate::month_order`], [`crate::trial`]); the database checks the same (0110 triggers).
 //! - A run in which every member is left out ([`crate::exclusions`]) reads `nobody_to_pay`: nobody waits for a
@@ -38,7 +39,8 @@ pub const PAY_GROUP_UPDATED: Action = Action::new("payroll.pay_group.update");
 pub const PAY_GROUP_MEMBER_PLACED: Action = Action::new("payroll.pay_group.place_member");
 
 /// 409 detail code (field `from_month`): a run of the old or the new group covers that month or a later one up to the
-/// employee's next move. Detail `opened_month:<YYYY-MM>` = that run's status.
+/// employee's next move, or the new group has a live run of any later month (q919-4). Detail
+/// `opened_month:<YYYY-MM>` = that run's status; for a later run of the new group it names the group's latest one.
 pub const MONTH_OPENED: &str = "MONTH_OPENED";
 /// 409 detail code (field `active`, q852-5): somebody was in the group in a past month it has no live run for.
 pub const GROUP_HAS_UNRUN_MONTHS: &str = "GROUP_HAS_UNRUN_MONTHS";
@@ -108,7 +110,8 @@ pub struct PayGroupPatch {
 pub struct PayGroupMemberInput {
     /// An employee of the group's legal entity employed in that month or later.
     pub employee_id: Uuid,
-    /// `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet.
+    /// `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never
+    /// before the latest live run of the new group.
     #[cfg_attr(feature = "openapi", schema(pattern = r"^\d{4}-\d{2}$"))]
     pub from_month: String,
 }
@@ -641,7 +644,8 @@ pub(crate) async fn unrun_months(
 /// Places an employee in the group from a month on. Needs `payroll.run.manage`. 404 unknown group; 400 `from_month`
 /// INVALID_FORMAT, `employee_id` NOT_IN_LEGAL_ENTITY (not an employee of the group's legal entity employed in that
 /// month or later); 409 `pay_group_id` [`GROUP_OFF`], ALREADY_IN_GROUP; 409 `from_month` [`MONTH_OPENED`] when a run
-/// of his old or new group covers that month, or a later one before his next move (detail `opened_month:<YYYY-MM>`).
+/// of his old or new group covers that month, or a later one before his next move, and when the new group has a live
+/// run of a later month whatever his next move is ([`refuse_before_latest_run`]); detail `opened_month:<YYYY-MM>`.
 /// A row of the same month is replaced. Audited.
 pub async fn place(
     module: &Payroll,
@@ -727,6 +731,7 @@ pub async fn place(
         ));
         return Err(error);
     }
+    refuse_before_latest_run(&mut tx, &group, from).await?;
     sqlx::query(
         "INSERT INTO payroll_pay_group_members (tenant_id, employee_id, legal_entity_id, pay_group_id, from_month) \
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (tenant_id, employee_id, from_month) \
@@ -763,6 +768,44 @@ pub async fn place(
     .await?;
     tx.commit().await?;
     Ok(placed)
+}
+
+/// q919-4: 409 `from_month` [`MONTH_OPENED`] when `group` has a live run of a month after the one starting `from`
+/// (detail `opened_month:<YYYY-MM>` = its latest such run and that run's status). A group never adds a run before its
+/// latest one ([`crate::month_order::EARLIER_THAN_LATEST`]), so a member from an earlier month could be paid by nobody
+/// and the group could open no later month either ([`MEMBER_MONTH_UNRUN`]). "Latest" is read as the month order
+/// reads it: a skipped month counts, a trial run does not. Called under [`crate::month_order::hold_month_order`], which
+/// a new run takes before its insert, so neither passes the other.
+async fn refuse_before_latest_run(
+    tx: &mut TenantTx,
+    group: &PayGroup,
+    from: NaiveDate,
+) -> Result<(), AppError> {
+    let latest: Option<(NaiveDate, String)> = sqlx::query_as(
+        "SELECT period_start, status FROM payroll_runs WHERE tenant_id = $1 AND legal_entity_id = $2 \
+           AND pay_group_id = $3 AND period_start > $4 AND NOT is_trial \
+         ORDER BY period_start DESC LIMIT 1",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(group.legal_entity_id)
+    .bind(group.id)
+    .bind(from)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("find the latest run of a pay group"))?;
+    let Some((start, status)) = latest else {
+        return Ok(());
+    };
+    let mut error = conflict(
+        "The new pay group has a payroll run of a later month already; move him from a month after its latest run.",
+        "from_month",
+        MONTH_OPENED,
+    );
+    error.details.push(field_error(
+        format!("opened_month:{}", month_of(start)),
+        &status,
+    ));
+    Err(error)
 }
 
 fn group_off() -> AppError {

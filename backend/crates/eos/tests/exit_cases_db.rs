@@ -215,14 +215,15 @@ async fn a_resignation_runs_from_notice_to_its_settlement_draft() {
     assert_eq!(case.status, ExitCaseStatus::Draft);
     assert_eq!(case.version, 1);
     assert_eq!(case.settlement_type, TerminationType::Resignation);
-    // R1 + R2: 30 days owed by the employee, 20 given, 10 short.
+    // R1 + R2: 30 days owed by the employee; 1 to 20 December is 19 days of notice (the day it is
+    // given is not counted), 11 short.
     assert_eq!(
         (
             case.notice_required_days,
             case.notice_given_days,
             case.notice_shortfall_days
         ),
-        (30, 20, 10)
+        (30, 19, 11)
     );
     assert_eq!(case.notice_owed_by, Some(ExitNoticeSide::Employee));
     assert!(
@@ -326,7 +327,7 @@ async fn a_resignation_runs_from_notice_to_its_settlement_draft() {
         case.id,
         &ExitCasePatch {
             version: 2,
-            last_working_day: Some(day(2026, 12, 30)),
+            last_working_day: Some(day(2026, 12, 31)),
             ..ExitCasePatch::default()
         },
     )
@@ -344,12 +345,12 @@ async fn a_resignation_runs_from_notice_to_its_settlement_draft() {
     );
     assert_eq!(
         settlement_row(&w, settlement).await.2,
-        NaiveDate::from_ymd_opt(2026, 12, 30).unwrap()
+        NaiveDate::from_ymd_opt(2026, 12, 31).unwrap()
     );
     let change = moved.events.last().unwrap();
     assert_eq!(change.kind, ExitCaseEventKind::Changed);
     assert_eq!(change.changes["last_working_day"]["from"], "2026-12-20");
-    assert_eq!(change.changes["last_working_day"]["to"], "2026-12-30");
+    assert_eq!(change.changes["last_working_day"]["to"], "2026-12-31");
     assert_eq!(
         moved.events.iter().map(|e| e.kind).collect::<Vec<_>>(),
         vec![
@@ -930,7 +931,7 @@ async fn notice_follows_the_contract_and_the_reason() {
             employer.notice_required_days,
             employer.notice_shortfall_days
         ),
-        (60, 50)
+        (60, 51)
     );
     assert!(employer.warnings.contains(&"NOTICE_PAY_OWED".to_owned()));
     assert!(employer.warnings.contains(&"JOB_SEARCH_DAY".to_owned()));

@@ -11,6 +11,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 nobody joins a group before its latest run, q919-4)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
@@ -34,6 +35,17 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW (draft PR pushed; local checks green except workspace clippy, NOT run: disk 19 GB while #917 built) T-0250 "nobody joins a
+  group before its latest run" (branch task/T-0250-place-before-latest from main, own agent worktree, no migration). T-0116
+  q919-4, q919-5, part of q917-5. `pay_groups::place` -> `refuse_before_latest_run` after the old check: 409 `from_month`
+  MONTH_OPENED (reused: the web sentence already says "choose a month after the latest run of the two groups"), detail
+  `opened_month` = the new group's latest live run. `place` is the only writer of `payroll_pay_group_members`. The same
+  rule also closes the move-back route when the previous group has only a later run (it would get stuck itself): row q919-6
+  holds the way out for groups already stuck. `NO_INPUT_ACTIONS` + `people.employee_file_update.export` / `.check`.
+  LESSONS: a contract change of descriptions only needs no drift fix (the tool strips descriptions) but `schema.d.ts`
+  carries them, so regenerate and compare. A stuck state that the fixed writer no longer makes is built in a test by SQL
+  as `app_user` inside `begin_tenant` (it has INSERT on the members table). When told not to compile: write, commit
+  locally, report, wait; then prove "failed before" with `git apply -R` on the fix file only.
 - 2026-12-28 IN REVIEW (draft PR, all local checks green) T-0250 group correctness (branch task/T-0250-group-correctness, stacked on #868 = base
   origin/task/T-0251-s1-server, own agent worktree, no migration). T-0116 q852-1, -4, -5 (race), -6 (server). One rule for
   "the employee's group in the run's month": Rust `pay_groups::employee_groups_at`, SQL macro `pay_groups::run_pays!(run alias,
@@ -47,6 +59,12 @@
   shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
   months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
   literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
+- 2026-12-28 PAYROLL & LOANS AREA, handed over. No new slice before 2 January 2027 08:00 (Riyadh). On main: #867, #868, #876,
+  #879, #902, #919, #925, #929. Approved, waiting for CI: #917 (T-0152 S2, 0118) and #932 (T-0250, no migration). Order after
+  the pause: confirm-exit-lines screen → settlement payment reversal → T-0261 S1 → T-0250 S2 → T-0261 S2 → T-0204 S1 → T-0203 S4.
+  The kind `resignation` stays OFF until T-0257 S1b. Full handoff: reports/daily/2026-12-28_claude-backend_payroll-area-handoff.md.
+  LESSON (running several builders): each test database cluster grows by gigabytes in one round, because interrupted and
+  failed tests leave their `test_*` databases; drop the unused ones between suites and delete cluster + target after the push.
 - 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
   beyond the merge: db `TENANT_TABLES` 148 -> 149.
   LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
@@ -1979,6 +1997,19 @@
   approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
   Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
   the next step; kill by pid and check `ps` after.
+- 2026-12-28 T-0265 S1b (branch task/T-0265-s1b, migration 0119, first written as 0122) + T-0262 S3 (PR #905, built by a builder I briefed):
+  a job that reads "today" per person must also read tomorrow when an event lies BEFORE a time of day (q883-1: a shift at
+  00:00 has its reminder the evening before); a new default shift applies from the day after the clock, so a test that
+  needs other hours creates the shift first and runs two days later. One new tenant table = migration + AREA row + db
+  `TENANT_TABLES` (count + row + seed statement) + `tests/isolation` registry row + one FkProbe per FK + restore-drill seed.
+  An item appended to a route file lands after `mod tests`: insert before `#[cfg(test)]`. An advisory-lock key from a uuid
+  bind is `$1::uuid::text`. Finished job rows are never deleted (T-0277 opened).
+  From T-0262 S3: a module that must end a waiting approval inside its own transaction uses
+  `approvals::requests::cancel_by_module` (`cancel` opens its own transaction and needs `approvals.request.cancel_any`);
+  `time_overtime_requests` / `time_short_absences` allow PENDING to CANCELLED but a reason only on WITHDRAWN rows, so a
+  closing reason goes on `approval_history.reason`, the audit and the notice; `/v1/time/shift-assignments` create / delete
+  still write published rows, so a rule about published shifts covers `shifts.rs` as well as `roster.rs`; `shifts.rs`
+  already re-exports `load_book`; the `sheet_world` clock stands on Fri 2026-12-11 (future roster tests on 13-17 Dec).
 - 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
   now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
   Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
@@ -2035,6 +2066,39 @@
   splits a conflict inside a function call or a test, the common tail belongs to ONE side only: add the missing
   `)\n.await;` / `drop_database(); }` for the other by hand and read the seam. Stop your own background cargo run before
   merging into the tree it compiles.
+- 2026-12-28 T-0152 S2 (branch task/T-0152-s2-settlement-payment, migration 0118): lessons.
+  - A BEFORE INSERT trigger that reads the parent does not see a parent written by the same statement (a CTE), so a
+    "parent must be in state X" rule can be walked around; an AFTER INSERT trigger sees it. FK probes still get 23503.
+  - `eos_settlements` has `CHECK ((status = 'CONFIRMED') = (confirmed_at IS NOT NULL))`: a fixture that confirms a row by
+    SQL sets `confirmed_at` in the same UPDATE. A CONFIRMED row refuses every UPDATE, even a no-op, so isolation
+    fixtures give such rows ids that sort last (`overlay(... PLACING 'ffffffff' ...)`): `some_id` takes the smallest.
+  - "One child per parent, parent must be ready" cannot pass the db crate's own-tenant positive control (exactly one
+    seeded row per table): `OWN_INSERT_REFUSED` in `crates/db/tests/isolation.rs` names the table and the key's SQLSTATE.
+  - The permission matrix cannot send headers: an idempotency key goes in the body (as salary payments), or the
+    endpoint cannot have a matrix row. `ErrorCode::ValidationFailed`, `PageRequest::new(None, None)`.
+  - New response fields: optional in the contract (`schema(required = false)` / `skip_serializing_if`) keeps the web
+    typecheck green without touching web mocks.
+  - Never add a hook bypass to `git commit` (auto mode refuses it, rightly); plain `git commit` works here.
+- 2026-12-28 T-0152 S2, second head (review + two rule changes): lessons.
+  - A fact that decides money must be read "on the day": `people::overview::facts` gives the contract with the latest
+    start date, also a future one. For pay use the contract that covers the day (`people::payroll::contract_terms_on`,
+    the same predicate as `employees_for_period`), and one shared read for every place that needs it.
+  - A value owned by another record (the terms of a settlement owned by its exit case) is refused on the child's own
+    endpoint; the parent's path keeps a `pub(crate)` entry that skips the refusal.
+  - `submit` recalculates: compare what a person confirmed before and after, and refuse when a confirmation was taken
+    back. Every refusal of submit rolls the recalculation back; the client recalculates to see the new amounts.
+  - Days that become money: keep the days exact (integer unit, here 1/36500 of a day) and round once on the money.
+    One walk with a unit parameter (`leave::law::DayUnit`), never a second implementation; the floored difference of
+    two floors can be one hundredth above the floor of the difference (after a carry-over cut).
+  - A data fix in a migration on a FORCE RLS table: NO FORCE, fix, FORCE again in the same transaction; keep triggers
+    intact (bump `version` as they demand) and write the history row the application would write.
+  - Prove a review fix: undo the fix (copy the file aside), run the new test, see it fail, restore the file.
+  - A number stored twice (a record and the `facts` of its approval request) is corrected in both places in the same
+    statement, for open ones only; the chain chosen at submit is a snapshot and is not chosen again (say so).
+  - Resolving a YAML conflict by keeping both sides: the lines after the conflict belong to the LAST operation only;
+    the first one needs its own tail (`default:` response) back. `generate` names the broken operation.
+  - A background check chain that is stopped from outside can leave `cargo test --no-run` running as an orphan
+    (ppid 1) that recreates `target`: list processes by working directory before deleting caches.
 - 2026-12-28 T-0253 S2 part A (branch task/T-0253-s2-server, no migration, stacked on #877): attendance and payroll read a
   half-day leave. Lessons: (1) a struct with full literals in files you may not edit (`DayResult`, `ComputedDay` in
   `sheet/days.rs` tests) cannot get a field: carry the new fact in a wrapper (`report::JudgedDay`) and keep a second reader

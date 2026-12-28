@@ -302,3 +302,11 @@ export function custodyServerErrors(details: ReadonlyArray<{ field: string; code
 export function isCustodyOutstanding(failure: { code: string; details: ReadonlyArray<{ field: string; code: string }> }): boolean {
   return failure.code === 'CUSTODY_OUTSTANDING' || failure.details.some((detail) => detail.code === 'CUSTODY_OUTSTANDING');
 }
+
+/**
+ * True when the failure is the submit refusal for amounts that changed after HR confirmed them (409 `exit_lines:
+ * CONFIRMATION_OUTDATED`, q917-5): nothing was sent; HR recalculates, checks, confirms again and sends.
+ */
+export function isConfirmationOutdated(failure: { details: ReadonlyArray<{ field: string; code: string }> }): boolean {
+  return failure.details.some((detail) => detail.code === 'CONFIRMATION_OUTDATED');
+}

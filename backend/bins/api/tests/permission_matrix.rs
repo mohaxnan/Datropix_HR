@@ -76,7 +76,7 @@ const PUBLIC: [(&str, &str); 9] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 24] = [
+const SELF_LINKED: [(&str, &str); 26] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
     ("POST", "/v1/custody/damage-cases/{case_id}/seen"),
@@ -132,6 +132,10 @@ const SELF_LINKED: [(&str, &str); 24] = [
     // crates/attendance tests/self_punch_db.rs and tests/self_punch_api.rs.
     ("GET", "/v1/me/punch-status"),
     ("POST", "/v1/me/punches"),
+    // T-0265 S1b: one's OWN punch reminder mutes (404 when not linked); tested with linked employees in
+    // crates/attendance tests/punch_reminders_db.rs.
+    ("GET", "/v1/me/punch-reminders"),
+    ("PUT", "/v1/me/punch-reminders"),
     (
         "POST",
         "/v1/me/privacy-notices/{notice_key}/acknowledgements",
@@ -819,6 +823,8 @@ struct EosIds {
     draft: Uuid,
     /// DRAFT of another employee: cancel.
     to_cancel: Uuid,
+    /// T-0152 S2: a CONFIRMED settlement (net above zero) of an employee of its own: its payment.
+    to_pay: Uuid,
     /// An employee without a settlement (create).
     free_employee: Uuid,
     /// T-0152: an employee without an exit case (create).
@@ -3010,6 +3016,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         loan_to_cancel,
         draft,
         to_cancel,
+        to_pay,
         free_employee,
         exit_free_employee,
         exit_case,
@@ -3221,6 +3228,25 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(
                 json!({"charges": [], "override_reason": "Synthetic matrix waiver of the custody"}),
             ),
+            ADMINS,
+        ),
+        // T-0152 S2: what HR says about the exit lines of a draft (nothing to confirm on this one).
+        case(
+            "PUT",
+            "/v1/eos/settlements/{settlement_id}/exit-lines",
+            format!("/v1/eos/settlements/{draft}/exit-lines"),
+            Some(json!({"deduct_notice_owed": false, "confirm_notice_and_compensation": false})),
+            ADMINS,
+        ),
+        // T-0152 S2: the payment of a CONFIRMED settlement, `eos.settlement.manage` as its other writes.
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/payment",
+            format!("/v1/eos/settlements/{to_pay}/payment"),
+            Some(json!({
+                "paid_on": today, "method": "BANK_TRANSFER", "reference": "TRX-1",
+                "idempotency_key": Uuid::now_v7()
+            })),
             ADMINS,
         ),
         case(
@@ -3527,13 +3553,42 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         drafts.push(draft.id);
     }
+    // T-0152 S2: a settlement of an employee of its own (EOS06), confirmed the way the approval decision
+    // leaves it, with a net to pay.
+    let to_pay: Uuid = sqlx::query_scalar(
+        "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, 'EOS06', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
+         RETURNING id) \
+         INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+           wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         SELECT $1, e.id, 'CONTRACT_END', DATE '2026-12-31', 1826, 500000, 1250000, 0, 0, 1250000, \
+           '{\"lines\": [], \"full_award\": 1250000, \"fraction\": [1, 1], \"leave_wage\": 0, \
+             \"leave_days_x100\": 0, \"loans_in_payroll\": 0, \"rules_effective_from\": \"2005-01-01\", \
+             \"service\": {\"years\": 5, \"months\": 0, \"days\": 0}}'::jsonb FROM e RETURNING id",
+    )
+    .bind(t)
+    .bind(entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for status in ["PENDING_APPROVAL", "CONFIRMED"] {
+        sqlx::query("UPDATE eos_settlements SET status = $2, confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN now() END \
+             WHERE id = $1",
+        )
+            .bind(to_pay)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+    }
     // T-0152: two DRAFT exit cases (EOS04 to confirm, EOS05 to cancel); EOS03 has none.
     let mut cases = Vec::new();
     for who in [employees[3], employees[4]] {
         let id: Uuid = sqlx::query_scalar(
             "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
              notice_required_days, notice_given_days) \
-             VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+             VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30) RETURNING id",
         )
         .bind(t)
         .bind(who)
@@ -3550,6 +3605,7 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         loan_to_cancel: awaiting[1],
         draft: drafts[0],
         to_cancel: drafts[1],
+        to_pay,
         free_employee: employees[1],
         exit_free_employee: employees[2],
         exit_case: cases[0],
@@ -6366,6 +6422,7 @@ fn the_matrix_lists_every_documented_operation() {
             loan_to_cancel: Uuid::nil(),
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
+            to_pay: Uuid::nil(),
             free_employee: Uuid::nil(),
             exit_free_employee: Uuid::nil(),
             exit_case: Uuid::nil(),
@@ -6802,7 +6859,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "resignation",
         resignation_record,
         json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
-            "notice_given_days": 21, "notice_shortfall_days": 9}),
+            "notice_given_days": 20, "notice_shortfall_days": 10}),
     )
     .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
@@ -6887,7 +6944,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     sqlx::query(
         "INSERT INTO resignation_requests (id, tenant_id, employee_id, requested_on, last_working_day, reason_code, \
            notice_required_days, notice_given_days, notice_shortfall_days, approval_request_id) \
-         VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 21, 9, $4)",
+         VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 20, 10, $4)",
     )
     .bind(resignation_record)
     .bind(t)

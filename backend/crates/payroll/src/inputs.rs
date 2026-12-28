@@ -51,7 +51,7 @@ const NO_INPUT: [&str; 7] = [
 /// thought of counts and costs a second look, never a wrong payslip. Whoever makes the calculation
 /// read more takes its name out. The attendance sheet is missing on purpose: payroll will read it
 /// (T-0149 part 3).
-const NO_INPUT_ACTIONS: [&str; 44] = [
+const NO_INPUT_ACTIONS: [&str; 46] = [
     "discipline.violation.acknowledge",
     "discipline.violation.record",
     "discipline.violation.statement",
@@ -74,6 +74,8 @@ const NO_INPUT_ACTIONS: [&str; 44] = [
     "people.employee.link_user",
     "people.employee.payroll_details.reveal",
     "people.employee_contact.update",
+    "people.employee_file_update.check",
+    "people.employee_file_update.export",
     "people.identity_document.create",
     "people.identity_document.delete",
     "people.identity_document.update",
@@ -607,6 +609,10 @@ mod tests {
             ("people.personal.update", None, Reach::Nothing),
             ("leave.request.submit", None, Reach::Nothing),
             ("leave.request.decide", None, Reach::Pay),
+            // The bulk employee file (T-0151): making it and checking it write nothing; saving it can change pay inputs.
+            ("people.employee_file_update.export", None, Reach::Nothing),
+            ("people.employee_file_update.check", None, Reach::Nothing),
+            ("people.employee_file_update.commit", None, Reach::Pay),
         ] {
             assert_eq!(
                 reach(&moved(action, entity, json!({})), run),

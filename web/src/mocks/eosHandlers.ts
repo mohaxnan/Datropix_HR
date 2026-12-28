@@ -22,7 +22,10 @@ import { type LoansDb, createLoansDb, outstandingFor } from './loansHandlers';
  * mock. `decideSettlement` stands in for the approvals engine. Custody (T-0125): the OPEN assignments
  * of the custody mock are the un-returned items; PUT …/custody charges / waives them, submit refuses
  * with 409 CUSTODY_OUTSTANDING, the decision sends the settlement back to DRAFT with CUSTODY_CHANGED
- * when the items differ from those frozen at submit. Synthetic data only.
+ * when the items differ from those frozen at submit. The two refusals of a settlement made by an exit case (T-0152 S2
+ * server) have no data of their own here: a test names the settlement in `fromExitCase` (recalculate with other
+ * terms → 409 TERMS_FROM_EXIT_CASE on the changed field) or `outdatedConfirmation` (submit → 409 `exit_lines`
+ * CONFIRMATION_OUTDATED until it is recalculated). Synthetic data only.
  */
 
 const T0 = '2026-12-01T07:00:00Z';
@@ -38,11 +41,15 @@ export interface EosDb {
   resolutions: Map<string, { charges: CustodyCharge[]; reason: string | null }>;
   /** The un-returned assignment ids frozen at submit, per settlement. */
   frozen: Map<string, string[]>;
+  /** Settlements that belong to an exit case: their last working day and reason are changed on the case only. */
+  fromExitCase: Set<string>;
+  /** Settlements whose amounts changed after HR confirmed them; a recalculation takes the settlement out. */
+  outdatedConfirmation: Set<string>;
   seq: number;
 }
 
 export function createEosDb({ loans = createLoansDb(), custody = null }: { loans?: LoansDb; custody?: CustodyDb | null } = {}): EosDb {
-  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), seq: 0 };
+  return { loans, custody, settlements: [], resolutions: new Map(), frozen: new Map(), fromExitCase: new Set(), outdatedConfirmation: new Set(), seq: 0 };
 }
 
 /** The OPEN custody assignments of an employee, oldest first (`custody::clearance::outstanding_of`). */
@@ -225,6 +232,11 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (!settlement) return error(404, 'NOT_FOUND');
       if (settlement.status !== 'DRAFT') return notDraft();
       const input = ((await request.json().catch(() => ({}))) ?? {}) as RecalculateInput;
+      if (db.fromExitCase.has(settlement.id)) {
+        // The first changed term, the last working day before the reason, as the server answers.
+        const changed = (['last_working_day', 'termination_type'] as const).find((field) => input[field] != null && input[field] !== settlement[field]);
+        if (changed) return error(409, 'CONFLICT', [{ field: changed, code: 'TERMS_FROM_EXIT_CASE' }]);
+      }
       return guard(() => {
         const terms = {
           employee_id: settlement.employee_id,
@@ -232,6 +244,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
           last_working_day: input.last_working_day ?? settlement.last_working_day,
         };
         Object.assign(settlement, terms, compute(db, terms, settlement.id), { calculated_at: new Date().toISOString() });
+        db.outdatedConfirmation.delete(settlement.id);
         return HttpResponse.json(settlement);
       });
     }),
@@ -266,6 +279,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
       if (settlement.status !== 'DRAFT') return notDraft();
       Object.assign(settlement, compute(db, settlement, settlement.id));
       if (settlement.warnings.includes('CUSTODY_OUTSTANDING')) return error(409, 'CONFLICT', [{ field: 'custody', code: 'CUSTODY_OUTSTANDING' }]);
+      if (db.outdatedConfirmation.has(settlement.id)) return error(409, 'CONFLICT', [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }]);
       db.frozen.set(settlement.id, outstandingCustody(db, settlement.employee_id).map((item) => item.id));
       Object.assign(settlement, { status: 'PENDING_APPROVAL', submitted_at: new Date().toISOString(), approval_request_id: uuid('b1000000', ++db.seq) });
       return HttpResponse.json(settlement);

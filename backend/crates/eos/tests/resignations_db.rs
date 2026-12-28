@@ -440,14 +440,14 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
     assert_eq!(created.employee_id, w.staff_employee);
     assert_eq!(created.requested_on, day(2026, 12, 11));
     assert_eq!(created.reason_note.as_deref(), Some(NOTE));
-    // Art. 75: 30 days under an indefinite contract; 11 to 31 December is 21 days.
+    // Art. 75: 30 days under an indefinite contract; 11 to 31 December is 20 days of notice (the 11th is not one).
     assert_eq!(
         (
             created.notice_required_days,
             created.notice_given_days,
             created.notice_shortfall_days
         ),
-        (30, 21, 9)
+        (30, 20, 10)
     );
     assert_eq!(created.exit_case_id, None);
     let approval = created.approval_request_id.unwrap();
@@ -457,7 +457,7 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
     assert_eq!(
         detail.request.facts,
         json!({"last_working_day": "2026-12-31", "notice_required_days": 30,
-            "notice_given_days": 21, "notice_shortfall_days": 9})
+            "notice_given_days": 20, "notice_shortfall_days": 10})
     );
     // The reason is not among them: it stays on the request itself.
     assert!(detail.request.facts.get("reason_code").is_none());
@@ -482,7 +482,7 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
     assert_eq!(case.last_working_day, day(2026, 12, 31));
     assert_eq!(
         (case.notice_required_days, case.notice_given_days),
-        (30, 21)
+        (30, 20)
     );
     assert_eq!(case.resignation_request_id, Some(created.id));
     // The system opened it: the history has one row without an actor.
@@ -553,6 +553,49 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
     w.db.drop_database().await;
 }
 
+/// Leaving today: the day the request is sent is not a day of notice, so 0 days are given and the
+/// whole notice (30 days, indefinite contract) is missing. The request is stored and sent (the
+/// database refused 0 before migration 0118), the approver reads the same two numbers, and the case
+/// opened on approval says the same.
+#[tokio::test]
+async fn a_resignation_for_today_is_taken_with_no_day_of_notice() {
+    let w = world().await;
+    switch_on(&w).await;
+    let created = ask(&w, &w.staff, day(2026, 12, 11)).await.unwrap();
+    assert_eq!(created.requested_on, day(2026, 12, 11));
+    assert_eq!(created.last_working_day, day(2026, 12, 11));
+    assert_eq!(
+        (
+            created.notice_required_days,
+            created.notice_given_days,
+            created.notice_shortfall_days
+        ),
+        (30, 0, 30)
+    );
+    let approval = created.approval_request_id.unwrap();
+    let detail = approvals::requests::get(&w.eos.approvals, &caller(&w.owner), approval)
+        .await
+        .unwrap();
+    assert_eq!(
+        detail.request.facts,
+        json!({"last_working_day": "2026-12-11", "notice_required_days": 30,
+            "notice_given_days": 0, "notice_shortfall_days": 30})
+    );
+    answer(&w, approval, Decision::Approve).await;
+    let approved = hr_reads(&w, created.id).await;
+    let case = eos::exit_cases::get(&w.eos, &caller(&w.hr), approved.exit_case_id.unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            case.notice_required_days,
+            case.notice_given_days,
+            case.notice_shortfall_days
+        ),
+        (30, 0, 30)
+    );
+}
+
 /// A withdrawn request and a refused one open no case. He withdraws until the final approval, also
 /// when the company forbade requesters to cancel their requests of this type.
 #[tokio::test]
@@ -568,7 +611,7 @@ async fn a_withdrawn_or_refused_resignation_opens_no_case() {
             first.notice_given_days,
             first.notice_shortfall_days
         ),
-        (0, 10, 0)
+        (0, 9, 0)
     );
     let approval = first.approval_request_id.unwrap();
     // One waits already.

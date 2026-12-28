@@ -2122,6 +2122,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/exit-lines": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["resolveEosSettlementExitLines"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/settlements/{settlement_id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recordEosSettlementPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/recalculate": {
         parameters: {
             query?: never;
@@ -3337,6 +3369,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["acknowledgeMyPrivacyNotice"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/punch-reminders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getMyPunchReminders"];
+        put: operations["updateMyPunchReminders"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -13026,7 +13074,7 @@ export interface components {
             hire_date: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
+             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied). The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
             leave_encashment: components["schemas"]["Money"] | null;
@@ -13045,14 +13093,25 @@ export interface components {
              * @description Halalas, ≥ 0 (the kind gives the direction).
              */
             amount: number;
-            /** @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING. */
+            /**
+             * @description EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
+             *     CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
+             */
             code: string;
             kind: components["schemas"]["EosLineKind"];
             /** Format: int64 */
             quantity: number | null;
-            /** @description The rate or fraction applied, e.g. "5000bp" or "1/3". */
+            /**
+             * @description The rate or fraction applied, e.g. "5000bp" or "1/3"; "1/30" of the month for a notice day; for
+             *     ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS.
+             */
             rate: string | null;
             unit: components["schemas"]["QuantityUnit"] | null;
+            /**
+             * Format: int64
+             * @description The monthly wage the line was calculated from, halalas; absent for a line that has none.
+             */
+            wage_base?: number | null;
         };
         /**
          * @description Earning or deduction.
@@ -13266,7 +13325,7 @@ export interface components {
             notice_days: number | null;
             /**
              * Format: int32
-             * @description `last_working_day − notice_date + 1`.
+             * @description `last_working_day − notice_date`: the day the notice is given is not a day of notice (0 = told on the last working day).
              */
             notice_given_days: number;
             /** @description Who owed the notice; null = no notice under this reason or contract. */
@@ -16552,6 +16611,30 @@ export interface components {
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description `GET /v1/me/punch-reminders`: the company's punch reminders and what the caller muted for himself (T-0265). */
+        MyPunchReminders: {
+            /**
+             * Format: int32
+             * @description Minutes after the shift ended without a check-out; null = off. Cannot be muted.
+             */
+            after_end_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the shift ends; null = off.
+             */
+            before_end_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the late grace ends; null = off. Cannot be muted.
+             */
+            before_late_minutes: number | null;
+            /**
+             * Format: int32
+             * @description Minutes before the shift starts; null = the company switched this reminder off.
+             */
+            before_start_minutes: number | null;
+            muted: components["schemas"]["PunchReminderMutes"];
+        };
         /** @description The caller's own resignation requests. */
         MyResignationRequests: {
             /** @description The company takes resignation requests (switched on, with a chain) and the caller has an employee file. */
@@ -17753,7 +17836,7 @@ export interface components {
              * @description An employee of the group's legal entity employed in that month or later.
              */
             employee_id: string;
-            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet. */
+            /** @description `YYYY-MM`: the first month the group pays him. No run of his old or new group may cover it yet, and it is never before the latest live run of the new group. */
             from_month: string;
         };
         /** @description A change of a pay group; a field left out stays. */
@@ -19729,6 +19812,13 @@ export interface components {
             source: components["schemas"]["PunchSource"];
             verdict: components["schemas"]["LocationVerdict"];
         };
+        /** @description The two punch reminders an employee may mute for himself (T-0265). */
+        PunchReminderMutes: {
+            /** @description True: no reminder before the shift ends. */
+            before_end: boolean;
+            /** @description True: no reminder before the shift starts. */
+            before_start: boolean;
+        };
         /**
          * @description For which direction a place counts: IN = check-in only, OUT = check-out only, BOTH.
          * @enum {string}
@@ -20176,7 +20266,7 @@ export interface components {
             last_working_day: components["schemas"]["CivilDate"];
             /**
              * Format: int32
-             * @description `last_working_day − requested_on + 1`.
+             * @description `last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today).
              */
             notice_given_days: number;
             /**
@@ -21984,7 +22074,15 @@ export interface components {
             /** @description The fraction applied ("1/1", "1/3", "0/1", …). */
             award_fraction: string;
             calculated_at: components["schemas"]["Timestamp"];
+            /**
+             * @description Art. 77: the compensation for a termination without a valid reason (line ART_77_COMPENSATION), type
+             *     ART_77_UNLAWFUL only: `contract_compensation` when HR typed it, else 15 days' wage per year of service
+             *     (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
+             */
+            compensation?: components["schemas"]["Money"];
             confirmed_at: components["schemas"]["Timestamp"] | null;
+            /** @description The compensation the contract fixes, typed by HR; absent = the law's amount is calculated. */
+            contract_compensation?: components["schemas"]["Money"] | null;
             created_at: components["schemas"]["Timestamp"];
             /** @description The un-returned custody of the employee (oldest first) and what HR charges for each. */
             custody: components["schemas"]["CustodyItem"][];
@@ -21992,8 +22090,18 @@ export interface components {
             custody_deduction: components["schemas"]["Money"];
             /** @description Why un-returned, uncharged custody is waived (set by HR, audited); null = not waived. */
             custody_override_reason: string | null;
+            /**
+             * @description Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the deadline depends on
+             *     who ended it, and only the case records that.
+             */
+            due_by?: components["schemas"]["CivilDate"] | null;
             /** Format: uuid */
             employee_id: string;
+            /**
+             * @description What the settlement read of its exit case when calculated: who owed the notice, the days, the wage of the
+             *     notice lines. Absent for a settlement without an exit case.
+             */
+            exit?: components["schemas"]["SettlementExit"] | null;
             /** @description The Art. 84 award before any reduction. */
             full_award: components["schemas"]["Money"];
             /** Format: uuid */
@@ -22001,7 +22109,7 @@ export interface components {
             last_working_day: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave on the last working day, hundredths of a day.
+             * @description Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
             leave_encashment: components["schemas"]["Money"];
@@ -22022,11 +22130,29 @@ export interface components {
             /** @description Installments a calculated payroll run already holds (deducted by that run, not here). */
             loans_in_payroll: components["schemas"]["Money"];
             /**
-             * @description award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-             *     owes the rest; see `loan_uncovered`).
+             * @description award + leave encashment + notice pay + compensation − loan deduction − custody deduction − notice owed
+             *     (may be negative: the employee owes the rest; see `loan_uncovered`).
              */
             net_amount: components["schemas"]["Money"];
             note: string | null;
+            /**
+             * @description HR confirmed that both the Art. 76 notice pay and the Art. 77 compensation are due (warning
+             *     NOTICE_AND_COMPENSATION_BOTH; needed to send it). Taken back when a recalculation changes either amount.
+             *     Always sent.
+             */
+            notice_and_compensation_confirmed?: boolean;
+            /**
+             * @description Art. 76: what the worker owes for the notice he did not keep, DEDUCTED by this settlement (line NOTICE_OWED).
+             *     0 until HR confirms the set-off (`notice_owed_confirmed`); the calculated debt is `exit.notice_owed_calculated`.
+             *     Always sent.
+             */
+            notice_owed?: components["schemas"]["Money"];
+            /** @description HR confirmed that the worker's notice debt is deducted. Taken back when a recalculation changes the debt. Always sent. */
+            notice_owed_confirmed?: boolean;
+            /** @description Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent. */
+            notice_pay?: components["schemas"]["Money"];
+            /** @description The recorded payment (`POST …/payment`); absent while it is not paid. */
+            payment?: components["schemas"]["SettlementPayment"] | null;
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             service: components["schemas"]["ServicePeriod"];
@@ -22044,7 +22170,8 @@ export interface components {
              * @description NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-             *     they are not in `net_amount`).
+             *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+             *     NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
              */
             warnings: string[];
         };
@@ -22070,6 +22197,55 @@ export interface components {
             legal_entity: components["schemas"]["DocumentEntity"];
             settlement: components["schemas"]["Settlement"];
         };
+        /** @description What the settlement keeps of its exit case, frozen with the amounts. */
+        SettlementExit: {
+            /**
+             * @description Art. 88: the last day to pay the dues (the last working day + 7 when the employer ended it, + 14 when the
+             *     worker did, + 7 otherwise).
+             */
+            due_by: components["schemas"]["CivilDate"];
+            /** Format: uuid */
+            exit_case_id: string;
+            initiated_by: components["schemas"]["ExitInitiatedBy"];
+            /** Format: int32 */
+            notice_given_days: number;
+            /** @description Who owed the notice; null = none under this reason or contract. */
+            notice_owed_by: components["schemas"]["ExitNoticeSide"] | null;
+            /**
+             * @description Art. 76: what the worker owes for the notice he did not keep, whether it is deducted or not: `notice_owed`
+             *     is this amount once HR confirmed the set-off, else 0.
+             */
+            notice_owed_calculated: components["schemas"]["Money"];
+            /** Format: int32 */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0.
+             */
+            notice_shortfall_days: number;
+            /** @description The worker left early with his written consent on the case: the missing days are no debt of his. */
+            released_by_consent: boolean;
+            /** @description The monthly wage of the notice lines (the actual wage: basic + housing + other); a day is 1/30 of it. */
+            wage_base: components["schemas"]["Money"];
+        };
+        /** @description What HR says about the exit lines of a draft settlement. Replaces what was said before. */
+        SettlementExitLinesInput: {
+            /**
+             * @description Both the notice pay (Art. 76) and the compensation (Art. 77) are due on this settlement. 400 NOT_BOTH_LINES
+             *     when it does not carry both.
+             */
+            confirm_notice_and_compensation: boolean;
+            /**
+             * @description The compensation the contract fixes (Art. 77), halalas 1 – 100 000 000 000 (OUT_OF_RANGE); null or absent =
+             *     the law's amount is calculated. Type ART_77_UNLAWFUL only (NOT_FOR_TYPE).
+             */
+            contract_compensation?: components["schemas"]["Money"] | null;
+            /**
+             * @description Deduct what the worker owes for the notice he did not keep (Art. 76, `exit.notice_owed_calculated`) from his
+             *     dues. 400 NOTHING_OWED when he owes nothing.
+             */
+            deduct_notice_owed: boolean;
+        };
         /** @description A new settlement draft. */
         SettlementInput: {
             /** Format: uuid */
@@ -22083,6 +22259,48 @@ export interface components {
         SettlementPage: {
             items: components["schemas"]["Settlement"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description The payment of a settlement, as HR recorded it. */
+        SettlementPayment: {
+            /** @description The net amount of the settlement. */
+            amount: components["schemas"]["Money"];
+            /** Format: uuid */
+            id: string;
+            method: components["schemas"]["PayoutMethod"];
+            /** @description Why not through a bank (CASH, CHEQUE). */
+            method_reason: string | null;
+            paid_on: components["schemas"]["CivilDate"];
+            payee_note: string | null;
+            recorded_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            recorded_by_membership_id: string;
+            /** @description The transfer or cheque number. */
+            reference: string | null;
+        };
+        /** @description The payment HR made. The money was given or sent BEFORE this is saved; the system sends nothing. */
+        SettlementPaymentInput: {
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat
+             *     answers with the settlement as it is. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            /**
+             * @description BANK_TRANSFER; CASH only while the company recorded its exemption from paying wages through a bank (else 400
+             *     `method` CASH_NOT_EXEMPT); CHEQUE is NOT_OFFERED.
+             */
+            method: components["schemas"]["PayoutMethod"];
+            /**
+             * @description Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED),
+             *     refused for BANK_TRANSFER (NOT_ALLOWED).
+             */
+            method_reason?: string | null;
+            /** @description Not after today in Saudi Arabia (FUTURE_DATE). */
+            paid_on: components["schemas"]["CivilDate"];
+            /** @description Up to 300 characters (TOO_LONG). */
+            payee_note?: string | null;
+            /** @description The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED). */
+            reference?: string | null;
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
@@ -30059,6 +30277,76 @@ export interface operations {
             };
         };
     };
+    resolveEosSettlementExitLines: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementExitLinesInput"];
+            };
+        };
+        responses: {
+            /** @description The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    recordEosSettlementPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementPaymentInput"];
+            };
+        };
+        responses: {
+            /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     recalculateEosSettlement: {
         parameters: {
             query?: never;
@@ -30074,7 +30362,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with today's data (and new terms when given). */
+            /** @description The DRAFT recalculated with today's data (and new terms when given). A settlement that belongs to an exit case takes its last working day and its reason from the case: other terms here are refused with 409 `last_working_day` / `termination_type` TERMS_FROM_EXIT_CASE (change the case; it moves the settlement); no terms, or the same terms, recalculate. 409 NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30105,7 +30393,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -33041,6 +33329,68 @@ export interface operations {
             };
         };
     };
+    getMyPunchReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The company's four punch reminders (minutes; null = switched off) and which of the two optional ones the caller muted for himself (T-0265). Needs time.punch.self; a member with no employee: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPunchReminders"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    updateMyPunchReminders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PunchReminderMutes"];
+            };
+        };
+        responses: {
+            /** @description Stored on the caller's own employee (T-0265). The reminders before the late grace ends and after a missing check-out cannot be muted. Needs time.punch.self; a member with no employee: 404. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyPunchReminders"];
+                };
+            };
+            /** @description Any error, in the standard error format. An unknown field is a 400. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getMyPunchStatus: {
         parameters: {
             query?: never;
@@ -34556,7 +34906,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
+            /** @description The employee is paid by this group from `from_month` on. 409 `from_month` MONTH_OPENED (detail `opened_month:<YYYY-MM>`): a run of his old or new group covers that month, or this group has a live run of a later month (a skipped month counts, a trial run does not); 409 `pay_group_id` GROUP_OFF, ALREADY_IN_GROUP; 400 `employee_id` NOT_IN_LEGAL_ENTITY. Needs payroll.run.manage. Audited. */
             200: {
                 headers: {
                     [name: string]: unknown;

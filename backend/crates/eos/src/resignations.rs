@@ -186,7 +186,7 @@ pub struct ResignationRequest {
     /// The notice the law requires of him: 30 days under an indefinite contract, none under a fixed
     /// term (Art. 75).
     pub notice_required_days: i32,
-    /// `last_working_day − requested_on + 1`.
+    /// `last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today).
     pub notice_given_days: i32,
     /// `notice_required_days − notice_given_days`, at least 0. Information for the approver.
     pub notice_shortfall_days: i32,
@@ -499,11 +499,11 @@ pub async fn create(
             "OPEN_CASE",
         ));
     }
-    let fixed_term = people::overview::facts(&mut tx, employee)
-        .await?
-        .and_then(|overview| overview.contract)
-        .is_some_and(|contract| contract.contract_type == people::contracts::ContractType::Fixed);
     let last = input.last_working_day.as_naive();
+    // The contract that covers the last working day, the one the exit case opened on approval reads.
+    let fixed_term = crate::exit_lines::contract_on(&mut tx, employee, last)
+        .await?
+        .is_some_and(|contract| contract.fixed_term);
     let figures = notice_of(today, last, fixed_term);
     let id: Option<Uuid> = sqlx::query_scalar(
         "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
@@ -877,17 +877,19 @@ mod tests {
     }
 
     /// Art. 75: 30 days from the employee under an indefinite contract, none under a fixed term; the
-    /// days given count both ends.
+    /// day the request is sent is not a day of notice.
     #[test]
     fn the_notice_follows_the_contract() {
         let short = notice_of(day(12, 11), day(12, 31), false);
-        assert_eq!((short.required, short.given, short.shortfall), (30, 21, 9));
-        let exact = notice_of(day(12, 2), day(12, 31), false);
+        assert_eq!((short.required, short.given, short.shortfall), (30, 20, 10));
+        let exact = notice_of(day(12, 1), day(12, 31), false);
         assert_eq!((exact.required, exact.given, exact.shortfall), (30, 30, 0));
         let fixed = notice_of(day(12, 11), day(12, 31), true);
-        assert_eq!((fixed.required, fixed.given, fixed.shortfall), (0, 21, 0));
+        assert_eq!((fixed.required, fixed.given, fixed.shortfall), (0, 20, 0));
         let same_day = notice_of(day(12, 11), day(12, 11), false);
-        assert_eq!((same_day.given, same_day.shortfall), (1, 29));
+        assert_eq!((same_day.given, same_day.shortfall), (0, 30));
+        let one_short = notice_of(day(12, 2), day(12, 31), false);
+        assert_eq!((one_short.given, one_short.shortfall), (29, 1));
     }
 
     #[test]
