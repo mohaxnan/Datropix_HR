@@ -646,3 +646,199 @@ async fn a_group_with_an_unrun_past_month_is_not_turned_off() {
         .unwrap();
     assert!(!turned.active);
 }
+
+/// u866-14: a group's run never passes a month somebody is placed in it for and it has not run: the group could
+/// never add that month later (EARLIER_THAN_LATEST), so its people would be paid by nobody. A group without
+/// placements, like the default group of a company that never opens the setting, starts with any month.
+#[tokio::test]
+async fn a_group_runs_the_oldest_month_of_its_members_first() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    place(&w, branch, w.people[1], "2027-01").await.unwrap();
+    let unrun = |error: &AppError, month: &str| {
+        refused(error, ErrorCode::Conflict, "month", "MEMBER_MONTH_UNRUN");
+        assert_eq!(
+            (
+                error.details[1].field.as_str(),
+                error.details[1].code.as_str()
+            ),
+            (format!("unrun_month:{month}").as_str(), "NO_RUN")
+        );
+    };
+    let early = group_run(&w, branch, "2027-03", false).await.unwrap_err();
+    unrun(&early, "2027-01");
+    // Nothing was made: January itself opens.
+    let january = group_run(&w, branch, "2027-01", false).await.unwrap();
+    close(&w, january.id).await;
+    // No gap after it either: February before March.
+    let gap = group_run(&w, branch, "2027-03", false).await.unwrap_err();
+    unrun(&gap, "2027-02");
+    let february = group_run(&w, branch, "2027-02", false).await.unwrap();
+    close(&w, february.id).await;
+    group_run(&w, branch, "2027-03", false).await.unwrap();
+    // The default group has no placement: its first run may be March.
+    default_run(&w, "2027-03").await.unwrap();
+}
+
+/// Waits until a session of this database stands in front of a lock.
+async fn one_waits(w: &World) {
+    let admin = w.db.admin_pool().await;
+    for _ in 0..400 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity WHERE datname = $1 AND wait_event_type = 'Lock'",
+        )
+        .bind(w.db.name())
+        .fetch_one(&admin)
+        .await
+        .unwrap();
+        if waiting >= 1 {
+            admin.close().await;
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("nobody ever waited for the lock");
+}
+
+/// Another session holds the month order of the legal entity and turns the group off in it, as
+/// `pay_groups::update` does; it commits once `racing` stands in front of the lock.
+async fn while_turned_off<T>(w: &World, group: Uuid, racing: impl Future<Output = T>) -> T {
+    let mut gate = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('payroll.month_order:' || $1::text, 0))",
+    )
+    .bind(w.entity)
+    .execute(&mut *gate)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE payroll_pay_groups SET active = false WHERE id = $1")
+        .bind(group)
+        .execute(&mut *gate)
+        .await
+        .unwrap();
+    let (answer, ()) = tokio::join!(racing, async {
+        one_waits(w).await;
+        gate.commit().await.unwrap();
+    });
+    answer
+}
+
+async fn members_of(w: &World, group: Uuid) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(
+        "SELECT count(*) FROM payroll_pay_group_members WHERE pay_group_id = $1",
+    )
+    .bind(group)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    count
+}
+
+/// q852-5, the race: a placement that read the group as on before the turn-off committed decides again under the
+/// month-order lock, so nobody lands in a group that is off.
+#[tokio::test]
+async fn a_placement_never_passes_a_group_being_turned_off() {
+    let w = world().await;
+    let branch = group(&w, "مجموعة الفرع").await;
+    let late = while_turned_off(&w, branch, place(&w, branch, w.people[1], "2027-05"))
+        .await
+        .unwrap_err();
+    refused(&late, ErrorCode::Conflict, "pay_group_id", "GROUP_OFF");
+    assert_eq!(members_of(&w, branch).await, 0);
+}
+
+/// q852-5, the same race for a new run and a new trial run of the group.
+#[tokio::test]
+async fn a_new_run_never_passes_a_group_being_turned_off() {
+    let w = world().await;
+    for trial in [false, true] {
+        let branch = group(
+            &w,
+            if trial {
+                "مجموعة ثانية"
+            } else {
+                "مجموعة الفرع"
+            },
+        )
+        .await;
+        let late = while_turned_off(&w, branch, group_run(&w, branch, "2027-01", trial))
+            .await
+            .unwrap_err();
+        refused(&late, ErrorCode::Conflict, "pay_group_id", "GROUP_OFF");
+        let listed = payroll::runs::list(
+            &w.module,
+            &caller(&w.hr),
+            RunFilter {
+                pay_group_id: Some(branch),
+                ..RunFilter::default()
+            },
+            &kernel::PageRequest::new(None, None).unwrap(),
+        )
+        .await
+        .unwrap();
+        assert!(listed.items.is_empty(), "{:?}", listed.items);
+    }
+}
+
+/// q852-6: the month check and the month state show the default group's run only, so they name every pay group of the
+/// legal entity that has somebody placed for a month up to the asked one and never ran it, with its oldest such
+/// month. A company with only the default group gets an empty list.
+#[tokio::test]
+async fn the_month_check_and_state_name_a_group_month_that_was_never_run() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    // (group, month) of what the state and the check name; both say the same.
+    let named = async |month: &str| {
+        let state = payroll::month::state(&w.module, &hr, w.entity, month)
+            .await
+            .unwrap();
+        let check = payroll::month::check(&w.module, &hr, w.entity, month)
+            .await
+            .unwrap();
+        assert_eq!(state.unrun_pay_group_months, check.unrun_pay_group_months);
+        state
+            .unrun_pay_group_months
+            .into_iter()
+            .map(|unrun| (unrun.pay_group_id, unrun.month))
+            .collect::<Vec<_>>()
+    };
+    assert!(named("2027-02").await.is_empty(), "the default group only");
+
+    let branch = group(&w, "مجموعة الفرع").await;
+    assert!(named("2027-02").await.is_empty(), "nobody is placed in it");
+    place(&w, branch, w.people[1], "2027-01").await.unwrap();
+    let january = default_run(&w, "2027-01").await.unwrap();
+    close(&w, january.id).await;
+    default_run(&w, "2027-02").await.unwrap();
+    // The page of February shows the default group's run; the branch group still owes January.
+    let state = payroll::month::state(&w.module, &hr, w.entity, "2027-02")
+        .await
+        .unwrap();
+    assert_eq!(
+        state.run.as_ref().map(|run| run.pay_group_id),
+        Some(january.pay_group_id)
+    );
+    let unrun = &state.unrun_pay_group_months;
+    assert_eq!(unrun.len(), 1);
+    assert_eq!(
+        (
+            unrun[0].pay_group_id,
+            unrun[0].name_ar.as_str(),
+            unrun[0].month.as_str()
+        ),
+        (branch, "مجموعة الفرع", "2027-01")
+    );
+    // A month before he was placed owes nothing.
+    assert!(named("2026-12").await.is_empty());
+
+    // January of the branch group is made (open counts as run: the run list shows it), February is next.
+    let branch_january = group_run(&w, branch, "2027-01", false).await.unwrap();
+    assert_eq!(named("2027-01").await, vec![]);
+    assert_eq!(named("2027-02").await, vec![(branch, "2027-02".to_owned())]);
+    close(&w, branch_january.id).await;
+    group_run(&w, branch, "2027-02", false).await.unwrap();
+    assert!(named("2027-02").await.is_empty());
+    assert_eq!(named("2027-03").await, vec![(branch, "2027-03".to_owned())]);
+}

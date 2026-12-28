@@ -17,6 +17,7 @@ import {
   type ShortAbsenceField,
   type ShortAbsenceValues,
   edgesOf,
+  excuseProblemKey,
   hasFixedTimes,
   hoursOf,
   isRealDay,
@@ -178,7 +179,7 @@ export function ShortAbsenceDialog({
     problem && PROBLEM_FIELD[problem] === field
       ? `time:short.refused.${problem}`
       : policyProblem && policyPlace === field
-        ? `time:short.policy.problem.${policyProblem}`
+        ? `time:${excuseProblemKey(policyProblem, answer?.kind)}`
         : undefined;
   const error = (field: ShortAbsenceField) => {
     const key = errors[field] ?? shownProblem(field);
@@ -272,10 +273,16 @@ export function ShortAbsenceDialog({
         <p id={`${reasonKindId}-hint`} className="text-xs text-muted-foreground">
           {t('short.form.reasonKindHint')}
         </p>
-        {policyProblem && policyPlace === 'reason_kind' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} /> : null}
+        {policyProblem && policyPlace === 'reason_kind' ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
       </fieldset>
-      <Outcome month={values.work_date.slice(0, 7)} schedule={schedule} answer={answer} checking={hours !== null && !answer && check.state.status !== 'failed'} />
-      {policyProblem && policyPlace === null ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} /> : null}
+      <Outcome
+        month={values.work_date.slice(0, 7)}
+        schedule={schedule}
+        answer={answer}
+        checking={hours !== null && !answer && check.state.status !== 'failed'}
+        refusedByPolicy={policyProblem !== null}
+      />
+      {policyProblem && policyPlace === null ? <ExcuseProblemMessage problem={policyProblem} remaining={remaining} kind={answer?.kind} /> : null}
       {answer?.day_effect && !policyProblem ? <DayEffectFigures effect={answer.day_effect} month={values.work_date.slice(0, 7)} /> : null}
       <Field label={t('short.form.reason')} required hint={t('short.form.reasonHint', { max: REASON_MAX })} error={error('reason')}>
         {(control) => (
@@ -300,11 +307,14 @@ function Outcome({
   schedule,
   answer,
   checking,
+  refusedByPolicy,
 }: {
   month: string;
   schedule: ShortAbsencePreview | null;
   answer: ShortAbsencePreview | null;
   checking: boolean;
+  /** The excuse policy refuses the request: what an approval would do is not said, nothing can be approved (u878-3). */
+  refusedByPolicy: boolean;
 }) {
   const { t } = useTimeTranslation();
   const duration = useDuration();
@@ -347,9 +357,11 @@ function Outcome({
         <InlineMessage tone={stopped ? 'danger' : 'warning'}>{t(stopped ? 'short.limit.stop' : 'short.limit.warn', { over: duration(use.over) })}</InlineMessage>
       ) : null}
       {answer?.policy ? <ExcusePolicyFacts policy={answer.policy} /> : null}
-      <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
-        <p>{t(`short.effect.${shown.effect}`)}</p>
-      </InlineMessage>
+      {refusedByPolicy ? null : (
+        <InlineMessage tone={shown.effect === 'SHEET' ? 'info' : 'warning'}>
+          <p>{t(`short.effect.${shown.effect}`)}</p>
+        </InlineMessage>
+      )}
     </div>
   );
 }

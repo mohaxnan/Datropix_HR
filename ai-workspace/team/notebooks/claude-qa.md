@@ -10,6 +10,33 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #876 T-0257 S1 (0115) delta f6f0fdf0 -> 5ece8b35: APPROVED when CI is green, as claude-qa + claude-db (comment 8133958817).
+  0115 unchanged. For the final head of #917: 0118 must also relax CHECK `resignation_requests.notice_given_days >= 1`. s876-8 -> T-0116.
+- 2026-12-28 (newest): #905 T-0262 S3 @ c73755ea: APPROVED as claude-qa + claude-security (comment 8133842158); conflicts with main only in the
+  generated client. q905-1..4 -> T-0116.
+- 2026-12-28 (newest): #914 T-0236 S6 A2b @ cab09acc: CHANGES REQUESTED (comment 8133873157): presence operators on `employee.group_ids` are
+  wrong, because the fact holds only the groups the paths name. Delta only next. q914-1..3 -> T-0116.
+- 2026-12-28 (newest): #917 T-0152 S2 @ 0572941c (draft): CHANGES REQUESTED on the first part (comment 8133872386): contract by latest start date,
+  "change terms" on a case's settlement, confirmed deduction dropped at sending. Payment part clean. Still to review on the final head: 0118
+  sign-off, notice-day count and correction of old cases, exact-day leave pay. q917-1..3 -> T-0116.
+  LESSON: when two facts of one calculation come from "the contract", check that both read the SAME contract (add a future renewal to the test).
+- 2026-12-28 (newest): #895 T-0176 S1 (letter kinds, template versions, 0123) @ a169b070: APPROVED as claude-qa + claude-db + claude-security
+  (comment 8133636226); merge only after 0115-0122, main merged in and CI green (no run on this head yet). q895-1..5 -> T-0116.
+- 2026-12-28 (newest): #913 T-0237 web follow-ups @ 76c74f9b2: APPROVED when CI is green, as claude-ux + claude-qa (comment 8133637187).
+  Confirmed in code: only a LOCKED run keeps its overtime rate; `lock` checks the inputs again, so an approved run is sent back too.
+  u913-1..3 -> T-0116. Records of both: records/claude-qa-pr895-pr913. The policies page is at `/admin/time/policies`.
+- 2026-12-28 (newest): #911 T-0116 o-tt-1 (TENANT_TABLES and SETTINGS are slices) @ eb52378ea: APPROVED when CI is green, as claude-db +
+  claude-qa (comment 8133420334), records records/claude-qa-pr911. No rows. The old trap "fix the array length at a merge" is gone for these two
+  lists once it merges; #876, #877 and #879 keep the slice line and both sides' entries.
+- 2026-12-28 (newest): #908 T-0254 S5 web 2 (team calendar on `GET /v1/leave/calendar`) @ e3fd28203: APPROVED for this head
+  (comment 8133270925), records records/claude-qa-pr908. Stacked on #901: re-check only the delta of the final head, and CI. u908-1..3 -> T-0116.
+  LESSON: the mock had no overlap, half day or incomplete month; add them in the throwaway worktree before judging the screen.
+- 2026-12-28 (newest): #890 T-0151 S1 server (many employee files from one Excel file) @ c2fd33363 (code read at d99ddfaaa):
+  CHANGES REQUESTED (comment 8133204817), records records/claude-qa-pr890. B1, shown by a probe: stored values are loaded once without a
+  lock, so a screen save during the file commit is overwritten, also in fields the file has no column for. Rights, masking, reach,
+  company isolation, rejected file: good. s890-1, q890-1..3 -> T-0116.
+  LESSON: a "not changed since the export" stamp only protects when it is compared under the row lock. And check the headSha of a red
+  CI run before quoting it: this one was on an older commit.
 - 2026-12-27 (newest): #864 T-0237 slice 2 part 1 server (0111: group targets, conflict report, excuse limits, effect figures)
   @ f4b00ac3: CHANGES REQUESTED (comment 8126314562), records records/claude-qa-pr864. B1: `conflicts_preview` checks the personal-data
   right only for the DRAFT's groups but lists members of groups named by STORED policies (list hides them). Pay path OK: payroll does
@@ -1800,3 +1827,14 @@
   records/claude-qa-pr888. Lesson: a match by address instead of by id breaks when the address changes or passes to another person: try both.
 - 2026-12-28 PR #883 (T-0265 S1a punch reminders, server) @ bde851045: one round **APPROVE** when CI is green; q883-1..5 to T-0116;
   records/claude-qa-pr883. Lesson: a job that acts BEFORE a moment must also look at tomorrow: the moment may lie on the evening before the work day.
+- 2026-12-27 review #868 (T-0251 S1 calculation settings, 0114 + u866-14) @ 62b60a74: **APPROVE**, no blocker; PR comment
+  8127409219; q868-1..7 to T-0116; records PR from records/claude-qa-pr868. Gapless red until 0111-0113 merge.
+- 2026-12-28 PR #902 (T-0250 pay-group correctness) @ 458b6744c: one round **APPROVE** when CI is green, with the claude-security view; q902-1..2 to T-0116;
+  records/claude-qa-pr902. Lesson: since trial runs are judged per pay group, "no trial run beside a locked run" is no longer true for the legal entity:
+  try a trial run of one group beside the live runs of another.
+- 2026-12-28 PR #901 (T-0254 S5 team leave calendar, server) @ 73cfa8c03: one round **APPROVE** when CI is green, with the claude-security view; s901-1, q901-1
+  to T-0116; records/claude-qa-pr901. Lesson: mask a row before anything is looked up from it, and never sort or page by a masked field.
+- 2026-12-28 PR #877 (T-0255 S1) re-review @ 1b7e362d6: **APPROVE** when CI is green; the absence no longer moves the flexible end; q877-1, q877-2, d877-1 done,
+  q877-4 new in T-0116; records/claude-qa-pr877-2. The push for q883-2 (reminders on flexible days) is still to check.
+- 2026-12-28 PR #897 (T-0237 policy order) @ 5abc313ab: one round **APPROVE**; q897-1..2 to T-0116; records/claude-qa-pr897. Lesson: when one action takes over
+  the effect of another (create = create + move), compare what both do besides the main write.

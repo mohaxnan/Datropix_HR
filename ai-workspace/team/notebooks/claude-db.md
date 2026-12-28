@@ -478,3 +478,5 @@
 - 2026-12-28: signed off 0115 (T-0257 S1 `resignation_requests`; PR #876, head f6f0fdf0). APPROVE. sha256 8c28a8e3ee81e02b matches AREA. d876-1..7 to
   T-0116. Lesson: parallel PRs that each raise `TENANT_TABLES` by one merge without a conflict and leave the count wrong; count the real entries
   in the merge tree (149 after #867, 150 after #867 and #868).
+- 2026-12-27: signed off 0114 (T-0251 S1: `payroll_calculation_settings` per scope company / pay group, `payroll_runs.day_basis` / `proration` with constant defaults, triggers `payroll_runs_take_settings` (BEFORE INSERT, after attach_group by name) and `_keep_settings` (23514); PR #868, head 62b60a74). APPROVE. sha256 e2ce5ba5b139fcd6 matches. d868-1..5 to T-0116. Comment 8127294857.
+  Lesson: "existing rows keep today's result" takes more than the migration. Diff the pure calculation (`calc.rs`) and check that the default of every new enum reproduces the old formula on edge inputs (full month, negative days). Then list every other place that hard-codes the old constant, because those places will diverge once a non-default value is offered.

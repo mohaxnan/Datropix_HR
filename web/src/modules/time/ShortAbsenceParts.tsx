@@ -6,9 +6,9 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, FormDialog, useMyMembershipId } from '@/modules/approvals/approvalsUi';
-import { WITHDRAW_REASON, figureRows, leftOfLimit, mayWithdraw, remainingLimits, staysAbsent } from './shortAbsenceModel';
+import { WITHDRAW_REASON, excuseProblemKey, figureRows, leftOfLimit, mayWithdraw, remainingLimits, staysAbsent } from './shortAbsenceModel';
 import { timeApi } from './timeApi';
-import type { ExcusePolicyProblem, ExcuseRemaining, ShortAbsence, ShortAbsenceDayEffect, ShortAbsenceExcusePolicy, ShortAbsenceStatus } from './timeTypes';
+import type { ExcusePolicyProblem, ExcuseRemaining, ShortAbsence, ShortAbsenceDayEffect, ShortAbsenceExcusePolicy, ShortAbsencePreview, ShortAbsenceStatus } from './timeTypes';
 import { ClockRange, useDuration, useMonthLabel, useMyEmployee } from './timeUi';
 import { useTimeTranslation } from './useTimeTranslation';
 
@@ -64,15 +64,24 @@ export function WithdrawalNote({ absence, words = 'short' }: { absence: Pick<Sho
 
 /**
  * Why the employee's excuse policy refuses the request (T-0237 slice 2). A limit refusal also says what is left of
- * that limit before this request; `remaining` is the preview's, null when it could not be read.
+ * that limit before this request; `remaining` is the preview's, null when it could not be read. `kind`: the part of
+ * the day the hours are, to name it when that part is what the policy refuses.
  */
-export function ExcuseProblemMessage({ problem, remaining }: { problem: ExcusePolicyProblem; remaining: ExcuseRemaining | null | undefined }) {
+export function ExcuseProblemMessage({
+  problem,
+  remaining,
+  kind,
+}: {
+  problem: ExcusePolicyProblem;
+  remaining: ExcuseRemaining | null | undefined;
+  kind?: ShortAbsencePreview['kind'];
+}) {
   const { t } = useTimeTranslation();
   const duration = useDuration();
   const left = leftOfLimit(problem, remaining);
   return (
     <InlineMessage tone="danger" role="alert">
-      <p>{t(`short.policy.problem.${problem}`)}</p>
+      <p>{t(excuseProblemKey(problem, kind))}</p>
       {left ? (
         <p className="mt-1 font-medium">
           {left.value === 0
