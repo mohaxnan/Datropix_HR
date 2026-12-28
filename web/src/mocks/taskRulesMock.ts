@@ -35,6 +35,8 @@ export const MOCK_EVENTS: TaskEventDef[] = [
   event('LOAN_APPROVED', 'LOAN', 3),
   event('LETTER_APPROVED', 'LETTER', 2),
   event('EMPLOYEE_HIRED', 'ONBOARDING', 3),
+  // Listed as the server lists it; never offered to the rules: the exit plans own it (T-0258).
+  event('EOS_CASE_OPENED', 'OFFBOARDING', 3),
 ];
 
 const ruleId = (n: number) => `7c100000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -150,7 +152,8 @@ export function createTaskRulesHandlers(db: TaskRulesDb): RequestHandler[] {
       const rule = db.rules.find((item) => item.id === params.id);
       if (!rule) return HttpResponse.json({ error: { code: 'NOT_FOUND', message: 'not found', request_id: null, details: [] } }, { status: 404 });
       if (input.version !== rule.version) {
-        return HttpResponse.json({ error: { code: 'STATE_CHANGED', message: 'stale', request_id: null, details: [] } }, { status: 409 });
+        // As the server: 409 CONFLICT, the field and the code in the details (`tasks::conflict`).
+        return HttpResponse.json({ error: { code: 'CONFLICT', message: 'stale', request_id: null, details: [{ field: 'version', code: 'STATE_CHANGED' }] } }, { status: 409 });
       }
       Object.assign(rule, stored(input), { version: rule.version + 1 });
       return HttpResponse.json(rule);

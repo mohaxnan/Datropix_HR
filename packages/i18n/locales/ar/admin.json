@@ -867,7 +867,8 @@
       "special_cases": "حالات خاصة",
       "custody_types": "أنواع العهد والتعهد",
       "time_policies": "سياسات الحضور",
-      "punch_places": "أماكن تسجيل الحضور"
+      "punch_places": "أماكن تسجيل الحضور",
+      "exit_plans": "خطط إنهاء الخدمة"
     },
     "syn": {
       "COMPANY": "الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة، company profile, logo, commercial registration, unified number, establishment",
@@ -919,7 +920,8 @@
       "custody_types": "أنواع العهد، نص التعهد، ملحقات، مدة العهدة، custody types, undertaking, accessories",
       "time_policies": "سياسات الحضور، العمل الإضافي، الاستئذان، تصحيح البصمة، معدل الساعة، attendance policies, overtime, excuse, punch correction",
       "punch_places": "أماكن البصمة، نطاق جغرافي، سياج، تسجيل الحضور بالجوال، مجموعات المواقع، سياسة المكان، punch places, geofence, location policy, location groups, self check-in",
-      "USERS": "المستخدمون، الدعوات، دعوة، إيقاف مستخدم، إعادة تفعيل، users, invite, invitation, deactivate"
+      "USERS": "المستخدمون، الدعوات، دعوة، إيقاف مستخدم، إعادة تفعيل، users, invite, invitation, deactivate",
+      "exit_plans": "خطط إنهاء الخدمة، مهام إنهاء الخدمة، إخلاء الطرف، مهام المغادرة، exit plans, offboarding, clearance tasks"
     },
     "key_syn": {
       "work_weekend_days": "الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة، weekend, days off, rest days",

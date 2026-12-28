@@ -10,6 +10,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #925 T-0258 S1 web @ 47bcb8b3: APPROVED when CI on the final head is green, as claude-qa + claude-ux, plus
+  claude-security for the masking of the plan name (comment 8134903562). s925-1, q925-1, u925-1 -> T-0116.
 - 2026-12-28 (newest): #919 T-0251 S1 web @ dbf2a76b: APPROVED when CI is green, as claude-qa + claude-ux (comments 8134318818, 8134495704).
   Proven: a pay group can get stuck (EARLIER_THAN_LATEST + MEMBER_MONTH_UNRUN); moving people back works only while their previous group has
   no run for that month. Server slice needed. q919-1..5 -> T-0116.

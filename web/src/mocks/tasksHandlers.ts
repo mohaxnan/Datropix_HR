@@ -280,13 +280,23 @@ export function seedAnswerTasks(db: TasksDb): void {
 /** A task an approval opened (demo + tests of the request page). */
 export function addOpenedTask(
   db: TasksDb,
-  opened: { title: string; requestId: string; subject: Schemas['EmployeeRef'] | null; byRole: boolean; dueDays: number; rule: Schemas['TaskRuleRef']; asks?: Task['result_fields'] },
+  opened: {
+    title: string;
+    requestId: string;
+    subject: Schemas['EmployeeRef'] | null;
+    byRole: boolean;
+    dueDays: number;
+    rule: Schemas['TaskRuleRef'];
+    asks?: Task['result_fields'];
+    /** A task of an exit plan hangs on the settlement of the exit case (T-0258), not on a request. */
+    settlementId?: string;
+  },
 ): Task {
   db.seq += 1;
   const task = blankTask(db, db.seq, {
     title: opened.title,
-    source: 'REQUEST',
-    record: { type: 'REQUEST', id: opened.requestId },
+    source: opened.settlementId ? 'OFFBOARDING' : 'REQUEST',
+    record: opened.settlementId ? { type: 'EOS_SETTLEMENT', id: opened.settlementId } : { type: 'REQUEST', id: opened.requestId },
     subject: opened.subject,
     creator: null,
     rule: opened.rule,

@@ -979,6 +979,54 @@ pub async fn cancel(
     Ok(view)
 }
 
+/// The owning module takes the request of its own record back for its requester, inside the module's
+/// transaction (T-0257: an employee withdraws his resignation until it is finally approved). Unlike
+/// [`cancel`] the type's `requester_can_cancel` setting is not asked: the module has decided that this
+/// requester may always withdraw. Only the requester himself (anyone else: 404); 409 when the request
+/// is no longer IN_APPROVAL or RETURNED. History, the `request.cancelled` event and the audit row are
+/// those of a cancel.
+pub async fn withdraw_in(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let me = caller.principal.membership_id;
+    let request = engine::load(tx, id, true)
+        .await?
+        .filter(|request| request.requester == me)
+        .ok_or_else(AppError::not_found)?;
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Err(conflict("This request can no longer be cancelled."));
+    }
+    engine::insert_history(
+        tx,
+        history(
+            id,
+            request.round,
+            request.current_step,
+            HistoryEvent::Cancel,
+            Some(me),
+            None,
+        ),
+    )
+    .await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    record(
+        tx,
+        caller,
+        meta,
+        REQUEST_CANCELLED_ACTION,
+        id,
+        json!({"round": request.round}),
+    )
+    .await
+}
+
 /// The module that owns the record of a request ends it while it waits (IN_APPROVAL or RETURNED), inside its
 /// own transaction: the record it was asked for is gone or no longer stands (attendance: the shift of the day
 /// was removed, T-0262 S3). The caller's right is the module's own (the change that removed the record); no

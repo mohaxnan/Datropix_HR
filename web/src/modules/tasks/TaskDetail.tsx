@@ -34,6 +34,7 @@ import {
   useEmployeeText,
   useMemberText,
   useRecordName,
+  useRuleLabel,
   useTaskTitle,
 } from './tasksUi';
 import { useTaskDirectory } from './useTaskDirectory';
@@ -108,6 +109,7 @@ export function TaskDetail({
   const recordName = useRecordName();
   const directory = useTaskDirectory();
   const seriesText = useSeriesText();
+  const ruleLabel = useRuleLabel();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
@@ -432,7 +434,7 @@ export function TaskDetail({
                   {task.creator
                     ? memberText(task.creator)
                     : task.rule
-                      ? t('creator.system_rule', { rule: pick(task.rule.name_ar, task.rule.name_en) })
+                      ? ruleLabel(task.rule, task.source)
                       : t('creator.system')}
                 </Row>
                 <Row label={t('people.assignee')}>{assigneeText(task)}</Row>
@@ -442,7 +444,7 @@ export function TaskDetail({
 
           <TaskChecklist task={task} canEdit={isPartyToTask} onChanged={(next) => changed(next, 'notice.saved')} />
           <TaskComments taskId={task.id} canComment={actions.comment} candidates={directory.mentionCandidates} />
-          <TaskTimeline taskId={task.id} refreshKey={timelineKey} />
+          <TaskTimeline taskId={task.id} source={task.source} refreshKey={timelineKey} />
         </>
       )}
 

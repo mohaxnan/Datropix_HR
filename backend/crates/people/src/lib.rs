@@ -35,6 +35,7 @@ pub mod employment_changes;
 pub mod entities;
 pub mod events;
 pub mod fences;
+pub mod file_update;
 pub mod grades;
 pub mod groups;
 pub mod heads;

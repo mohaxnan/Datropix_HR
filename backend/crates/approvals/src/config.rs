@@ -1161,6 +1161,66 @@ pub async fn ensure_builtin_type(tx: &mut TenantTx, builtin: &BuiltinType) -> Re
     Ok(())
 }
 
+/// Whether a request type takes requests today.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TypeSwitch {
+    pub id: Uuid,
+    /// Switched on and published.
+    pub enabled: bool,
+    /// Active chains of the type.
+    pub active_chains: i32,
+}
+
+impl TypeSwitch {
+    /// Switched on AND given a chain: a request of it can be sent.
+    pub fn takes_requests(&self) -> bool {
+        self.enabled && self.active_chains > 0
+    }
+}
+
+/// Creates a built-in type that the company switches on itself (T-0257): the row is written switched
+/// OFF and WITHOUT any chain, for oneself only, the first time its module needs it. Nobody is named as
+/// an approver: the type takes requests once the company enables it and gives it a chain in its
+/// approvals settings (`approvals.type.manage`). Idempotent and safe under concurrency (the unique
+/// code decides); an existing type is never touched. `default_steps` must be empty.
+pub async fn ensure_optional_builtin_type(
+    tx: &mut TenantTx,
+    builtin: &BuiltinType,
+) -> Result<(), AppError> {
+    if !crate::money::is_classified_builtin(builtin.code) || !builtin.default_steps.is_empty() {
+        tracing::error!(
+            code = builtin.code,
+            "optional built-in request type without a descriptor, or with default steps"
+        );
+        return Err(AppError::internal());
+    }
+    sqlx::query(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en, module, enabled, submit_mode) \
+         VALUES ($1, $2, $3, $4, $5, false, 'SELF') ON CONFLICT (tenant_id, code) DO NOTHING",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(builtin.code)
+    .bind(builtin.name_ar)
+    .bind(builtin.name_en)
+    .bind(builtin.module)
+    .execute(&mut **tx)
+    .await
+    .map_err(query_failed("insert optional built-in request type"))?;
+    Ok(())
+}
+
+/// The switch of the type `code`; `None` = the company has no such type. No permission check (the
+/// owning module asks before it offers or takes a request).
+pub async fn switch_of(tx: &mut TenantTx, code: &str) -> Result<Option<TypeSwitch>, AppError> {
+    Ok(find_type_by_code(tx, code)
+        .await?
+        .map(|request_type| TypeSwitch {
+            id: request_type.id,
+            enabled: request_type.enabled && request_type.lifecycle == TypeLifecycle::Published,
+            active_chains: request_type.chains_count,
+        }))
+}
+
 pub(crate) async fn find_type(
     tx: &mut TenantTx,
     id: Uuid,

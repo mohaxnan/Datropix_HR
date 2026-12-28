@@ -66,6 +66,9 @@ utoipa-axum = { workspace = true }
 uuid = { workspace = true }
 
 [dev-dependencies]
+# The file-update API test reads the exported workbook and writes a filled one (T-0151).
+calamine = { workspace = true }
+rust_xlsxwriter = { workspace = true }
 identity = { path = "../../crates/identity", features = ["openapi", "test-util"] }
 access = { workspace = true, features = ["openapi", "test-util"] }
 db ={ workspace = true, features = ["test-util"] }

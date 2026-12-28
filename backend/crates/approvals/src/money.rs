@@ -219,6 +219,7 @@ mod tests {
         "letter",
         "discipline_penalty",
         "custody_request",
+        "resignation",
     ];
     /// (code, permission, company-wide, amount facts) of the old `pay_facts`.
     const OLD_PAY_FACTS: &[(&str, &str, bool, &[&str])] = &[
@@ -284,6 +285,7 @@ mod tests {
             "letters",
             "discipline",
             "custody",
+            "exit",
         ];
         for code in old.iter().chain(&["company_x", "req_0001"]) {
             assert_eq!(is_classified_builtin(code), old.contains(code), "{code}");
