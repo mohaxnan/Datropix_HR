@@ -215,6 +215,8 @@ fn pattern(name: &str, start: &str, end: &str) -> WorkPatternInput {
         check_in_opens_before: None,
         check_in_closes_after: None,
         check_out_closes_after: None,
+        check_out_opens_before: None,
+        flexible_start_minutes: None,
         missing_out_rule: None,
         open_mode: None,
         open_required_minutes: None,

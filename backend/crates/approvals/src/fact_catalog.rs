@@ -407,6 +407,17 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         "time.device_binding",
         &[code("platform", &["IOS", "ANDROID"]), fact("label", Text)],
     ),
+    // The monthly attendance sheet sent for review (T-0244 S6): one month, its legal entity and how many
+    // people the sheet counts. Nobody is named and no minute is sent.
+    (
+        "attendance_review",
+        &[
+            fact("month", Text),
+            fact("legal_entity_name_ar", Text),
+            fact("legal_entity_name_en", Text),
+            fact("employee_count", Number),
+        ],
+    ),
     (
         "payroll_run",
         &[

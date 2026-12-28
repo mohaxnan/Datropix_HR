@@ -10,6 +10,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #879 T-0244 S6 (0116) delta 0d8c0b752 -> 258f5e09: APPROVED as claude-qa + claude-db, read only (comment 8135841162); merge when
+  rust, contract and isolation are green. 0116 unchanged. q879-3 before the setting is offered on a screen. No new rows.
+- 2026-12-28 (newest): #916 T-0176 S2 (0122) @ 556a8bd0: APPROVED as claude-qa + claude-db + claude-security, read only (comment 8135817127); merge after
+  #895 and 0120, main merged in, full CI green (none ran on this head). 0122 sha256 2a92b7c4.... q916-1..5 -> T-0116; q916-2 best done with the merge.
 - 2026-12-28 (newest): #917 T-0152 S2 (0118) @ local 1671b6c38: APPROVED as claude-qa + claude-db, read only (comment 8135592364). B1 to B3 fixed.
   Holds if only main is merged in, 0118 is unchanged (sha256 ff1ad232...) and CI is green on the pushed head. q917-4..7 -> T-0116.
 - 2026-12-28 (newest): #921 T-0236 S6 A3 (0120) @ 5410f1c7: APPROVED as claude-qa + claude-db, read only (comment 8135608149); merge after 0116 to
