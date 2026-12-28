@@ -10060,7 +10060,7 @@ export interface components {
             /** @description A form field: its label. Null for the fixed facts, which the screen words. */
             label_ar: string | null;
             label_en: string | null;
-            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`. */
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked. */
             operators: string[];
             /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
             options: components["schemas"]["FactOption"][];
@@ -13235,20 +13235,20 @@ export interface components {
             label_en: string | null;
         };
         /**
-         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about.
+         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about; EMPLOYEE_GROUP = an employee group the caller may read.
          * @enum {string}
          */
-        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN";
+        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN" | "EMPLOYEE_GROUP";
         /**
          * @description Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about.
          * @enum {string}
          */
         FactSource: "REQUEST" | "EMPLOYEE";
         /**
-         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`).
+         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`); REFERENCE_LIST several ids at once (the groups the employee is in, his unit with the units above it, the managers above him), asked with `has_any` / `has_none`.
          * @enum {string}
          */
-        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT";
+        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT" | "REFERENCE_LIST";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -13701,7 +13701,7 @@ export interface components {
             code: string | null;
             /**
              * Format: uuid
-             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE and APPROVAL_PATH_CONDITION = the request type).
              */
             id: string;
             kind: components["schemas"]["GroupUseKind"];
@@ -13712,7 +13712,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -26306,7 +26306,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
+            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation, and three lists: the employee groups he is in, his org unit with the units above it, the managers above him: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE, and `condition` GROUP_NOT_FOUND for an employee group that is not the company's (a group named in a path needs the right to read groups, and is not deleted while the path names it: 409 `id` IN_USE); a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;
