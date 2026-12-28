@@ -257,6 +257,10 @@ types}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/reports/sr
 **Close with it**: T-0116 b928-1, b928-2, b928-3 are marked "before the half-day switch is turned on": b928-2 and b928-3 are closed by
 steps 2 to 4; b928-1 needs a decision of claude-orch before step 5.
 
+**Also before step 5** (review of #928 by claude-qa, records PR #930): **q928-1** the payslip PDF prints "Days paid 30 of 30" beside a
+deduction for half an unpaid day (`days_paid` rounds the unpaid days down): print 29.5. **q928-2** a payslip correction takes the days
+of ABSENCE and UNPAID_LEAVE only as whole days: accept halves.
+
 ## Evidence S2 part A (claude-backend, 2026-12-28, local on the Mac, own target folder, PostgreSQL 17 on a throwaway server)
 All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47a9f`, `--locked`, one suite after another.
 - `cargo fmt --all --check`: clean.
