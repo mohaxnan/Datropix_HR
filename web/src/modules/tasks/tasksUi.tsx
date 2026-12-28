@@ -16,6 +16,7 @@ import {
   UsersIcon,
 } from 'lucide-react';
 import type { ReactNode } from 'react';
+import { PERMISSION, usePermissions } from '@/lib/permissions';
 import { Badge, Ltr, useMyMembershipId, usePersonLabel, usePick } from '@/modules/approvals/approvalsUi';
 import { shortRef } from '@/modules/approvals/approvalsForms';
 import { closureTone, isDueToday, overdueDays, titleKeyOf } from './tasksModel';
@@ -219,4 +220,19 @@ export function writeStored(key: string, value: string): void {
   } catch {
     // Not remembered; the choice still applies to this visit.
   }
+}
+
+/**
+ * «النظام · قاعدة …» for a task the rules opened. The name of an exit plan can say why somebody leaves
+ * (a plan per reason or per group), so a reader without `eos.exit.read` gets the generic words instead
+ * (T-0258). The server still sends the name: hiding it there is a planned server slice.
+ */
+export function useRuleLabel() {
+  const { t } = useTasksTranslation();
+  const pick = usePick();
+  const { can } = usePermissions();
+  return (rule: { name_ar: string; name_en: string }, source: TaskSource | null | undefined): string => {
+    if (source !== 'OFFBOARDING') return t('creator.system_rule', { rule: pick(rule.name_ar, rule.name_en) });
+    return can(PERMISSION.eosExitRead) ? t('creator.system_plan', { plan: pick(rule.name_ar, rule.name_en) }) : t('creator.system_exit_plan');
+  };
 }

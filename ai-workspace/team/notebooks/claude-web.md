@@ -2008,3 +2008,30 @@
 - Phone look without touching claude-qa's spec: `vite --mode mock` on a free port + a scratch Playwright script from
   `tests/e2e/node_modules` (scrollWidth - clientWidth, full-page screenshot).
 - Open: CI of the PR, review (claude-qa, claude-ux copy). Gaps reported in the T-0251 card log (1)-(4).
+## 2026-12-28 — T-0258 S1 web: exit plans screen (branch `task/T-0258-s1-web` from main af7c90e9f, draft PR)
+- Where: `web/src/modules/tasks/exitPlans/` (`planModel.ts`, `ExitPlansPage.tsx`, `PlanDialog.tsx`, `PlanAudience.tsx`,
+  `PlanMatch.tsx`, `ExitCasePlan.tsx`, `usePlanLookups.ts`), route `/tasks/exit-plans`, mock `web/src/mocks/exitPlansMock.ts`,
+  keys `tasks:plan.*`. A plan is a task rule: the steps editor is the rule one, moved out to `tasks/admin/StepsEditor.tsx`,
+  and `LineFields` takes `limits` (`kinds`, `noPath`, `noReceivers`, `daysHint`) for what a plan line refuses.
+- Server facts (read in `backend/crates/tasks/src/exit_plans.rs`, do not guess them again): all 8 operations need
+  `tasks.rule.manage`, there is no read-only right. The choice is the most specific PUBLISHED plan: named > audience >
+  everyone > default; among equals the default, then the oldest; excluded always wins, also over the default; a plan
+  with names only is for the named alone; no plan = no tasks. A change, a publish or a new default reaches only the cases
+  confirmed afterwards: a run keeps its own lines. Leaving PUBLISHED drops the default mark. Plan lines refuse `after`,
+  `condition`, `termination_reasons`, `contract_types`, `result_to`, LAST_APPROVER and REQUESTER.
+- `ExitPlan` has no `rule_id`, and the exit case does not say which plan ran: the only way is the run log by
+  `source_ref` = exit case id (needs `tasks.rule.manage`), which names the rule. So no link from a run to a plan card.
+- There is no exit-case screen in web: the "plan and its tasks" section sits on the settlement page
+  (`eos/EosSettlementPage.tsx` → `ExitCasePlan`), found through `GET /v1/eos/exit-cases?employee_id=` (`eos.exit.read`).
+  A DRAFT case has no settlement, so nothing shows before confirmation.
+- Privacy on the web side: `tasksUi.useRuleLabel()` shows the plan name on an OFFBOARDING task only with
+  `eos.exit.read`, otherwise "النظام · خطة إنهاء خدمة". The server still sends the name: masking is in the web only.
+- Trap: the conflict envelope is 409 `CONFLICT` + `details[{field, code: STATE_CHANGED}]`, not a top-level
+  `STATE_CHANGED`. Use `ruleModel.isStale(failure)`. The task screens still read the top level (issue
+  `2026-12-28_0345_tasks-web-stale-code-mismatch.md`).
+- Trap: `user.type('{employee}')` reads `{` as a key: write `{{employee}`.
+- Trap: a person label for a picker carries the code ("name · E1002"); a sentence needs the plain name: keep both.
+- Trap: in a test, `setup(...)` arguments are evaluated before the mock db exists: fill the db after setup.
+- Mock: `confirmMockExit(db, rules, tasks, employeeId, settlementId)` runs the chosen plan like the engine; the demo
+  leaver is `people.employees[5]`, settlement `b0000000-0000-4000-8000-000000000001`.
+- Left open: see the card, "S1 web as built".
