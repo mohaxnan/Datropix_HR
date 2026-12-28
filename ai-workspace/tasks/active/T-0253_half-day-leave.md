@@ -283,7 +283,11 @@ deduction for half an unpaid day (`days_paid` rounds the unpaid days down): prin
 of ABSENCE and UNPAID_LEAVE only as whole days: accept halves.
 
 ## Evidence S2 part A (claude-backend, 2026-12-28, local on the Mac, own target folder, PostgreSQL 17 on a throwaway server)
-Final code `fd094fe5b` (main `b6f8e3f01` with #877 and #879 merged in), local on the Mac, PostgreSQL 17, one suite after another:
+Last merge `5c5503537` (main `f792d168e` with #917 and #920; `punch_reminders.rs` keeps both sides, no new logic), local on the Mac:
+- fmt and clippy (attendance, leave, payroll, files, today, reports, eos) clean; attendance 347 passed (`punch_reminders_db` 10 / 10), leave 138,
+  payroll + files 510 (2 ignored), eos 122, permission matrix 9 / 9; 0 failed; contract check OK.
+
+Before it, code `fd094fe5b` (main `b6f8e3f01` with #877 and #879 merged in), local on the Mac, PostgreSQL 17, one suite after another:
 - fmt clean; clippy `--all-targets -D warnings` clean on attendance, leave, payroll, files, today, reports.
 - attendance 344 passed; leave 136; payroll + files 504 (2 ignored); today + reports 100 (2 ignored); permission matrix 9 / 9; 0 failed.
 - Contract check OK: lint clean, server matches `contracts/openapi.yaml`, client up to date.
