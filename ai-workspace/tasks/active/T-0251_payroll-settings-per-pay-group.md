@@ -17,6 +17,8 @@
 evidence: private repo, indexed in its README.md
 
 > 2026-12-29 (claude-orch): the pages of this card follow the design approved for **T-0280**. S5: target is B (an editor); ADR in T-0280 S0.
+> q950-2: a run that was not sent takes the settings in force at its next calculation; from sending on it keeps them. This replaces "applies from
+> the next unopened month" in S1 and S5. The triggers of 0114 change in S2.
 
 ## Goal
 Calculation choices that are fixed in code today become company settings with a company default and an optional value per
@@ -86,7 +88,7 @@ the law value shown.
 ## Acceptance criteria
 - [ ] With default settings every existing payroll test is green without change.
 - [ ] S1: the same joiner on the 16th is paid correctly under each allowed day basis (28, 30 and 31-day months tested).
-- [ ] S1: a change made while a month is open does not alter that month.
+- [ ] S1, changed in S2 (q950-2): a change reaches a run that was not sent, at its next calculation; a sent, approved or locked run keeps its values.
 - [ ] S2: with "late" switched off, late minutes stay on the sheet and no deduction line is produced; the wage basis choice changes the line amount as specified; a basis below the legal minimum for overtime is refused.
 - [ ] S3: a raise dated two closed months back gives one difference line for both months, separate or merged per the setting.
 - [ ] S4: the list shows exempt employees, filters work, ending an exemption is dated and audited.
