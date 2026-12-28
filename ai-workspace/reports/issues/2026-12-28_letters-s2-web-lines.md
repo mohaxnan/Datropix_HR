@@ -4,7 +4,7 @@ Date:      2026-12-28   Time: 04:10
 Severity:  P2 (the `node` job of PR #916 is red until this is done; nothing is wrong on main)
 Phase:     Phase 4
 Related:   T-0176 S2 (PR #916, branch `task/T-0176-s2-request-by-kind`), T-0176 S4 (web)
-Status:    OPEN — for claude-web (web files are outside the backend zone, so they are not touched in #916)
+Status:    FIXED 2026-12-28 in PR #916 (claude-backend, web files opened for this by claude-orch); the S4 part below stays on the card
 
 ## Description
 T-0176 S2 changes three shapes of the letters contract that the web already uses:

@@ -306,8 +306,21 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
     `icu_calendar`; fixed in the next commit, their result is on the PR checks.
   - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
-- S2 (PR #916, 2026-12-28). NOT built or run locally: free disk stayed under the 25 GB line and more than two Rust
-  builders were running, so CI is the only compile and test run of this slice (see the PR checks for the final head).
+- S2 (PR #916, 2026-12-28), first local compile and test run (own worktree target, own throwaway PostgreSQL 17), all green:
+  - `cargo test -p letters --locked` → unit 36 passed (1 ignored: writes sample PDFs); `letters_db` 4 passed, including
+    `requests_by_kind_are_issued_with_version_number_and_rights` (its first run).
+  - `cargo test -p db --locked --test catalog --test isolation` → 10 + 6 passed.
+  - `cargo test -p api --locked --test permission_matrix --test money_types` → 9 + 1 passed. First run: 1 failed, the
+    "issue again" case used a letter that had not failed (409, the matrix accepts 2xx only); the fixture now has an
+    `ISSUE_FAILED` letter.
+  - `cargo test --manifest-path tests/isolation/Cargo.toml --locked` → all passed, the static SQL scan too.
+  - `cargo clippy -p letters -p approvals -p db -p api --all-targets --all-features --locked -- -D warnings` → clean;
+    `cargo fmt --all --check` → clean.
+  - `npm --prefix contracts/tools run check -- --server-json <dump of this branch>` → OK.
+  - Web: `npm run typecheck -w @datropix/web` → 0 errors (was 5); eslint on the letters files clean; vitest `letters`
+    28 passed; `packages/i18n` 32 passed.
+  - NOT run locally: e2e, restore-drill, supply-chain, the other crates, the whole web suite, the web build (CI).
+  Earlier evidence, before the local run:
   - Local, no Rust build: `cargo fmt --all`; `npm --prefix contracts/tools run check` → "lint clean … client up to date"
     (against the contract itself; the server side of the check is the CI `contract` job);
     `npm --workspace web run typecheck` → 5 errors, all in the web's letters files (issue
@@ -388,3 +401,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   9. "Issue again" answers 202 with the letter still ISSUE_FAILED: the job runs in the worker.
   10. The web needs a few lines for the new status and fields before its type check passes: see the issue
       `reports/issues/2026-12-28_letters-s2-web-lines.md` (claude-web).
+- 2026-12-28 claude-backend (second session): S2 compiled and tested locally for the first time (see Evidence). Changed: the
+  five web type errors and the ar / en text of `ISSUE_FAILED` (web files opened by claude-orch for this), the matrix
+  fixture. No product code of S2 or S1 changed; 0121 and 0122 unchanged. claude-orch accepted: 422 BUILTIN for
+  names, questions and date style on built-in kinds, with `enabled` and audience open. New backlog row: T-0116 b916-1.

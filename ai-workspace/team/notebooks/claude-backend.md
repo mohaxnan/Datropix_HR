@@ -38,8 +38,9 @@
   migration 0122 given by orch (first 0124), stacked on #895 (0121) which is APPROVED). A letter is requested by kind
   code with answers; the issue job stores version, classes and the company number and audits each issue; `ISSUE_FAILED` +
   "issue again"; numbering; `requestable`; PDF routes 30 / minute / member. STOPPED here on orch's word (a fresh agent takes
-  the next slice). Never compiled locally (disk and builder rules): CI was the compiler and the test run. The web needs five
-  lines before `node` is green: `reports/issues/2026-12-28_letters-s2-web-lines.md`. Lessons: (1) the static SQL scan of the
+  the next slice). Second session 2026-12-28: compiled and tested locally, all green
+  (card Evidence); the five web lines are done. Next: review, then main once 0115–0120 are in. The permission matrix
+  accepts only 2xx for an allowed role: give the fixture a row in the state the route needs. Open: T-0116 b916-1. Lessons: (1) the static SQL scan of the
   isolation suite refuses `sqlx::query(some_macro!(..))`: put the text in an UPPER_CASE const; (2) without a local build the
   contract can be rebuilt from the drift list the CI `contract` job prints (it carries no prose: add descriptions by hand);
   (3) adding an enum value or a required field to a schema the web already uses breaks the web type check: file the issue
