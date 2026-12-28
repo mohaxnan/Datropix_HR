@@ -1314,9 +1314,26 @@ pub async fn update(
         .begin_tenant(&ctx.caller.principal.tenant)
         .await?;
     ctx.caller.require(&mut tx, EMPLOYEE_WRITE).await?;
+    follows.before_change(&mut tx).await?;
+    let after = update_in(&mut tx, ctx, meta, id, input, follows).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`update`] in the caller's transaction, after his check of `people.employee.write` and after
+/// `follows.before_change` (once per transaction, before any employee row is locked). T-0151: many files from one
+/// Excel file.
+pub(crate) async fn update_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+    input: &EmployeeInput,
+    follows: &dyn ServiceDates,
+) -> Result<Employee, AppError> {
     // Reads show the identity numbers and the IBAN masked (s818-1, q818-1): a mask sent back unchanged keeps the
     // stored number, before any check of its format.
-    let stored = stored_numbers(&mut tx, ctx.keyring, id)
+    let stored = stored_numbers(tx, ctx.keyring, id)
         .await?
         .unwrap_or_default();
     let wanted = &EmployeeInput {
@@ -1327,13 +1344,12 @@ pub async fn update(
         ..input.clone()
     };
     let input = validate(wanted)?;
-    follows.before_change(&mut tx).await?;
-    let before_indexes = sealed_indexes(&mut tx, id).await?;
-    let before = find(&mut tx, ctx.keyring, id, true)
+    let before_indexes = sealed_indexes(tx, id).await?;
+    let before = find(tx, ctx.keyring, id, true)
         .await?
         .ok_or_else(AppError::not_found)?;
     // Read under the row lock: a job change made since the caller read the employee is seen.
-    refuse_moves(wanted, &placement_of(&mut tx, id).await?)?;
+    refuse_moves(wanted, &placement_of(tx, id).await?)?;
     if let Some(end_date) = before.end_date
         && end_date.as_naive() < input.hire_date
     {
@@ -1366,14 +1382,14 @@ pub async fn update(
     .bind(&input.mobile)
     .bind(input.hire_date)
     .bind(input.legal_entity_id)
-    .execute(&mut *tx)
+    .execute(&mut **tx)
     .await
     .map_err(write_failed("update employee", FIELDS))?;
-    write_sealed(&mut tx, ctx.keyring, id, &input).await?;
-    let after = find(&mut tx, ctx.keyring, id, false)
+    write_sealed(tx, ctx.keyring, id, &input).await?;
+    let after = find(tx, ctx.keyring, id, false)
         .await?
         .ok_or_else(AppError::internal)?;
-    let after_indexes = sealed_indexes(&mut tx, id).await?;
+    let after_indexes = sealed_indexes(tx, id).await?;
     let identity_changed: Vec<&str> = ["national_id", "iqama_number", "passport_number", "iban"]
         .into_iter()
         .zip(before_indexes.iter().zip(after_indexes.iter()))
@@ -1381,8 +1397,7 @@ pub async fn update(
         .map(|(field, _)| field)
         .collect();
     if identity_changed.contains(&"iban") {
-        crate::directory::notify_bank_change(&mut tx, id, ctx.caller.principal.membership_id)
-            .await?;
+        crate::directory::notify_bank_change(tx, id, ctx.caller.principal.membership_id).await?;
     }
 
     if let Some(entity) = change(
@@ -1390,22 +1405,15 @@ pub async fn update(
         Some(before.legal_entity_id.to_string()),
         Some(after.legal_entity_id.to_string()),
     ) {
-        let effective = today(&mut tx).await?;
-        events::append(
-            &mut tx,
-            id,
-            EmploymentEventType::Transfer,
-            effective,
-            &[entity],
-        )
-        .await?;
+        let effective = today(tx).await?;
+        events::append(tx, id, EmploymentEventType::Transfer, effective, &[entity]).await?;
     }
 
     let before_value = snapshot(&before, &[]);
     let after_value = snapshot(&after, &identity_changed);
     if before_value != after_value {
         record(
-            &mut tx,
+            tx,
             ctx,
             meta,
             EMPLOYEE_UPDATE,
@@ -1417,9 +1425,8 @@ pub async fn update(
     }
     let (was, now) = (before.hire_date.as_naive(), after.hire_date.as_naive());
     if let Some(days) = service_dates::hire_days(id, was, now) {
-        follows.changed(&mut tx, days).await?;
+        follows.changed(tx, days).await?;
     }
-    tx.commit().await?;
     Ok(after)
 }
 

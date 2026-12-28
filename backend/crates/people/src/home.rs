@@ -266,7 +266,8 @@ pub(crate) fn validate(input: &EmployeeHomeInput) -> Result<EmployeeHome, AppErr
     })
 }
 
-async fn find(
+/// The stored home data and its row; `None` when nothing was ever saved for the employee.
+pub(crate) async fn find(
     tx: &mut TenantTx,
     keyring: Option<&Keyring>,
     employee_id: Uuid,
