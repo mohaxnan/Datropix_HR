@@ -194,9 +194,19 @@ async fn batched_liability_equals_the_per_employee_calculation() {
         for (item, employee) in liabilities.items.iter().zip(&employed) {
             assert_eq!(item.employee_id, employee.id);
             // The per-employee calculation of the liability before T-0156.
-            let leave = leave::payroll::annual_available_x100(&mut tx, employee.id, as_of)
+            let shown = leave::payroll::annual_available_x100(&mut tx, employee.id, as_of)
                 .await
                 .unwrap();
+            // What a settlement of this employee reads (T-0152 S2): the report agrees with it to the halala.
+            let leave = leave::payroll::annual_days(&mut tx, employee.id, as_of)
+                .await
+                .unwrap();
+            assert_eq!(
+                leave.map(|days| days.x100),
+                shown,
+                "{}",
+                employee.employee_code
+            );
             let wage = wages.get(&employee.id).copied();
             let service_days = (as_of - employee.hire_date).num_days() + 1;
             let expected = calculate(
@@ -205,7 +215,8 @@ async fn batched_liability_equals_the_per_employee_calculation() {
                     service_days,
                     termination: TerminationType::EmployerTermination,
                     wage: wage.unwrap_or_default(),
-                    leave_available_x100: leave.unwrap_or(0),
+                    leave_available_x100: leave.map_or(0, |days| days.x100),
+                    leave_available_exact: leave.map(|days| days.exact),
                     loan_outstanding: 0,
                 },
             );
@@ -216,7 +227,7 @@ async fn batched_liability_equals_the_per_employee_calculation() {
                 employee.employee_code
             );
             assert_eq!(item.award, expected.award, "{}", employee.employee_code);
-            assert_eq!(item.leave_days_x100, leave.unwrap_or(0).max(0));
+            assert_eq!(item.leave_days_x100, shown.unwrap_or(0).max(0));
             assert_eq!(item.leave_encashment, expected.leave_encashment);
             assert_eq!(item.total, expected.award + expected.leave_encashment);
             let mut warnings = Vec::new();

@@ -8,8 +8,12 @@ export const PAYROLL_PATHS = {
   },
   /** The pay groups of each legal entity (T-0250 S1). */
   payGroups: '/payroll/pay-groups',
-  /** The runs page with the dialog of a new run open (nothing is created before it is confirmed). */
-  newRun: (entity: string, month: string) => `/payroll/runs?${new URLSearchParams({ entity, new: month }).toString()}`,
+  /** How the wage of a day and a part month are calculated (T-0251 S1): the company's settings, or those of one pay group. */
+  calculationSettings: (group?: string | null) =>
+    group ? `/payroll/calculation-settings?${new URLSearchParams({ group }).toString()}` : '/payroll/calculation-settings',
+  /** The runs page with the dialog of a new run open (nothing is created before it is confirmed); `group` = for that pay group. */
+  newRun: (entity: string, month: string, group?: string | null) =>
+    `/payroll/runs?${new URLSearchParams({ entity, ...(group ? { group } : {}), new: month }).toString()}`,
   /** Before and around the run of one month (T-0202). */
   month: (entity?: string | null, month?: string | null) => {
     const query = new URLSearchParams({ ...(entity ? { entity } : {}), ...(month ? { month } : {}) }).toString();
@@ -75,6 +79,12 @@ export function readMonthQuery(search: string): { entity: string | null; month: 
   return { entity: new RegExp(`^${ID}$`, 'i').test(entity) ? entity : null, month: isMonth(month) ? month : null };
 }
 
+/** `?group=<id>` (an invalid value is ignored). */
+export function readGroupQuery(search: string): string | null {
+  const group = new URLSearchParams(search).get('group') ?? '';
+  return new RegExp(`^${ID}$`, 'i').test(group) ? group : null;
+}
+
 /**
  * `?entity=<id>` and `?group=<id>` of the runs list (the chosen legal entity and pay group stay in the URL);
  * `?new=YYYY-MM` opens the dialog of a new run.
@@ -82,10 +92,9 @@ export function readMonthQuery(search: string): { entity: string | null; month: 
 export function readRunsQuery(search: string): { entity: string | null; group: string | null; newMonth: string | null } {
   const params = new URLSearchParams(search);
   const month = params.get('new') ?? '';
-  const group = params.get('group') ?? '';
   return {
     entity: readMonthQuery(search).entity,
-    group: new RegExp(`^${ID}$`, 'i').test(group) ? group : null,
+    group: readGroupQuery(search),
     newMonth: isMonth(month) ? month : null,
   };
 }

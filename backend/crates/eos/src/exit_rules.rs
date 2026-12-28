@@ -313,8 +313,8 @@ pub struct ExitTerms {
 pub struct ExitPerson {
     pub hire_date: NaiveDate,
     pub female: bool,
-    /// The current contract: `Some(true)` fixed term, `Some(false)` indefinite, `None` no contract
-    /// (read as indefinite, warning NO_CONTRACT).
+    /// The contract that covers the last working day: `Some(true)` fixed term, `Some(false)` indefinite, `None`
+    /// no contract covers it (read as indefinite, warning NO_CONTRACT).
     pub fixed_term: Option<bool>,
 }
 
@@ -323,7 +323,8 @@ pub struct ExitPerson {
 pub struct NoticeFigures {
     /// What the law (or the longer contract notice) requires.
     pub required: i32,
-    /// `last_working_day − notice_date + 1`.
+    /// `last_working_day − notice_date`: the day the notice is given is not a day of notice, so
+    /// a notice on the last working day is 0 days.
     pub given: i32,
     /// `required − given`, at least 0.
     pub shortfall: i32,
@@ -354,9 +355,10 @@ pub fn notice(terms: &ExitTerms, fixed_term: bool) -> NoticeFigures {
         Some(_) => terms.notice_days.map_or(law, |days| days.max(law)),
         None => 0,
     };
-    let given = i32::try_from((terms.last_working_day - terms.notice_date).num_days() + 1)
+    // The same count for both sides: the notice runs from the day after it is given.
+    let given = i32::try_from((terms.last_working_day - terms.notice_date).num_days())
         .unwrap_or(i32::MAX)
-        .max(1);
+        .max(0);
     NoticeFigures {
         required,
         given,
@@ -564,10 +566,11 @@ mod tests {
         ExitTerms {
             legal_reason: reason,
             initiated_by,
-            notice_date: date(2026, 11, 1),
+            // 30 days of notice: given on 31 October, the last day is 30 November.
+            notice_date: date(2026, 10, 31),
             last_working_day: date(2026, 11, 30),
             notice_days: None,
-            resignation_submitted_on: reason.is_resignation().then(|| date(2026, 11, 1)),
+            resignation_submitted_on: reason.is_resignation().then(|| date(2026, 10, 31)),
             deferred_until: None,
             deferral_reason: None,
             objection_heard_on: None,
@@ -734,7 +737,7 @@ mod tests {
     /// TC-NT-01 / TC-NT-02 (R2): the shortfall on each side and who carries it.
     #[test]
     fn shortfall_on_each_side() {
-        // Employer: notice on 1 Nov, last day 10 Nov = 10 days given of 60: 50 days to pay.
+        // Employer: notice on 31 Oct, last day 10 Nov = 10 days given of 60: 50 days to pay.
         let mut employer = terms(
             ExitLegalReason::EmployerWithNotice,
             ExitInitiatedBy::Employer,
@@ -745,7 +748,7 @@ mod tests {
         let found = warnings(&employer, &person(), &figures, true, today());
         assert!(found.contains(&"NOTICE_PAY_OWED"));
         assert!(found.contains(&"JOB_SEARCH_DAY"));
-        // Employee: resigns 1 Nov, leaves 20 Nov = 20 of 30: 10 days he owes.
+        // Employee: resigns 31 Oct, leaves 20 Nov = 20 of 30: 10 days he owes.
         let mut employee = terms(ExitLegalReason::Resignation, ExitInitiatedBy::Employee);
         employee.last_working_day = date(2026, 11, 20);
         let figures = notice(&employee, false);
@@ -762,13 +765,47 @@ mod tests {
             ExitLegalReason::EmployerNoValidReason,
             ExitInitiatedBy::Employer,
         );
+        // Told on his last day: no day of notice, all 60 are paid (TC-NT-02).
         unlawful.last_working_day = unlawful.notice_date;
         let figures = notice(&unlawful, false);
-        assert_eq!(figures.shortfall, 59);
+        assert_eq!((figures.given, figures.shortfall), (0, 60));
         assert!(
             warnings(&unlawful, &person(), &figures, true, today())
                 .contains(&"NOTICE_AND_COMPENSATION_BOTH")
         );
+    }
+
+    /// R2 at its edges, for both sides: no day given, exactly the required days, one day short.
+    #[test]
+    fn the_day_of_the_notice_is_not_a_day_of_notice() {
+        for (reason, by, required) in [
+            (ExitLegalReason::Resignation, ExitInitiatedBy::Employee, 30),
+            (
+                ExitLegalReason::EmployerWithNotice,
+                ExitInitiatedBy::Employer,
+                60,
+            ),
+        ] {
+            let mut case = terms(reason, by);
+            let figures_on = |case: &mut ExitTerms, days: i64| {
+                case.last_working_day = case.notice_date + Duration::days(days);
+                let figures = notice(case, false);
+                (figures.required, figures.given, figures.shortfall)
+            };
+            assert_eq!(figures_on(&mut case, 0), (required, 0, required));
+            assert_eq!(
+                figures_on(&mut case, i64::from(required)),
+                (required, required, 0)
+            );
+            assert_eq!(
+                figures_on(&mut case, i64::from(required) - 1),
+                (required, required - 1, 1)
+            );
+            assert_eq!(
+                figures_on(&mut case, i64::from(required) + 1),
+                (required, required + 1, 0)
+            );
+        }
     }
 
     /// R6 (Art. 88): a week when the employer ended it, two when the worker did, a week when
@@ -808,6 +845,7 @@ mod tests {
         );
         assert_eq!(withdrawal_open_until(submitted), date(2026, 11, 8));
         let mut t = terms(ExitLegalReason::Resignation, ExitInitiatedBy::Employee);
+        t.resignation_submitted_on = Some(submitted);
         t.deferred_until = Some(submitted + Duration::days(60));
         t.deferral_reason = Some("Synthetic handover of the project".to_owned());
         assert!(problems(&t, &person(), today()).is_empty());

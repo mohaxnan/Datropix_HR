@@ -31,7 +31,7 @@ pub struct Liability {
     pub wage_base: i64,
     /// The Art. 84 award.
     pub award: i64,
-    /// Unused annual leave on `as_of`, hundredths of a day (≥ 0).
+    /// Unused annual leave on `as_of`, hundredths of a day (≥ 0). The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
     pub leave_days_x100: i64,
     pub leave_encashment: i64,
     /// award + leave encashment.
@@ -83,7 +83,8 @@ pub async fn liabilities(
         employees.iter().filter(|e| e.employed_on(as_of)).collect();
     // T-0156: one batched read instead of annual_available_x100 per employee (same rules).
     let ids: Vec<Uuid> = employed.iter().map(|e| e.id).collect();
-    let available = leave::payroll::annual_available_for(tx, &ids, as_of).await?;
+    // T-0152 S2: the same exact days a settlement pays, so the report and the settlement agree to the halala.
+    let available = leave::payroll::annual_days_for(tx, &ids, as_of).await?;
     let mut items = Vec::new();
     for employee in employed {
         let mut warnings = Vec::new();
@@ -102,7 +103,8 @@ pub async fn liabilities(
                 service_days,
                 termination: TerminationType::EmployerTermination,
                 wage,
-                leave_available_x100: leave.unwrap_or(0),
+                leave_available_x100: leave.map_or(0, |days| days.x100),
+                leave_available_exact: leave.map(|days| days.exact),
                 loan_outstanding: 0,
             },
         );
@@ -112,7 +114,7 @@ pub async fn liabilities(
             service: service_period(employee.hire_date, as_of),
             wage_base: result.wage_base,
             award: result.award,
-            leave_days_x100: leave.unwrap_or(0).max(0),
+            leave_days_x100: leave.map_or(0, |days| days.x100).max(0),
             leave_encashment: result.leave_encashment,
             total: result.award + result.leave_encashment,
             warnings,

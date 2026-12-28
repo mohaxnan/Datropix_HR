@@ -13,6 +13,10 @@
 //! only, T-0199: [`Condition::parse_with_result`]; a chain condition may not name them). A missing
 //! fact or a type mismatch makes a leaf false (only `is_not_set` is true on a missing fact): no
 //! error, no guess.
+//!
+//! A list fact (only `employee.*`: the groups he is in, the units and managers above him) is a JSON
+//! array of text; it takes `has_any` / `has_none` with a list, and `is_set` (not empty) /
+//! `is_not_set`. `has_none` is true on an empty list and false on a missing fact.
 
 use kernel::{AppError, FieldError};
 use serde_json::{Map, Value};
@@ -64,6 +68,10 @@ pub enum Op {
     NotIn,
     IsSet,
     IsNotSet,
+    /// A list fact (`employee.group_ids`) holds at least one of the values.
+    HasAny,
+    /// A list fact holds none of the values (also when it is empty).
+    HasNone,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -153,10 +161,20 @@ impl Condition {
 
 impl Leaf {
     fn matches(&self, facts: &Facts) -> bool {
-        let fact = facts
-            .get(&self.key)
-            .filter(|value| !value.is_null())
-            .and_then(Scalar::from_json);
+        let raw = facts.get(&self.key).filter(|value| !value.is_null());
+        // A list fact (the employee's groups, the units above him): its own two operators and
+        // presence; every other operator is a type mismatch, so false.
+        if let Some(Value::Array(items)) = raw {
+            let held: Vec<Scalar> = items.iter().filter_map(Scalar::from_json).collect();
+            return match (self.op, &self.value) {
+                (Op::IsSet, _) => !held.is_empty(),
+                (Op::IsNotSet, _) => held.is_empty(),
+                (Op::HasAny, Operand::List(list)) => held.iter().any(|one| list.contains(one)),
+                (Op::HasNone, Operand::List(list)) => !held.iter().any(|one| list.contains(one)),
+                _ => false,
+            };
+        }
+        let fact = raw.and_then(Scalar::from_json);
         match (self.op, fact, &self.value) {
             (Op::IsSet, fact, _) => fact.is_some(),
             (Op::IsNotSet, fact, _) => fact.is_none(),
@@ -270,6 +288,8 @@ fn parse_leaf(
         Some("not_in") => Op::NotIn,
         Some("is_set") => Op::IsSet,
         Some("is_not_set") => Op::IsNotSet,
+        Some("has_any") => Op::HasAny,
+        Some("has_none") => Op::HasNone,
         _ => {
             problems.push(field_error(format!("{path}.op"), "INVALID_VALUE"));
             return None;
@@ -285,7 +305,7 @@ fn parse_leaf(
             }
             Operand::None
         }
-        Op::In | Op::NotIn => {
+        Op::In | Op::NotIn | Op::HasAny | Op::HasNone => {
             let list = raw
                 .and_then(Value::as_array)
                 .filter(|list| !list.is_empty() && list.len() <= MAX_LIST)
@@ -623,5 +643,71 @@ mod tests {
         assert!(!system_fact_fits(&leaf(
             json!({"field": "request.days", "op": "eq", "value": true})
         )));
+    }
+
+    #[test]
+    fn a_list_fact_has_any_or_none_of_a_list() {
+        let employee = json!({"group_ids": ["a", "b"], "org_unit_ids": [], "org_unit_id": "a"});
+        let cases = [
+            (
+                json!({"field": "employee.group_ids", "op": "has_any", "value": ["b", "z"]}),
+                true,
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "has_any", "value": ["z"]}),
+                false,
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "has_none", "value": ["z"]}),
+                true,
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "has_none", "value": ["a"]}),
+                false,
+            ),
+            (json!({"field": "employee.group_ids", "op": "is_set"}), true),
+            // An empty list: nothing to have, not set.
+            (
+                json!({"field": "employee.org_unit_ids", "op": "has_any", "value": ["a"]}),
+                false,
+            ),
+            (
+                json!({"field": "employee.org_unit_ids", "op": "has_none", "value": ["a"]}),
+                true,
+            ),
+            (
+                json!({"field": "employee.org_unit_ids", "op": "is_set"}),
+                false,
+            ),
+            (
+                json!({"field": "employee.org_unit_ids", "op": "is_not_set"}),
+                true,
+            ),
+            // A missing fact is false, also for has_none.
+            (
+                json!({"field": "employee.nothing", "op": "has_none", "value": ["a"]}),
+                false,
+            ),
+            // Type mismatches: a list operator on one value, a value operator on a list.
+            (
+                json!({"field": "employee.org_unit_id", "op": "has_any", "value": ["a"]}),
+                false,
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "in", "value": ["a"]}),
+                false,
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "eq", "value": "a"}),
+                false,
+            ),
+        ];
+        for (condition, expected) in cases {
+            assert_eq!(
+                holds(condition.clone(), json!({}), employee.clone()),
+                expected,
+                "{condition}"
+            );
+        }
     }
 }

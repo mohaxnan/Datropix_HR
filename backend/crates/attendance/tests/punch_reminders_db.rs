@@ -173,6 +173,113 @@ async fn each_reminder_comes_once_at_its_minute_and_not_when_the_punch_exists() 
     w.db.drop_database().await;
 }
 
+/// The world's shift becomes `start`-`end` (Saudi clock, every period of it) with a start that may move two
+/// hours later; the 15 minutes of grace stay.
+async fn flexible_shift(w: &World, shift: &'static str, periods: &'static str) {
+    as_migrator(w, shift, &[]).await;
+    as_migrator(w, periods, &[]).await;
+}
+
+#[tokio::test]
+async fn a_flexible_day_is_reminded_at_the_latest_start_and_at_the_moved_end() {
+    let w = world().await;
+    ready(&w).await;
+    flexible_shift(
+        &w,
+        "UPDATE time_shifts SET start_time = '07:00', end_time = '15:00', flexible_start_minutes = 120 \
+         WHERE tenant_id = $1 AND code = 'DAY'",
+        "UPDATE time_shift_periods SET start_time = '07:00', end_time = '15:00' WHERE tenant_id = $1",
+    )
+    .await;
+
+    // "Before start" stays at the earliest start (07:00).
+    assert_eq!(run(&w, at(14, 6, 50)).await, 4);
+    // 07:10 would be "before late" of a start at 07:00: the grace is counted from 09:00, so nothing yet.
+    assert_eq!(run(&w, at(14, 7, 10)).await, 0);
+    // The staff member checks in at 08:30: his end is 16:30.
+    w.clock.set(at(14, 8, 30));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(14, 8, 30)).await;
+    // 09:10 = 5 minutes before the grace after the latest start ends (09:15): the three without a punch.
+    assert_eq!(run(&w, at(14, 9, 9)).await, 0);
+    assert_eq!(run(&w, at(14, 9, 10)).await, 3);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+
+    // Nothing at the plain end (15:00), before or after it, nor on the way to the moved end.
+    for (hour, minute) in [(14, 55), (15, 0), (15, 5), (15, 14), (16, 24)] {
+        assert_eq!(run(&w, at(14, hour, minute)).await, 0, "{hour}:{minute}");
+    }
+    // 16:25 = 5 minutes before his end, 16:35 = 5 minutes after it; each once.
+    assert_eq!(run(&w, at(14, 16, 25)).await, 1);
+    assert_eq!(run(&w, at(14, 16, 26)).await, 0);
+    assert_eq!(run(&w, at(14, 16, 34)).await, 0);
+    assert_eq!(run(&w, at(14, 16, 35)).await, 1);
+    assert_eq!(run(&w, at(14, 16, 36)).await, 0);
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        [
+            "2026-12-14.BEFORE_START",
+            "2026-12-14.BEFORE_END",
+            "2026-12-14.AFTER_END"
+        ]
+    );
+
+    // Tuesday: in at the earliest start, so the end is the plain one.
+    w.clock.set(at(15, 7, 0));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(15, 7, 0)).await;
+    assert_eq!(run(&w, at(15, 14, 54)).await, 0);
+    assert_eq!(run(&w, at(15, 14, 55)).await, 1);
+    assert_eq!(run(&w, at(15, 15, 5)).await, 1);
+
+    // Wednesday: 07:00-08:30 approved away (04:00Z-05:30Z), in at 08:30. The approved minutes are not owed at
+    // the end, so the end stays 15:00 and nothing comes at 16:25.
+    as_migrator(
+        &w,
+        "INSERT INTO time_short_absences (tenant_id, employee_id, work_date, starts_at, ends_at, minutes, \
+         month_minutes, reason, status, decided_at) \
+         VALUES ($1, $2, DATE '2026-12-16', TIMESTAMPTZ '2026-12-16 04:00Z', TIMESTAMPTZ '2026-12-16 05:30Z', 90, \
+                 90, 'Synthetic reason text', 'APPROVED', now())",
+        &[w.staff_employee],
+    )
+    .await;
+    w.clock.set(at(16, 8, 30));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(16, 8, 30)).await;
+    assert_eq!(run(&w, at(16, 14, 55)).await, 1);
+    assert_eq!(run(&w, at(16, 15, 5)).await, 1);
+    assert_eq!(run(&w, at(16, 16, 25)).await, 0);
+    assert_eq!(run(&w, at(16, 16, 35)).await, 0);
+    w.db.drop_database().await;
+}
+
+#[tokio::test]
+async fn a_flexible_night_shift_is_reminded_at_its_moved_end_on_the_next_day() {
+    let w = world().await;
+    ready(&w).await;
+    flexible_shift(
+        &w,
+        "UPDATE time_shifts SET start_time = '22:00', end_time = '06:00', flexible_start_minutes = 120 \
+         WHERE tenant_id = $1 AND code = 'DAY'",
+        "UPDATE time_shift_periods SET start_time = '22:00', end_time = '06:00', ends_next_day = true \
+         WHERE tenant_id = $1",
+    )
+    .await;
+    // Monday's shift: in at 23:00, so it ends at 07:00 on Tuesday.
+    w.clock.set(at(14, 23, 0));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(14, 23, 0)).await;
+    // Nothing around the plain end (06:00).
+    for (hour, minute) in [(5, 55), (6, 5), (6, 54)] {
+        assert_eq!(run(&w, at(15, hour, minute)).await, 0, "{hour}:{minute}");
+    }
+    assert_eq!(run(&w, at(15, 6, 55)).await, 1);
+    assert_eq!(run(&w, at(15, 7, 5)).await, 1);
+    assert_eq!(run(&w, at(15, 7, 6)).await, 0);
+    // Both belong to the work day the shift started on.
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        ["2026-12-14.BEFORE_END", "2026-12-14.AFTER_END"]
+    );
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_late_run_still_sends_within_the_look_back_and_never_a_stale_reminder() {
     let w = world().await;

@@ -167,6 +167,8 @@ export const SECTIONS: readonly SectionDef[] = [
       { id: 'entry_names', href: '/payroll/names', needs: 'payroll.run.manage' },
       // Several pay schedules in one legal entity (T-0250 S1).
       { id: 'pay_groups', href: '/payroll/pay-groups', needs: 'payroll.run.read' },
+      // How the wage of a day and a part month are calculated, per company and per pay group (T-0251 S1).
+      { id: 'pay_calculation', href: '/payroll/calculation-settings', needs: 'payroll.run.read' },
     ],
   },
   {
@@ -207,7 +209,8 @@ export const SECTIONS: readonly SectionDef[] = [
     groups: [],
     changeCode: 'tasks.rule.manage',
     readCodes: ['tasks.rule.manage'],
-    links: [],
+    // Exit plans (T-0258): the tasks an exit opens, kept with the rules (same right).
+    links: [{ id: 'exit_plans', href: '/tasks/exit-plans' }],
     needs: 'tasks.rule.manage',
   },
   {

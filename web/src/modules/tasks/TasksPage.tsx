@@ -680,8 +680,10 @@ function TaskDrawer({ taskId, onClose, onChanged }: { taskId: string; onClose: (
   const { t } = useTasksTranslation();
   const client = useApiClient();
   const load = useApiLoad(() => tasksApi.get(client, taskId), [client, taskId]);
+  // A reload (the task changed meanwhile) keeps showing the task with its message, as the task page does.
   const [last, setLast] = useState<Task | null>(null);
-  const task = load.state.status === 'ready' ? load.state.data : last;
+  if (load.state.status === 'ready' && load.state.data !== last) setLast(load.state.data);
+  const task = load.state.status === 'ready' ? load.state.data : last?.id === taskId ? last : null;
   return (
     <Dialog open onOpenChange={(open) => (!open ? onClose() : undefined)}>
       <DrawerContent closeLabel={t('common.close')} className={cn('max-w-2xl overflow-y-auto p-6')} aria-describedby={undefined}>

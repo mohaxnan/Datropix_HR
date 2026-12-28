@@ -61,6 +61,8 @@ export const KNOWN_KINDS = [
   'SHORT_ABSENCE_WITHDRAWN',
   // The same of an approved overtime request.
   'OVERTIME_REQUEST_WITHDRAWN',
+  // T-0262 S3: a waiting request closed because the shift of its day was removed or replaced (to who asked and to the employee).
+  'REQUEST_CLOSED_SHIFT_REMOVED',
   // T-0150: the payment of a salary, the month only; no amount, reference or note.
   'SALARY_PAID',
   'SALARY_RECEIPT_REMINDER',
@@ -272,6 +274,7 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LEAVE_CANCELLED':
     case 'SHORT_ABSENCE_WITHDRAWN':
     case 'OVERTIME_REQUEST_WITHDRAWN':
+    case 'REQUEST_CLOSED_SHIFT_REMOVED':
     case 'SALARY_PAID':
     case 'SALARY_RECEIPT_REMINDER':
     case 'SALARY_NOT_RECEIVED':

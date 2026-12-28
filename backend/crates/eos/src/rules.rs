@@ -316,6 +316,9 @@ impl ContractWage {
     }
 }
 
+/// One day of leave in the unit of [`EosInput::leave_available_exact`].
+pub const LEAVE_EXACT_PER_DAY: i64 = leave::payroll::EXACT_UNITS_PER_DAY;
+
 /// Everything one settlement needs.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EosInput {
@@ -323,10 +326,27 @@ pub struct EosInput {
     pub service_days: i64,
     pub termination: TerminationType,
     pub wage: ContractWage,
-    /// Unused annual leave on the last working day (hundredths of a day; ≤ 0 pays nothing).
+    /// Unused annual leave on the last working day (hundredths of a day), as the balance shows it: the quantity
+    /// of the leave line.
     pub leave_available_x100: i64,
+    /// The same days at full precision, in 1/36500 of a day (`leave::payroll::AnnualDays::exact`): what the
+    /// encashment is paid on, rounded once, on the money (≤ 0 pays nothing). `None` = only the hundredths are
+    /// known; they are then paid as they are.
+    pub leave_available_exact: Option<i64>,
     /// Outstanding loans the settlement deducts (halalas).
     pub loan_outstanding: i64,
+}
+
+impl EosInput {
+    /// The leave days the encashment is paid on, in 1/36500 of a day, never below 0.
+    pub fn leave_exact(&self) -> i64 {
+        self.leave_available_exact
+            .unwrap_or_else(|| {
+                self.leave_available_x100
+                    .saturating_mul(LEAVE_EXACT_PER_DAY / 100)
+            })
+            .max(0)
+    }
 }
 
 /// The unit of a line's quantity.
@@ -353,7 +373,8 @@ pub enum EosLineKind {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 pub struct EosLine {
-    /// EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING.
+    /// EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, NO_AWARD, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
+    /// CUSTODY_CHARGE, and since T-0152 NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
     pub code: String,
     pub kind: EosLineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
@@ -362,9 +383,15 @@ pub struct EosLine {
     pub quantity: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<QuantityUnit>,
-    /// The rate or fraction applied, e.g. "5000bp" or "1/3".
+    /// The rate or fraction applied, e.g. "5000bp" or "1/3"; of a notice line "1/30" (a day of the
+    /// monthly wage); of the Art. 77 line how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR,
+    /// REMAINING_TERM or MINIMUM_2_MONTHS.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub rate: Option<String>,
+    /// The monthly wage the line was calculated from (halalas), kept so a sheet shows it without
+    /// calculating again (T-0152); absent on a line that uses no wage and on lines stored before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wage_base: Option<i64>,
 }
 
 /// The calculated amounts.
@@ -450,10 +477,11 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
         i128::from(fraction.1),
     );
     let leave_x100 = input.leave_available_x100.max(0);
+    let leave_exact = input.leave_exact();
     let leave_encashment = mul_div(
         i128::from(leave_wage),
-        i128::from(leave_x100),
-        i128::from(rules.leave_days_per_month) * 100,
+        i128::from(leave_exact),
+        i128::from(rules.leave_days_per_month) * i128::from(LEAVE_EXACT_PER_DAY),
     );
     let loan_deduction = input.loan_outstanding.max(0);
     let mut lines = vec![EosLine {
@@ -463,6 +491,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
         quantity: Some(first_days),
         unit: Some(QuantityUnit::Days),
         rate: Some(format!("{}bp", rules.first_rate_bp)),
+        wage_base: Some(wage_base),
     }];
     if later_days > 0 {
         lines.push(EosLine {
@@ -472,6 +501,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: Some(later_days),
             unit: Some(QuantityUnit::Days),
             rate: Some(format!("{}bp", rules.after_rate_bp)),
+            wage_base: Some(wage_base),
         });
     }
     if award != full_award {
@@ -486,6 +516,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: None,
             unit: None,
             rate: Some(format!("{}/{}", fraction.0, fraction.1)),
+            wage_base: None,
         });
     }
     if leave_encashment > 0 {
@@ -496,6 +527,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: Some(leave_x100),
             unit: Some(QuantityUnit::DaysX100),
             rate: None,
+            wage_base: Some(leave_wage),
         });
     }
     if loan_deduction > 0 {
@@ -506,6 +538,7 @@ pub fn calculate(rules: &EosRules, input: &EosInput) -> EosResult {
             quantity: None,
             unit: None,
             rate: None,
+            wage_base: None,
         });
     }
     EosResult {
@@ -527,6 +560,7 @@ mod tests {
 
     fn input(days: i64, termination: TerminationType) -> EosInput {
         EosInput {
+            leave_available_exact: None,
             service_days: days,
             termination,
             // 10 000 SAR basic, 2 500 housing, 500 other.
@@ -538,6 +572,73 @@ mod tests {
             leave_available_x100: 0,
             loan_outstanding: 0,
         }
+    }
+
+    /// TC-PR-03: a contract ended in probation after 2.5 months, wage 6,000: no award (Art. 80(6)),
+    /// the earned leave is paid. 75 days × 21/365 = 4.31507 days; the balance shows 4.31, the money is
+    /// calculated from the exact days and rounded once: 863.01 (4.31 × 200.00 would be 862.00).
+    #[test]
+    fn tc_pr_03_probation_pays_no_award_and_the_earned_leave() {
+        let rules = default_rules();
+        let r = calculate(
+            &rules,
+            &EosInput {
+                service_days: 75,
+                termination: TerminationType::Probation,
+                wage: ContractWage {
+                    basic: 600_000,
+                    housing: 0,
+                    other: 0,
+                },
+                leave_available_x100: 431,
+                leave_available_exact: Some(75 * 21 * 100),
+                loan_outstanding: 0,
+            },
+        );
+        assert_eq!(r.award, 0);
+        assert_eq!(r.fraction.0, 0);
+        assert_eq!(r.leave_encashment, 86_301);
+        assert_eq!(r.net, 86_301);
+        let leave = r
+            .lines
+            .iter()
+            .find(|l| l.code == "LEAVE_ENCASHMENT")
+            .unwrap();
+        assert_eq!(
+            (leave.quantity, leave.wage_base),
+            (Some(431), Some(600_000))
+        );
+    }
+
+    /// The exact days decide the money; without them the hundredths are paid as they are (what every
+    /// settlement calculated before T-0152 S2 did). Days below 0 pay nothing, in either count.
+    #[test]
+    fn leave_is_paid_on_the_exact_days_when_they_are_known() {
+        let rules = default_rules();
+        let mut i = input(365, TerminationType::ContractEnd);
+        // 13 000 SAR / 30 a day. 10.50 days shown.
+        i.leave_available_x100 = 1_050;
+        assert_eq!(calculate(&rules, &i).leave_encashment, 455_000);
+        // The same 10.50 days in the exact unit: the same money.
+        i.leave_available_exact = Some(1_050 * 365);
+        assert_eq!(calculate(&rules, &i).leave_encashment, 455_000);
+        // 10.50 days and 364/365 of a hundredth: 1 300 000 × 383 614 / 1 095 000 = 455 432.15.
+        i.leave_available_exact = Some(1_050 * 365 + 364);
+        let r = calculate(&rules, &i);
+        assert_eq!(r.leave_encashment, 455_432);
+        assert_eq!(
+            r.lines
+                .iter()
+                .find(|l| l.code == "LEAVE_ENCASHMENT")
+                .unwrap()
+                .quantity,
+            Some(1_050)
+        );
+        i.leave_available_exact = Some(-1);
+        assert_eq!(calculate(&rules, &i).leave_encashment, 0);
+        i.leave_available_exact = None;
+        i.leave_available_x100 = -1;
+        assert_eq!(calculate(&rules, &i).leave_encashment, 0);
     }
 
     #[test]

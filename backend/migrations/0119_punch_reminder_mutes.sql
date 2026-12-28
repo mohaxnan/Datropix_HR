@@ -1,4 +1,4 @@
--- 0122_punch_reminder_mutes.sql — the employee's own mute of punch reminders (T-0265 S1b).
+-- 0119_punch_reminder_mutes.sql — the employee's own mute of punch reminders (T-0265 S1b).
 --
 -- (1) time_punch_reminder_mutes   one row per employee who changed his choice: `before_start` true = he does not want
 --                                 the "your shift starts soon" reminder, `before_end` true = not the "your shift ends
@@ -9,8 +9,8 @@
 -- The row is the employee's own choice, written through `/v1/me/punch-reminders` on his own employee only; the
 -- per-minute reminder job reads it. Nothing is deleted: a choice taken back is the same row with false.
 --
--- Written by claude-backend (card T-0265 S1b; 0122 given by claude-orch, merges after 0115-0121 of the open PRs: the
--- gapless test stays red until they merge). Additive: a new table, no data written, no new permission (the gate is
+-- Written by claude-backend (card T-0265 S1b; 0119 given by claude-orch, merges after 0118).
+-- Additive: a new table, no data written, no new permission (the gate is
 -- time.punch.self on one's own employee). Works with the code of the release before it: that code never names the table.
 
 CREATE TABLE time_punch_reminder_mutes (
