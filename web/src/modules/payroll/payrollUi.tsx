@@ -8,6 +8,7 @@ import {
   SendIcon,
 } from 'lucide-react';
 import { useState } from 'react';
+import { Riyal } from '@/components/common/Riyal';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -54,11 +55,12 @@ export function RunStatusBadge({ status }: { status: RunStatus }) {
  */
 export function Sar({ halalas, unit = false, signed = false }: { halalas: number; unit?: boolean; signed?: boolean }) {
   const { t } = usePayrollTranslation();
+  const amount = formatSar(halalas, { signed });
+  if (unit) return <Riyal amount={amount} unit={t('common.sar')} />;
   return (
-    <span className="whitespace-nowrap tabular-nums">
-      <bdi dir="ltr">{formatSar(halalas, { signed })}</bdi>
-      {unit ? <> {t('common.sar')}</> : null}
-    </span>
+    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+      {amount}
+    </bdi>
   );
 }
 

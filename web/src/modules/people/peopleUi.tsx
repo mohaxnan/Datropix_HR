@@ -10,6 +10,7 @@ import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { currentLocale } from '@/app/i18n';
 import { usePeopleTranslation } from './usePeopleTranslation';
+import { Badge, type BadgeTone as Tone } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import type { EmployeeStatus } from './peopleTypes';
 
@@ -31,30 +32,7 @@ export function useBilingual() {
   };
 }
 
-type Tone = 'success' | 'warning' | 'danger' | 'muted' | 'info';
-
-const toneClasses: Record<Tone, string> = {
-  success: 'border-success-border bg-success-bg text-success-fg',
-  warning: 'border-warning-border bg-warning-bg text-warning-fg',
-  danger: 'border-danger-border bg-danger-bg text-danger-fg',
-  info: 'border-info-border bg-info-bg text-info-fg',
-  muted: 'border-border bg-muted text-muted-foreground',
-};
-
-/** A badge = icon SHAPE + text (never colour alone, WCAG 1.4.1). */
-export function Badge({ tone, icon: Icon, children }: { tone: Tone; icon: LucideIcon; children: ReactNode }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium',
-        toneClasses[tone],
-      )}
-    >
-      <Icon className="size-3.5" aria-hidden="true" />
-      {children}
-    </span>
-  );
-}
+export { Badge };
 
 const STATUS_LOOK: Record<EmployeeStatus, { tone: Tone; icon: LucideIcon }> = {
   ACTIVE: { tone: 'success', icon: CircleCheckIcon },

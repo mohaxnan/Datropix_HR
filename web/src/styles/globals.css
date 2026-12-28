@@ -14,6 +14,8 @@
 
   html {
     font-family: var(--font-sans);
+    /* The top bar stays in sight: a focused field or a target of a link never hides under it. */
+    scroll-padding-block-start: calc(var(--topbar-height) + var(--spacing) * 4);
   }
 
   /* The document scrolls, so scroll padding lives here: a focused field never hides under a sticky
@@ -34,9 +36,31 @@
     min-block-size: 100dvh;
     background-color: var(--color-background);
     color: var(--color-foreground);
+    font-size: var(--text-sm);
     line-height: var(--line-height-body);
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+  }
+}
+
+/* The table look of every list (T-0278 S1), given by the header row (`<thead className="bg-muted …">`): pages keep
+   their markup. Small tables inside a card or a dialog have no such header and stay as they are. Not in a layer, so
+   that it wins over the alignment utilities of the cells. A table with sizes of its own sets `data-own-rows`. */
+table > thead.bg-muted {
+  background-color: var(--color-table-head);
+  color: var(--color-table-head-foreground);
+}
+
+table:not([data-own-rows]):has(> thead.bg-muted) {
+  > thead > tr > th {
+    block-size: var(--table-head-height);
+    font-weight: var(--font-weight-semibold);
+    vertical-align: middle;
+  }
+
+  > tbody > tr > :is(th, td) {
+    block-size: var(--row-height);
+    vertical-align: middle;
   }
 }
 
@@ -49,6 +73,7 @@
   .stack-table > :is(tbody, tfoot) > tr,
   .stack-table > :is(tbody, tfoot) > tr > :is(th, td) {
     display: block;
+    block-size: auto;
     text-align: start;
   }
 

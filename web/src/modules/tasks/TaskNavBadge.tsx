@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { useApiClient } from '@/lib/api';
+import { cn } from '@/lib/utils';
 
 /** Screens that change tasks fire this for an immediate badge refresh. */
 export const TASKS_CHANGED_EVENT = 'datropix:tasks-changed';
@@ -12,7 +13,7 @@ const CAP = 99;
  * «99+» at most. Polled every minute while the tab is visible; stops on 401/403; shows nothing when 0 or
  * unknown. Lives in the shell, so it imports nothing from the tasks module (bundle budget).
  */
-export function TaskNavBadge() {
+export function TaskNavBadge({ closed = false }: { /** On an icon alone (the closed navigation): a dot, the number for screen readers. */ closed?: boolean }) {
   const { t } = useTranslation();
   const client = useApiClient();
   const [count, setCount] = useState<number | null>(null);
@@ -55,8 +56,15 @@ export function TaskNavBadge() {
   if (!count) return null;
   const shown = count > CAP ? `${CAP}+` : String(count);
   return (
-    <span className="ms-auto inline-flex min-w-6 items-center justify-center rounded-badge bg-danger-bg px-1.5 text-xs font-semibold tabular-nums text-danger-fg">
-      <span aria-hidden="true">{shown}</span>
+    <span
+      className={cn(
+        'rounded-badge',
+        closed
+          ? 'absolute end-1 top-1 size-2 bg-destructive'
+          : 'ms-auto inline-flex min-w-6 items-center justify-center bg-chip-danger px-1.5 text-xs font-semibold tabular-nums text-danger-fg',
+      )}
+    >
+      {closed ? null : <span aria-hidden="true">{shown}</span>}
       <span className="sr-only">{t('nav.tasksBadge', { n: shown })}</span>
     </span>
   );
