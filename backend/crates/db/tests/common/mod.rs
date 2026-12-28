@@ -808,6 +808,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
                  SELECT tenant_id, id, 'RESIGNATION', DATE '2026-12-31', 2557, 100, 0, 0, 0, 0, '{}' FROM e",
     },
+    // T-0152 S2 (0118): the one payment of a CONFIRMED settlement. The seeded settlement is paid already and a
+    // statement cannot confirm another one, so the own-tenant insert meets the one-per-settlement key
+    // (`OWN_INSERT_REFUSED` in isolation.rs); with another tenant id the same row is refused by RLS first.
+    TenantTable {
+        name: "eos_settlement_payments",
+        insert: "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+                 recorded_by_membership_id) \
+                 SELECT $1, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-' || left($2::text, 8), $3 \
+                 FROM eos_settlements LIMIT 1",
+    },
     // T-0152 (0074): an exit case of its own employee (one open case per employee), and a history row of one.
     TenantTable {
         name: "exit_cases",
@@ -817,7 +827,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
                  notice_required_days, notice_given_days, created_by_membership_id) \
-                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 FROM e",
+                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 30, $3 FROM e",
     },
     TenantTable {
         name: "exit_case_events",
@@ -827,7 +837,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
                  c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
                  last_working_day, notice_required_days, notice_given_days) \
-                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30 FROM e \
                  RETURNING tenant_id, id) \
                  INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
                  SELECT tenant_id, id, 'CREATED', $3 FROM c",
@@ -841,7 +851,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
                  notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
-                 SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 FROM e",
+                 SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 30, 0, $3 FROM e",
     },
     TenantTable {
         name: "loan_installments",
@@ -1602,17 +1612,24 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          award_amount, leave_encashment, loan_deduction, net_amount, calculation, created_by_membership_id) \
          SELECT $1, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100000, 50000, 0, 0, 50000, '{}', $3 \
          FROM employees WHERE tenant_id = $1",
+        // T-0152 S2 (0118): that settlement confirmed and paid (a payment exists only for a CONFIRMED one).
+        "UPDATE eos_settlements SET status = 'PENDING_APPROVAL' WHERE tenant_id = $1",
+        "UPDATE eos_settlements SET status = 'CONFIRMED', confirmed_at = now() WHERE tenant_id = $1",
+        "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id) \
+         SELECT tenant_id, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3 \
+         FROM eos_settlements WHERE tenant_id = $1",
         // T-0152: an exit case of each employee, with its history row.
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, created_by_membership_id) \
-         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 \
+         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 30, $3 \
          FROM employees WHERE tenant_id = $1",
         "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",
         // T-0257: a waiting resignation request of each employee.
         "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
          notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
-         SELECT $1, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 \
+         SELECT $1, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 30, 0, $3 \
          FROM employees WHERE tenant_id = $1",
         // T-0111 files: one file waiting for its bytes and one link to it.
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \

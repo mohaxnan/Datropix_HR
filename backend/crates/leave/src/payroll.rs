@@ -285,5 +285,58 @@ pub async fn annual_available_for(
     Ok(out)
 }
 
+/// The unused annual leave of an employee, counted twice from the same rows in one pass (T-0152 S2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AnnualDays {
+    /// Hundredths of a day: exactly what [`annual_available_x100`] and the balance screens give.
+    pub x100: i64,
+    /// The same balance before the accrual is floored to a hundredth, in 1/[`EXACT_UNITS_PER_DAY`] of a day. Money
+    /// paid for these days is calculated from this and rounded once, on the money.
+    pub exact: i64,
+}
+
+/// One day in the unit of [`AnnualDays::exact`]: a hundredth of a day / 365 ([`crate::law::DayUnit::Exact`]).
+pub const EXACT_UNITS_PER_DAY: i64 = crate::law::DayUnit::Exact.per_day();
+
+/// [`annual_available_for`] with the exact days beside the hundredths. Same rules, same statements, same `None`s.
+pub async fn annual_days_for(
+    tx: &mut TenantTx,
+    employee_ids: &[Uuid],
+    as_of: NaiveDate,
+) -> Result<HashMap<Uuid, Option<AnnualDays>>, AppError> {
+    let employees = people::directory::employee_facts_of(tx, employee_ids).await?;
+    let mut out: HashMap<Uuid, Option<AnnualDays>> =
+        employee_ids.iter().map(|id| (*id, None)).collect();
+    if employees.is_empty() {
+        return Ok(out);
+    }
+    crate::ensure_setup(tx).await?;
+    let annual = crate::types::current_versions(tx, as_of)
+        .await?
+        .into_iter()
+        .find(|t| t.code == ANNUAL_TYPE_CODE && t.balance_rule == crate::law::BalanceRule::Accrual);
+    let Some(annual) = annual else {
+        return Ok(out);
+    };
+    let days = crate::balances::available_exact_of(tx, &employees, &annual, as_of).await?;
+    for (employee, (x100, exact)) in days {
+        out.insert(employee, Some(AnnualDays { x100, exact }));
+    }
+    Ok(out)
+}
+
+/// [`annual_days_for`] of one employee (`None` as [`annual_available_x100`]: unknown employee, or no annual
+/// ACCRUAL type).
+pub async fn annual_days(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    as_of: NaiveDate,
+) -> Result<Option<AnnualDays>, AppError> {
+    Ok(annual_days_for(tx, &[employee_id], as_of)
+        .await?
+        .remove(&employee_id)
+        .flatten())
+}
+
 /// The code of the annual leave type (leave::law defaults).
 pub const ANNUAL_TYPE_CODE: &str = "annual";

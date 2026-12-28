@@ -2053,3 +2053,36 @@
   splits a conflict inside a function call or a test, the common tail belongs to ONE side only: add the missing
   `)\n.await;` / `drop_database(); }` for the other by hand and read the seam. Stop your own background cargo run before
   merging into the tree it compiles.
+- 2026-12-28 T-0152 S2 (branch task/T-0152-s2-settlement-payment, migration 0118): lessons.
+  - A BEFORE INSERT trigger that reads the parent does not see a parent written by the same statement (a CTE), so a
+    "parent must be in state X" rule can be walked around; an AFTER INSERT trigger sees it. FK probes still get 23503.
+  - `eos_settlements` has `CHECK ((status = 'CONFIRMED') = (confirmed_at IS NOT NULL))`: a fixture that confirms a row by
+    SQL sets `confirmed_at` in the same UPDATE. A CONFIRMED row refuses every UPDATE, even a no-op, so isolation
+    fixtures give such rows ids that sort last (`overlay(... PLACING 'ffffffff' ...)`): `some_id` takes the smallest.
+  - "One child per parent, parent must be ready" cannot pass the db crate's own-tenant positive control (exactly one
+    seeded row per table): `OWN_INSERT_REFUSED` in `crates/db/tests/isolation.rs` names the table and the key's SQLSTATE.
+  - The permission matrix cannot send headers: an idempotency key goes in the body (as salary payments), or the
+    endpoint cannot have a matrix row. `ErrorCode::ValidationFailed`, `PageRequest::new(None, None)`.
+  - New response fields: optional in the contract (`schema(required = false)` / `skip_serializing_if`) keeps the web
+    typecheck green without touching web mocks.
+  - Never add a hook bypass to `git commit` (auto mode refuses it, rightly); plain `git commit` works here.
+- 2026-12-28 T-0152 S2, second head (review + two rule changes): lessons.
+  - A fact that decides money must be read "on the day": `people::overview::facts` gives the contract with the latest
+    start date, also a future one. For pay use the contract that covers the day (`people::payroll::contract_terms_on`,
+    the same predicate as `employees_for_period`), and one shared read for every place that needs it.
+  - A value owned by another record (the terms of a settlement owned by its exit case) is refused on the child's own
+    endpoint; the parent's path keeps a `pub(crate)` entry that skips the refusal.
+  - `submit` recalculates: compare what a person confirmed before and after, and refuse when a confirmation was taken
+    back. Every refusal of submit rolls the recalculation back; the client recalculates to see the new amounts.
+  - Days that become money: keep the days exact (integer unit, here 1/36500 of a day) and round once on the money.
+    One walk with a unit parameter (`leave::law::DayUnit`), never a second implementation; the floored difference of
+    two floors can be one hundredth above the floor of the difference (after a carry-over cut).
+  - A data fix in a migration on a FORCE RLS table: NO FORCE, fix, FORCE again in the same transaction; keep triggers
+    intact (bump `version` as they demand) and write the history row the application would write.
+  - Prove a review fix: undo the fix (copy the file aside), run the new test, see it fail, restore the file.
+  - A number stored twice (a record and the `facts` of its approval request) is corrected in both places in the same
+    statement, for open ones only; the chain chosen at submit is a snapshot and is not chosen again (say so).
+  - Resolving a YAML conflict by keeping both sides: the lines after the conflict belong to the LAST operation only;
+    the first one needs its own tail (`default:` response) back. `generate` names the broken operation.
+  - A background check chain that is stopped from outside can leave `cargo test --no-run` running as an orphan
+    (ppid 1) that recreates `target`: list processes by working directory before deleting caches.
