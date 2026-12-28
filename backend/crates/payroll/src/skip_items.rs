@@ -8,13 +8,14 @@
 //!   system never pays a skipped month later;
 //! - which items the calculation held: penalties, unpaid suspension days, custody charges, attendance differences,
 //!   and the loan installments due that month. The skip stores them ([`store`]); the penalties, charges and
-//!   differences wait for the next run again and the installments move one month on.
+//!   differences wait for the next run again and each installment moves to a month added at the end of its
+//!   loan.
 //!
 //! In a month paid outside, the same money may already have been taken there. Before the next run HR closes each
 //! penalty, suspension or custody charge once ([`close`]): SETTLED_OUTSIDE adds the month's share to what was
 //! deducted (as a locked run does; the rest stays open), CANCELLED gives up the rest (the penalty is waived, the
-//! charge WAIVED). A moved loan installment is only SETTLED_OUTSIDE: that one installment is settled and the loan's
-//! later ones come back to their months, so the loan ends as planned (q828-9). An attendance difference is settled
+//! charge WAIVED). A moved loan installment is only SETTLED_OUTSIDE: that one installment is settled in its
+//! added month and nothing else of the loan moves (q828-9, T-0279). An attendance difference is settled
 //! outside on its own sheet (`/v1/time/sheet-differences/{id}/move`, which knows which salary holds it). [`preview`]
 //! lists the same before the skip (a calculation that rolls back) and after it (the stored rows).
 //!
@@ -90,7 +91,8 @@ pub enum PayrollSkipItemKind {
     CustodyCharge,
     /// Changed attendance days added to the month's salary.
     AttendanceDifference,
-    /// A loan or advance installment due in the month; it moved one month on (only SETTLED_OUTSIDE).
+    /// A loan or advance installment due in the month; it moved to a month added at the end of the loan (only
+    /// SETTLED_OUTSIDE).
     LoanInstallment,
 }
 
@@ -168,7 +170,7 @@ pub struct PayrollSkipItem {
     /// ATTENDANCE_DIFFERENCE: the differences (`/v1/time/sheet-differences/{id}`), each settled outside with `.../move`.
     /// Empty for the other kinds.
     pub difference_ids: Vec<Uuid>,
-    /// Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on).
+    /// Null while it waits for the next run (a LOAN_INSTALLMENT: for its added month at the end of the loan).
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub outcome: Option<PayrollSkipItemOutcome>,
     /// Why HR closed it; stays under RLS, never logged.
@@ -940,10 +942,10 @@ async fn close_charge(
     Ok(holder_run.map(|run| run.id))
 }
 
-/// A moved loan installment taken outside (q828-9): only that installment is settled, and the loan's later free
-/// installments come back to their months. The run that holds it lets it go; every calculated run of a later month
-/// that may pay him (of the skipped run's pay group, or holding his payslip; T-0250 S1) asks for a new calculation (an
-/// installment may now be due in it). Runs are locked before the loan,
+/// A moved loan installment taken outside (q828-9): only that installment is settled; the loan's other ones stay where
+/// they are (T-0279). The run that holds it lets it go. After a skip from before migration 0124 the later free
+/// installments come back one month: then every calculated run of a later month that may pay him (of the skipped run's
+/// pay group, or holding his payslip; T-0250 S1) asks for a new calculation (an installment may now be due in it). Runs are locked before the loan,
 /// by id. Returns the run that held it.
 async fn close_installment(
     tx: &mut TenantTx,
@@ -985,7 +987,11 @@ async fn close_installment(
     }
     let month = skipped.period_start.as_naive();
     match loans::lifecycle::settle_after_skip(tx, row.item_id, month, holder, reason, by).await? {
-        loans::lifecycle::SkipSettlement::Settled => {}
+        loans::lifecycle::SkipSettlement::Settled { others_moved } => {
+            if !others_moved {
+                runs.clear();
+            }
+        }
         loans::lifecycle::SkipSettlement::NotWaiting => return Err(not_waiting()),
         loans::lifecycle::SkipSettlement::Busy => return Err(busy()),
         loans::lifecycle::SkipSettlement::LaterRunHolds(holding) => {

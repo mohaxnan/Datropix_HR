@@ -3,8 +3,8 @@
 -- (1) loan_skipped_months (new): one row per skipped month of a loan. The schedule shows the month as 0 from it. The
 --     installment itself is cancelled (RESCHEDULED) and written again after the last month, as every schedule change is
 --     (q948-1); a new seq and a dropped `postponed_from_month` would otherwise lose which month was skipped (q948-10).
---       `month`           the month that takes nothing. It moves by one month only together with the schedule: a skipped
---                         PAYROLL month moves every later installment one month on, and taking that back moves them back.
+--       `month`           the month that takes nothing. It moves in one case only: the loan is paid out late, so its whole
+--                         open schedule moves later, and the skipped months in it move with it.
 --       `amount`          what the month had, and gets back when the skip is undone.
 --       `counted`         true = a postponement that used the yearly limit; undone, it gives its count back (q948-3).
 --       `source_skip_id`  the skipped installment was itself the month added for an earlier skip: undo gives it back to
@@ -69,9 +69,8 @@ BEGIN
         OLD.change_request_id, OLD.skipped_by_membership_id, OLD.created_at) THEN
         RAISE EXCEPTION 'the terms of a skipped loan month cannot change' USING ERRCODE = '23514';
     END IF;
-    IF NEW.month IS DISTINCT FROM OLD.month AND (NEW.undone_at IS NOT NULL OR NEW.month NOT IN (
-           (OLD.month + interval '1 month')::date, (OLD.month - interval '1 month')::date)) THEN
-        RAISE EXCEPTION 'a skipped loan month only moves by one month, with its schedule' USING ERRCODE = '23514';
+    IF NEW.month < OLD.month OR (NEW.month <> OLD.month AND NEW.undone_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'a skipped loan month only moves later, with its schedule' USING ERRCODE = '23514';
     END IF;
     RETURN NEW;
 END
@@ -102,7 +101,7 @@ CREATE UNIQUE INDEX loan_installments_one_open_per_skip ON loan_installments (te
     WHERE added_by_skip_id IS NOT NULL AND status = 'SCHEDULED';
 
 GRANT INSERT (postponed_from_month, added_by_skip_id) ON loan_installments TO app_user, app_worker;
--- A postponement moves its row in place (0036) and links it to its skip.
+-- A postponement and a skipped payroll month move the row in place (0036) and link it to its skip.
 GRANT UPDATE (added_by_skip_id) ON loan_installments TO app_user, app_worker;
 
 -- (3) ---------------------------------------------------------------------------------------------------------------

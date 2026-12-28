@@ -195,7 +195,86 @@ impl loans::PayrollMonths for LockedMonths {
             Ok(statuses.iter().any(|status| closed(status)))
         })
     }
+
+    /// T-0279. `FOR UPDATE`, as every payroll transition takes its run; `NOWAIT`, so a change behind a long calculation
+    /// answers at once.
+    fn hold_runs<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: NaiveDate,
+        holders: &'a [Uuid],
+    ) -> loans::MonthsFuture<'a, Vec<loans::PayRun>> {
+        Box::pin(async move {
+            let rows: Vec<(Uuid, NaiveDate, String, bool)> = sqlx::query_as(RUNS_OF_LOAN)
+                .bind(tx.tenant().tenant_id.as_uuid())
+                .bind(employee)
+                .bind(from)
+                .bind(holders)
+                .fetch_all(&mut **tx)
+                .await
+                .map_err(|error| {
+                    if is_lock_not_available(&error) {
+                        busy()
+                    } else {
+                        query_failed("hold the payroll runs of a loan")(error)
+                    }
+                })?;
+            Ok(rows
+                .into_iter()
+                .map(|(id, month, status, trial)| loans::PayRun {
+                    id,
+                    month,
+                    open: matches!(status.as_str(), "DRAFT" | "CALCULATED"),
+                    trial,
+                })
+                .collect())
+        })
+    }
+
+    /// The trial runs with his payslip too, unless somebody works on one right now: nothing is paid from it.
+    fn recalculate<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: Uuid,
+        from: NaiveDate,
+        runs: &'a [loans::PayRun],
+    ) -> loans::MonthsFuture<'a, ()> {
+        Box::pin(async move {
+            let held: Vec<Uuid> = runs.iter().map(|run| run.id).collect();
+            sqlx::query(
+                "UPDATE payroll_runs SET needs_recalculation = true \
+                 WHERE tenant_id = $1 AND status = 'CALCULATED' AND period_start >= $3 \
+                   AND (id = ANY($4) OR id IN ( \
+                        SELECT r.id FROM payroll_runs r WHERE r.tenant_id = $1 AND r.is_trial AND r.period_start >= $3 \
+                          AND EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id \
+                                      AND p.run_id = r.id AND p.employee_id = $2) \
+                        FOR UPDATE OF r SKIP LOCKED))",
+            )
+            .bind(tx.tenant().tenant_id.as_uuid())
+            .bind(employee)
+            .bind(from)
+            .bind(&held)
+            .execute(&mut **tx)
+            .await
+            .map_err(query_failed("mark the runs of a changed loan"))?;
+            Ok(())
+        })
+    }
 }
+
+/// The runs `$4`, and the runs from the month `$3` on that pay the employee `$2`: of his legal entity and of his pay
+/// group in that month, or with his payslip. Trial runs only when they are in `$4`.
+const RUNS_OF_LOAN: &str = concat!(
+    "SELECT r.id, r.period_start, r.status, r.is_trial FROM payroll_runs r WHERE r.tenant_id = $1 \
+       AND (r.id = ANY($4) OR (r.period_start >= $3 AND NOT r.is_trial AND ( \
+            EXISTS (SELECT 1 FROM payroll_payslips p WHERE p.tenant_id = r.tenant_id AND p.run_id = r.id \
+                    AND p.employee_id = $2) \
+            OR (EXISTS (SELECT 1 FROM employees e WHERE e.tenant_id = r.tenant_id AND e.id = $2 \
+                        AND e.legal_entity_id = r.legal_entity_id) AND",
+    crate::pay_groups::run_pays!("r", "$2"),
+    ")))) ORDER BY r.id FOR UPDATE OF r NOWAIT"
+);
 
 /// The runs with a day of somebody's leave: those that hold a payslip of his, and those of the legal
 /// entities ($3) he belonged to on these days, also before they are calculated.

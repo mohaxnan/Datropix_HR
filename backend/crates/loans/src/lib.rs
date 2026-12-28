@@ -6,8 +6,8 @@
 //! - [`decision`] — the worker job that applies an approval decision (ACTIVE / REJECTED /
 //!   CANCELLED), subscribed to the approvals outbox events;
 //! - [`payroll`] — what the payroll module calls: hold the installments due in a run while it is
-//!   calculated, mark them DEDUCTED when the run is locked; [`postpone_month`] moves the installments of a
-//!   skipped payroll month and every later one one month on (T-0244 S5);
+//!   calculated, mark them DEDUCTED when the run is locked; [`postpone_month`] moves the installment of a
+//!   skipped payroll month to one added month at the end of the loan (T-0244 S5, T-0279);
 //! - [`settlement`] — what the end-of-service module calls: the outstanding balance of an
 //!   employee and settling it when the settlement is confirmed;
 //! - [`paper`] — the signed paper of a loan, and who may open it (T-0208);
@@ -15,6 +15,8 @@
 //! - [`policy`] — the company loan policy (card T-0154, spec 13 §9): eligibility lines, preview;
 //! - [`lifecycle`] — after approval (T-0154): record the payment made outside the system,
 //!   postpone, reschedule, early payment (full / partial), cancel before payment;
+//! - [`month_changes`] — skip one month, take the skip back, change one month's amount (T-0279 S1); the rules
+//!   are in [`month_plan`];
 //! - [`changes`] — the employee's change requests through the approvals type `loan_change`;
 //! - [`consent`] — the consent above a tenth of the wage: needed, there, refused without it (T-0228);
 //! - [`consent_answer`] — the employee's own yes or no in the app, with the figures he saw (T-0228);
@@ -36,6 +38,8 @@ pub mod demo;
 pub mod lifecycle;
 #[allow(clippy::module_inception)]
 pub mod loans;
+pub mod month_changes;
+pub mod month_plan;
 mod notices;
 pub mod paper;
 pub mod payroll;
@@ -179,7 +183,29 @@ pub fn change_approval_type() -> BuiltinType {
 pub const PAYROLL_BUSY: &str = "PAYROLL_BUSY";
 
 /// The future a [`PayrollMonths`] port returns.
-pub type MonthsFuture<'a> = Pin<Box<dyn Future<Output = Result<bool, AppError>> + Send + 'a>>;
+pub type MonthsFuture<'a, T = bool> =
+    Pin<Box<dyn Future<Output = Result<T, AppError>> + Send + 'a>>;
+
+/// 409 [`PAYROLL_BUSY`].
+pub(crate) fn payroll_busy() -> AppError {
+    conflict(
+        "The payroll of this month is being processed right now; try again in a moment.",
+        "month",
+        PAYROLL_BUSY,
+    )
+}
+
+/// A payroll run as a change of one loan month sees it ([`PayrollMonths::hold_runs`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PayRun {
+    pub id: uuid::Uuid,
+    /// The first day of its month.
+    pub month: NaiveDate,
+    /// DRAFT or CALCULATED: it may let an installment go and be calculated again.
+    pub open: bool,
+    /// A trial run is never sent or paid: it closes no month.
+    pub trial: bool,
+}
 
 /// What loans needs to know of payroll (payroll depends on loans, so it comes in through this
 /// port; `payroll::time_locks::LockedMonths` implements it): is the month starting `month` closed
@@ -194,6 +220,27 @@ pub trait PayrollMonths: Send + Sync {
         legal_entity_id: uuid::Uuid,
         month: NaiveDate,
     ) -> MonthsFuture<'a>;
+
+    /// The runs of the month starting `from` and later that pay `employee`, and the runs `holders`, locked until the
+    /// transaction ends (T-0279). A run of a pay group that does not pay him is left out. Never waits: 409
+    /// [`PAYROLL_BUSY`]. Call it before any loan row is locked: payroll locks its run first too.
+    fn hold_runs<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: uuid::Uuid,
+        from: NaiveDate,
+        holders: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, Vec<PayRun>>;
+
+    /// Asks for a new calculation of those of `runs` that are calculated and stand in the month starting `from` or
+    /// later: what they deduct from `employee` changed.
+    fn recalculate<'a>(
+        &'a self,
+        tx: &'a mut TenantTx,
+        employee: uuid::Uuid,
+        from: NaiveDate,
+        runs: &'a [PayRun],
+    ) -> MonthsFuture<'a, ()>;
 }
 
 /// No payroll lock is known (unit tests): every month counts as open. Production wires
@@ -204,6 +251,26 @@ pub struct NoPayrollMonths;
 impl PayrollMonths for NoPayrollMonths {
     fn locked<'a>(&'a self, _: &'a mut TenantTx, _: uuid::Uuid, _: NaiveDate) -> MonthsFuture<'a> {
         Box::pin(async { Ok(false) })
+    }
+
+    fn hold_runs<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: uuid::Uuid,
+        _: NaiveDate,
+        _: &'a [uuid::Uuid],
+    ) -> MonthsFuture<'a, Vec<PayRun>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+
+    fn recalculate<'a>(
+        &'a self,
+        _: &'a mut TenantTx,
+        _: uuid::Uuid,
+        _: NaiveDate,
+        _: &'a [PayRun],
+    ) -> MonthsFuture<'a, ()> {
+        Box::pin(async { Ok(()) })
     }
 }
 

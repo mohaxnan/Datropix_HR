@@ -16,7 +16,7 @@ use approvals::requests::SubmitInput;
 use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Datelike, NaiveDate, Utc};
 use db::TenantTx;
-use kernel::{AppError, CivilDate, Money, PageInfo, PageRequest, Timestamp};
+use kernel::{AppError, CivilDate, EmployeeRef, Money, PageInfo, PageRequest, Timestamp};
 use people::directory::EmployeeFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -24,6 +24,7 @@ use sqlx::Row;
 use uuid::Uuid;
 
 use crate::consent::{self, LoanConsentCheck, LoanConsentState};
+use crate::month_changes::{fill_people, fill_skipped};
 use crate::policy::{self, CheckOutcome, EligibilityCode, LoanPreview};
 use crate::schedule::{month_start, plan};
 use crate::{
@@ -310,6 +311,46 @@ pub struct LoanInstallment {
     /// `YYYY-MM` it was due in before it was postponed.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub postponed_from_month: Option<String>,
+    /// The skipped month this month was added for ([`LoanSkippedMonth::id`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub added_by_skip_id: Option<Uuid>,
+}
+
+/// A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanSkippedMonth {
+    pub id: Uuid,
+    /// `YYYY-MM`.
+    pub month: String,
+    /// What the month would have taken, and gets back when the skip is undone.
+    pub skipped_amount: Money,
+    /// It used the yearly postponement limit; undone, it gives its count back.
+    pub counted: bool,
+    /// The month added for it is still open. The undo can still be refused by the payroll of the month.
+    pub can_undo: bool,
+    pub skipped_at: Timestamp,
+    /// Who skipped it. Left out in the employee's view of his own loan, and for a user without an employee record.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skipped_by: Option<EmployeeRef>,
+    #[serde(skip)]
+    pub(crate) skipped_by_membership_id: Option<Uuid>,
+}
+
+/// The last skip, undo or amount change of the loan (T-0279).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct LoanMonthChange {
+    /// MONTH_SKIPPED, SKIP_UNDONE or AMOUNT_CHANGED.
+    pub kind: crate::timeline::LoanEventKind,
+    /// `YYYY-MM`.
+    pub month: String,
+    pub at: Timestamp,
+    /// As [`LoanSkippedMonth::skipped_by`].
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<EmployeeRef>,
+    #[serde(skip)]
+    pub(crate) by_membership_id: Option<Uuid>,
 }
 
 /// The recorded payment of the loan to the employee (made outside the system). Date, method and
@@ -438,6 +479,11 @@ pub struct Loan {
     /// Papers nobody can open: harmful, or the check could not be done.
     #[serde(default)]
     pub unusable_file_count: i64,
+    /// The months that take 0, in month order (T-0279). A month that got an installment again is not here.
+    #[serde(default)]
+    pub skipped_months: Vec<LoanSkippedMonth>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_month_change: Option<LoanMonthChange>,
     /// Pre-0036 loans need no payment record (internal).
     #[serde(skip)]
     pub payout_required: bool,
@@ -850,6 +896,7 @@ pub async fn get(module: &Loans, caller: &Caller<'_>, id: Uuid) -> Result<Loan, 
     let mut loan = load(&mut tx, id).await?.ok_or_else(AppError::not_found)?;
     require_on_employee(&mut tx, caller, LOAN_READ, loan.employee_id).await?;
     fill_exit(&mut tx, std::slice::from_mut(&mut loan)).await?;
+    fill_people(&mut tx, caller, std::slice::from_mut(&mut loan)).await?;
     consent::fill(
         &mut tx,
         caller,
@@ -931,6 +978,8 @@ pub async fn list(
         PageInfo::last()
     };
     show_corrections(&mut tx, &mut items).await?;
+    fill_skipped(&mut tx, &mut items).await?;
+    fill_people(&mut tx, caller, &mut items).await?;
     crate::paper::count_files(&mut tx, &mut items).await?;
     fill_exit(&mut tx, &mut items).await?;
     consent::fill(&mut tx, caller, &mut items, module.today()).await?;
@@ -1107,6 +1156,7 @@ pub(crate) async fn load(tx: &mut TenantTx, id: Uuid) -> Result<Option<Loan>, Ap
     let mut loan = to_loan(&row, schedules.remove(&id).unwrap_or_default())
         .map_err(query_failed("decode loan"))?;
     show_corrections(tx, std::slice::from_mut(&mut loan)).await?;
+    fill_skipped(tx, std::slice::from_mut(&mut loan)).await?;
     crate::paper::count_files(tx, std::slice::from_mut(&mut loan)).await?;
     Ok(Some(loan))
 }
@@ -1172,7 +1222,7 @@ async fn installments_of(
 ) -> Result<HashMap<Uuid, Vec<InstallmentRow>>, AppError> {
     let rows = sqlx::query(
         "SELECT loan_id, seq, due_month, amount, status, payroll_run_id, closed_at, schedule_version, \
-                postponed_from_month, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos \
+                postponed_from_month, added_by_skip_id, cancel_reason, eos_settlement_id IS NOT NULL AS by_eos \
          FROM loan_installments WHERE tenant_id = $1 AND loan_id = ANY($2) ORDER BY loan_id, due_month, seq",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
@@ -1203,6 +1253,7 @@ async fn installments_of(
                         state: InstallmentState::Scheduled,
                         schedule_version: row.try_get("schedule_version")?,
                         postponed_from_month: postponed.map(format_month),
+                        added_by_skip_id: row.try_get("added_by_skip_id")?,
                     },
                     eos: row.try_get("by_eos")?,
                     rescheduled: cancel.as_deref() == Some("RESCHEDULED"),
@@ -1235,7 +1286,7 @@ fn state_of(row: &InstallmentRow, stage: LoanStage, current_month: NaiveDate) ->
     }
 }
 
-/// Without corrections and papers: [`load`] and [`list`] fill them.
+/// Without corrections, papers and skipped months: [`load`] and [`list`] fill them.
 fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loan, sqlx::Error> {
     let kind: String = row.try_get("kind")?;
     let status: String = row.try_get("status")?;
@@ -1335,6 +1386,8 @@ fn to_loan(row: &sqlx::postgres::PgRow, rows: Vec<InstallmentRow>) -> Result<Loa
         created_at: Timestamp::from_datetime(created),
         stage,
         disbursement,
+        skipped_months: Vec::new(),
+        last_month_change: None,
         schedule_version: row.try_get("schedule_version")?,
         in_payroll: Money::from_halalas(in_payroll),
         next_installment,

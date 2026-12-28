@@ -23,8 +23,11 @@ use db::TenantTx;
 use kernel::AppError;
 use uuid::Uuid;
 
+use crate::lifecycle::{Event, record_event};
 use crate::loans::{CompletedVia, LoanKind, complete_if_done};
+use crate::month_changes::{NewSkip, store_skip};
 use crate::query_failed;
+use crate::schedule::add_months;
 
 /// One deduction line for a payslip: (line code, amount in halalas).
 pub type Deduction = (String, i64);
@@ -56,6 +59,20 @@ fn add(list: &mut Vec<Deduction>, code: &str, amount: i64) {
 macro_rules! not_paid_out {
     () => {
         "(l.payout_required AND l.disbursed_on IS NULL)"
+    };
+}
+
+/// The free due installments of the employees `$3` up to the month `$2`, oldest first.
+macro_rules! due_installments {
+    () => {
+        concat!(
+            "SELECT i.id, l.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
+             JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
+             WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
+               AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND NOT ",
+            not_paid_out!(),
+            " ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq"
+        )
     };
 }
 
@@ -97,30 +114,30 @@ pub async fn release_run(tx: &mut TenantTx, run_id: Uuid) -> Result<Vec<Uuid>, A
 
 /// Holds the due installments of the employees in `budgets` for `run_id` (month starting
 /// `month_start`), each employee within his Art. 93 budget (halalas; T-0125), and returns what is
-/// held / carried per employee.
+/// held / carried per employee. A `trial` run only reads (T-0279): it holds no installment and tells nobody, so it
+/// never stands in the way of a change of the loan.
 pub async fn hold_for_run(
     tx: &mut TenantTx,
     run_id: Uuid,
     month_start: NaiveDate,
     budgets: &HashMap<Uuid, i64>,
+    trial: bool,
 ) -> Result<HashMap<Uuid, Held>, AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
     release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = budgets.keys().copied().collect();
-    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(concat!(
-        "SELECT i.id, l.id, l.employee_id, l.kind, i.amount FROM loan_installments i \
-         JOIN loans l ON l.tenant_id = i.tenant_id AND l.id = i.loan_id \
-         WHERE i.tenant_id = $1 AND i.status = 'SCHEDULED' AND i.payroll_run_id IS NULL AND i.due_month <= $2 \
-           AND l.status = 'ACTIVE' AND l.employee_id = ANY($3) AND NOT ",
-        not_paid_out!(),
-        " ORDER BY l.employee_id, i.due_month, l.created_at, l.id, i.seq FOR UPDATE OF i"
-    ))
-    .bind(tenant)
-    .bind(month_start)
-    .bind(&employees)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("read due installments"))?;
+    let read = if trial {
+        due_installments!()
+    } else {
+        concat!(due_installments!(), " FOR UPDATE OF i")
+    };
+    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(read)
+        .bind(tenant)
+        .bind(month_start)
+        .bind(&employees)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query_failed("read due installments"))?;
     let mut due: HashMap<Uuid, Vec<(Uuid, &'static str, i64)>> = HashMap::new();
     let mut loan_of: HashMap<Uuid, (Uuid, Uuid)> = HashMap::new();
     for (id, loan, employee, kind, amount) in rows {
@@ -141,6 +158,9 @@ pub async fn hold_for_run(
         }
         chosen.extend(taken);
         out.insert(employee, held);
+    }
+    if trial {
+        return Ok(out);
     }
     for (loan, employee) in carried_loans {
         let period = crate::notices::period(month_start);
@@ -298,21 +318,22 @@ pub async fn holder_of(tx: &mut TenantTx, id: Uuid) -> Result<Option<Uuid>, AppE
 pub struct MonthPostponed {
     /// Loans with at least one installment moved.
     pub loans: u64,
-    /// Installments moved one month on.
+    /// Installments moved to a month added at the end of their loan.
     pub installments: u64,
 }
 
-/// A payroll month of `employees` is skipped (T-0244 S5, decided by claude-orch 2026-12-21): a PENDING or
-/// ACTIVE loan of theirs with a free SCHEDULED installment due IN the month starting `month_start` moves that
-/// installment and every later free one one month on, so the next run deducts that month's installment and
-/// never two. A loan with nothing due in that month is untouched (one that starts later, or one moved by an
-/// earlier skip of the same month: so skip, undo and skip again never moves a schedule twice, q799 B1).
-/// Installments due before it (left over by the Art. 93 budget) stay where they are. Payroll calls this in its transaction,
-/// after freeing what the skipped run held and while no run of a later month exists, so no target month is
-/// closed. Not a postpone of the employee's: the yearly postpone limit and the consent check do not apply;
-/// an installment that now falls after the end of service is settled by the final settlement as before.
-/// Per loan: the schedule version goes up (a screen that read the old one gets 409 STALE), a SHIFTED
-/// event of one month for the timeline, and the employee is told (LOAN_SHIFTED, no amount).
+/// A payroll month of `employees` is skipped (T-0244 S5; the Owner's rule of T-0279): the free SCHEDULED installment
+/// due IN the month starting `month_start` of each PENDING or ACTIVE loan of theirs moves to ONE month added after
+/// the loan's last one, and the skipped month reads 0. Every other installment keeps its month and its amount.
+/// A loan with nothing due in that month is untouched: one that starts later, one whose month was skipped before (so
+/// skip, undo and skip again adds one month only, q799 B1). Installments due before it (left over by the Art. 93
+/// budget) stay where they are; two installments of one loan in the month get a month each. Payroll calls this in
+/// its transaction, after freeing what the skipped run held and while no run of a later month exists, so no target
+/// month is closed. Not the employee's own act: the yearly limit and the consent check do not apply; an installment
+/// that now falls after the end of service is settled by the final settlement as before.
+/// Per loan: the schedule version goes up (a screen that read the old one gets 409 STALE), a MONTH_SKIPPED event per
+/// installment, and the employee is told that an installment moved (LOAN_CARRIED, no amount). Once the month is open
+/// again, [`crate::month_changes::undo_skip`] takes the loan's skip back; opening it alone moves nothing.
 pub async fn postpone_month(
     tx: &mut TenantTx,
     employees: &[Uuid],
@@ -337,64 +358,93 @@ pub async fn postpone_month(
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("lock loans of a skipped month"))?;
-    if loans.is_empty() {
-        return Ok(MonthPostponed::default());
-    }
-    let ids: Vec<Uuid> = loans.iter().map(|(id, _)| *id).collect();
-    let moved: Vec<(Uuid, NaiveDate)> = sqlx::query_as(
-        "UPDATE loan_installments SET due_month = (due_month + interval '1 month')::date \
-         WHERE tenant_id = $1 AND loan_id = ANY($2) AND status = 'SCHEDULED' AND payroll_run_id IS NULL \
-           AND due_month >= $3 RETURNING loan_id, due_month",
-    )
-    .bind(tenant)
-    .bind(&ids)
-    .bind(month_start)
-    .fetch_all(&mut **tx)
-    .await
-    .map_err(query_failed("move installments of a skipped month"))?;
-    let mut first_moved: HashMap<Uuid, NaiveDate> = HashMap::new();
-    for (loan, now_due) in &moved {
-        let entry = first_moved.entry(*loan).or_insert(*now_due);
-        *entry = (*entry).min(*now_due);
-    }
-    let mut count = MonthPostponed {
-        loans: 0,
-        installments: u64::try_from(moved.len()).unwrap_or(u64::MAX),
-    };
+    let mut count = MonthPostponed::default();
     for (loan, employee) in loans {
-        let Some(to) = first_moved.get(&loan).copied() else {
+        let moved = move_to_the_end(tx, loan, month_start, actor).await?;
+        if moved == 0 {
             continue;
-        };
-        let from = to.checked_sub_months(chrono::Months::new(1)).unwrap_or(to);
+        }
         crate::lifecycle::bump_version(tx, loan).await?;
-        crate::lifecycle::record_event(
-            tx,
-            loan,
-            crate::lifecycle::Event {
-                kind: "SHIFTED",
-                month: Some(from),
-                to_month: Some(to),
-                count: Some(1),
-                actor,
-                ..crate::lifecycle::Event::default()
-            },
-        )
-        .await?;
         crate::notices::to_employee(
             tx,
-            alerts::NotificationKind::LoanShifted,
+            alerts::NotificationKind::LoanCarried,
             loan,
             employee,
             alerts::NotificationParams {
-                period: Some(crate::notices::period(to)),
+                period: Some(crate::notices::period(month_start)),
                 ..alerts::NotificationParams::default()
             },
             None,
         )
         .await?;
         count.loans += 1;
+        count.installments += moved;
     }
     Ok(count)
+}
+
+/// Moves the free installments of the locked `loan` due in `month` behind its last month, one month each, in place
+/// (payroll keeps their ids, `payroll_skip_items`), with their skip and event. Returns how many.
+async fn move_to_the_end(
+    tx: &mut TenantTx,
+    loan: Uuid,
+    month: NaiveDate,
+    actor: Option<Uuid>,
+) -> Result<u64, AppError> {
+    let tenant = *tx.tenant().tenant_id.as_uuid();
+    let rows: Vec<(Uuid, i64, Option<Uuid>)> = sqlx::query_as(
+        "SELECT id, amount, added_by_skip_id FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 \
+         AND status = 'SCHEDULED' AND payroll_run_id IS NULL AND due_month = $3 ORDER BY seq FOR UPDATE",
+    )
+    .bind(tenant)
+    .bind(loan)
+    .bind(month)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("lock installments of a skipped month"))?;
+    let mut last: Option<NaiveDate> = sqlx::query_scalar(
+        "SELECT max(due_month) FROM loan_installments WHERE tenant_id = $1 AND loan_id = $2 AND status <> 'CANCELLED'",
+    )
+    .bind(tenant)
+    .bind(loan)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(query_failed("find the last month of a loan"))?;
+    let mut moved = 0;
+    for (id, amount, source) in rows {
+        let to = add_months(last.ok_or_else(AppError::internal)?, 1);
+        let skip = NewSkip {
+            month,
+            amount,
+            counted: false,
+            source,
+            change_request_id: None,
+            actor,
+        };
+        let skip = store_skip(tx, loan, &skip).await?;
+        sqlx::query(
+            "UPDATE loan_installments SET due_month = $3, added_by_skip_id = $4 WHERE tenant_id = $1 AND id = $2",
+        )
+        .bind(tenant)
+        .bind(id)
+        .bind(to)
+        .bind(skip)
+        .execute(&mut **tx)
+        .await
+        .map_err(query_failed("move an installment of a skipped month"))?;
+        let event = Event {
+            kind: "MONTH_SKIPPED",
+            month: Some(month),
+            to_month: Some(to),
+            amount: Some(amount),
+            actor,
+            ..Event::default()
+        };
+        record_event(tx, loan, event).await?;
+        last = Some(to);
+        moved += 1;
+    }
+    Ok(moved)
 }
 
 /// The payslip line codes of loan deductions (held or carried).

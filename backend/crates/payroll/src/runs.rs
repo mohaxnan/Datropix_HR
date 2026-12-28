@@ -2088,8 +2088,9 @@ pub(crate) async fn calculate_up_to(
     }
 
     // Loan / advance installments due in (or before) this month, within the budget: held by this
-    // run until it is locked (T-0122, the loans module).
-    let mut loan_held = loans::payroll::hold_for_run(tx, run_id, from, &budgets).await?;
+    // run until it is locked (T-0122, the loans module). A trial run only reads them (T-0279).
+    let mut loan_held =
+        loans::payroll::hold_for_run(tx, run_id, from, &budgets, run.is_trial).await?;
     // Approved disciplinary money penalties due in (or before) this month (T-0124), within the
     // monthly caps and what the loans left of the budget.
     let limits: HashMap<Uuid, discipline::payroll::PenaltyLimits> = budgets
