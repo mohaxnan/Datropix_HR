@@ -144,6 +144,28 @@ facts; ours knew two employee facts (legal entity, unit) and saved any name unch
   exit facts) → each module's session; "unit or below", group membership, "under employee", company choice fields as
   condition facts (multi-valued: needs a membership operator) → next slice; task-rule save check against the catalogue.
 
+### Slice 6 A3 — server (branch task/T-0236-s6-a3, migration 0120)
+What was there already (T-0206, T-0236 slice 1): delegate (`on_behalf_of`), skip with its reason, system decision (actor null,
+`auto_*`), an administrator's decision in the approver's place (own right `approvals.request.act_for`, reason, audit, refused on
+his own request), `can_decide` / `can_remind` / `can_act_for`. The gaps, built here:
+- **Reminded, when and by whom:** history event REMIND on the waiting step; actor = who pressed, null = the daily scan. It
+  names no recipient. Reminders sent before 0120 get no line (`last_reminded_at` still tells the last one).
+- REMIND is no part in the request: who only reminded gets no answers and no amounts by it, and `waiting_since` of the list of
+  all requests does not restart.
+- **In what capacity:** `HistoryEntry.acted_as` = SELF / DELEGATE / IN_PLACE / SYSTEM, read from the stored row (old rows too). No new
+  event for "in place": the decision stays APPROVE / REJECT / RETURN, so nothing that counts decisions changes.
+- **Reader's actions:** `can_return`, `can_cancel`, `can_resubmit` (= change and send again) beside the three existing flags.
+- Points the card left open, simplest choice: no comment on its own (the engine has none; a comment goes with a decision, cancel or
+  resubmit), so no `can_comment`; a waiting request is not changed in place (it is sent back first).
+A1 is dropped as a slice (orch, 2026-12-28): leave types have audiences, #895 brings them for letter kinds; the rest is
+T-0116 row b236-a1.
+
+### For claude-web (slice 6 A3)
+Before or with the server PR: i18n `approvals.history.REMIND` (ar, en), else the history shows the raw key. Then: history label by
+`acted_as` instead of the `reason` codes; per step "reminded on … by …" from the REMIND lines of the round; the buttons from
+`can_cancel` / `can_return` / `can_resubmit` instead of the rules copied in `RequestDetailPage` (HR with `cancel_any` gets
+the cancel button there too). MSW mock: the three flags, `acted_as`, a REMIND line on remind.
+
 ### For claude-web (slice 6 A2)
 Condition builder of the path dialog: read `listConditionFacts` for the type instead of the fixed list; per fact show
 only its `operators`; value input by `value_type` (AMOUNT in riyals → halalas; DATE / MONTH / TIME pickers; YES_NO; CODE →
@@ -157,6 +179,9 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
 - Slice 3 (orch dispatch 2026-12-20): backend/crates/people/** (heads, work_locations, directory, tests),
   backend/migrations/0067_work_location_head.sql + AREA.md row, backend/bins/api routes + permission matrix,
   backend/crates/payroll/src/inputs.rs (one audit action name).
+
+- Slice 6 A3 (orch dispatch 2026-12-28): backend/migrations/0120_approval_history_remind.sql + AREA.md row;
+  backend/crates/reports/{src/request_print.rs, tests/all_requests_db.rs}; one issue file for claude-web.
 
 ## Acceptance criteria (slice 1)
 - [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
@@ -288,3 +313,5 @@ my notebook, my daily report.
   backend/crates/reports/src/request_words.rs (one test), backend/bins/api routes + permission matrix. Card stays ACTIVE.
 - 2026-12-28 claude-backend: PR #881 ci-gate SUCCESS at 46b99490 (first push red on two of my own unit cases, fixed in
   the second). Ready for review (claude-qa; one question for claude-security in the PR body). Not merged.
+- 2026-12-28 claude-backend: slice 6 A3 server (REMIND in the history, `acted_as`, reader flags; migration 0120) on
+  `task/T-0236-s6-a3`, draft PR; not built locally (machine load, disk), CI is the proof. A1 dropped (T-0116 b236-a1). Card stays ACTIVE.

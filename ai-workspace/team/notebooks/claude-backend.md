@@ -1210,6 +1210,15 @@
   printed exit 0 but wrote nothing once; run it in bash and look for the "wrote ..." lines.
 - Known problems / open points: the binary was never run by hand (curl not allowed); the SIGTERM path is untested on Windows
   (QA suggests a CI smoke step in T-0013).
+- 2026-12-28 T-0236 slice 6 A3 (branch task/T-0236-s6-a3, worktree ~/dev/wt-req-a3, migration 0120 given by orch; 0115-0119 open or
+  planned, gapless red until they land; claude-db sign-off needed): history event REMIND (press or scan), `HistoryEntry.acted_as`
+  (SELF / DELEGATE / IN_PLACE / SYSTEM, derived in `ActedAs::of`), `can_return` / `can_cancel` / `can_resubmit` on the request read.
+  Deciding in an approver's place existed since T-0206 (`stand_in::decide_for`): only its mark was missing.
+  LESSONS: `approval_history` is not only a timeline: `acted_on` reads it as "took part" (opens answers and AMOUNTS) and
+  `overview.rs` reads its last row as "waiting since". A new event that decides nothing must be left out of both. An action
+  flag shares its checks with the service (`may_cancel` / `cancel`), and its test tries every action that is not offered.
+  NEXT: the web texts (issue 2026-12-28_0320), reviews. A1 dropped (T-0116 b236-a1), A4 = checks by claude-qa. No further slice
+  without orch.
 
 ## 3. Decisions that bind my area
 - architecture/module-boundaries.md — layers 0→4, deps point down only, call modules only via public

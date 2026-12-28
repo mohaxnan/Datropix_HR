@@ -229,6 +229,7 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
         }
         (HistoryEvent::Delegate, _) => ("فُوِّض", "Delegated"),
         (HistoryEvent::Cancel, _) => ("أُلغي الطلب", "Request cancelled"),
+        (HistoryEvent::Remind, _) => ("ذُكِّر المعتمِد", "The approver was reminded"),
         (HistoryEvent::Skip, "no_actor") => (
             "تُخطّيت الخطوة: لا يوجد من يعتمدها",
             "Step skipped: nobody can approve it",
@@ -694,6 +695,11 @@ mod tests {
             reason: reason.map(str::to_owned),
             comment: comment.map(str::to_owned),
             occurred_at: at("2026-12-15T22:30:00Z"),
+            acted_as: if by_person {
+                requests::ActedAs::Own
+            } else {
+                requests::ActedAs::System
+            },
             actor: by_person.then(person),
             on_behalf_of: None,
             to: None,
@@ -738,6 +744,9 @@ mod tests {
                 last_reminded_at: None,
                 can_remind: false,
                 can_act_for: false,
+                can_return: false,
+                can_cancel: false,
+                can_resubmit: false,
             },
             type_ar: "سلفة".to_owned(),
             type_en: "Loan".to_owned(),

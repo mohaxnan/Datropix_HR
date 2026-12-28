@@ -14,7 +14,8 @@ use approvals::config::{ChainInput, RequestTypeInput, SubmitMode};
 use approvals::delegations::DelegationInput;
 use approvals::org::{OrgDirectory, OrgFuture};
 use approvals::requests::{
-    CancelInput, Decision, DecisionInput, HistoryEvent, RequestStatus, ResubmitInput, SubmitInput,
+    ActedAs, CancelInput, Decision, DecisionInput, HistoryEvent, RequestStatus, ResubmitInput,
+    SubmitInput,
 };
 use approvals::timeout::TimeoutOutcome;
 use approvals::{Approvals, MembershipDirectory};
@@ -884,6 +885,10 @@ async fn delegation_honours_its_date_window_and_records_on_behalf_of() {
         history[1].on_behalf_of_membership_id,
         Some(w.manager.membership_id)
     );
+    assert_eq!(
+        (history[0].acted_as, history[1].acted_as),
+        (ActedAs::Own, ActedAs::Delegate)
+    );
     // Revoked → gone; revoking twice → 409; nobody else may revoke it.
     let stranger = approvals::delegations::revoke(
         &w.engine(),
@@ -1292,6 +1297,10 @@ async fn the_system_approves_or_rejects_a_step_by_itself() {
     assert_eq!(history[2].step, Some(2));
     assert_eq!(history[2].actor_membership_id, None);
     assert_eq!(history[2].reason.as_deref(), Some("auto_approved"));
+    assert_eq!(
+        (history[1].acted_as, history[2].acted_as),
+        (ActedAs::Own, ActedAs::System)
+    );
 
     // A path of the system alone: approved at submit, with its event and the requester's notice.
     w.request_type(
@@ -1898,4 +1907,194 @@ async fn a_path_can_ask_whether_the_request_was_filed_on_behalf() {
         for_him.assignee_membership_id,
         Some(w.manager2.membership_id)
     );
+}
+
+/// Refuses every cancel of the type `kept`, as a module's rule would.
+struct RefuseCancel;
+
+impl approvals::CancelGuard for RefuseCancel {
+    fn check(&self, attempt: &approvals::CancelAttempt<'_>) -> Result<(), AppError> {
+        if attempt.request_type_code == "kept" {
+            return Err(AppError::new(ErrorCode::Forbidden, "Not this one."));
+        }
+        Ok(())
+    }
+}
+
+/// What the read of a request tells its reader he may do.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Offered {
+    decide: bool,
+    send_back: bool,
+    cancel: bool,
+    resubmit: bool,
+}
+
+const NOTHING: Offered = Offered {
+    decide: false,
+    send_back: false,
+    cancel: false,
+    resubmit: false,
+};
+
+impl World {
+    /// The engine of [`Self::engine`] with [`RefuseCancel`].
+    fn guarded(&self) -> Approvals {
+        self.engine().with_cancel_guard(Arc::new(RefuseCancel))
+    }
+
+    async fn offered(&self, reader: Principal, id: Uuid) -> Offered {
+        let detail = approvals::requests::get(&self.guarded(), &self.caller(reader), id)
+            .await
+            .unwrap();
+        Offered {
+            decide: detail.can_decide,
+            send_back: detail.can_return,
+            cancel: detail.can_cancel,
+            resubmit: detail.can_resubmit,
+        }
+    }
+
+    async fn cancel(&self, by: Principal, id: Uuid) -> Result<RequestStatus, AppError> {
+        let input = CancelInput { comment: None };
+        let meta = RequestMeta::default();
+        approvals::requests::cancel(&self.guarded(), &self.caller(by), &meta, id, &input)
+            .await
+            .map(|request| request.status)
+    }
+
+    async fn resubmit(&self, by: Principal, id: Uuid) -> Result<RequestStatus, AppError> {
+        let input = ResubmitInput {
+            facts: None,
+            comment: None,
+            answers: None,
+        };
+        let meta = RequestMeta::default();
+        approvals::requests::resubmit(&self.guarded(), &self.caller(by), &meta, id, &input)
+            .await
+            .map(|request| request.status)
+    }
+
+    /// Everything that is not offered to `by` is refused when he tries it. (What is offered and works
+    /// changes the request: the tests do that one by one.)
+    async fn refused_unless_offered(&self, by: Principal, id: Uuid, activation: i32) {
+        let offered = self.offered(by, id).await;
+        if !offered.decide {
+            let tried = self.decide(by, id, Decision::Approve, activation).await;
+            assert!(tried.is_err(), "decide");
+        }
+        if !offered.send_back {
+            let tried = self.decide(by, id, Decision::Return, activation).await;
+            assert!(tried.is_err(), "return");
+        }
+        if !offered.cancel {
+            assert!(self.cancel(by, id).await.is_err(), "cancel");
+        }
+        if !offered.resubmit {
+            assert!(self.resubmit(by, id).await.is_err(), "resubmit");
+        }
+    }
+
+    async fn update_type(&self, id: Uuid, code: &str, enabled: bool, requester_can_cancel: bool) {
+        let input = serde_json::from_value(json!({
+            "name_ar": format!("نوع {code}"), "name_en": format!("Type {code}"), "enabled": enabled,
+            "submit_mode": "BOTH", "requester_can_cancel": requester_can_cancel,
+        }))
+        .unwrap();
+        let meta = RequestMeta::default();
+        approvals::config::update_type(&self.engine(), &self.caller(self.hr), &meta, id, &input)
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_actions_a_reader_is_offered_are_those_the_server_takes() {
+    let w = World::new().await;
+    let one_step = || vec![(0, None, vec![manager_step(1, 0, OnTimeout::Escalate)])];
+    let leave = w.request_type("leave", one_step()).await;
+    let request = w.submit(w.employee, "leave", json!({})).await.unwrap();
+    let (id, first) = (request.id, request.activation);
+
+    // Waiting: the approver decides or sends it back, the requester cancels, HR cancels anyone's.
+    let decider = Offered {
+        decide: true,
+        send_back: true,
+        ..NOTHING
+    };
+    let canceller = Offered {
+        cancel: true,
+        ..NOTHING
+    };
+    assert_eq!(w.offered(w.manager, id).await, decider);
+    assert_eq!(w.offered(w.employee, id).await, canceller);
+    assert_eq!(w.offered(w.hr, id).await, canceller);
+    for who in [w.manager, w.employee, w.hr] {
+        w.refused_unless_offered(who, id, first).await;
+    }
+
+    // Sent back: the requester changes it or cancels it; the approver is done.
+    let returned = w
+        .decide(w.manager, id, Decision::Return, first)
+        .await
+        .unwrap();
+    let requester = Offered {
+        cancel: true,
+        resubmit: true,
+        ..NOTHING
+    };
+    assert_eq!(w.offered(w.employee, id).await, requester);
+    assert_eq!(w.offered(w.manager, id).await, NOTHING);
+    assert_eq!(w.offered(w.hr, id).await, canceller);
+    for who in [w.manager, w.employee, w.hr] {
+        w.refused_unless_offered(who, id, returned.activation).await;
+    }
+    // A type that was switched off takes nothing again.
+    w.update_type(leave, "leave", false, true).await;
+    assert_eq!(w.offered(w.employee, id).await, canceller);
+    w.refused_unless_offered(w.employee, id, returned.activation)
+        .await;
+    // A type whose requester may not cancel: only HR does.
+    w.update_type(leave, "leave", true, false).await;
+    let only_change = Offered {
+        resubmit: true,
+        ..NOTHING
+    };
+    assert_eq!(w.offered(w.employee, id).await, only_change);
+    assert_eq!(w.offered(w.hr, id).await, canceller);
+    w.refused_unless_offered(w.employee, id, returned.activation)
+        .await;
+
+    // What is offered works; at the end nothing is.
+    let again = w.resubmit(w.employee, id).await.unwrap();
+    assert_eq!(again, RequestStatus::InApproval);
+    assert_eq!(w.cancel(w.hr, id).await.unwrap(), RequestStatus::Cancelled);
+    for who in [w.manager, w.employee, w.hr] {
+        assert_eq!(w.offered(who, id).await, NOTHING);
+        w.refused_unless_offered(who, id, returned.activation).await;
+    }
+
+    // A rule of the owning module is asked too.
+    w.request_type("kept", one_step()).await;
+    let kept = w.submit(w.employee, "kept", json!({})).await.unwrap();
+    for who in [w.employee, w.hr] {
+        assert_eq!(w.offered(who, kept.id).await, NOTHING);
+        w.refused_unless_offered(who, kept.id, kept.activation)
+            .await;
+    }
+
+    // A returned payroll run is sent again as a new request, never this one.
+    w.request_type_of(Some("payroll"), "payroll_run", one_step())
+        .await;
+    let run = w
+        .submit(w.employee, "payroll_run", json!({}))
+        .await
+        .unwrap();
+    let run = w
+        .decide(w.manager, run.id, Decision::Return, run.activation)
+        .await
+        .unwrap();
+    assert_eq!(w.offered(w.employee, run.id).await, canceller);
+    w.refused_unless_offered(w.employee, run.id, run.activation)
+        .await;
 }
