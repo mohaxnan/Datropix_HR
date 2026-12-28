@@ -1,5 +1,6 @@
 import type { Schemas } from '@datropix/api-client';
 import { http, HttpResponse, type RequestHandler } from 'msw';
+import { PUNCH_REMINDER_KEYS } from '@/modules/settings/settingsModel';
 
 type SettingView = Schemas['SettingView'];
 
@@ -66,6 +67,11 @@ function defaults(): SettingView[] {
     row('time.self_punch.enabled', 'ATTENDANCE', 'BOOLEAN', false),
     row('time.self_punch.max_accuracy_m', 'ATTENDANCE', 'INTEGER', 100),
     row('time.punch.position.retention_days', 'ATTENDANCE', 'INTEGER', 180),
+    // Punch reminders (T-0265).
+    row('time.punch_reminder.before_start_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    row('time.punch_reminder.before_late_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    row('time.punch_reminder.before_end_minutes', 'ATTENDANCE', 'INTEGER', 0),
+    row('time.punch_reminder.after_end_minutes', 'ATTENDANCE', 'INTEGER', 0),
     row('time.device_binding.mode', 'ATTENDANCE', 'STRING', 'OFF'),
     row('privacy.contact', 'GENERAL', 'STRING', ''),
     row('privacy.dpo_contact', 'GENERAL', 'STRING', ''),
@@ -127,14 +133,17 @@ export function createSettingsHandlers(): RequestHandler[] {
     http.get('*/v1/tenancy/settings', () => HttpResponse.json({ settings })),
     http.patch('*/v1/tenancy/settings', async ({ request }) => {
       const { changes } = (await request.json()) as { changes: Array<{ key: string; value?: unknown }> };
-      // The range checks the screens rely on (tenancy `int_in`): the leave request window, -1 (no limit) to 3650.
+      // The range checks the screens rely on (tenancy `int_in`): the leave request window, -1 (no limit) to 3650; the
+      // punch reminders, 0 (off) to 120.
       const problems = changes.flatMap((change, index) => {
         if (change.key === 'leave.half_day_enabled' && change.value === true && !HALF_DAY_ATTENDANCE_READY) {
           return [{ field: `changes[${index}].value`, code: 'HALF_DAY_NEEDS_S2' }];
         }
-        if (!WINDOW_KEYS.has(change.key) || change.value === null || change.value === undefined) return [];
+        const reminder = PUNCH_REMINDER_KEYS.has(change.key);
+        if ((!WINDOW_KEYS.has(change.key) && !reminder) || change.value === null || change.value === undefined) return [];
         if (typeof change.value !== 'number' || !Number.isInteger(change.value)) return [{ field: `changes[${index}].value`, code: 'INVALID_VALUE' }];
-        return change.value < -1 || change.value > 3650 ? [{ field: `changes[${index}].value`, code: 'OUT_OF_RANGE' }] : [];
+        const [min, max] = reminder ? [0, 120] : [-1, 3650];
+        return change.value < min || change.value > max ? [{ field: `changes[${index}].value`, code: 'OUT_OF_RANGE' }] : [];
       });
       if (problems.length > 0) {
         return HttpResponse.json({ error: { code: 'VALIDATION_FAILED', message: 'invalid', request_id: null, details: problems } }, { status: 400 });

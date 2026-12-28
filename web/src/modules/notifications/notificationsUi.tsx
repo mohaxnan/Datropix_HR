@@ -10,6 +10,7 @@ import {
   FileBadgeIcon,
   FileClockIcon,
   FileSignatureIcon,
+  FingerprintIcon,
   GavelIcon,
   HandCoinsIcon,
   HourglassIcon,
@@ -67,6 +68,7 @@ const KIND_ICONS: Record<string, LucideIcon> = {
   LOAN_CONSENT_ASKED: HandCoinsIcon,
   LOAN_CONSENT_ANSWERED: HandCoinsIcon,
   EMAIL_DELIVERY_FAILING: MailWarningIcon,
+  PUNCH_REMINDER: FingerprintIcon,
 };
 
 /** The kind's icon (a bell for a kind this build does not know). */

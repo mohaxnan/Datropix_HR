@@ -371,6 +371,34 @@
           "OUT_OF_RANGE": "من 30 إلى 180 يوماً."
         }
       },
+      "time_punch_reminder_before_start_minutes": {
+        "label": "تذكير قبل بداية الدوام (دقيقة)",
+        "desc": "يصل من يسجّل حضوره بنفسه ولم يسجّل بعد، قبل بداية دوامه بهذه الدقائق. من 1 إلى 120، و0 يوقفه. يستطيع الموظف إيقافه لنفسه.",
+        "error": {
+          "OUT_OF_RANGE": "من 0 إلى 120 دقيقة."
+        }
+      },
+      "time_punch_reminder_before_late_minutes": {
+        "label": "تذكير قبل احتساب التأخير (دقيقة)",
+        "desc": "يصل من يسجّل حضوره بنفسه ولم يسجّل بعد، قبل انتهاء مهلة السماح للتأخير بهذه الدقائق. من 1 إلى 120، و0 يوقفه. لا يستطيع الموظف إيقافه لنفسه.",
+        "error": {
+          "OUT_OF_RANGE": "من 0 إلى 120 دقيقة."
+        }
+      },
+      "time_punch_reminder_before_end_minutes": {
+        "label": "تذكير قبل نهاية الدوام (دقيقة)",
+        "desc": "يصل من سجّل حضوره بنفسه، قبل نهاية دوامه بهذه الدقائق، ليسجّل انصرافه. من 1 إلى 120، و0 يوقفه. يستطيع الموظف إيقافه لنفسه.",
+        "error": {
+          "OUT_OF_RANGE": "من 0 إلى 120 دقيقة."
+        }
+      },
+      "time_punch_reminder_after_end_minutes": {
+        "label": "تذكير بعد نهاية الدوام لمن لم يسجّل انصرافه (دقيقة)",
+        "desc": "يصل من سجّل حضوره بنفسه ولم يسجّل انصرافه، بعد نهاية دوامه بهذه الدقائق. من 1 إلى 120، و0 يوقفه. لا يستطيع الموظف إيقافه لنفسه.",
+        "error": {
+          "OUT_OF_RANGE": "من 0 إلى 120 دقيقة."
+        }
+      },
       "time_device_binding_mode": {
         "label": "ربط تسجيل الموظف بجواله",
         "desc": "هل يُقبل تسجيل الحضور من أي جوال أم من جوال الموظف المربوط فقط. يغيّره من يملك صلاحية إدارة أجهزة الحضور. يعمل بعد إطلاق تطبيق الجوال."
@@ -511,6 +539,21 @@
       "short_absence_over": {
         "WARN": "تنبيه: يُرسل الطلب، ويرى الموظف ومن يقرر فيه أنه فوق الحد",
         "STOP": "منع: لا يمكن إرسال طلب يتجاوز الحد"
+      },
+      "punch_reminder": {
+        "off": "متوقف",
+        "before_zero": "قبل {{count}} دقيقة",
+        "before_one": "قبل دقيقة واحدة",
+        "before_two": "قبل دقيقتين",
+        "before_few": "قبل {{count}} دقائق",
+        "before_many": "قبل {{count}} دقيقة",
+        "before_other": "قبل {{count}} دقيقة",
+        "after_zero": "بعد {{count}} دقيقة",
+        "after_one": "بعد دقيقة واحدة",
+        "after_two": "بعد دقيقتين",
+        "after_few": "بعد {{count}} دقائق",
+        "after_many": "بعد {{count}} دقيقة",
+        "after_other": "بعد {{count}} دقيقة"
       },
       "short_absence_limit": {
         "none": "بلا حد",
@@ -972,6 +1015,10 @@
       "time_self_punch_enabled": "تسجيل ذاتي، بصمة الجوال، بصمة المتصفح، تسجيل الحضور بنفسه، self check-in, self punch",
       "time_self_punch_max_accuracy_m": "دقة الموقع، خطأ الموقع، accuracy, gps",
       "time_punch_position_retention_days": "الإحداثيات، مدة الحفظ، الخصوصية، coordinates, retention, privacy",
+      "time_punch_reminder_before_start_minutes": "تذكير البصمة، تذكير الحضور، تذكير الانصراف، نسيان البصمة، punch reminder",
+      "time_punch_reminder_before_late_minutes": "تذكير البصمة، تذكير الحضور، تذكير الانصراف، نسيان البصمة، punch reminder",
+      "time_punch_reminder_before_end_minutes": "تذكير البصمة، تذكير الحضور، تذكير الانصراف، نسيان البصمة، punch reminder",
+      "time_punch_reminder_after_end_minutes": "تذكير البصمة، تذكير الحضور، تذكير الانصراف، نسيان البصمة، punch reminder",
       "time_device_binding_mode": "ربط الجوال، جهاز الموظف، device binding, phone",
       "privacy_contact": "الخصوصية، إشعار الخصوصية، جهة التواصل، privacy, contact",
       "privacy_dpo_contact": "مسؤول حماية البيانات، الخصوصية، dpo, data protection officer"
@@ -997,6 +1044,7 @@
       "overtime_day": "أجر ساعة العمل الإضافي في مسير الرواتب",
       "sheet_payroll": "حساب الرواتب من كشف الحضور الشهري",
       "late_rounding": "دقائق التأخير في الحضور · حسم التأخير",
+      "punch_reminder": "تذكيرات الحضور والانصراف لمن يسجّل حضوره بنفسه",
       "short_absence": "طلبات الاستئذان الجديدة. الطلبات المرسلة تبقى كما هي",
       "weekend_days": "احتساب أيام الإجازة · الدوام الافتراضي · لوحة اليوم",
       "week_start": "عرض الأسابيع في جدول الدوام والتقارير",

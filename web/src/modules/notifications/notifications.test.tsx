@@ -326,6 +326,32 @@ describe('/notifications', () => {
     expect(screen.getByText(/^تصرّف منى سالم في خطوتك: /)).toBeInTheDocument();
   });
 
+  it('writes the four punch reminders and sends the employee to his own page, never his HR profile (T-0265)', async () => {
+    const reminder = (n: number, state: string | null) =>
+      notification({ id: notificationId(n), kind: 'PUNCH_REMINDER', entity_type: 'EMPLOYEE', entity_id: 'e1', employee: null, params: { state, due_date: '2027-01-11' } });
+    const items = [reminder(1, 'BEFORE_START'), reminder(2, 'BEFORE_LATE'), reminder(3, 'BEFORE_END'), reminder(4, 'AFTER_END'), reminder(5, 'NEW_STATE')];
+    expect(items.map((item) => sentenceKey(item).key)).toEqual([
+      'kind.PUNCH_REMINDER_BEFORE_START',
+      'kind.PUNCH_REMINDER_BEFORE_LATE',
+      'kind.PUNCH_REMINDER_BEFORE_END',
+      'kind.PUNCH_REMINDER_AFTER_END',
+      'kind.PUNCH_REMINDER',
+    ]);
+    const arabic = renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client });
+    for (const name of [
+      /^تذكير: يبدأ دوامك ليوم .*2027.* قريبًا، ولم تسجّل حضورك بعد\./,
+      /^تذكير: لم تسجّل حضورك ليوم .*2027.*، ومهلة السماح تنتهي قريبًا\. بعدها يُحسب عليك تأخير\./,
+      /^تذكير: ينتهي دوامك ليوم .*2027.* قريبًا\. لا تنسَ تسجيل انصرافك\./,
+      /^انتهى دوامك ليوم .*2027.* ولم تسجّل انصرافك\./,
+      /^تذكير بتسجيل حضورك أو انصرافك ليوم .*2027/,
+    ]) {
+      expect(await screen.findByRole('link', { name })).toHaveAttribute('href', '/me');
+    }
+    arabic.unmount();
+    renderScreen(<NotificationsPage />, { client: mockApi(createNotificationsDb(items)).client, locale: 'en' });
+    expect(await screen.findByRole('link', { name: /^Your shift of .*2027.* has ended and you have not checked out\./ })).toBeInTheDocument();
+  });
+
   describe('payroll run (T-0191)', () => {
     const KINDS = ['APPROVAL_WAITING', 'REQUEST_APPROVED', 'REQUEST_REJECTED', 'APPROVAL_PENDING_LONG'] as const;
     const legal_entity = { id: 'le1', name_ar: 'شركة المثال للتجارة', name_en: 'Example Trading Co.' };

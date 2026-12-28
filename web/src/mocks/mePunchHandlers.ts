@@ -1,6 +1,8 @@
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import type {
+  MyPunchReminders,
   NearestPunchPlace,
+  PunchReminderMutes,
   PunchStatus,
   SelfPunch,
   SelfPunchInput,
@@ -24,6 +26,8 @@ export interface MePunchDb {
   seen: Array<{ url: string; key: string | null; body: unknown }>;
   acks: Array<{ version: string; channel: string }>;
   seq: number;
+  /** `/v1/me/punch-reminders` (T-0265): the company's minutes and his own mutes. */
+  reminders: MyPunchReminders;
 }
 
 export const MOCK_PLACE_ID = '5a000000-0000-4000-8000-000000000001';
@@ -60,7 +64,7 @@ export function createMePunchDb(overrides: Partial<PunchStatus> = {}): MePunchDb
     },
     ...overrides,
   };
-  return { status, maxAccuracyM: 100, next: null, keys: new Map(), seen: [], acks: [], seq: 0 };
+  return { status, maxAccuracyM: 100, next: null, keys: new Map(), seen: [], acks: [], seq: 0, reminders: { before_start_minutes: 15, before_late_minutes: 5, before_end_minutes: 10, after_end_minutes: 20, muted: { before_start: false, before_end: false } } };
 }
 
 /** Metres between two points (haversine; mock only — the server uses the `geo` crate). */
@@ -82,6 +86,13 @@ function errorBody(status: number, code: string, details: Array<{ field: string;
 export function createMePunchHandlers(db: MePunchDb): RequestHandler[] {
   return [
     http.get('*/v1/me/punch-status', () => HttpResponse.json(db.status)),
+    http.get('*/v1/me/punch-reminders', () => HttpResponse.json(db.reminders)),
+    http.put('*/v1/me/punch-reminders', async ({ request }) => {
+      const { before_start, before_end, ...unknown } = (await request.json()) as PunchReminderMutes;
+      if (typeof before_start !== 'boolean' || typeof before_end !== 'boolean' || Object.keys(unknown).length > 0) return errorBody(400, 'VALIDATION_FAILED');
+      db.reminders = { ...db.reminders, muted: { before_start, before_end } };
+      return HttpResponse.json(db.reminders);
+    }),
     http.post('*/v1/me/privacy-notices/:key/acknowledgements', async ({ request, params }) => {
       if (params.key !== 'time.self_punch') return errorBody(404, 'NOT_FOUND');
       const body = (await request.json()) as { version: string; channel: string };

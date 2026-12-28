@@ -5,7 +5,7 @@ import { MOCK_PLACE, type MePunchDb, createMePunchDb, createMePunchHandlers } fr
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { renderScreen } from '@/test/fakeApi';
 import { PunchCard } from './PunchCard';
-import { cardView, distanceWords, GEO_OPTIONS, punchFailureOf, toPositionInput } from './punchModel';
+import { cardView, distanceWords, GEO_OPTIONS, punchFailureOf, reminderLines, toPositionInput } from './punchModel';
 
 vi.setConfig({ testTimeout: 20_000 });
 
@@ -356,5 +356,93 @@ describe('punch model', () => {
     expect(distanceWords(40)).toEqual({ key: 'punch.unit.metres', n: '40', count: 40 });
     expect(distanceWords(999.6)).toEqual({ key: 'punch.unit.km', n: '1.0' });
     expect(distanceWords(2430)).toEqual({ key: 'punch.unit.km', n: '2.4' });
+  });
+});
+
+describe('punch card — his own reminders (T-0265)', () => {
+  const NAME = 'تذكيرات الحضور والانصراف';
+  const START = 'قبل بداية دوامك بـ15 دقيقة، إن لم تسجّل حضورك';
+  const END = 'قبل نهاية دوامك بـ10 دقائق';
+
+  it('leaves out what the company switched off, and only two can be muted', () => {
+    const muted = { before_start: true, before_end: false };
+    expect(reminderLines({ before_start_minutes: 15, before_late_minutes: 5, before_end_minutes: null, after_end_minutes: 20, muted })).toEqual([
+      { key: 'before_start', mutable: true, on: false, minutes: 15 },
+      { key: 'before_late', mutable: false, minutes: 5 },
+      { key: 'after_end', mutable: false, minutes: 20 },
+    ]);
+    expect(reminderLines({ before_start_minutes: null, before_late_minutes: null, before_end_minutes: null, after_end_minutes: null, muted })).toEqual([]);
+  });
+
+  it('gives a switch for the two, says the other two cannot be switched off, and saves one without touching the other', async () => {
+    const { db, user } = setup();
+    const section = await screen.findByRole('region', { name: NAME });
+    expect(within(section).getAllByRole('switch')).toHaveLength(2);
+    const locked = within(section).getAllByRole('listitem').filter((item) => item.textContent?.includes('تحدّده الشركة ولا يمكنك إيقافه.'));
+    expect(locked.map((item) => item.textContent)).toEqual([
+      expect.stringContaining('قبل انتهاء مهلة السماح للتأخير بـ5 دقائق'),
+      expect.stringContaining('بعد نهاية دوامك بـ20 دقيقة، إن لم تسجّل انصرافك'),
+    ]);
+    const start = within(section).getByRole('switch', { name: START });
+    expect(start).toBeChecked();
+    await user.click(start);
+    expect(await within(section).findByText('أُوقف التذكير.')).toBeInTheDocument();
+    expect(start).not.toBeChecked();
+    expect(start).toHaveFocus();
+    expect(db.reminders.muted).toEqual({ before_start: true, before_end: false });
+    await user.click(within(section).getByRole('switch', { name: END }));
+    await waitFor(() => expect(db.reminders.muted).toEqual({ before_start: true, before_end: true }));
+    await user.click(start);
+    expect(await within(section).findByText('شُغّل التذكير.')).toBeInTheDocument();
+    expect(db.reminders.muted).toEqual({ before_start: false, before_end: true });
+  });
+
+  it('puts the switch back and says so when the save fails (English)', async () => {
+    const db = createMePunchDb();
+    const client = createMockApiClient([
+      http.put('*/v1/me/punch-reminders', () => HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 })),
+      ...createMePunchHandlers(db),
+    ]);
+    const { user } = renderScreen(<PunchCard />, { client, locale: 'en' });
+    const end = await screen.findByRole('switch', { name: '10 minutes before your shift ends' });
+    await user.click(end);
+    expect(await screen.findByText('Your choice was not saved and the reminder stays as it was. Try again.')).toBeInTheDocument();
+    expect(end).toBeChecked();
+    expect(screen.getAllByText('Set by the company; you cannot switch it off.')).toHaveLength(2);
+  });
+
+  it('shows nothing when the company sends none, or when he may not check in himself; a load failure has a retry', async () => {
+    const none = createMePunchDb();
+    none.reminders = { before_start_minutes: null, before_late_minutes: null, before_end_minutes: null, after_end_minutes: null, muted: { before_start: true, before_end: false } };
+    const calls: string[] = [];
+    const spy = (db: MePunchDb) =>
+      createMockApiClient([
+        http.get('*/v1/me/punch-reminders', () => {
+          calls.push('read');
+          return undefined;
+        }),
+        ...createMePunchHandlers(db),
+      ]);
+    const off = renderScreen(<PunchCard />, { client: spy(none) });
+    await screen.findByRole('button', { name: 'سجّل حضورك' });
+    await waitFor(() => expect(calls).toHaveLength(1));
+    expect(screen.queryByText(NAME)).toBeNull();
+    off.unmount();
+    const blocked = renderScreen(<PunchCard />, { client: spy(createMePunchDb({ policy: { name: 'x', mode: 'BLOCKED', channels: ['WEB'] } })) });
+    await screen.findByText(/التسجيل بنفسك غير متاح لك/);
+    expect(screen.queryByText(NAME)).toBeNull();
+    expect(calls).toHaveLength(1);
+    blocked.unmount();
+
+    let failing = true;
+    const client = createMockApiClient([
+      http.get('*/v1/me/punch-reminders', () => (failing ? HttpResponse.json({ error: { code: 'INTERNAL', message: 'x', request_id: null, details: [] } }, { status: 500 }) : undefined)),
+      ...createMePunchHandlers(createMePunchDb()),
+    ]);
+    const { user } = renderScreen(<PunchCard />, { client });
+    expect(await screen.findByText('تعذّر تحميل تذكيراتك.')).toBeInTheDocument();
+    failing = false;
+    await user.click(screen.getByRole('button', { name: 'حاول مرة ثانية' }));
+    expect(await screen.findByRole('region', { name: NAME })).toBeInTheDocument();
   });
 });

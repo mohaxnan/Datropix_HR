@@ -5,6 +5,8 @@ import type { Schemas } from '@datropix/api-client';
  * pure rules of the punch card. Nothing here stores, logs or shows a coordinate: the position exists only
  * between the browser's answer and the POST body (security W2-1).
  */
+export type MyPunchReminders = Schemas['MyPunchReminders'];
+export type PunchReminderMutes = Schemas['PunchReminderMutes'];
 export type PunchStatus = Schemas['PunchStatus'];
 export type PunchNotice = Schemas['PunchNotice'];
 export type PunchNoticeAckInput = Schemas['PunchNoticeAckInput'];
@@ -130,3 +132,25 @@ export type PunchResult =
   | { kind: 'geo'; failure: GeoFailure }
   | { kind: 'later' }
   | { kind: 'failed'; failure: PunchFailure };
+
+/** The four reminders in the order of the day; `mutable`: he may switch it off for himself (the server knows no mute of the others). */
+const REMINDERS = [
+  { key: 'before_start', mutable: true },
+  { key: 'before_late', mutable: false },
+  { key: 'before_end', mutable: true },
+  { key: 'after_end', mutable: false },
+] as const;
+
+export type ReminderLine = { minutes: number } & (
+  | { key: keyof PunchReminderMutes; mutable: true; on: boolean }
+  | { key: 'before_late' | 'after_end'; mutable: false }
+);
+
+/** The reminders the company sends (one it switched off is left out: there is nothing to mute). */
+export function reminderLines(reminders: MyPunchReminders): ReminderLine[] {
+  return REMINDERS.flatMap((one): ReminderLine[] => {
+    const minutes = reminders[`${one.key}_minutes`];
+    if (minutes === null) return [];
+    return [one.mutable ? { key: one.key, mutable: true, on: !reminders.muted[one.key], minutes } : { key: one.key, mutable: false, minutes }];
+  });
+}

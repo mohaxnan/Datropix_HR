@@ -84,6 +84,8 @@ export const KNOWN_KINDS = [
   'CUSTODY_REQUEST_CLOSED',
   // T-0173 E10: to who manages the company's e-mail: notice mails are not getting out (`state` AUTH_FAILED / FAILING).
   'EMAIL_DELIVERY_FAILING',
+  // T-0265: to the employee who checks in himself, about his own shift (`state` = which of the four reminders).
+  'PUNCH_REMINDER',
 ] as const satisfies ReadonlyArray<Notification['kind']>;
 
 /** The profile tab a notification opens (`?tab=` of `/people/employees/<id>`). */
@@ -141,6 +143,8 @@ export function notificationHref(
       if (n.kind === 'OBJECTION_SUBMITTED' || n.kind === 'OBJECTION_UNANSWERED') return `${DISCIPLINE_PATHS.violation(n.entity_id)}#objection`;
       return DISCIPLINE_PATHS.violation(n.entity_id);
     case 'EMPLOYEE':
+      // T-0265: to the employee himself: his own page with the punch card, never his HR profile.
+      if (n.kind === 'PUNCH_REMINDER') return ME_PATHS.home;
       return profile(n.entity_id);
     case 'IDENTITY_DOCUMENT':
       return employeeId ? profile(employeeId, 'documents') : null;
@@ -191,6 +195,9 @@ const APPROVAL_KINDS: ReadonlyArray<string> = ['APPROVAL_WAITING', 'APPROVAL_REM
 
 /** What became of a step that was taken over (`decision`). */
 const STEP_TAKEN = ['HANDED_OVER', 'APPROVED', 'REJECTED', 'RETURNED'] as const;
+
+/** The four punch reminders (`state` of PUNCH_REMINDER, T-0265). */
+const PUNCH_REMINDERS = ['BEFORE_START', 'BEFORE_LATE', 'BEFORE_END', 'AFTER_END'] as const;
 
 /** What became of a charge for a custody item (`decision`). */
 const CHARGE_DECIDED = ['ACCEPTED', 'REDUCED', 'REJECTED', 'WAIVED'] as const;
@@ -286,6 +293,10 @@ export function sentenceKey(n: Notification): { key: string; counted?: { key: 'w
     case 'LOAN_CHANGE_DECIDED':
       // Approved but not carried out, also when HR closed an early payment nobody paid: the reason stands on the loan.
       return { key: p.decision === 'NOT_APPLIED' ? 'kind.LOAN_CHANGE_DECIDED_NOT_APPLIED' : 'kind.LOAN_CHANGE_DECIDED' };
+    case 'PUNCH_REMINDER': {
+      const which = PUNCH_REMINDERS.find((known) => known === p.state);
+      return { key: `kind.PUNCH_REMINDER${which ? `_${which}` : ''}` };
+    }
     case 'EMAIL_DELIVERY_FAILING':
       // The server refused the sign-in: the sentence sends him to the e-mail settings. Any other state: the general one.
       return { key: p.state === 'AUTH_FAILED' ? 'kind.EMAIL_DELIVERY_FAILING_AUTH' : 'kind.EMAIL_DELIVERY_FAILING' };

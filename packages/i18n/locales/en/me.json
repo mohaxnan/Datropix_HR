@@ -238,6 +238,21 @@
       "OUT": "Out"
     },
     "today": "Today's punches",
+    "reminders": {
+      "title": "Check-in and check-out reminders",
+      "hint": "They arrive in your in-app notifications, for your published shifts with fixed times.",
+      "before_start": "{{minutes}} before your shift starts, if you have not checked in",
+      "before_late": "{{minutes}} before the late grace ends, if you have not checked in",
+      "before_end": "{{minutes}} before your shift ends",
+      "after_end": "{{minutes}} after your shift ends, if you have not checked out",
+      "locked": "Set by the company; you cannot switch it off.",
+      "on": "Reminder switched on.",
+      "off": "Reminder switched off.",
+      "saveError": "Your choice was not saved and the reminder stays as it was. Try again.",
+      "loadError": "Couldn't load your reminders.",
+      "minutes_one": "{{count}} minute",
+      "minutes_other": "{{count}} minutes"
+    },
     "todayNone": "No punches today yet.",
     "blocked": "Self check-in is not available to you. HR records your attendance in the other ways.",
     "webNotAllowed": "Your rule allows check-in from the phone app only, not from the browser.",

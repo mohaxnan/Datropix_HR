@@ -420,6 +420,33 @@ describe('section page (spec 08 §2.2)', () => {
     });
   });
 
+  it('the four punch reminders: 0 reads as off, the minutes read in words, each says whether the employee may mute it (T-0265)', async () => {
+    const { client, requests } = api();
+    const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client });
+    const start = await screen.findByLabelText('تذكير قبل بداية الدوام (دقيقة)');
+    const box = (field: HTMLElement) => within(field.closest('[data-setting]') as HTMLElement);
+    expect(start).toHaveValue('0');
+    expect(box(start).getByText('متوقف')).toBeInTheDocument();
+    expect(start).toHaveAccessibleDescription(/يستطيع الموظف إيقافه لنفسه/);
+    expect(screen.getByLabelText('تذكير قبل احتساب التأخير (دقيقة)')).toHaveAccessibleDescription(/لا يستطيع الموظف إيقافه لنفسه/);
+    expect(screen.getByLabelText('تذكير قبل نهاية الدوام (دقيقة)')).toHaveValue('0');
+    const end = screen.getByLabelText('تذكير بعد نهاية الدوام لمن لم يسجّل انصرافه (دقيقة)');
+    await user.clear(start);
+    await user.type(start, '١٥');
+    expect(box(start).getByText('قبل 15 دقيقة')).toBeInTheDocument();
+    await user.clear(end);
+    await user.type(end, '5');
+    expect(box(end).getByText('بعد 5 دقائق')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'حفظ التغييرات' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /^حفظ/ }));
+    await waitFor(() => expect(requests.some((request) => request.method === 'PATCH')).toBe(true));
+    const { changes } = requests.find((request) => request.method === 'PATCH')!.body as { changes: Array<{ key: string; value: unknown }> };
+    expect(Object.fromEntries(changes.map((change) => [change.key, change.value]))).toEqual({
+      'time.punch_reminder.before_start_minutes': 15,
+      'time.punch_reminder.after_end_minutes': 5,
+    });
+  });
+
   it('asks to check the legal basis before a deduction from pay is turned on (T-0149)', async () => {
     const { client } = api();
     const { user } = renderScreen(<SettingsSectionPage def={def('attendance')} />, { client, locale: 'en' });

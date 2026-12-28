@@ -371,6 +371,34 @@
           "OUT_OF_RANGE": "30 to 180 days."
         }
       },
+      "time_punch_reminder_before_start_minutes": {
+        "label": "Reminder before the shift starts (minutes)",
+        "desc": "Goes to an employee who checks in himself and has not checked in yet, this many minutes before his shift starts. 1 to 120; 0 switches it off. The employee can switch it off for himself.",
+        "error": {
+          "OUT_OF_RANGE": "0 to 120 minutes."
+        }
+      },
+      "time_punch_reminder_before_late_minutes": {
+        "label": "Reminder before lateness counts (minutes)",
+        "desc": "Goes to an employee who checks in himself and has not checked in yet, this many minutes before his late grace ends. 1 to 120; 0 switches it off. The employee cannot switch it off for himself.",
+        "error": {
+          "OUT_OF_RANGE": "0 to 120 minutes."
+        }
+      },
+      "time_punch_reminder_before_end_minutes": {
+        "label": "Reminder before the shift ends (minutes)",
+        "desc": "Goes to an employee who checks in himself and is in, this many minutes before his shift ends, so that he checks out. 1 to 120; 0 switches it off. The employee can switch it off for himself.",
+        "error": {
+          "OUT_OF_RANGE": "0 to 120 minutes."
+        }
+      },
+      "time_punch_reminder_after_end_minutes": {
+        "label": "Reminder after the shift ends without a check-out (minutes)",
+        "desc": "Goes to an employee who checks in himself and has not checked out, this many minutes after his shift ended. 1 to 120; 0 switches it off. The employee cannot switch it off for himself.",
+        "error": {
+          "OUT_OF_RANGE": "0 to 120 minutes."
+        }
+      },
       "time_device_binding_mode": {
         "label": "Tie an employee's punches to his phone",
         "desc": "Whether punches are accepted from any phone or only from the employee's linked phone. Changed by holders of the punch devices right. Works once the phone app is released."
@@ -511,6 +539,13 @@
       "short_absence_over": {
         "WARN": "Warn: the request is sent, and the employee and whoever decides see that it is above the limit",
         "STOP": "Stop: a request above the limit cannot be sent"
+      },
+      "punch_reminder": {
+        "off": "Off",
+        "before_one": "{{count}} minute before",
+        "before_other": "{{count}} minutes before",
+        "after_one": "{{count}} minute after",
+        "after_other": "{{count}} minutes after"
       },
       "short_absence_limit": {
         "none": "No limit",
@@ -944,6 +979,10 @@
       "time_self_punch_enabled": "self check-in, self punch, phone punch, browser punch",
       "time_self_punch_max_accuracy_m": "location accuracy, gps, error",
       "time_punch_position_retention_days": "coordinates, retention, privacy, keep",
+      "time_punch_reminder_before_start_minutes": "punch reminder, check-in reminder, check-out reminder, forgot to punch",
+      "time_punch_reminder_before_late_minutes": "punch reminder, check-in reminder, check-out reminder, forgot to punch",
+      "time_punch_reminder_before_end_minutes": "punch reminder, check-in reminder, check-out reminder, forgot to punch",
+      "time_punch_reminder_after_end_minutes": "punch reminder, check-in reminder, check-out reminder, forgot to punch",
       "time_device_binding_mode": "device binding, phone, link",
       "privacy_contact": "privacy, notice, contact",
       "privacy_dpo_contact": "dpo, data protection officer, privacy"
@@ -969,6 +1008,7 @@
       "overtime_day": "The overtime hour in the payroll run",
       "sheet_payroll": "Payroll from the monthly attendance sheet",
       "late_rounding": "Late minutes in attendance · the late deduction",
+      "punch_reminder": "check-in and check-out reminders of employees who check in themselves",
       "short_absence": "new short absence requests. Requests already sent stay as they are",
       "weekend_days": "leave day counts · the default schedule · the Today board",
       "week_start": "how weeks show in schedules and reports",
