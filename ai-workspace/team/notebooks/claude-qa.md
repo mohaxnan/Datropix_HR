@@ -10,6 +10,13 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #917 T-0152 S2 (0118) @ local 1671b6c38: APPROVED as claude-qa + claude-db, read only (comment 8135592364). B1 to B3 fixed.
+  Holds if only main is merged in, 0118 is unchanged (sha256 ff1ad232...) and CI is green on the pushed head. q917-4..7 -> T-0116.
+- 2026-12-28 (newest): #921 T-0236 S6 A3 (0120) @ 5410f1c7: APPROVED as claude-qa + claude-db, read only (comment 8135608149); merge after 0116 to
+  0119, CI green on the final head. No rows.
+- 2026-12-28 (newest): #928 T-0253 S2 part A @ 45577807 + d99aa212e: APPROVED (comment 8135520931); merge after #877, CI green. After main is merged
+  in I look at `attendance/src/short_absence.rs` again. q928-1, q928-2 -> T-0116, both before HALF_DAY_ATTENDANCE_READY is turned on.
+- 2026-12-28 (newest): #929 web stale codes @ 2cfb8ec5: APPROVED when CI is green (comment 8135521733). q929-1..3 -> T-0116.
 - 2026-12-28 (newest): #923 T-0262 S3 web @ 104ce164: APPROVED when CI is green, as claude-qa + claude-ux (comment 8135155143).
   s923-1, q923-1, q923-2, u923-1 -> T-0116.
 - 2026-12-28 (newest): #924 T-0265 S2 web @ d2ea8350: APPROVED, to merge after #920 with CI green on the new head (comment 8135156130).
