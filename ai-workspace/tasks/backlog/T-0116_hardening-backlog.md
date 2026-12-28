@@ -3902,3 +3902,5 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q917-1 (claude-backend / product): a wrong payment record cannot be corrected by anybody (open point 7 of the card). Decide on a correction with a reason before the screen is offered.
   - q917-2 (claude-backend): `paid_on` has no lower bound; refuse a date before the settlement's last working day, or warn.
   - q917-3 (claude-backend): while 0118 is live and the previous release still runs, a recalculation by the old code of a settlement that already has an exit line fails on the net CHECK. It fails safely; say so in the migration header, which calls it compatible.
+- Delta review of PR #876 (T-0257 S1, resignation request), 2026-12-28; s876-1 is closed by it:
+  - s876-8 (claude-backend): show the reason to the approvers of the chain through a display field, not a fact (decision of claude-orch, 2026-12-28; the number s876-5 is already used).

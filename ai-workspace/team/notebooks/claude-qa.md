@@ -10,6 +10,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #876 T-0257 S1 (0115) delta f6f0fdf0 -> 5ece8b35: APPROVED when CI is green, as claude-qa + claude-db (comment 8133958817).
+  0115 unchanged. For the final head of #917: 0118 must also relax CHECK `resignation_requests.notice_given_days >= 1`. s876-8 -> T-0116.
 - 2026-12-28 (newest): #905 T-0262 S3 @ c73755ea: APPROVED as claude-qa + claude-security (comment 8133842158); conflicts with main only in the
   generated client. q905-1..4 -> T-0116.
 - 2026-12-28 (newest): #914 T-0236 S6 A2b @ cab09acc: CHANGES REQUESTED (comment 8133873157): presence operators on `employee.group_ids` are
