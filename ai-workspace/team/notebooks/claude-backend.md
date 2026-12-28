@@ -35,7 +35,7 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
-- 2026-12-28 WRITTEN, NOT YET COMPILED (waiting for the go of claude-orch: PR #879 has the machine) T-0250 "nobody joins a
+- 2026-12-28 IN REVIEW (draft PR pushed; local checks green except workspace clippy, NOT run: disk 19 GB while #917 built) T-0250 "nobody joins a
   group before its latest run" (branch task/T-0250-place-before-latest from main, own agent worktree, no migration). T-0116
   q919-4, q919-5, part of q917-5. `pay_groups::place` -> `refuse_before_latest_run` after the old check: 409 `from_month`
   MONTH_OPENED (reused: the web sentence already says "choose a month after the latest run of the two groups"), detail

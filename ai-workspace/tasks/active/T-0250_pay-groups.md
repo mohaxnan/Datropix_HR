@@ -83,6 +83,11 @@ its own run per month. One default group keeps today's behaviour, so a company t
 - Screenshots / logs: PR #852 checks.
 - S1 web = CI on PR #866, node job green at 5419eadb (29 new tests; entry 93.8 kB of 101, start-up 450.2 kB of 495; no local npm / vitest on this machine). New tests: `web/src/modules/payroll/payGroups/payGroupsModel.test.ts`,
   `payGroups.test.tsx` (screen, members, run list and dialogs, nobody to pay); `payrollModel.test.ts` (the `?group=` query).
+- Place before the latest run (q919-4, branch task/T-0250-place-before-latest), local on 2026-12-28: fmt clean; payroll
+  `--lib` 181 passed; `pay_groups_db` 18 passed (6 new; 4 of them fail with the fix switched off); with `payroll_db`,
+  `month_order_db`, `skip_items_db`, `month_db`, `trial_db`, `carry_db` 123 passed; api `permission_matrix` + `money_types`
+  10 passed; contract check OK; web lint + typecheck clean, payroll + eos + people 1139 passed, i18n 32 passed, build
+  inside the budget. Not run locally: workspace clippy (disk), and nothing again after the merge of main b6f8e3f01.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-01). Nothing built or run.
