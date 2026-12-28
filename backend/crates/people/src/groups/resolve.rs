@@ -268,7 +268,42 @@ pub(crate) async fn condition_facts(
         "in_probation".to_owned(),
         Value::Bool(probation_end.is_some_and(|end| today <= end)),
     );
+    // The list facts (always there, possibly empty, so "has none of" holds for somebody without a
+    // unit or a manager): the unit with the units above it, and the whole reporting line above him.
+    let parents = crate::directory::unit_parents(tx).await?;
+    let ids =
+        |ids: Vec<Uuid>| Value::Array(ids.iter().map(|id| Value::String(id.to_string())).collect());
+    facts.insert(
+        "org_unit_ids".to_owned(),
+        ids(crate::directory::units_up(&parents, unit)),
+    );
+    facts.insert(
+        "manager_ids_above".to_owned(),
+        ids(line_above(tx, employee).await?),
+    );
     Ok(facts)
+}
+
+/// Everybody above `employee` in the reporting line, nearest first, as [`managers_above`] walks it
+/// (at most [`MAX_LINE`] people; a circle in old data ends at the first person met twice), read for
+/// this one line only.
+async fn line_above(tx: &mut TenantTx, employee: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE line (id, depth, seen) AS ( \
+           SELECT e.manager_id, 1, ARRAY[e.id] FROM employees e \
+           WHERE e.tenant_id = $1 AND e.id = $2 AND e.manager_id IS NOT NULL \
+           UNION ALL \
+           SELECT m.manager_id, line.depth + 1, line.seen || m.id \
+           FROM line JOIN employees m ON m.tenant_id = $1 AND m.id = line.id \
+           WHERE m.manager_id IS NOT NULL AND NOT (m.id = ANY(line.seen)) AND line.depth < $3) \
+         SELECT id FROM line WHERE NOT (id = ANY(seen)) ORDER BY depth",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(i32::try_from(MAX_LINE).unwrap_or(i32::MAX))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the reporting line"))
 }
 
 /// The direct manager of every employee of the company, former ones too (a line may pass through
