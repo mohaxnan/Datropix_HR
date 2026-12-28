@@ -14,6 +14,8 @@
 | Created / Started / Done | 2026-12-21 / 2026-12-21 (S1) / — |
 | Source | (private: Datropix_HR-private/ai-workspace/knowledge/jisr/live/22-payroll-run.md) · (private: Datropix_HR-private/ai-workspace/knowledge/jisr/understanding/payroll.md) — features only, our own design; nothing from there is copied here |
 
+> 2026-12-28 (claude-orch): the page design of this card is replaced by **T-0278**. The server rules here stay.
+
 ## Goal
 A payroll officer runs the month in our product with nothing missing that the reference product's run offers:
 a summary that approvers read in one glance, a controlled and audited way to reopen a locked run, a separate right
