@@ -8051,7 +8051,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). T-0262 S3 - a day that had a work plan from the published schedule and gets another pattern or plan (a rest day, no schedule, other hours, another pattern) loses its shift. In the same transaction every overtime request and short absence of that employee and day that WAITS is closed - its approval request is cancelled with the history reason `shift_removed`, the request becomes CANCELLED, both are audited, and the requester and the employee are told (REQUEST_CLOSED_SHIFT_REMOVED). An APPROVED one is never changed - it is listed in `affected_requests` for HR to decide (take it back, or leave it). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -8068,7 +8068,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. */
+        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. `affected_requests` (T-0262 S3) lists the overtime requests and short absences that stand on a day whose published shift the publish would remove or replace - PENDING ones would be closed, APPROVED ones stay. Nothing is changed. */
         post: operations["previewRosterPublish"];
         delete?: never;
         options?: never;
@@ -8085,7 +8085,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. */
+        /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. A day that falls back to another pattern or plan loses its shift - its waiting overtime requests and short absences are closed and the approved ones listed, as in the publish (T-0262 S3). */
         post: operations["unpublishRoster"];
         delete?: never;
         options?: never;
@@ -10060,7 +10060,7 @@ export interface components {
             /** @description A form field: its label. Null for the fixed facts, which the screen words. */
             label_ar: string | null;
             label_en: string | null;
-            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`. */
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked. */
             operators: string[];
             /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
             options: components["schemas"]["FactOption"][];
@@ -13235,20 +13235,20 @@ export interface components {
             label_en: string | null;
         };
         /**
-         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about.
+         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about; EMPLOYEE_GROUP = an employee group the caller may read.
          * @enum {string}
          */
-        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN";
+        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN" | "EMPLOYEE_GROUP";
         /**
          * @description Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about.
          * @enum {string}
          */
         FactSource: "REQUEST" | "EMPLOYEE";
         /**
-         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`).
+         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`); REFERENCE_LIST several ids at once (the groups the employee is in, his unit with the units above it, the managers above him), asked with `has_any` / `has_none`.
          * @enum {string}
          */
-        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT";
+        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT" | "REFERENCE_LIST";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -13701,7 +13701,7 @@ export interface components {
             code: string | null;
             /**
              * Format: uuid
-             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE and APPROVAL_PATH_CONDITION = the request type).
              */
             id: string;
             kind: components["schemas"]["GroupUseKind"];
@@ -13712,7 +13712,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -16413,10 +16413,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -19929,6 +19929,21 @@ export interface components {
             page: components["schemas"]["PageInfo"];
             to: components["schemas"]["CivilDate"];
         };
+        /** @description One request on a day whose published shift a roster change removes or replaces (T-0262 S3). */
+        RosterAffectedRequest: {
+            /**
+             * Format: uuid
+             * @description Its approval request (history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            kind: components["schemas"]["RosterRequestKind"];
+            /** Format: uuid */
+            request_id: string;
+            status: components["schemas"]["RosterRequestStatus"];
+            work_date: components["schemas"]["CivilDate"];
+        };
         RosterAssignment: {
             change_reason: string | null;
             /** Format: uuid */
@@ -20161,6 +20176,8 @@ export interface components {
             work_location_id?: string | null;
         };
         RosterPublishPreview: {
+            /** @description The overtime requests and short absences on a day whose published shift this publish removes or replaces (T-0262 S3) - PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
             /** @description A legal conflict is listed - publish is refused unless an exception is recorded. */
             blocked: boolean;
             changes: components["schemas"]["RosterAssignment"][];
@@ -20174,8 +20191,15 @@ export interface components {
             warnings: components["schemas"]["RosterPublishWarning"][];
         };
         RosterPublishResult: {
+            /** @description The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR to decide. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
             /** Format: uuid */
             batch_id: string;
+            /**
+             * Format: int64
+             * @description Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) - all of them, also those outside the list.
+             */
+            closed_requests?: number;
             /** Format: int64 */
             notified: number;
             /** Format: int64 */
@@ -20188,6 +20212,16 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
         };
+        /**
+         * @description OVERTIME: an overtime request (`/v1/time/overtime-requests/{id}`). SHORT_ABSENCE: a short absence (`/v1/time/short-absences/{id}`).
+         * @enum {string}
+         */
+        RosterRequestKind: "OVERTIME" | "SHORT_ABSENCE";
+        /**
+         * @description Where the request stood before the roster change. PENDING: it waited - the change closes it (in an answer: it was closed). APPROVED: never changed by the roster, HR decides.
+         * @enum {string}
+         */
+        RosterRequestStatus: "PENDING" | "APPROVED";
         RosterRow: {
             days: components["schemas"]["ScheduleDay"][];
             employee_code: string;
@@ -20229,6 +20263,13 @@ export interface components {
             assignment_ids: string[];
         };
         RosterUnpublishResult: {
+            /** @description The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR to decide. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
+            /**
+             * Format: int64
+             * @description Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) - all of them, also those outside the list.
+             */
+            closed_requests?: number;
             /** Format: int64 */
             unpublished: number;
         };
@@ -26265,7 +26306,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE; a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
+            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation, and three lists: the employee groups he is in, his org unit with the units above it, the managers above him: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE, and `condition` GROUP_NOT_FOUND for an employee group that is not the company's (a group named in a path needs the right to read groups, and is not deleted while the path names it: 409 `id` IN_USE); a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
             200: {
                 headers: {
                     [name: string]: unknown;

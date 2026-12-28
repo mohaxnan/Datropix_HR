@@ -21,6 +21,7 @@ use crate::patterns::{
     Normalized, PatternRecord, PatternSettings, PeriodRow, RowFlags, guard_reactivation, insert,
     load_records, replace_from, set_default,
 };
+use crate::roster_requests;
 use crate::sheet::{Affected, any_confirmed, refuse_confirmed_days};
 use crate::{
     ATTENDANCE_READ, Attendance, SHIFT_MANAGE, ensure_setup, field_error, invalid, query_failed,
@@ -546,6 +547,7 @@ pub async fn create_assignment(
         input.effective_to.map(|d| d.as_naive()),
     )
     .await?;
+    let before = load_book(&mut tx).await?;
     let row = sqlx::query(concat!(
         "INSERT INTO time_shift_assignments (tenant_id, shift_id, employee_id, org_unit_id, effective_from, effective_to) \
          VALUES ($1, $2, $3, $4, $5, $6) RETURNING ",
@@ -567,6 +569,12 @@ pub async fn create_assignment(
         Err(error) => return Err(query_failed("insert shift assignment")(error)),
     };
     let created = to_assignment(&row).map_err(query_failed("read shift assignment"))?;
+    // It is effective at once: the waiting requests of a shift it replaces end here (T-0262 S3).
+    let requests =
+        roster_requests::after_direct_change(module, &mut tx, caller, meta, &before, &created)
+            .await?;
+    let mut after = assignment_audit(&created);
+    after["requests_on_removed_shifts"] = requests;
     record(
         &mut tx,
         caller,
@@ -575,7 +583,7 @@ pub async fn create_assignment(
         "time_shift_assignment",
         created.id,
         None,
-        Some(assignment_audit(&created)),
+        Some(after),
     )
     .await?;
     tx.commit().await?;
@@ -594,6 +602,7 @@ pub async fn delete_assignment(
         .begin_tenant(&caller.principal.tenant)
         .await?;
     caller.require(&mut tx, SHIFT_MANAGE).await?;
+    let before = load_book(&mut tx).await?;
     let row = sqlx::query(concat!(
         "DELETE FROM time_shift_assignments WHERE tenant_id = $1 AND id = $2 AND shift_id IS NOT NULL RETURNING ",
         assignment_columns!()
@@ -612,6 +621,10 @@ pub async fn delete_assignment(
         deleted.effective_to.map(|d| d.as_naive()),
     )
     .await?;
+    // The days fall back to what stands under it: the waiting requests of a shift that is gone end here.
+    let requests =
+        roster_requests::after_direct_change(module, &mut tx, caller, meta, &before, &deleted)
+            .await?;
     record(
         &mut tx,
         caller,
@@ -620,7 +633,7 @@ pub async fn delete_assignment(
         "time_shift_assignment",
         id,
         Some(assignment_audit(&deleted)),
-        None,
+        Some(json!({ "requests_on_removed_shifts": requests })),
     )
     .await?;
     tx.commit().await?;
