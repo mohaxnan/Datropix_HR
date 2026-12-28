@@ -111,12 +111,32 @@ function FactsEditor({
   );
 }
 
+/**
+ * An action that was offered is refused without a reason of its own: decided, cancelled or given away meanwhile (a
+ * finished step answers a decision with a plain 403), or the right is gone.
+ */
+const movedOn = ({ kind, code, details }: ApiFailure) => details.length === 0 && (kind === 'denied' || code === 'CONFLICT' || code === 'NOT_FOUND');
+
+/** Says so and leads to the present state. What was typed stays readable until then. */
+function MovedOn({ text, onStale }: { text: string; onStale: () => void }) {
+  const { t } = useApprovalsTranslation();
+  return (
+    <InlineMessage tone="warning" role="alert" className="flex flex-wrap items-center gap-3">
+      <span className="flex-1 basis-48">{text}</span>
+      <Button type="button" size="sm" variant="outline" className="max-sm:h-11" onClick={onStale}>
+        {t('remind.refresh')}
+      </Button>
+    </InlineMessage>
+  );
+}
+
 /** Approve / reject / return. Reject and return need a reason; a stale `activation` → conflict text. */
 export function DecisionDialog({
   request,
   decision,
   label,
   onClose,
+  onStale,
   onDecided,
 }: {
   request: ApprovalRequest;
@@ -124,6 +144,8 @@ export function DecisionDialog({
   /** "#1A2B3C4D" — for the title. */
   label: string;
   onClose: () => void;
+  /** Reads the present state, after a refusal that says the request has moved on. */
+  onStale: () => void;
   onDecided: (request: ApprovalRequest) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -160,6 +182,7 @@ export function DecisionDialog({
     const known = outcome.failure.code === 'CONFLICT' ? refusalOf(outcome.failure, 'you') : null;
     if (known && !known.stale) setRefusal(known);
     else if (outcome.failure.code === 'CONFLICT') setRefusal({ key: 'approvals:detail.conflict', at: 'form', stale: true });
+    else if (movedOn(outcome.failure)) setRefusal({ key: 'approvals:detail.moved', at: 'form', stale: true });
     else setFailure(outcome.failure);
     return false;
   }
@@ -171,12 +194,15 @@ export function DecisionDialog({
       saving={saving}
       failure={failure}
       hasErrors={!!error}
-      onClose={onClose}
+      onClose={refusal?.stale ? onStale : onClose}
+      hideSubmit={refusal?.stale}
       onSubmit={submit}
       submitLabel={t(`decide.${confirmKey}`)}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}
     >
-      {refusal ? (
+      {refusal?.stale ? (
+        <MovedOn text={t(refusal.key)} onStale={onStale} />
+      ) : refusal ? (
         <InlineMessage tone="warning" role="alert">
           {t(refusal.key)} {refusal.consent ? <LoanPaperLink request={request} /> : null}
         </InlineMessage>
@@ -204,10 +230,13 @@ const OWN_PENALTY_CANCEL = 'OWN_VIOLATION_CANCEL';
 export function CancelDialog({
   request,
   onClose,
+  onStale,
   onCancelled,
 }: {
   request: Pick<ApprovalRequest, 'id'>;
   onClose: () => void;
+  /** Reads the present state, after a refusal that says the request has moved on. */
+  onStale: () => void;
   onCancelled: (request: ApprovalRequest) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -217,6 +246,7 @@ export function CancelDialog({
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
   const [ownPenalty, setOwnPenalty] = useState(false);
+  const [moved, setMoved] = useState(false);
 
   async function submit(): Promise<boolean> {
     setFailure(null);
@@ -236,7 +266,8 @@ export function CancelDialog({
       setOwnPenalty(true);
       return false;
     }
-    setFailure(outcome.failure);
+    if (movedOn(outcome.failure)) setMoved(true);
+    else setFailure(outcome.failure);
     return false;
   }
 
@@ -247,11 +278,13 @@ export function CancelDialog({
       saving={saving}
       failure={failure}
       hasErrors={!!error}
-      onClose={onClose}
+      onClose={moved ? onStale : onClose}
+      hideSubmit={moved}
       onSubmit={submit}
       submitLabel={t('detail.cancel')}
       submitVariant="destructive"
     >
+      {moved ? <MovedOn text={t('detail.moved')} onStale={onStale} /> : null}
       {ownPenalty ? (
         <InlineMessage tone="danger" role="alert">
           {t('detail.ownPenaltyCancel')}
@@ -278,6 +311,7 @@ export function ResubmitDialog({
   formFields = [],
   answers = null,
   onClose,
+  onStale,
   onResubmitted,
 }: {
   request: ApprovalRequest;
@@ -292,6 +326,8 @@ export function ResubmitDialog({
   /** The current answers (prefilled). */
   answers?: Record<string, unknown> | null;
   onClose: () => void;
+  /** Reads the present state, after a refusal that says the request has moved on. */
+  onStale: () => void;
   onResubmitted: (request: ApprovalRequest) => void;
 }) {
   const { t } = useApprovalsTranslation();
@@ -306,6 +342,7 @@ export function ResubmitDialog({
   const [comment, setComment] = useState('');
   const [errors, setErrors] = useState<{ comment?: string; facts: FactRowErrors }>({ facts: [] });
   const [fromRecord, setFromRecord] = useState(false);
+  const [moved, setMoved] = useState<'detail.moved' | 'resubmit.typeOff' | null>(null);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ApiFailure | null>(null);
 
@@ -334,12 +371,17 @@ export function ResubmitDialog({
       setFromRecord(true);
       return false;
     }
+    if (outcome.failure.details.some((detail) => detail.field === 'request_type_code' && detail.code === 'NOT_FOUND')) {
+      setMoved('resubmit.typeOff');
+      return false;
+    }
     const fromServer = serverAnswerErrors(outcome.failure.details, 'answers', fields);
     if (Object.keys(fromServer).length > 0) {
       setAnswerErrors(fromServer);
       return true;
     }
-    setFailure(outcome.failure);
+    if (movedOn(outcome.failure)) setMoved('detail.moved');
+    else setFailure(outcome.failure);
     return false;
   }
 
@@ -351,10 +393,12 @@ export function ResubmitDialog({
       saving={saving}
       failure={failure}
       hasErrors={!!errors.comment || errors.facts.some((e) => e.name || e.value) || Object.keys(answerErrors).length > 0}
-      onClose={onClose}
+      onClose={moved ? onStale : onClose}
+      hideSubmit={!!moved}
       onSubmit={submit}
       submitLabel={t('submit.submit')}
     >
+      {moved ? <MovedOn text={t(moved)} onStale={onStale} /> : null}
       {fromRecord ? (
         <InlineMessage tone="danger" role="alert">
           {t('detail.sentFromRecord')}

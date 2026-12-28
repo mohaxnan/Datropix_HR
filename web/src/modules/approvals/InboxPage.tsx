@@ -32,6 +32,7 @@ import { APPROVALS_PATHS } from './paths';
 import { SentForLine, useSentForName } from './forWhom';
 import { DecisionDialog } from './RequestDialogs';
 import { RequestFactsLine } from './requestFactsUi';
+import { eventKey } from './stepRecord';
 import { usePaged } from './usePaged';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
 
@@ -242,6 +243,11 @@ function PendingList({ overdueOnly, types }: { overdueOnly: boolean; types: read
           decision={deciding.decision}
           label={shortRef(deciding.request.id)}
           onClose={() => setDeciding(null)}
+          onStale={() => {
+            setDeciding(null);
+            setNotice(null);
+            list.reload();
+          }}
           onDecided={() => decided(deciding.request, deciding.decision)}
         />
       ) : null}
@@ -280,7 +286,7 @@ function DecidedList() {
                   <time dateTime={entry.occurred_at}>{dates.instant(entry.occurred_at)}</time>
                 </td>
                 <th scope="row" className={thClasses}>
-                  {t(`history.${entry.event}`)}
+                  {t(eventKey(entry))}
                 </th>
                 <td data-label={t('inbox.decidedCol.request')} className={tdClasses}>
                   <Link href={APPROVALS_PATHS.request(entry.request_id)} className="text-primary underline-offset-4 hover:underline">

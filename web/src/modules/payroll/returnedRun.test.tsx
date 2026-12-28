@@ -250,7 +250,7 @@ describe('the returned request (T-0185)', () => {
     const api = await setup();
     await api.close('RETURN');
     const { user } = renderScreen(
-      <ResubmitDialog request={api.request} facts="record" onClose={() => undefined} onResubmitted={() => undefined} />,
+      <ResubmitDialog request={api.request} facts="record" onClose={() => undefined} onStale={() => undefined} onResubmitted={() => undefined} />,
       { client: api.client },
     );
     await user.click(await screen.findByRole('button', { name: 'إرسال الطلب' }));

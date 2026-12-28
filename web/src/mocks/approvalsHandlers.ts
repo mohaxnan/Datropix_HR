@@ -129,6 +129,8 @@ export interface ApprovalsDb {
   reach?: (request: MockRequest) => boolean;
   /** The reader holds `approvals.request.act_for` (T-0206, slice 3). */
   actsFor?: boolean;
+  /** The reader holds `approvals.request.cancel_any`. */
+  cancelsAny?: boolean;
   /** Who prepared the payroll run of a request (membership ids): they never approve it in a place. */
   prepared?: readonly string[];
   /** When a request was last reminded about, by its id. */
@@ -294,6 +296,13 @@ function next(db: ApprovalsDb, prefix: string): string {
   return uuid(prefix, db.seq);
 }
 
+/** `ActedAs::of` of the server. */
+function actedAsMock({ actor_membership_id, on_behalf_of_membership_id, reason }: Pick<HistoryEntry, 'actor_membership_id' | 'on_behalf_of_membership_id' | 'reason'>): HistoryEntry['acted_as'] {
+  if (!actor_membership_id) return 'SYSTEM';
+  if (reason === 'in_place' || reason === 'handed_over') return 'IN_PLACE';
+  return on_behalf_of_membership_id ? 'DELEGATE' : 'SELF';
+}
+
 function addHistory(
   db: ApprovalsDb,
   request: ApprovalRequest,
@@ -319,6 +328,7 @@ function addHistory(
   };
   db.history.push({
     ...entry,
+    acted_as: actedAsMock(entry),
     actor: mockPersonOf(entry.actor_membership_id),
     on_behalf_of: mockPersonOf(entry.on_behalf_of_membership_id),
     to: mockPersonOf(entry.to_membership_id),
@@ -660,6 +670,18 @@ function mayTakeStep(db: ApprovalsDb, request: MockRequest, membershipId: string
 }
 
 /** Is the waiting step the reader's: assigned to him, delegated to him today, or to a role he holds? Never the requester's or the subject's. */
+/** The requester, unless the type forbids it, or whoever may cancel any request. */
+function canCancel(db: ApprovalsDb, request: MockRequest): boolean {
+  if (request.status !== 'IN_APPROVAL' && request.status !== 'RETURNED') return false;
+  const type = db.types.find((one) => one.id === request.request_type_id);
+  return !!db.cancelsAny || (request.requester_membership_id === db.me && type?.requester_can_cancel !== false);
+}
+
+function canResubmit(db: ApprovalsDb, request: MockRequest): boolean {
+  const type = db.types.find((one) => one.id === request.request_type_id);
+  return request.status === 'RETURNED' && request.requester_membership_id === db.me && !SENT_AGAIN_AS_NEW.includes(request.request_type_code) && !!type?.enabled;
+}
+
 function canDecide(db: ApprovalsDb, request: MockRequest): boolean {
   const me = mockPersonOf(db.me);
   if (request.status !== 'IN_APPROVAL' || request.requester_membership_id === db.me) return false;
@@ -727,7 +749,7 @@ export function overviewRows(db: ApprovalsDb, url: URL): RequestOverviewItem[] {
         assignee_role_code: request.assignee_role_code,
         assignee_role_name_ar: role?.name_ar ?? null,
         assignee_role_name_en: role?.name_en ?? null,
-        waiting_since: waits ? (db.history.findLast((entry) => entry.request_id === request.id)?.occurred_at ?? request.submitted_at) : null,
+        waiting_since: waits ? (db.history.findLast((entry) => entry.request_id === request.id && entry.event !== 'REMIND')?.occurred_at ?? request.submitted_at) : null,
         step_due_at: request.step_due_at,
         overdue: late(request),
         ...(request.taken_back_at ? { taken_back_at: request.taken_back_at } : {}),
@@ -1276,6 +1298,7 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
             : 1;
         if (told === 0) throw new MockError(409, 'CONFLICT', [{ field: 'assignee', code: 'NOBODY_TO_REMIND' }]);
         db.reminded = { ...db.reminded, [target.id]: at() };
+        addHistory(db, target, 'REMIND', db.me, at());
         return HttpResponse.json({ request_id: target.id, sent_at: at(), recipient_count: told });
       }),
     ),
@@ -1334,6 +1357,9 @@ export function createApprovalsHandlers(db: ApprovalsDb = createApprovalsDb()): 
           form_fields: request.form_fields ?? [],
           facts_withheld: false,
           can_decide: canDecide(db, request),
+          can_return: canDecide(db, request),
+          can_cancel: canCancel(db, request),
+          can_resubmit: canResubmit(db, request),
           can_act_for: !!db.actsFor && request.status === 'IN_APPROVAL' && request.assignee_membership_id !== db.me && !isParty(request, db.me),
           ...reminderOf(db, request),
         });

@@ -55,8 +55,8 @@ describe('the request page (T-0171)', () => {
     expect(history.getByText('حُوّلت الخطوة: لا يوجد رئيس قسم يمكنه اعتمادها')).toBeInTheDocument();
     expect(history.getByText(/إلى مدير الموارد البشرية/)).toBeInTheDocument();
     const path = within(screen.getByRole('region', { name: 'مسار الموافقة' }));
-    // The step itself and the one it waits for now: both by name, no role code (T-0184).
-    expect(path.getAllByText(/مدير الموارد البشرية/)).toHaveLength(2);
+    // The step itself, what happened on it, and the one it waits for now: all by name, no role code (T-0184).
+    expect(path.getAllByText(/مدير الموارد البشرية/)).toHaveLength(3);
     expect(path.queryByText(/hr_admin/)).toBeNull();
   });
 

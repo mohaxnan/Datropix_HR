@@ -287,7 +287,8 @@
       "other": "A company role"
     },
     "sentFromRecord": "A payroll run's request can't be sent again. Open the run, correct and recalculate it, then send it for approval from its own page.",
-    "aboutYou": "This request is about you, so you do not decide it. Somebody else does."
+    "aboutYou": "This request is about you, so you do not decide it. Somebody else does.",
+    "moved": "This action is no longer open to you. Someone else may have decided, or the request changed. Nothing was saved."
   },
   "history": {
     "SUBMIT": "Request submitted",
@@ -329,6 +330,13 @@
         "no_department_head": "Step handed on: there is no department head who can approve it",
         "self_actor": "Step handed on: its approver is the person the request is for"
       }
+    },
+    "why": "Reason: {{reason}}",
+    "bySystem": {
+      "APPROVE": "Step approved automatically, as the path says",
+      "REJECT": "Request rejected automatically, as the path says",
+      "DELEGATE": "Step moved to the delegate after the time limit passed",
+      "HELD": "Step handed to a person: it cannot be approved automatically now"
     }
   },
   "decide": {
@@ -1285,6 +1293,7 @@
       "custody_request": "After that, send a new custody request from the My custody page."
     },
     "typeFailed": "The request type couldn't be loaded, so the details can't be changed now. If you send the request, it goes with its current details.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "typeOff": "This type of request was switched off, so the request cannot be sent again. Nothing was saved."
   }
 }

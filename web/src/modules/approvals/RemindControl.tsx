@@ -51,6 +51,7 @@ export function RemindControl({
   id,
   who,
   reminder,
+  lastShown = false,
   onChange,
   onStale,
 }: {
@@ -58,6 +59,8 @@ export function RemindControl({
   /** Whom it waits for, for the button's name. */
   who: string;
   reminder: ReminderState;
+  /** The last reminder stands above already, with who sent it. */
+  lastShown?: boolean;
   onChange: (next: ReminderState) => void;
   /** Shows the present state after a refusal that means the request moved on. */
   onStale: () => void;
@@ -126,7 +129,7 @@ export function RemindControl({
           {t('remind.refresh')}
         </Button>
       ) : null}
-      {last ? <LastReminder at={last} /> : null}
+      {last && !lastShown ? <LastReminder at={last} /> : null}
     </div>
   );
 }
