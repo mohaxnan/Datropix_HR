@@ -2056,3 +2056,8 @@
 - Trap (zsh): `F="a b c"; git diff -- $F` passes ONE argument. Use an array: `F=(a b c)`.
 - Server facts: a pattern in use answers `people_count` IN_USE with no number (the count is the list's); the recorder's
   refusal is 403 FORBIDDEN + `objection_id` RECORDER_CANNOT_DECIDE.
+
+## 2026-12-28 — T-0265 S2 web (branch `task/T-0265-s2-web`, worktree `~/dev/wt-att-s2-web`, stacked on #920)
+- `me/punch/PunchReminders.tsx`: PUT sends both mutes, so it always starts from the last answer; one save at a time, aria-disabled.
+- `reminderLines` (punchModel) knows which two may be muted; the server has no mute of the other two (unknown field = 400).
+- PUNCH_REMINDER has `entity_type` EMPLOYEE but goes to the employee himself: `notificationHref` checks the kind first.

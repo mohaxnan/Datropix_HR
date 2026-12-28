@@ -32,6 +32,7 @@ import {
   toPositionInput,
 } from './punchModel';
 import { PunchNoticeDialog } from './PunchNoticeDialog';
+import { PunchReminders } from './PunchReminders';
 
 /** How long the button rests after a 429 (6 tries a minute, card S2). */
 const RATE_PAUSE_MS = 60_000;
@@ -266,6 +267,8 @@ export function PunchCard() {
         {result?.kind === 'failed' ? <RefusalBox failure={result.failure} onRetry={retry} paused={pausedUntil !== null} /> : null}
       </div>
       <TodayList punches={data.today} />
+      {/* Who may not check in himself gets no reminders (T-0265); one who may only by phone does. */}
+      {view === 'blocked' ? null : <PunchReminders />}
       {notice?.mode === 'acknowledge' ? (
         <PunchNoticeDialog
           notice={data.notice}

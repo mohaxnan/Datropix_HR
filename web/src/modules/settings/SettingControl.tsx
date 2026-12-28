@@ -15,6 +15,7 @@ import {
   MONTH_DAY_KEYS,
   NO_LIMIT,
   OVERTIME_DAY_KEY,
+  PUNCH_REMINDER_KEYS,
   RAMADAN_KEY,
   REQUEST_WINDOW_KEYS,
   SHORT_ABSENCE_LIMIT_KEY,
@@ -55,6 +56,10 @@ export function formatSettingValue(t: Translate, key: string, value: unknown): s
     if (value === 0) return t('settings.value.short_absence_limit.none');
     const hours = `${Math.floor(value / 60)}:${String(value % 60).padStart(2, '0')}`;
     return t('settings.value.short_absence_limit.minutes', { minutes: value, hours });
+  }
+  if (PUNCH_REMINDER_KEYS.has(key) && typeof value === 'number') {
+    if (value === 0) return t('settings.value.punch_reminder.off');
+    return t(`settings.value.punch_reminder.${key.includes('.after_') ? 'after' : 'before'}`, { count: value });
   }
   if (key === 'work.week_start' && typeof value === 'number') return t(`settings.weekday.${value}`);
   if (MONTH_DAY_KEYS.has(key) && typeof value === 'string') {
@@ -167,7 +172,7 @@ export function SettingControl({
         </p>
       ) : null}
       {control}
-      {setting.key === SHORT_ABSENCE_LIMIT_KEY && !readOnly && typeof value === 'number' ? (
+      {(setting.key === SHORT_ABSENCE_LIMIT_KEY || PUNCH_REMINDER_KEYS.has(setting.key)) && !readOnly && typeof value === 'number' ? (
         <p className="text-sm">{formatSettingValue(t, setting.key, value)}</p>
       ) : null}
       {setting.key === OVERTIME_DAY_KEY ? <OvertimeDayHelp value={value} /> : null}

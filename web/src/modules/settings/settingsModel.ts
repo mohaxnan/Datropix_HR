@@ -174,6 +174,13 @@ export const CHOICES: Readonly<Record<string, Choice>> = {
 };
 
 /** Minutes of short absence a month (T-0207); 0 = no limit. */
+/** The four punch reminders (T-0265): minutes, 0 = that reminder is off. */
+export const PUNCH_REMINDER_KEYS: ReadonlySet<string> = new Set([
+  'time.punch_reminder.before_start_minutes',
+  'time.punch_reminder.before_late_minutes',
+  'time.punch_reminder.before_end_minutes',
+  'time.punch_reminder.after_end_minutes',
+]);
 export const SHORT_ABSENCE_LIMIT_KEY = 'time.short_absence_month_minutes';
 
 /** The hours of a day when the overtime hour is priced (T-0218). */
@@ -277,6 +284,11 @@ export const RANGES: Readonly<Record<string, { min: number; max: number }>> = {
   // Self check-in (T-0242 S2 / S4): the same bounds as tenancy settings; a company may keep less than 180 days, never more.
   'time.self_punch.max_accuracy_m': { min: 20, max: 500 },
   'time.punch.position.retention_days': { min: 30, max: 180 },
+  // Punch reminders (T-0265): 0 = off.
+  'time.punch_reminder.before_start_minutes': { min: 0, max: 120 },
+  'time.punch_reminder.before_late_minutes': { min: 0, max: 120 },
+  'time.punch_reminder.before_end_minutes': { min: 0, max: 120 },
+  'time.punch_reminder.after_end_minutes': { min: 0, max: 120 },
 };
 
 /**

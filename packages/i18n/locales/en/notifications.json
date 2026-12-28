@@ -159,6 +159,11 @@
     "SALARY_SHEET_RECORDED": "HR recorded that you signed for the salary of {{period}}. If the money did not arrive, open the payslip and choose \"I did not receive it\".",
     "SALARY_RECORD_UNDONE": "The payment record for {{period}} was withdrawn. Ask HR if you have a question.",
     "SALARY_CARRY_FAILED": "The salary of {{period}} for {{name}} could not go with the next one, because the employee is not in that run. It is due in its own month again: pay it from there.",
+    "PUNCH_REMINDER": "A reminder to check in or out for {{date}}.",
+    "PUNCH_REMINDER_BEFORE_START": "Reminder: your shift of {{date}} starts soon and you have not checked in yet.",
+    "PUNCH_REMINDER_BEFORE_LATE": "Reminder: you have not checked in for {{date}} and the grace time ends soon. After it you are counted late.",
+    "PUNCH_REMINDER_BEFORE_END": "Reminder: your shift of {{date}} ends soon. Remember to check out.",
+    "PUNCH_REMINDER_AFTER_END": "Your shift of {{date}} has ended and you have not checked out. Check out, or request a punch correction if you already left.",
     "EMAIL_DELIVERY_FAILING": "Some e-mails could not be sent. In-app notifications arrive as usual. Open the mail log to see why.",
     "EMAIL_DELIVERY_FAILING_AUTH": "E-mail sending is paused: the server refused the sign-in. Update the password in the e-mail settings."
   },
