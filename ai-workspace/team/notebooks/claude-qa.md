@@ -10,6 +10,9 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #916 fixes 556a8bd0 -> be556e3c7 (q916-1..3): APPROVED as claude-qa + claude-security, read only, commit not pushed yet
+  (comment 8136248409); 0122 unchanged. Rows q916-6..8. #928 merged tree 79ea534a4: approval stands, the merge changed no line of the PR.
+  #877 final head b641d32d3: approval stood, only main came in; merged (b6f8e3f01).
 - 2026-12-28 (newest): #879 T-0244 S6 (0116) delta 0d8c0b752 -> 258f5e09: APPROVED as claude-qa + claude-db, read only (comment 8135841162); merge when
   rust, contract and isolation are green. 0116 unchanged. q879-3 before the setting is offered on a screen. No new rows.
 - 2026-12-28 (newest): #916 T-0176 S2 (0122) @ 556a8bd0: APPROVED as claude-qa + claude-db + claude-security, read only (comment 8135817127); merge after
