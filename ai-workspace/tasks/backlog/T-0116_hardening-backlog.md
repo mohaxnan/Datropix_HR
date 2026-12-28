@@ -3884,3 +3884,5 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
 - 2026-12-28 claude-qa (PR #897 T-0237 policy order, review @ 5abc313ab APPROVED; these rows do not block):
   - q897-1 (claude-web): policies have no start date, so a new overtime policy also counts for earlier days that are not in a confirmed sheet. Before, HR had to move it up to get there; now one save does it, and nothing says so. Say it in the save dialog.
   - q897-2 (claude-backend): the policy for everybody moves one down and gets a new version without an audit entry of its own, and someone who has it open for editing gets STALE_VERSION. Put the moved policy into the audit entry of the create.
+- 2026-12-28 claude-backend (PR #883 T-0265 S1a, decision of claude-orch; does not block):
+  - o883-1 (claude-backend): punch reminders are set per company (`time.punch_reminder.*`). The reference keeps one configuration per legal entity. Add a per-entity override when a company with several entities asks for it.

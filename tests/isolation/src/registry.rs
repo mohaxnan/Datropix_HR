@@ -766,6 +766,15 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT pol.tenant_id, e.id, pol.id, p.membership_id FROM pol, e, p"
         ),
     },
+    // T-0265 S1b: the punch reminders an employee muted for himself.
+    TenantTable {
+        name: "public.time_punch_reminder_mutes",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start) \
+             SELECT e.tenant_id, e.id, true FROM e"
+        ),
+    },
     // T-0172: an employee group, and a person named in one (group and employee in the same statement).
     TenantTable {
         name: "public.employee_groups",
@@ -2248,6 +2257,12 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_punch_location_group_items (tenant_id, group_id, work_location_id, side) \
                     SELECT $2, g.id, $1::uuid, 'BOTH' FROM time_punch_location_groups g WHERE g.tenant_id = $2 \
                     ORDER BY g.id LIMIT 1",
+    },
+    FkProbe {
+        constraint: "public.time_punch_reminder_mutes.time_punch_reminder_mutes_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start) \
+                    VALUES ($2, $1::uuid, true)",
     },
     FkProbe {
         constraint: "public.time_punch_policy_overrides.time_punch_policy_overrides_employee_fk",

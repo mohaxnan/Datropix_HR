@@ -19,10 +19,15 @@
 //! long one does not send stale reminders. Each reminder is one in-app notification
 //! ([`alerts::NotificationKind::PunchReminder`], `state` = the reminder, `due_date` = the work day) with the
 //! dedupe key of that employee, day and reminder: a job retry or an overlapping look-back adds nothing.
+//!
+//! Slice 1b: the employee may mute "before start" and "before end" for himself ([`PunchReminderMutes`],
+//! `time_punch_reminder_mutes`, migration 0122; `/v1/me/punch-reminders`). The other two follow the company only.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 
+use access::Caller;
+use audit::{Action, Actor, AuditEvent, RequestMeta};
 use chrono::{DateTime, Duration, NaiveDate, Utc};
 use db::TenantTx;
 use jobs::{
@@ -31,6 +36,7 @@ use jobs::{
 };
 use kernel::{AppError, CivilDate, Clock, TenantContext};
 use people::directory::EmployeeFacts;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use tenancy::settings::{PUNCH_REMINDER_KEYS, PunchReminderMinutes, SELF_PUNCH_ENABLED};
 use uuid::Uuid;
@@ -42,7 +48,7 @@ use crate::punch_location::PunchLocationMode;
 use crate::punch_location::overrides::{override_map, pick};
 use crate::punches::punches_between;
 use crate::zones::LocationZones;
-use crate::{AbsenceCalendar, Attendance};
+use crate::{AbsenceCalendar, Attendance, PUNCH_SELF, query_failed, require_on_employee};
 
 pub const REMIND_JOB: JobKind = JobKind::from_static("time.punch_reminders.send");
 pub const SCHEDULE: ScheduleName = ScheduleName::from_static("time.punch_reminders");
@@ -176,8 +182,9 @@ pub async fn send_due(
         };
         let chain = chains.get(&employee.id).map_or(&[][..], Vec::as_slice);
         let today = zones.local_date(employee.id, now);
-        // Yesterday too: a night shift ends, and its "after end" comes, on the next calendar day.
-        for date in [today - Duration::days(1), today] {
+        // Yesterday too: a night shift ends, and its "after end" comes, on the next calendar day. Tomorrow too: a
+        // shift that starts shortly after midnight has its "before start" on the evening before (q883-1).
+        for date in [today - Duration::days(1), today, today + Duration::days(1)] {
             let employed =
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
             if !employed || book.exempt(employee.id, date) {
@@ -236,8 +243,16 @@ pub async fn send_due(
     };
     let punches: BTreeMap<Uuid, Vec<Punch>> = punches_between(tx, &ids, first, last).await?;
 
+    let muted = mutes_of(tx, &ids).await?;
+
     let mut sent = 0;
     for one in due {
+        if muted
+            .get(&one.employee)
+            .is_some_and(|mutes| mutes.silences(one.reminder))
+        {
+            continue;
+        }
         if !allowed.contains(&one.employee)
             || holidays.on(one.employee, one.date)
             || on_leave.contains(&(one.employee, one.date))
@@ -290,6 +305,178 @@ async fn self_punchers(
     }
     Ok(allowed)
 }
+
+// --- the employee's own mute (slice 1b) ---------------------------------------------------------------
+
+/// Audit action of an employee changing which reminders he muted for himself.
+pub const MUTES_CHANGED: Action = Action::new("time.punch_reminder.mute");
+const MUTES_ENTITY_TYPE: &str = "time_punch_reminder_mutes";
+
+/// The two reminders an employee may mute for himself. "The late grace ends soon" and "you have not checked out"
+/// follow the company's settings only.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[serde(deny_unknown_fields)]
+pub struct PunchReminderMutes {
+    /// True: no "your shift starts soon" reminder.
+    pub before_start: bool,
+    /// True: no "your shift ends soon" reminder.
+    pub before_end: bool,
+}
+
+impl PunchReminderMutes {
+    /// Whether this choice keeps `reminder` from being sent.
+    pub fn silences(&self, reminder: PunchReminder) -> bool {
+        match reminder {
+            PunchReminder::BeforeStart => self.before_start,
+            PunchReminder::BeforeEnd => self.before_end,
+            PunchReminder::BeforeLate | PunchReminder::AfterEnd => false,
+        }
+    }
+}
+
+/// `GET /v1/me/punch-reminders`: the company's reminders and what the caller muted for himself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct MyPunchReminders {
+    /// Minutes before the shift starts; null = the company switched this reminder off.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_start_minutes: Option<i32>,
+    /// Minutes before the late grace ends; null = off. Cannot be muted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_late_minutes: Option<i32>,
+    /// Minutes before the shift ends; null = off.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub before_end_minutes: Option<i32>,
+    /// Minutes after the shift ended without a check-out; null = off. Cannot be muted.
+    #[cfg_attr(feature = "openapi", schema(required = true))]
+    pub after_end_minutes: Option<i32>,
+    pub muted: PunchReminderMutes,
+}
+
+/// The stored choices of `employees`; one without a row is left out (nothing muted).
+async fn mutes_of(
+    tx: &mut TenantTx,
+    employees: &[Uuid],
+) -> Result<HashMap<Uuid, PunchReminderMutes>, AppError> {
+    let rows: Vec<(Uuid, bool, bool)> = sqlx::query_as(
+        "SELECT employee_id, before_start, before_end FROM time_punch_reminder_mutes \
+         WHERE tenant_id = $1 AND employee_id = ANY($2)",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read punch reminder mutes"))?;
+    Ok(rows
+        .into_iter()
+        .map(|(employee, before_start, before_end)| {
+            (
+                employee,
+                PunchReminderMutes {
+                    before_start,
+                    before_end,
+                },
+            )
+        })
+        .collect())
+}
+
+/// The caller's own employee with `time.punch.self` on him: 403 without the right, 404 when not linked.
+async fn own_employee(tx: &mut TenantTx, caller: &Caller<'_>) -> Result<EmployeeFacts, AppError> {
+    caller.grants(tx, PUNCH_SELF).await?;
+    let employee = people::directory::employee_of_membership(tx, caller.principal.membership_id)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    require_on_employee(tx, caller, PUNCH_SELF, employee).await
+}
+
+async fn mine_in(tx: &mut TenantTx, employee: Uuid) -> Result<MyPunchReminders, AppError> {
+    let minutes = tenancy::settings::punch_reminder_minutes(tx).await?;
+    let muted = mutes_of(tx, &[employee])
+        .await?
+        .remove(&employee)
+        .unwrap_or_default();
+    let shown = |minutes: Option<i64>| minutes.and_then(|minutes| i32::try_from(minutes).ok());
+    Ok(MyPunchReminders {
+        before_start_minutes: shown(minutes.before_start),
+        before_late_minutes: shown(minutes.before_late),
+        before_end_minutes: shown(minutes.before_end),
+        after_end_minutes: shown(minutes.after_end),
+        muted,
+    })
+}
+
+/// Needs `time.punch.self` on the caller's own employee (a member with no employee: 404).
+pub async fn mine(module: &Attendance, caller: &Caller<'_>) -> Result<MyPunchReminders, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = own_employee(&mut tx, caller).await?;
+    let view = mine_in(&mut tx, employee.id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+/// Needs `time.punch.self` on the caller's own employee (a member with no employee: 404). Stores which of the two
+/// reminders he muted, on his own employee only; the same choice again changes nothing. Audited.
+pub async fn set_mine(
+    module: &Attendance,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    input: &PunchReminderMutes,
+) -> Result<MyPunchReminders, AppError> {
+    let mut tx = module
+        .database
+        .begin_tenant(&caller.principal.tenant)
+        .await?;
+    let employee = own_employee(&mut tx, caller).await?;
+    // One writer per employee at a time, so the audit's "before" is the row this write replaces.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('time_punch_reminder_mutes/' || $1::uuid::text, 0))")
+        .bind(employee.id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("lock punch reminder mutes"))?;
+    let before = mutes_of(&mut tx, &[employee.id])
+        .await?
+        .remove(&employee.id)
+        .unwrap_or_default();
+    if before != *input {
+        sqlx::query(
+            "INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start, before_end) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (tenant_id, employee_id) DO UPDATE SET before_start = EXCLUDED.before_start, \
+               before_end = EXCLUDED.before_end",
+        )
+        .bind(tx.tenant().tenant_id.as_uuid())
+        .bind(employee.id)
+        .bind(input.before_start)
+        .bind(input.before_end)
+        .execute(&mut *tx)
+        .await
+        .map_err(query_failed("store punch reminder mutes"))?;
+        let event = AuditEvent {
+            action: MUTES_CHANGED,
+            entity_type: MUTES_ENTITY_TYPE,
+            entity_id: Some(employee.id),
+            before: Some(json!(before)),
+            after: Some(json!(input)),
+        };
+        audit::record(
+            &mut tx,
+            &Actor::from_principal(&caller.principal),
+            meta,
+            event,
+        )
+        .await?;
+    }
+    let view = mine_in(&mut tx, employee.id).await?;
+    tx.commit().await?;
+    Ok(view)
+}
+
+// --- the schedule -----------------------------------------------------------------------------------
 
 /// Registers the company's per-minute schedule when a reminder is on, and switches it off with the last one (in
 /// the caller's transaction).
@@ -472,6 +659,20 @@ mod tests {
             assert!(reminder.wanted(&came));
             assert!(!reminder.wanted(&left));
         }
+    }
+
+    #[test]
+    fn only_before_start_and_before_end_can_be_muted() {
+        let all = PunchReminderMutes {
+            before_start: true,
+            before_end: true,
+        };
+        assert!(all.silences(PunchReminder::BeforeStart));
+        assert!(all.silences(PunchReminder::BeforeEnd));
+        assert!(!all.silences(PunchReminder::BeforeLate));
+        assert!(!all.silences(PunchReminder::AfterEnd));
+        let none = PunchReminderMutes::default();
+        assert!(PunchReminder::ALL.iter().all(|one| !none.silences(*one)));
     }
 
     #[test]

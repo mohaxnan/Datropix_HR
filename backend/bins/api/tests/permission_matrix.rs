@@ -76,7 +76,7 @@ const PUBLIC: [(&str, &str); 9] = [
 /// payslip of a locked run (the matrix members are linked to no employee, so these answer 404
 /// here). Their every-role × endpoint table, with the callers refused everywhere, is
 /// `tests/me_api.rs`.
-const SELF_LINKED: [(&str, &str); 24] = [
+const SELF_LINKED: [(&str, &str); 26] = [
     // T-0154 B3: one's OWN objection to a charge (404 for anyone else's), and its answer by another
     // person than the one who decided; tested in crates/payroll tests/custody_damage_db.rs.
     ("POST", "/v1/custody/damage-cases/{case_id}/seen"),
@@ -132,6 +132,10 @@ const SELF_LINKED: [(&str, &str); 24] = [
     // crates/attendance tests/self_punch_db.rs and tests/self_punch_api.rs.
     ("GET", "/v1/me/punch-status"),
     ("POST", "/v1/me/punches"),
+    // T-0265 S1b: one's OWN punch reminder mutes (404 when not linked); tested with linked employees in
+    // crates/attendance tests/punch_reminders_db.rs.
+    ("GET", "/v1/me/punch-reminders"),
+    ("PUT", "/v1/me/punch-reminders"),
     (
         "POST",
         "/v1/me/privacy-notices/{notice_key}/acknowledgements",

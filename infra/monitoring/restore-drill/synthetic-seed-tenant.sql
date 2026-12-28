@@ -733,4 +733,7 @@ UPDATE payroll_skip_items SET outcome = 'SETTLED_OUTSIDE', outcome_reason = 'Syn
                                    ORDER BY m.id LIMIT 1)
 WHERE tenant_id = :'tenant'::uuid
   AND id = (SELECT id FROM payroll_skip_items WHERE tenant_id = :'tenant'::uuid ORDER BY employee_id LIMIT 1);
+-- T-0265 S1b: the first employee muted the "shift starts soon" punch reminder.
+INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start)
+SELECT e.tenant_id, e.id, true FROM employees e WHERE e.tenant_id = :'tenant'::uuid ORDER BY e.id LIMIT 1;
 COMMIT;

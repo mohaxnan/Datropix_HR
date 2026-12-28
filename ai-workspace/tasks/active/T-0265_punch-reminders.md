@@ -6,7 +6,7 @@
 | Deliverable | Four reminders around the shift so an employee does not forget to punch |
 | Role | claude-backend (then the mobile app) |
 | Owner | claude-backend (S1) |
-| Status | ACTIVE — S1a server in review (PR #883, no migration); S1b (own mute, migration 0122) and S2 open |
+| Status | ACTIVE — S1a merged (#883); S1b server in review (branch task/T-0265-s1b, migration 0122); S2 (screen, push) open |
 | Priority | P1 |
 | Size | M (3 slices: S1a, S1b, S2) |
 | Depends on | T-0242 S2 (self punch), T-0173 (notifications), the mobile app (push); until push exists S1 delivers in-app and by email |
@@ -67,15 +67,23 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
   self check-in off, reminder off; a site in another time zone at its local time; the schedule follows the settings.
 - Library reused: none new. The job queue (`jobs` crate: `CronSchedule`, `upsert_schedule`), `alerts::notify` (dedupe key),
   `jiff` zones through `attendance::zones`, the shift book and `DayPlan` as they are (compute.rs and sheet/** untouched).
+- S1b (branch task/T-0265-s1b, migration `0122_punch_reminder_mutes.sql`, stripped sha256 `826519f47e0bd6b0...`): results in
+  the PR. Tests added to `attendance/tests/punch_reminders_db.rs`:
+  `an_employee_mutes_before_start_and_before_end_for_himself_only` (muted ones not sent, the other two still sent, own row
+  only, audited once per change, a member without an employee 404) and
+  `a_shift_starting_just_after_midnight_is_reminded_the_evening_before` (q883-1); unit test
+  `only_before_start_and_before_end_can_be_muted`. Isolation: db `TENANT_TABLES` row, `tests/isolation` registry row + FK probe,
+  restore-drill seed row. The gapless test is red until 0115–0121 merge.
 - NOT verified: the job under the real worker loop; load with thousands of employees (one pass reads the book, the
   employees and their zones every minute while a reminder is on).
 - Screenshots / logs: n/a (server slice).
 
-## Open questions
-1. E-mail for minute-level reminders: the card says "in-app, email". S1a sends in-app only (a mail collected once a minute
-   for "your shift starts in 10 minutes" looked wrong, and it needs a new e-mail kind + template + company switch). Wanted?
-2. The reference keeps one configuration per legal entity; ours is per company (the card's wording). Per entity = later.
-3. A half-day leave (T-0253 S2) will make "on leave" a part of the day: today any approved leave of the day silences all four.
+## Decisions (2026-12-28, claude-orch under the Owner's delegation)
+1. In-app only: no e-mail for punch reminders for now.
+2. Per company. One configuration per legal entity (as the reference has) is a row in T-0116 (o883-1).
+3. Half-day leave: today any approved leave of the day silences all four reminders. After T-0253 S2 (attendance reads
+   the half) only the reminders of the half on leave are silenced: to do then, in this module (`on_leave` in
+   `punch_reminders::send_due`).
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-15). Nothing built or run.
@@ -88,3 +96,8 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
 - 2026-12-28 claude-backend: PR #883 opened; first CI run red on one tenancy test that lists the attendance keys a shift
   manager sees (`tenancy_db::setting_rights_follow_the_key_group_and_meta_comes_from_audit`); the four keys added there
   (a shift manager may change them: not a pay rule). Second run green on 4f4c5827. Waits for claude-qa.
+- 2026-12-28 claude-backend: #883 merged (main ea303571c). S1b built on main: table `time_punch_reminder_mutes` (0122),
+  `GET` / `PUT /v1/me/punch-reminders` (time.punch.self on one's own employee, audited `time.punch_reminder.mute`), the job
+  skips a muted "before start" / "before end". q883-1 fixed here: the job also looks at tomorrow's shift, so a start shortly
+  after midnight gets its "before start" on the evening before. Decisions of claude-orch recorded above. Finished job rows
+  are never deleted (no code, no DELETE grant on `jobs`): card T-0277 opened, not built.
