@@ -49,7 +49,7 @@ macro_rules! sheet_version_cte {
 /// column (outside the global allow-list) differs from this list, so a new tenant table cannot go
 /// green without its read AND write isolation tests (CONSTRAINTS rule 7): adding it here with its
 /// insert fixture is all it takes for tests/isolation.rs to cover it.
-pub const TENANT_TABLES: [TenantTable; 149] = [
+pub const TENANT_TABLES: [TenantTable; 150] = [
     // T-0113 approvals: parents (type, request) are created in the same statement; codes derive
     // from the user id so the fixture can run once per runtime role in the same tenant.
     TenantTable {
@@ -819,6 +819,17 @@ pub const TENANT_TABLES: [TenantTable; 149] = [
                  INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
                  SELECT tenant_id, id, 'CREATED', $3 FROM c",
     },
+    // T-0257 (0115): a waiting resignation request of its own employee.
+    TenantTable {
+        name: "resignation_requests",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fr_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+                 notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 FROM e",
+    },
     TenantTable {
         name: "loan_installments",
         insert: "WITH l AS (INSERT INTO loans (tenant_id, employee_id, kind, principal, installment_count, first_month) \
@@ -1582,6 +1593,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          FROM employees WHERE tenant_id = $1",
         "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",
+        // T-0257: a waiting resignation request of each employee.
+        "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+         notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
+         SELECT $1, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 \
+         FROM employees WHERE tenant_id = $1",
         // T-0111 files: one file waiting for its bytes and one link to it.
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', 10, \

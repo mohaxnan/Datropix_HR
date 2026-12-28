@@ -296,6 +296,17 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
         "time.device_binding",
         &[code("platform", &["IOS", "ANDROID"]), fact("label", Text)],
     ),
+    // The monthly attendance sheet sent for review (T-0244 S6): one month, its legal entity and how many
+    // people the sheet counts. Nobody is named and no minute is sent.
+    (
+        "attendance_review",
+        &[
+            fact("month", Text),
+            fact("legal_entity_name_ar", Text),
+            fact("legal_entity_name_en", Text),
+            fact("employee_count", Number),
+        ],
+    ),
     (
         "payroll_run",
         &[
@@ -433,6 +444,17 @@ pub const BUILTIN_FACTS: &[(&str, &[FactDef])] = &[
                 ],
             ),
             fact("deduction_amount", Amount),
+        ],
+    ),
+    // The employee's own resignation (T-0257). The reason he gives is not here on purpose: a path
+    // chosen by it would tell the reason to people who may not read it.
+    (
+        "resignation",
+        &[
+            fact("last_working_day", Date),
+            fact("notice_required_days", Number),
+            fact("notice_given_days", Number),
+            fact("notice_shortfall_days", Number),
         ],
     ),
 ];
@@ -762,6 +784,39 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// T-0257: the reason of a resignation is not a condition fact, in any spelling of the question.
+    #[test]
+    fn the_reason_of_a_resignation_cannot_choose_a_path() {
+        for (op, value) in [
+            ("eq", json!("PERSONAL")),
+            ("in", json!(["PERSONAL", "OTHER"])),
+            ("is_set", Value::Null),
+        ] {
+            assert_eq!(
+                check("resignation", leaf("request.reason_code", op, value)),
+                [("condition.field".to_owned(), "UNKNOWN_FACT".to_owned())]
+            );
+        }
+        let nested = json!({"all": [
+            leaf("request.notice_shortfall_days", "gt", json!(0)),
+            {"any": [leaf("request.reason_note", "is_set", Value::Null)]},
+        ]});
+        assert_eq!(
+            check("resignation", nested),
+            [(
+                "condition.all[1].any[0].field".to_owned(),
+                "UNKNOWN_FACT".to_owned()
+            )]
+        );
+        assert_eq!(
+            check(
+                "resignation",
+                leaf("request.notice_shortfall_days", "gt", json!(0))
+            ),
+            []
+        );
     }
 
     #[test]

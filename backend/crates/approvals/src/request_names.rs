@@ -90,6 +90,16 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
     ),
     ("custody_request", "custody", &["kind", "category"]),
     (
+        "resignation",
+        "exit",
+        &[
+            "last_working_day",
+            "notice_required_days",
+            "notice_given_days",
+            "notice_shortfall_days",
+        ],
+    ),
+    (
         "eos_settlement",
         "eos",
         &["termination_type", "service_days", "net_amount"],

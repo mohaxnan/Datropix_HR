@@ -218,6 +218,15 @@ const DEVICES_ELSEWHERE: [(&str, &str); 5] = [
     ),
 ];
 
+/// T-0257 S1: the caller's OWN resignation request and its withdrawal (they need a linked employee file and the kind
+/// switched on with a chain: the matrix's injected principal has no file), and HR's read of one request (needs one).
+/// Every role and refusal is tested in crates/eos tests/resignations_db.rs.
+const RESIGNATION_ELSEWHERE: [(&str, &str); 3] = [
+    ("POST", "/v1/me/resignation-requests"),
+    ("POST", "/v1/me/resignation-requests/{request_id}/withdraw"),
+    ("GET", "/v1/eos/resignation-requests/{request_id}"),
+];
+
 /// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
 /// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
 /// are tested in crates/discipline tests/employee_side_db.rs.
@@ -3246,6 +3255,29 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             "/v1/eos/exit-cases/{case_id}/cancel",
             format!("/v1/eos/exit-cases/{exit_to_cancel}/cancel"),
             Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
+            ADMINS,
+        ),
+        // T-0257 S1: resignation requests. The caller's own list needs `approvals.request.submit` (every role; no
+        // employee file: an empty list); HR's list and the company's switch need `eos.exit.read` (owner, hr_admin).
+        case(
+            "GET",
+            "/v1/me/resignation-requests",
+            "/v1/me/resignation-requests".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/eos/resignation-settings",
+            "/v1/eos/resignation-settings".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/resignation-requests",
+            "/v1/eos/resignation-requests?status=PENDING".into(),
+            None,
             ADMINS,
         ),
     ]
@@ -6331,6 +6363,7 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())
         .chain(DEVICES_ELSEWHERE.iter())
+        .chain(RESIGNATION_ELSEWHERE.iter())
         .chain(INVITES_ELSEWHERE.iter())
         .chain(PREHIRE_ELSEWHERE.iter())
         .copied()
@@ -6660,6 +6693,62 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             "employee_count": 1}),
     )
     .await;
+    // T-0257 S1: a resignation request. Its type starts switched off and without a chain: the company (here the
+    // owner) switches it on and gives it one, then the request goes like any other.
+    let resignation_record = Uuid::now_v7();
+    {
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        eos::resignations::ensure_type(&mut tx).await.unwrap();
+        let switch = approvals::config::switch_of(&mut tx, "resignation")
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(!switch.takes_requests());
+        let builtin = eos::resignations::resignation_type();
+        approvals::config::update_type(
+            &engine,
+            &as_owner,
+            &audit::RequestMeta::default(),
+            switch.id,
+            &approvals::config::RequestTypeUpdate {
+                name_ar: builtin.name_ar.to_owned(),
+                name_en: builtin.name_en.to_owned(),
+                enabled: true,
+                submit_mode: approvals::config::SubmitMode::OwnSelf,
+                category: None,
+                description_ar: None,
+                description_en: None,
+                submit_limit: None,
+                requester_can_cancel: None,
+                reference_prefix: None,
+            },
+        )
+        .await
+        .unwrap();
+        approvals::config::create_chain(
+            &engine,
+            &as_owner,
+            &audit::RequestMeta::default(),
+            switch.id,
+            &approvals::config::ChainInput {
+                name: "Synthetic chain".to_owned(),
+                priority: 0,
+                condition: None,
+                steps: eos::approval_type().default_steps,
+                active: true,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let resignation_request = send(
+        "resignation",
+        resignation_record,
+        json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
+            "notice_given_days": 21, "notice_shortfall_days": 9}),
+    )
+    .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
         .await
         .unwrap();
@@ -6736,6 +6825,18 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .bind(t)
     .bind(fixture.employee_id)
     .bind(device_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO resignation_requests (id, tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+           notice_required_days, notice_given_days, notice_shortfall_days, approval_request_id) \
+         VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 21, 9, $4)",
+    )
+    .bind(resignation_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(resignation_request)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -6837,6 +6938,8 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("overtime_request", json!({"minutes": 600})),
         ("time.device_binding", json!({"platform": "IOS"})),
         ("attendance_review", json!({"month": "2020-01"})),
+        // The reason of a resignation is never a fact: one that appears is reported.
+        ("resignation", json!({"reason_code": "OTHER"})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)

@@ -5,14 +5,14 @@
 | Phase | Phase 4 — Core HR features · `phases/ROADMAP_CORE_HR.md`, Requests (reference parity, capture 2026-12-24) |
 | Deliverable | Four new request kinds that end in a real effect, plus two small rules on delegations and tasks |
 | Role | claude-backend → claude-web (claude-db for each migration) |
-| Owner | _(unclaimed)_ |
-| Status | BACKLOG |
+| Owner | claude-backend (S1 server) |
+| Status | ACTIVE (S1 server in PR; S1 screen and S2-S6 not started) |
 | Priority | P1 (S4 and S5 are P2) |
 | Size | L (6 slices) |
 | Depends on | T-0236 slice 4 (approvals parity), T-0148 (tasks), T-0199 (from an approved request to tasks); S1 needs T-0152 S1 (exit case); S2 needs T-0200 (employee file); S3 needs T-0237 |
 | Reviewer | claude-qa (each slice) · claude-security on S2 (who may change which field) |
 | Branch | task/T-0257-<slice> |
-| Created / Started / Done | 2026-12-24 / — / — |
+| Created / Started / Done | 2026-12-24 / 2026-12-27 / — |
 
 evidence: private repo, indexed in its README.md
 
@@ -75,9 +75,13 @@ switched it on.
 - [ ] Contract first, client regenerated, ar / en in step, phone width, mocks answer like the server.
 
 ## Evidence (filled by owner before moving to review/)
-- Test command + result:
+- Test command + result: S1 server: CI of the PR "T-0257: resignation request that opens an exit case (S1 server)" (branch `task/T-0257-s1-server`); nothing is run locally (machine limit). New tests: `backend/crates/eos/tests/resignations_db.rs` (4), unit tests in `eos::resignations`, permission matrix cases, isolation registry + 4 FK probes. Migration `0115_resignation_requests.sql`, stripped sha256 `8c28a8e3ee81e02bd05b1211023196e0a391b1a21f6b859e70f59524183533f2`.
+- 2026-12-28 local run on the branch after merging main (0112): `cargo fmt --all --check` clean; `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` clean; `cargo nextest run -p eos` 88/88, `-p approvals` 79/79, `-p reports` 72/72 (2 skipped by the suite); isolation suite (`tests/isolation`) fmt, clippy and all tests green; contract tools `npm run ci` green (lint, server matches the contract, client up to date); web workspaces typecheck green. `resignations_db.rs` now has 5 tests. `-p worker` 7/7; `-p db` (without bootstrap_master) 108/110, the two reds being the expected gapless ones (`versions_are_a_gapless_sequence_from_one`, `migrate_runs_up_from_an_empty_database_and_is_idempotent`: 0113 and 0114 are in open PRs); `-p api` 139/139 after the fix below (permission matrix included). NOT run locally: `db::bootstrap_master` and the full workspace suite in one run (disk space and load on the build machine): CI decides those.
 - Screenshots / logs:
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-18). Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): S5 gained the hand-over action after a leave is approved (deep read of 2026-12-25). Docs only; nothing built or run.
+- 2026-12-27 claude-backend: claimed; S1 server built on `task/T-0257-s1-server` (migration 0115; 0111-0114 belong to open PRs #864, #865, #867, #868). Dependencies read: T-0113 done, T-0152 S1 / T-0148 / T-0199 code on main, T-0236 active (not needed by S1). Beyond the lock list, one registration line each was needed in `backend/bins/api` (routes, permission matrix, fact check SQL), `backend/bins/worker` (job), `backend/crates/reports` (words of the facts), `backend/crates/db/tests/common`, `tests/isolation` and the restore-drill seed: the same files every new request kind and tenant table touches. Left in S1: the screen (claude-web), HR sending on behalf, papers, a company reason list, telling HR that a case was opened.
+- 2026-12-28 claude-backend: first compile and test of S1 (PR #876). Merged main (0112; AREA rows in number order, TENANT_TABLES 148). The code compiled as written. Three defects, all in tests: in `resignations_db.rs` an unused fixture field (clippy) and a test that kept a transaction open across `drop_database` (it hung); in `bins/api/tests/money_types.rs` the new kind was missing from the list of wired built-in types. Added one test: each employee reads and withdraws only his own; another company's employee and HR cannot see or move a request, nor can a decision event in the other company's outbox or one naming another approval request; a returned request opens no case and can still be withdrawn. Migration 0115 unchanged (same stripped sha256). Not run locally: bootstrap_master and the full suite in one run.
+- 2026-12-28 claude-backend: last head for PR #876 after its approval. Merged main with 0113 (exit plans), 0114 (calculation settings) and the condition-fact catalogue: AREA rows 0112-0115 in number order, TENANT_TABLES 150. Decision of claude-orch: the reason of a resignation is NOT a condition fact (a path chosen by it would tell the reason to people who may not read it). So `reason_code` left `condition_facts`, and because every fact a request carries must be one a condition may ask about (api test of the fact check), it is no longer sent as an approval fact at all: it stays on the resignation request (the employee and who holds `eos.exit.read` read it there). `fact_catalog::BUILTIN_FACTS` has the row for `resignation` (last_working_day Date, three notice figures Number). New tests: unit `the_reason_of_a_resignation_cannot_choose_a_path`, DB `a_chain_condition_on_the_reason_is_refused`. The words of the reason left `reports::request_words` (no fact to print). Card T-0276 (legal check of deemed acceptance, Art. 79 bis) written to backlog; no automatic acceptance is built. Findings s876-1..4, d876-1..2, q876-1 are a later slice.

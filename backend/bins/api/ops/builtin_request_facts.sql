@@ -95,6 +95,13 @@ WITH record AS (
     FROM time_sheet_versions v
     JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id
     WHERE v.review_request_id IS NOT NULL
+    UNION ALL
+    -- The employee's own resignation request (T-0257 S1). Its reason stays on the record: it is never a fact.
+    SELECT 'resignation', id, approval_request_id,
+           jsonb_build_object('last_working_day', last_working_day,
+                              'notice_required_days', notice_required_days, 'notice_given_days', notice_given_days,
+                              'notice_shortfall_days', notice_shortfall_days)
+    FROM resignation_requests
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),

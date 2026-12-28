@@ -707,6 +707,12 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             json!({"month": "2026-11", "employee_count": 3, "net_total": 9_000_000}),
             "net_total",
         ),
+        "resignation" => (
+            "exit",
+            json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
+                "notice_given_days": 21, "notice_shortfall_days": 9}),
+            "notice_shortfall_days",
+        ),
         other => panic!("new built-in type {other}: add the facts its module sends"),
     }
 }
