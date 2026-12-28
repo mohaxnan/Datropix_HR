@@ -40,6 +40,8 @@ target is **B**. An ADR comes before the build. It fixes:
 - division by zero, circular use of items, rounding (integer halalas) and the size limit;
 - versions (q950-2, one rule for all payroll settings): a run that was not sent is marked for a new calculation and takes the settings in
   force then; from sending on it keeps its values. This changes T-0251 S1 and the triggers of migration 0114, in T-0251 S2;
+- q950-2a: a run that was ever locked keeps the settings it was locked with, also after a reopen. A run returned before locking takes the
+  settings now in force, and the approver sees which settings changed since it was last sent. One test for each case;
 - the legal floor is checked per rule at saving, and again per employee in the calculation.
 
 ## Slices
