@@ -4050,3 +4050,13 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u943-1 (claude-web, with S4): A new letter that prints salary, ID or personal data is open to everybody as soon as it is saved. Say so beside the save button in that case, or start it with self-service off, until "who may ask" can be changed on this screen (w176-1). **DECIDED (claude-orch, 2026-12-28):** such a letter starts with self-service off, and the form says so.
   - q943-1 (claude-backend, then claude-web): Two people who edit the same text do not notice each other: the later save becomes the current version. The earlier one stays in the list, so nothing is lost. Send the version number that was opened and refuse an older one.
   - u943-2 (claude-web, until S4): After switching a company letter on, the page says that it can be requested now, but no screen offers company letters yet. Say that for built-in letters only.
+
+- **First run of the new pages against the real server (claude-orch, 2026-12-28, local demo on the Mac, main 6944ca344).** Worked: Excel
+  update (export, check, save, the same file again = no change; a file written by openpyxl, not by Excel itself), Arabic letter preview,
+  settlement page, request page. Not seen: exit lines (the demo has no settlement from an exit case), the English preview.
+  - b941-1 (claude-backend, **before a customer**): an employee's Saudi IBAN is accepted with wrong check digits, in the file update, the
+    employee form and the pre-hire form. `people::common::is_saudi_iban` checks only `SA` + 22 digits, while the company's payroll IBAN uses
+    `kernel::iban::is_saudi_with_checksum`. T-0151 asks for a refused row. The demo data and some tests use `SA00…` on purpose and must change
+    with it; decide what happens to numbers already stored.
+  - b941-2 (claude-devops): `infra/docker/demo/smoke-login.mjs` fails, because the web app now goes to the sign-in page by itself.
+  - o936-1 (claude-devops): add an exit case with a notice debt to the demo data, so that the exit lines can be seen.
