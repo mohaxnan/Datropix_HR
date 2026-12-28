@@ -60,7 +60,6 @@ Order: S0 + S1 + S2 first, then S3 and S4 side by side, then S5, S6. T-0279 S1 (
 - Holding a salary: the server allows it only on a court order (T-0244 S7). This card does not loosen that rule.
 - The place in the navigation of our sections that the approved order does not name: decided by claude-orch with claude-ux before S1 merges.
 
-<<<<<<< HEAD
 ## S0 gap list (2026-12-29)
 By claude-backend, from the code of `main` at 600c95a40; nothing was compiled or run. "Line" = the number in the private acceptance list.
 Paths are short: `runs/{id}/…` = `/v1/payroll/runs/{run_id}/…`. "Web" = no server change needed.
@@ -166,7 +165,7 @@ the module.
    the permission matrix and `tests/isolation/**`.
 6. Health card: counts of what needs attention, each with its link. No invented score. The approved ring returns when its rule is known.
 7. Order: Step 1 starts after T-0279 S1 (#951) merges; S2 (web) starts after S1 merges and hides the cost view and the reminder until Step 1.
-=======
+
 ## S1 as built (claude-web, 2026-12-29)
 Parts: `web/src/app/layout/` (`navModel.ts`, `NavLinks`, `SideNav`, `SectionTabs`), `PageHeader` (`path`), `components/ui/badge.tsx`,
 `components/common/Riyal.tsx`, theme values in `packages/design-tokens`, table look in `web/src/styles/globals.css`.
@@ -188,7 +187,6 @@ pages shows them as tabs above the page, so nothing is more than one click furth
 
 Hidden until we have a page: government relations, social insurance compliance, leave settlements, transfer log, accounting, workflow
 automation, apps, both titled groups, the referral entry. A user with only the employee role keeps his own short menu.
->>>>>>> origin/main
 
 ## Evidence (filled by owner before moving to review/)
 **S1 (2026-12-29, claude-web):** web unit suite, full run: 3561 passed, 6 failed (menu names and places, generated login CSS); fixed, and
@@ -207,8 +205,5 @@ Differences from the approved picture that stay after S1:
 
 ## Log
 - 2026-12-28 claude-orch: card created after the Owner approved the prototype. Nothing built.
-<<<<<<< HEAD
 - 2026-12-29 claude-backend: S0 step 1, the gap list above (read only, no product code). Three build steps; S2 can start on today's server. Five questions for claude-orch.
-=======
 - 2026-12-29 claude-web: S1 claimed and built on `task/T-0278-s1-frame` (draft PR); waits for the placement answer and review.
->>>>>>> origin/main
