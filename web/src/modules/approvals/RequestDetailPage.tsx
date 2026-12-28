@@ -5,7 +5,7 @@ import { PageHeader } from '@/components/common/PageHeader';
 import { ApiFailureState, ErrorState, LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { useApiClient } from '@/lib/api';
-import { useApiLoad } from '@/lib/apiResult';
+import { callApi, useApiLoad } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { cn } from '@/lib/utils';
 import { LeaveApprovalDetails, isLeaveApproval } from '@/modules/leave/LeaveApprovalDetails';
@@ -18,7 +18,7 @@ import { listOfOpened } from './allRequests';
 import { AwayApprover } from './AwayApprover';
 import { shortRef } from './approvalsForms';
 import { approvalsApi } from './approvalsApi';
-import type { ApprovalRequest, Decision, HistoryEntry, RequestDetail, StepSpec } from './approvalsTypes';
+import type { ApprovalRequest, Decision, RequestDetail, StepSpec } from './approvalsTypes';
 import {
   Notice,
   NotSet,
@@ -26,31 +26,23 @@ import {
   StatusBadge,
   isOverdue,
   useMemberLabel,
-  useMyMembershipId,
   usePersonLabel,
   usePick,
   useRoleName,
   useRoleNamesFor,
   useStepActorLabel,
 } from './approvalsUi';
-import { roleOfStep } from './historyPeople';
 import { APPROVALS_PATHS } from './paths';
 import { AnswersSection } from './designer/AnswersSection';
 import { PrintRequest } from './PrintRequest';
 import { RemindControl, type ReminderState } from './RemindControl';
 import { CancelDialog, DecisionDialog, ResubmitDialog } from './RequestDialogs';
 import { useIsAboutMe } from './forWhom';
-import { isBuiltInType, isSentFromRecord } from './requestFacts';
+import { isBuiltInType } from './requestFacts';
 import { factsSource, hasSomethingToEdit } from './resubmitFacts';
 import { RequestFactsList } from './requestFactsUi';
+import { StepRecord, linesOfStep, useHistoryLine } from './stepRecord';
 import { useApprovalsTranslation } from './useApprovalsTranslation';
-
-/** The approver was away (`HistoryEntry.reason`, T-0206): his step was given to somebody else, or decided in his place. */
-const HANDED_OVER = 'handed_over';
-const IN_PLACE = 'in_place';
-
-/** Why a step has no approver of its own (`HistoryEntry.reason`): one sentence each for «passed over» and «handed on». */
-const NO_APPROVER_REASONS = ['no_actor', 'no_department_head', 'self_actor'] as const;
 
 type Dialog = { kind: 'decide'; decision: Decision } | { kind: 'cancel' } | { kind: 'resubmit' } | null;
 
@@ -71,7 +63,6 @@ export function RequestDetailPage({ id }: { id: string }) {
   const { t } = useApprovalsTranslation();
   const client = useApiClient();
   const pick = usePick();
-  const me = useMyMembershipId();
   const person = usePersonLabel();
   const { state, reload, setData } = useApiLoad(() => approvalsApi.getRequest(client, id), [client, id]);
   // Opened from the list of all requests: the way back keeps its filters (T-0206).
@@ -93,10 +84,26 @@ export function RequestDetailPage({ id }: { id: string }) {
   const number = shortRef(request.id);
   const type = types.state.status === 'ready' ? types.state.data.items.find((c) => c.id === request.request_type_id) : undefined;
   const typeName = type ? pick(type.name_ar, type.name_en) : t('detail.otherType');
-  const mine = !!me && request.requester_membership_id === me;
   const total = state.data.steps.length;
 
   const away = state.data.can_act_for ? <AwayApprover detail={state.data} onDone={done} onStale={reload} /> : null;
+
+  // The request has moved on and the person was told: the page shows its present state.
+  function stale() {
+    setDialog(null);
+    setNotice(null);
+    reload();
+  }
+
+  // The button is gone at once; the line in the record comes with the request as it stands now. A refusal that says it
+  // waits no more keeps its message and its «refresh».
+  function reminded(before: RequestDetail, next: ReminderState) {
+    setData({ ...before, ...next });
+    if (next.last_reminded_at === before.last_reminded_at) return;
+    void callApi(() => approvalsApi.getRequest(client, id)).then((outcome) => {
+      if (outcome.ok) setData(outcome.data);
+    });
+  }
 
   function done(text: string) {
     setDialog(null);
@@ -159,7 +166,7 @@ export function RequestDetailPage({ id }: { id: string }) {
             (isBuiltInType(request.request_type_code) || state.data.form_fields.length === 0)
           }
         />
-        <PathSection detail={state.data} onReminder={(next) => setData({ ...state.data, ...next })} onStale={reload} />
+        <PathSection detail={state.data} onReminder={(next) => reminded(state.data, next)} onStale={stale} />
       </div>
       {(request.status === 'APPROVED' || request.status === 'CANCELLED') && types.state.status !== 'loading' ? (
         <RequestTasks request={request} module={type?.module ?? null} />
@@ -167,7 +174,7 @@ export function RequestDetailPage({ id }: { id: string }) {
       {/* Beside the step it is about; but after the buttons of a decision that is the reader's own. */}
       {away && !state.data.can_decide ? away : null}
       <HistorySection detail={state.data} className="mt-6" />
-      <Actions request={request} mine={mine} canDecide={state.data.can_decide === true} canCancel={type?.requester_can_cancel !== false} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
+      <Actions detail={state.data} canEdit={hasSomethingToEdit(request, type)} onDialog={setDialog} />
       {state.data.can_decide ? away : null}
       {dialog?.kind === 'decide' ? (
         <DecisionDialog
@@ -175,21 +182,23 @@ export function RequestDetailPage({ id }: { id: string }) {
           decision={dialog.decision}
           label={number}
           onClose={() => setDialog(null)}
+          onStale={stale}
           onDecided={() => done(t(`decide.decided_${dialog.decision}`))}
         />
       ) : null}
       {dialog?.kind === 'cancel' ? (
-        <CancelDialog request={request} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
+        <CancelDialog request={request} onStale={stale} onClose={() => setDialog(null)} onCancelled={() => done(t('detail.cancelled'))} />
       ) : null}
       {dialog?.kind === 'resubmit' ? (
         <ResubmitDialog
           request={request}
           facts={factsSource(type, state.data.form_fields.length > 0, types.state.status === 'loading')}
-          mayCancel={type?.requester_can_cancel !== false}
+          mayCancel={state.data.can_cancel === true}
           onRetryType={types.reload}
           formFields={state.data.form_fields}
           answers={state.data.answers as Record<string, unknown> | null}
           onClose={() => setDialog(null)}
+          onStale={stale}
           onResubmitted={() => done(t('detail.resubmitted'))}
         />
       ) : null}
@@ -258,6 +267,7 @@ function PathSection({
   const roles = useRoleNamesFor([request.assignee_role_code, ...steps.map((step) => step.role_code)]);
   const actor = useStepActorLabel(roles);
   const roleName = useRoleName(roles);
+  const line = useHistoryLine(detail);
   // Passed over in this round: nobody decided the step, so it must not look approved.
   const skipped = new Set(detail.history.filter((entry) => entry.event === 'SKIP' && entry.round === request.round).map((entry) => entry.step));
   const stateOf = (n: number): 'done' | 'skipped' | 'current' | 'upcoming' | 'none' => {
@@ -273,6 +283,7 @@ function PathSection({
         {steps.map((step: StepSpec, index) => {
           const n = index + 1;
           const s = stateOf(n);
+          const lines = linesOfStep(detail, n);
           const Icon = s === 'done' ? CheckIcon : s === 'skipped' ? CircleMinusIcon : s === 'current' ? CircleDotIcon : CircleIcon;
           const assignee =
             s === 'current'
@@ -306,8 +317,16 @@ function PathSection({
                     {isOverdue(request.step_due_at) ? <OverdueBadge /> : null}
                   </div>
                 ) : null}
+                <StepRecord lines={lines} line={line} />
                 {s === 'current' ? (
-                  <RemindControl id={request.id} who={assignee ?? ''} reminder={detail} onChange={onReminder} onStale={onStale} />
+                  <RemindControl
+                    id={request.id}
+                    who={assignee ?? ''}
+                    reminder={detail}
+                    lastShown={lines.some((entry) => entry.event === 'REMIND')}
+                    onChange={onReminder}
+                    onStale={onStale}
+                  />
                 ) : null}
               </div>
             </li>
@@ -321,25 +340,9 @@ function PathSection({
 function HistorySection({ detail, className }: { detail: RequestDetail; className?: string }) {
   const { t } = useApprovalsTranslation();
   const dates = useDateFormatters();
-  const member = useMemberLabel();
-  const { history, request } = detail;
-  const roleName = useRoleName(useRoleNamesFor(history.flatMap((entry) => [entry.to_role_code, roleOfStep(detail, entry)])));
-  // Who acted, when the server has no name for him (an account without an employee record): never his id (T-0189).
-  const unnamed = (entry: HistoryEntry): string => {
-    if (entry.actor_membership_id === request.requester_membership_id) return t('history.unnamed.requester');
-    if (entry.event !== 'APPROVE' && entry.event !== 'REJECT' && entry.event !== 'RETURN') return t('history.unnamed.user');
-    if (entry.reason === IN_PLACE) return t('history.unnamed.user');
-    const role = roleOfStep(detail, entry);
-    return role ? t('history.unnamed.approverRole', { role: roleName(role) }) : t('history.unnamed.approver');
-  };
-  const eventLabel = (entry: HistoryEntry) => {
-    if (entry.reason === HANDED_OVER && entry.event === 'DELEGATE') return t('history.handedOver');
-    if (entry.reason === IN_PLACE && (entry.event === 'APPROVE' || entry.event === 'REJECT' || entry.event === 'RETURN')) return t(`history.inPlace.${entry.event}`);
-    const reason = NO_APPROVER_REASONS.find((known) => known === entry.reason);
-    return reason && (entry.event === 'SKIP' || entry.event === 'ESCALATE') ? t(`history.noApprover.${entry.event}.${reason}`) : t(`history.${entry.event}`);
-  };
+  const line = useHistoryLine(detail);
   // Newest first (the API gives oldest first).
-  const rows = [...history].reverse();
+  const rows = [...detail.history].reverse();
   return (
     <Section title={t('detail.history')} className={className}>
       <ol className="flex flex-col divide-y divide-border">
@@ -349,18 +352,7 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
               {dates.instant(entry.occurred_at)}
             </time>
             <div className="flex min-w-0 flex-col gap-1 text-sm">
-              <p>
-                <span className="font-medium">{eventLabel(entry)}</span>
-                {entry.actor_membership_id || entry.event === 'SKIP' || entry.event === 'ESCALATE' ? (
-                  <> — {t('history.by', { actor: member(entry.actor_membership_id, entry.actor, unnamed(entry)) })}</>
-                ) : null}
-                {entry.on_behalf_of_membership_id ? (
-                  <> ({t(entry.reason === HANDED_OVER || entry.reason === IN_PLACE ? 'history.insteadOf' : 'history.onBehalf', { actor: member(entry.on_behalf_of_membership_id, entry.on_behalf_of, t('history.unnamed.approver')) })})</>
-                ) : null}
-                {entry.to_membership_id || entry.to_role_code ? (
-                  <> · {t('history.to', { actor: entry.to_membership_id ? member(entry.to_membership_id, entry.to, t('history.unnamed.approver')) : roleName(entry.to_role_code) })}</>
-                ) : null}
-              </p>
+              <p>{line(entry)}</p>
               <p className="text-xs text-muted-foreground">
                 {entry.step ? `${t('history.step', { n: entry.step })} · ` : ''}
                 {t('history.round', { n: entry.round })}
@@ -374,52 +366,48 @@ function HistorySection({ detail, className }: { detail: RequestDetail; classNam
   );
 }
 
+/** What the reader may do now: what the server says in the answer (T-0236 slice 6 A3), no rule of its own. */
 function Actions({
-  request,
-  mine,
-  canDecide,
-  canCancel,
+  detail,
   canEdit,
   onDialog,
 }: {
-  request: ApprovalRequest;
-  mine: boolean;
-  /** The step is his to decide now: assigned to him, delegated to him, or to a role he holds. The server says so. */
-  canDecide: boolean;
-  /** The type lets the requester cancel (T-0147 `requester_can_cancel`). */
-  canCancel: boolean;
+  detail: RequestDetail;
   /** Something can be changed before sending again (T-0186). */
   canEdit: boolean;
   onDialog: (dialog: Dialog) => void;
 }) {
   const { t } = useApprovalsTranslation();
+  const { request } = detail;
   const aboutMe = useIsAboutMe(request);
-  const open = request.status === 'IN_APPROVAL' || request.status === 'RETURNED';
-  if (!open) return null;
-  // Everybody else reads the request: the path above says whom it waits for.
-  const mayDecide = request.status === 'IN_APPROVAL' && canDecide;
   return (
     <div className="mt-6 flex flex-wrap items-center gap-2 empty:hidden">
       {aboutMe && request.status === 'IN_APPROVAL' ? <p className="text-sm text-muted-foreground">{t('detail.aboutYou')}</p> : null}
-      {mayDecide ? (
+      {detail.can_decide || detail.can_return ? (
         <div role="group" aria-label={t('detail.yourDecision')} className="flex flex-wrap gap-2">
-          <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>
-            {t('decide.approve')}
-          </Button>
-          <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'decide', decision: 'RETURN' })}>
-            {t('decide.return')}
-          </Button>
-          <Button type="button" variant="destructive" onClick={() => onDialog({ kind: 'decide', decision: 'REJECT' })}>
-            {t('decide.reject')}
-          </Button>
+          {detail.can_decide ? (
+            <Button type="button" onClick={() => onDialog({ kind: 'decide', decision: 'APPROVE' })}>
+              {t('decide.approve')}
+            </Button>
+          ) : null}
+          {detail.can_return ? (
+            <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'decide', decision: 'RETURN' })}>
+              {t('decide.return')}
+            </Button>
+          ) : null}
+          {detail.can_decide ? (
+            <Button type="button" variant="destructive" onClick={() => onDialog({ kind: 'decide', decision: 'REJECT' })}>
+              {t('decide.reject')}
+            </Button>
+          ) : null}
         </div>
       ) : null}
-      {mine && request.status === 'RETURNED' && !isSentFromRecord(request.request_type_code) ? (
+      {detail.can_resubmit ? (
         <Button type="button" onClick={() => onDialog({ kind: 'resubmit' })}>
           {t(canEdit ? 'requests.resubmit' : 'resubmit.action')}
         </Button>
       ) : null}
-      {mine && canCancel ? (
+      {detail.can_cancel ? (
         <Button type="button" variant="outline" onClick={() => onDialog({ kind: 'cancel' })}>
           {t('detail.cancel')}
         </Button>

@@ -147,6 +147,10 @@ function Absences({ employeeId, isMe, date, ask }: { employeeId: string; isMe: b
         <CancelDialog
           request={{ id: cancelling.approval_request_id }}
           onClose={() => setCancelling(null)}
+          onStale={() => {
+            setCancelling(null);
+            list.reload();
+          }}
           onCancelled={() => {
             // The record follows its request a moment later (worker), so the row is changed here.
             replace({ ...cancelling, status: 'CANCELLED' });

@@ -187,7 +187,7 @@ function HandOverDialog({ request, approver, onClose, onDone, onStale }: DialogP
       saving={saving}
       failure={failure}
       hasErrors={!!personError || !!errors.reason || refusal?.at === 'reason'}
-      onClose={onClose}
+      onClose={refusal?.stale ? onStale : onClose}
       onSubmit={submit}
       submitLabel={t('away.handOver.action')}
       hideSubmit={people !== null && !people.ok}
@@ -279,7 +279,7 @@ function DecideForDialog({ request, approver, onClose, onDone, onStale }: Dialog
       saving={saving}
       failure={failure}
       hasErrors={!!errors.decision || !!errors.reason || refusal?.at === 'reason'}
-      onClose={onClose}
+      onClose={refusal?.stale ? onStale : onClose}
       onSubmit={submit}
       submitLabel={t('away.decideFor.confirm')}
       submitVariant={decision === 'REJECT' ? 'destructive' : 'default'}

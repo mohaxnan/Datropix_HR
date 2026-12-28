@@ -91,8 +91,8 @@ describe('Request detail', () => {
     const { user } = renderScreen(withSession(<RequestDetailPage id={returned.id} />), { client, locale: 'en' });
     expect(await screen.findByRole('heading', { level: 1, name: `Salary letter request · ${shortRef(returned.id)}` })).toBeInTheDocument();
     const history = screen.getByRole('region', { name: 'History' });
-    // Status badge in the header + the history event.
-    expect(screen.getAllByText('Returned for changes')).toHaveLength(2);
+    // Status badge in the header + the event, on its step and in the history.
+    expect(screen.getAllByText('Returned for changes')).toHaveLength(3);
     expect(within(history).getByText('أرفق اسم البنك')).toBeInTheDocument();
     expect(within(history).getAllByRole('listitem')).toHaveLength(2);
     expect(screen.queryByRole('group', { name: 'Your decision' })).not.toBeInTheDocument();
