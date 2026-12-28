@@ -11,11 +11,11 @@
 //!   the PDF (ISSUED), REJECTED / CANCELLED close the request;
 //! - [`verify`] — the public check of a printed letter (validity + type + issue date only);
 //! - [`kinds`] — the letter kinds (the five built-in ones and the company's own) and the immutable
-//!   versions of their wording (card T-0176 S1, migration 0123);
+//!   versions of their wording (card T-0176 S1, migration 0121);
 //! - [`catalog`] — the merge fields of a company letter with their class and date forms;
 //! - [`preview`] — the PDF of a wording before it is saved, for an invented employee;
 //! - [`answers`] — the answers given with a request to the questions of its kind (T-0176 S2);
-//! - [`numbering`] — the company letter numbers, taken when a letter is issued (migration 0124);
+//! - [`numbering`] — the company letter numbers, taken when a letter is issued (migration 0122);
 //! - [`classes`] — who besides the employee may open a letter that prints pay (or ID / personal
 //!   data): the matching right on the employee, otherwise 404 and hidden from lists.
 //!
@@ -71,7 +71,7 @@ const EVERYONE: &[DefaultRole] = &[
 ];
 
 /// Every permission this crate checks, with its default roles (OWNER holds every permission). The
-/// descriptions equal the catalog rows of migrations 0023 and 0124.
+/// descriptions equal the catalog rows of migrations 0023 and 0122.
 pub const PERMISSIONS: &[PermissionDef] = &[
     PermissionDef {
         permission: LETTER_READ,

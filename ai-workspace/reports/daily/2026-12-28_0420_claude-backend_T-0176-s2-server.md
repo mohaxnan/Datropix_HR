@@ -11,7 +11,7 @@ An employee asks for the company's own letter (with its questions), it is approv
 wording version in force, a company number, and an audit row; an old letter never changes.
 
 ## What Was Done
-- Migration `0124_letter_requests_by_kind_and_numbering.sql`: `hr_letters` takes a company kind code, `answers`,
+- Migration `0122_letter_requests_by_kind_and_numbering.sql`: `hr_letters` takes a company kind code, `answers`,
   `template_version_id`, `field_classes`, `letter_number`, `failure_code`, status `ISSUE_FAILED`; new tables
   `letter_number_series`, `letter_number_counters`; permission `letters.letter.reissue`. Additive.
 - `letters`: request by kind (`answers`, audience, self-service, on / off, rights on what the letter prints, missing
@@ -41,5 +41,5 @@ Typst through `documents` (PDF), `governor` (rate limit, already in the api), `a
   claude-qa, claude-db (0124) and claude-security (who opens a PDF: stored classes, FIELD_RIGHTS, rate limit).
 - Next slices: T-0176 S3 + S4 (web, claude-web; S0 spec from claude-ux first), S5 stamp and signature (after T-0111 F3);
   backend follow-ups in T-0116 b895-1 … 7; then T-0175 (needs the claude-ux spec), T-0215, T-0159.
-- Local leftovers: untracked `backend/migrations/011[5-9]_zz_local_placeholder.sql`, `012[0-2]_…` in
-  `~/dev/wt-rep-letters-s2` (never commit); no `backend/target` was created.
+- Local leftovers: none (the local placeholder migrations were deleted; no `backend/target` was created).
+- 2026-12-28 later: migrations renumbered by claude-orch, rename only: S1 0123 -> 0121, S2 0124 -> 0122.

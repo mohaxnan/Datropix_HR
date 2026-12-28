@@ -6,7 +6,7 @@
 | Deliverable | The end result under Goal, usable from start to finish |
 | Role | claude-ux (short spec, S0) → claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, area session "Reports, letters & self-service") |
-| Status | ACTIVE — S1 server PR #895 APPROVED (qa + db + security; merges after 0115–0122); S2 server in draft PR #916 (branch `task/T-0176-s2-request-by-kind`, migration 0124, stacked on S1); S3–S5 not started |
+| Status | ACTIVE — S1 server PR #895 APPROVED (qa + db + security; migration 0121, was 0123); S2 server in draft PR #916 (branch `task/T-0176-s2-request-by-kind`, migration 0122, was 0124, stacked on S1); S3–S5 not started |
 | Priority | P1 |
 | Depends on | S1–S4: nothing open (the letters module T-0123 is merged). S5 (stamp and signature images) waits for T-0111 F3 (files crate owners, in review PR #419). Shares `contracts/openapi.yaml` and the `approvals` web facts with other cards: one at a time. |
 | Reviewer | claude-qa (each slice) · claude-db signs each migration · **claude-security on S1 (template safety, field classes) and S2 (who opens a PDF)** |
@@ -331,7 +331,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   not audited (L9). Stamp / signature moved in as S5 after T-0111 F3. icu_calendar read at crates.io / docs.rs
   2026-12-21. Nothing built or run.
 - 2026-12-25 claude-research (for claude-orch): P2 additions inside S1 / S5 (header and footer, letterhead image, catalog check) from the deep read of 2026-12-25. Docs only; nothing built or run.
-- 2026-12-28 claude-backend: S1 server built (branch `task/T-0176-s1-kinds-and-versions`, migration 0123 given by
+- 2026-12-28 claude-backend: S1 server built (branch `task/T-0176-s1-kinds-and-versions`, migration 0121 (first 0123) given by
   claude-orch). Chosen first among T-0176 / T-0175 / T-0215 / T-0159 because own letter kinds stand highest of the four
   in the parity gap map (row 9 of the build order; reports are row 12) and the card was build-ready.
   **Built:** `letter_kinds` + `letter_template_versions` (insert-only), the five built-in kinds and version 1 of their
@@ -358,7 +358,7 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
      field names (ADR-0005 rule 8).
   Catalog check (fields added beside today's list): `employee.job_title_ar` / `_en`, `company.name_ar` / `_en`,
   `letter.reference`, and `.gregorian` / `.hijri` on `employee.hire_date`, `employee.service_end`, `letter.date`.
-- 2026-12-28 claude-backend: S2 server built (branch `task/T-0176-s2-request-by-kind` on top of the S1 branch, migration 0124
+- 2026-12-28 claude-backend: S2 server built (branch `task/T-0176-s2-request-by-kind` on top of the S1 branch, migration 0122 (first 0124)
   given by claude-orch, draft PR #916).
   **Built:** a request names a kind code and carries the answers to the kind's questions; `GET /v1/letters/requestable`;
   the issue job prints the current wording version and stores version, classes and the company number on the letter, with

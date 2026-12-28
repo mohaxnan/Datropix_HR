@@ -1,4 +1,4 @@
-//! Company letter numbers (card T-0176 S2, rule L8, migration 0124). Off by default: a letter then
+//! Company letter numbers (card T-0176 S2, rule L8, migration 0122). Off by default: a letter then
 //! prints `HR-` + 8 hex digits of its id, as before. When HR turns numbering on, an issued letter
 //! takes `<prefix>-<year>-<sequence>` (or `<prefix>-<sequence>` without a year) from the series of
 //! its legal entity, or from the company's series when the entity has none.

@@ -511,13 +511,13 @@ UPDATE hr_letters SET status = 'ISSUED', decided_at = now(), issued_at = now(), 
        pdf = '\x255044462d312e370a'::bytea, pdf_sha256 = sha256('\x255044462d312e370a'::bytea),
        verification_hash = sha256(convert_to(id::text, 'UTF8'))
 WHERE tenant_id = :'tenant'::uuid;
--- T-0176 S1 (migration 0123): a company letter kind and version 1 of its two wordings.
+-- T-0176 S1 (migration 0121): a company letter kind and version 1 of its two wordings.
 INSERT INTO letter_kinds (tenant_id, code, origin, name_ar, name_en)
 VALUES (:'tenant'::uuid, 'co_training', 'COMPANY', 'خطاب تدريب', 'Training letter');
 INSERT INTO letter_template_versions (tenant_id, kind_code, language, version_no, title, body)
 VALUES (:'tenant'::uuid, 'co_training', 'AR', 1, 'خطاب تدريب', 'يحضر {{employee.name}} دورة تدريبية.'),
        (:'tenant'::uuid, 'co_training', 'EN', 1, 'Training letter', '{{employee.name}} attends a training course.');
--- T-0176 S2 (migration 0124): the company's letter number series and its counter of the year.
+-- T-0176 S2 (migration 0122): the company's letter number series and its counter of the year.
 INSERT INTO letter_number_series (tenant_id, prefix, year_basis, padding)
 VALUES (:'tenant'::uuid, 'HR', 'GREGORIAN', 4);
 INSERT INTO letter_number_counters (tenant_id, series_id, year, next_value)
