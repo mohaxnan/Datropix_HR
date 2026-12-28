@@ -2068,3 +2068,12 @@
   `confirmedOtherAmounts` warns when they differ from the screen (q917-10).
 - Mock: `giveMockExit(db, settlement, facts)`; demo settlements ...001 (notice debt) and ...002 (both amounts).
 - Trap: after a refusal the page moves the focus in the next frame; a test must wait for that focus before typing.
+
+## 2026-12-28 — T-0151 S2 web: many files from one Excel file (branch `task/T-0151-s2-web`)
+- `people/fileUpdate/`: same flow as the roster import (`time/rosterImportModel` gives file refusals and "no answer").
+  `commit` sends the bytes that were checked; after any failure the preview goes away, only a new check brings it back.
+- "Reads the whole company" is `limited: false` of the employee counts, not a permission code.
+- Trap: a mock that answers with `new Blob(...)` gives the text "[object Blob]" under jsdom. Answer with the bytes.
+- Trap (i18n): English takes only `_one` / `_other`; a text with no Arabic letter ("{{a}}: {{b}}") fails the ar test,
+  so join such parts in the code.
+- Playwright: the language is `localStorage datropix.locale`; the first run of a new worktree needs minutes to warm up.

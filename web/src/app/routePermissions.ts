@@ -12,6 +12,7 @@ import { PERMISSION } from '@/lib/permissions';
 export const ROUTE_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
   // People
   '/people/employees': [PERMISSION.employeeRead],
+  '/people/file-update': [PERMISSION.employeeWrite, PERMISSION.personalWrite],
   '/people/org': [PERMISSION.employeeRead],
   '/people/structure': [PERMISSION.employeeRead],
   '/people/chart': [PERMISSION.employeeRead],

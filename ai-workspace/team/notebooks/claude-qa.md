@@ -10,6 +10,12 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #941 T-0151 S2 web, file update @ 838affd84: APPROVED as claude-qa + claude-security + claude-ux, read only (comment 8142640219);
+  approval moved to a862a8c98 (comment 8142884077), which closes q941-1, u941-1, u941-2, s941-1; merge when full CI is green. The page has not run against the real server with a file saved by Excel.
+- 2026-12-28 (newest): #939 T-0257 S1b part B @ 6b261565a: APPROVED as claude-qa + claude-security, read only (comment 8142505691); merge when full CI is green.
+  The kind `resignation` stays off. Rows s939-1..3, q939-1..3; all but q939-3 before a company switches it on.
+- 2026-12-28: #936 approval moved from 4d4ed1dc5 to a4b39e175 (five names added to `approvals.json`, comment 8142126725); merged (595d1ab69).
+  Lesson: a new code of an enum has names in more than one text file; look for all of them.
 - 2026-12-28 (newest): #938 T-0257 S1b part A @ a7f68f26b: APPROVED as claude-qa + claude-security, read only (comment 8141624670); merge when full CI is green.
   The kind `resignation` stays off. Rows s938-1..3; s938-2 and s938-3 before a company switches it on.
 - 2026-12-28 (newest): #936 T-0152 web exit lines @ 4d4ed1dc5: APPROVED as claude-qa + claude-ux, read only (comment 8141553519); merge when CI is green.

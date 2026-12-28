@@ -59,14 +59,14 @@ function reasonOf({ field, code }: Problem): string {
   return reasons[`${field}.${code}`] ?? 'الصف غير صالح';
 }
 
-const error = (status: number, code: string, details: Problem[] = []) =>
+export const error = (status: number, code: string, details: Problem[] = []) =>
   HttpResponse.json({ error: { code, message: 'mock', request_id: '0b8e6f5c-1d2a-4c3b-9e8f-7a6b5c4d3e2f', details } }, { status });
-const unfit = (code: string, fields: string[] = [], each = '') =>
+export const unfit = (code: string, fields: string[] = [], each = '') =>
   error(400, 'VALIDATION_FAILED', [{ field: 'file', code }, ...fields.map((field) => ({ field, code: each }))]);
 
 /** Lower case, inner spaces as one, no tatweel (the server's `match_key`). */
-const matchKey = (text: string) => text.replaceAll('\u0640', '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
-const asText = (cell: unknown) => (cell === null || cell === undefined ? '' : String(cell).trim());
+export const matchKey = (text: string) => text.replaceAll('\u0640', '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
+export const asText = (cell: unknown) => (cell === null || cell === undefined ? '' : String(cell).trim());
 const latinDigits = (text: string) => text.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
 
 /** A date cell (Excel serial day) or 2027-01-31 / 2027/01/31. */
@@ -85,7 +85,7 @@ function civilDate(cell: unknown): string | 'REQUIRED' | 'INVALID_DATE' {
 }
 
 /** The gate of `files::workbook`: type from the content, size, no macros. */
-function gate(bytes: Uint8Array): Response | null {
+export function gate(bytes: Uint8Array): Response | null {
   if (bytes.length > MAX_FILE) return error(413, 'PAYLOAD_TOO_LARGE', [{ field: 'file', code: 'TOO_LARGE' }]);
   if (bytes.length === 0) return unfit('EMPTY_FILE');
   const zip = bytes[0] === 0x50 && bytes[1] === 0x4b && bytes[2] === 0x03 && bytes[3] === 0x04;
@@ -197,12 +197,12 @@ async function read(db: ScheduleDb, request: Request, today: string): Promise<Re
   return { header, judged };
 }
 
-async function workbook(rows: unknown[][]): Promise<Response> {
+export async function workbook(rows: unknown[][], name = 'الجدول'): Promise<Response> {
   const XLSX = await import('xlsx');
   const book = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), 'الجدول');
+  XLSX.utils.book_append_sheet(book, XLSX.utils.aoa_to_sheet(rows), name);
   const bytes = XLSX.write(book, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer;
-  return new HttpResponse(new Blob([bytes], { type: XLSX_TYPE }), { headers: { 'Content-Type': XLSX_TYPE } });
+  return new HttpResponse(bytes, { headers: { 'Content-Type': XLSX_TYPE } });
 }
 
 let sequence = 0;

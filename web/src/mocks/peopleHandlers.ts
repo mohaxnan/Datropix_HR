@@ -42,6 +42,7 @@ import { createChartHandlers } from './chartHandlers';
 import { createContractReviewHandlers, createReviewDb } from './contractReviewHandlers';
 import { createStructureHandlers } from './structureHandlers';
 import { countsFor, employeeViewsHandlers, listCells, listProblem, meetsListFilters, sorted } from './employeeListMock';
+import { createFileUpdateHandlers } from './fileUpdateMock';
 import { MOCK_LEGAL_ENTITIES, type PeopleDb, createPeopleDb, employeeId } from './peopleData';
 
 /**
@@ -416,6 +417,7 @@ export function createPeopleHandlers(db: PeopleDb = createPeopleDb()): RequestHa
     ...createAreaHandlers(db),
     ...createGroupsHandlers(db),
     ...createPayrollDetailsHandlers(db),
+    ...createFileUpdateHandlers(db, (query) => matching(db, query)),
     ...createDraftHandlers(db, add),
     // T-0140: the caller's reporting line (the mock user is employee 0, everyone's manager): names + code only.
     http.get('*/v1/people/team', () =>
