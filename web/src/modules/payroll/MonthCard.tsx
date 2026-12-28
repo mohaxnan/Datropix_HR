@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { useDateFormatters } from '@/lib/date';
 import { useMonthLabel } from '@/modules/time/timeUi';
 import { CheckFailure } from './MonthCheckList';
+import { unrunGroupsOf } from './payGroups/payGroupsModel';
 import { PAYROLL_PATHS } from './paths';
 import { useMonthCheck } from './useMonthCheck';
 import { usePayrollTranslation } from './usePayrollTranslation';
@@ -42,6 +43,7 @@ function EntityRow({ entity, month }: { entity: Entity; month: string }) {
   const stopped = last?.data.stopped_count ?? 0;
   const others = (last?.data.items.length ?? 0) - stopped;
   const waiting = last?.data.open_differences?.length ?? 0;
+  const unrun = unrunGroupsOf(last?.data).length;
   return (
     <li className="flex flex-wrap items-center justify-between gap-3 py-2 text-sm">
       <div className="min-w-0 flex-1 basis-60">
@@ -54,6 +56,7 @@ function EntityRow({ entity, month }: { entity: Entity; month: string }) {
               <p className={stopped > 0 ? 'font-semibold text-danger-fg' : undefined}>{t('payMonth.stopped', { count: stopped })}</p>
               {others > 0 ? <p>{t('payMonth.changed', { count: others })}</p> : null}
               {waiting > 0 ? <p>{t('waiting.diff.monthTitle', { count: waiting })}</p> : null}
+              {unrun > 0 ? <p className="font-semibold text-warning-fg">{t('groups.unrun.title', { count: unrun })}</p> : null}
               <p className="text-xs text-muted-foreground">{t('payMonth.check.at', { time: dates.instant(last.at) })}</p>
             </>
           ) : (

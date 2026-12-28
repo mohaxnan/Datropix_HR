@@ -29,6 +29,9 @@ use crate::common::{conflict, query_failed};
 pub enum GroupUseKind {
     /// Who may submit a request type (`/v1/approvals/request-types/{id}/audience`).
     RequestTypeAudience,
+    /// A condition of an approval path of a request type (`employee.group_ids`, T-0236 slice 6);
+    /// `id` / `code` are the request type's.
+    ApprovalPathCondition,
     /// Who may ask for a company leave type (`/v1/leave/types`, T-0248).
     LeaveTypeAudience,
     /// Whom an attendance policy covers (`/v1/time/policies`, T-0237 slice 2); `code` is the policy's kind.
@@ -77,6 +80,15 @@ pub async fn uses_of(tx: &mut TenantTx, group_id: Uuid) -> Result<Vec<GroupUse>,
     for request_type in approvals::config::types_using_group(tx, group_id).await? {
         uses.push(GroupUse {
             kind: GroupUseKind::RequestTypeAudience,
+            id: request_type.id,
+            code: Some(request_type.code),
+            name_ar: request_type.name_ar,
+            name_en: request_type.name_en,
+        });
+    }
+    for request_type in approvals::config::types_with_path_on_group(tx, group_id).await? {
+        uses.push(GroupUse {
+            kind: GroupUseKind::ApprovalPathCondition,
             id: request_type.id,
             code: Some(request_type.code),
             name_ar: request_type.name_ar,

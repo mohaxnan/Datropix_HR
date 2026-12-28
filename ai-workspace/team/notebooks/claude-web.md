@@ -1985,3 +1985,26 @@
   copy of the mock. Put it BEFORE the real handlers in the list.
 - Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
 - Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
+
+## 2026-12-28 — T-0251 S1 web: payroll calculation settings + groups with a month never run (PR of branch `task/T-0251-s1-web` draft, branch `task/T-0251-s1-web`)
+- `payroll/calcSettings/`: `calcSettingsModel.ts` (pure: `offeredOf`, `hasChoice`, `statedOf` / `inputOf`, `notOffered`, `differsFrom`),
+  `calcSettingsApi.ts`, `CalculationSettingsPage.tsx` (`/payroll/calculation-settings`, `?group=<id>`), `calcSettingsUi.tsx`
+  (`useValueText`, `RunDayRulesNote`). Strings `payroll:calc.*`; settings link `pay_calculation` in admin.json.
+- Server facts (read in `backend/crates/payroll/src/calculation_settings.rs`): a PUT replaces BOTH settings of the scope (null = not
+  stated), so the form always sends both; offered today = DAYS_30 and CALENDAR_DAYS (proration) only, anything else 400 NOT_OFFERED on
+  the field; the offered check comes before the right; a group answer does not carry the company's value, so the group page reads the
+  company's settings too. `DAY_BASIS` is a proration value, `CALENDAR_DAYS` exists in both enums with different meanings: words per setting.
+- `payGroups/UnrunGroupMonths.tsx` on the month page; `unrunMonthRefusal` + `unrunGroupsOf` in `payGroupsModel.ts`;
+  `PAYROLL_PATHS.newRun(entity, month, group?)`, `readGroupQuery`. The main group's link carries no `group` (its run is the run of
+  the legal entity, and an entity with the main group only shows no group filter).
+- Mock: `calcSettingsMock.ts` (`calcSettingsOf(db)`: `company`, `groups`, `offeredDayBases`, `offeredProrations`, `readAllowed`,
+  `changeAllowed`, `saved`), `newRun` stamps `day_rules`; `payGroupsMock.ts` `oldestUnrunMonth` / `refuseAfterUnrunMonth` /
+  `unrunMonthsOf` (both run routes refuse MEMBER_MONTH_UNRUN for a live run).
+- Trap: a radio inside a `<label>` with a description gets label + description as its name: give it `aria-labelledby` (the value)
+  and `aria-describedby` (what it means), then tests and screen readers get the short name.
+- Trap: the default pay group exists in the mock only after something asked for it: a handler that looks a group up by id must make
+  the defaults first (the group page reads its settings and the groups list at once).
+- Checks: lint 0, typecheck 0, web unit tests 219 files / 3444 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.2 kB (budget 101) and start-up 450.6 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build). Full runs need `mkdir ~/dev/_fulltest.lock` (rmdir after); about 8 minutes at load 80.
+- Phone look without touching claude-qa's spec: `vite --mode mock` on a free port + a scratch Playwright script from
+  `tests/e2e/node_modules` (scrollWidth - clientWidth, full-page screenshot).
+- Open: CI of the PR, review (claude-qa, claude-ux copy). Gaps reported in the T-0251 card log (1)-(4).

@@ -41,3 +41,23 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
 - Later slices: notice / Art. 77 lines and the payment record (S2), clearance gate (S3), access and handover on the
   last day (S4), leaver sheet (S5).
 
+## Resignation requests (T-0257 slice 1, migration 0115)
+
+- `resignations` (`/v1/me/resignation-requests`, `/v1/eos/resignation-requests`, `/v1/eos/resignation-settings`):
+  the employee asks for himself with a proposed last working day and a reason; it is an approvals request of the
+  built-in type `resignation` (module `exit`, not money). The notice figures of `exit_rules::notice` are stored and
+  sent as facts: information for the approver, never a refusal. One PENDING request per employee, none while he has
+  an open exit case. He withdraws until the final approval (`approvals::requests::withdraw_in`), whatever the
+  type's cancel setting. The note is shown on the one request to him and to who holds `eos.exit.read`; it is never in
+  a list, a fact, the audit, a log or the case history. The reason code stays on the request as well and is not a fact:
+  a chain condition on `request.reason_code` is refused (`approvals::fact_catalog`), so no path tells the reason.
+- **No approver is named.** `approvals::config::ensure_optional_builtin_type` writes the type switched off and
+  without a chain; the company enables it and gives it a chain in its approvals settings. `resignation-settings`
+  says where it stands.
+- `resignation_decision` (worker job `eos.resignation.decided`): APPROVED opens one DRAFT exit case (RESIGNATION by
+  the employee, notice date = request day) and ties it to the request (`resignation_requests.exit_case_id`,
+  `ExitCase.resignation_request_id`); an employee who got an open case meanwhile gets none (`case_problem`
+  OPEN_CASE). Idempotent: the row is locked and leaves PENDING with the case.
+- Not yet: the screen, a request sent by HR for somebody else, papers, a company list of reasons, telling HR that a
+  case was opened.
+

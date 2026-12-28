@@ -1,5 +1,5 @@
 //! Layer 3 module `eos` — end of service (architecture/module-boundaries.md). Card T-0122,
-//! migrations 0021, 0074 (exit cases).
+//! migrations 0021, 0074 (exit cases), 0115 (resignation requests).
 //!
 //! - [`rules`] — the Art. 84 / 85 / 111 rules as data (seeded per tenant, effective-dated) and the
 //!   pure arithmetic;
@@ -14,6 +14,9 @@
 //!   settlement DRAFT;
 //! - [`decision`] — the worker job that applies the approval decision: CONFIRMED (and the loans
 //!   settled) or back to DRAFT;
+//! - [`resignations`] / [`resignation_decision`] — the employee's own resignation request (T-0257,
+//!   migration 0115): approvals type `resignation`, switched on by each company with its own chain;
+//!   finally approved, the worker job opens one exit case tied to it;
 //! - [`demo`] — synthetic demo data (local demo only).
 //!
 //! End of service stays MANUAL (CONSTRAINTS): the system only drafts; a person confirms through
@@ -25,6 +28,8 @@ pub mod demo;
 pub mod exit_cases;
 pub mod exit_rules;
 pub mod reporting;
+pub mod resignation_decision;
+pub mod resignations;
 pub mod rules;
 pub mod settlements;
 

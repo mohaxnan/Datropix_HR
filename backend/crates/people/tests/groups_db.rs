@@ -37,6 +37,7 @@ use people::groups::{
     self, Group, GroupInput, GroupKind, GroupMembers, GroupMembershipInput, MemberReason,
     NamedPersonInput,
 };
+use serde_json::json;
 use uuid::Uuid;
 
 const REGISTRY: Registry = Registry::new(&[
@@ -1417,6 +1418,20 @@ async fn the_condition_facts_of_an_employee_are_those_of_the_catalogue() {
         today,
     );
     assert_eq!(facts["service_months"], months);
+    // The list facts: his unit with the units above it, and the line above him.
+    let units = facts["org_unit_ids"].as_array().unwrap();
+    assert_eq!(units.len(), 3);
+    assert_eq!(
+        (&units[0], &units[1]),
+        (
+            &json!(w.shelves.to_string()),
+            &json!(w.warehouse.to_string())
+        )
+    );
+    assert_eq!(
+        facts["manager_ids_above"],
+        json!([boss.employee.to_string()])
+    );
     // Not held: no work location, no position.
     assert!(!facts.contains_key("work_location_id") && !facts.contains_key("position_id"));
     // Past probation; and the day after the last day of probation it has ended.
@@ -1426,6 +1441,7 @@ async fn the_condition_facts_of_an_employee_are_those_of_the_catalogue() {
         .unwrap();
     assert_eq!(senior["in_probation"], false);
     assert!(!senior.contains_key("manager_id"));
+    assert_eq!(senior["manager_ids_above"], json!([]));
     let later = PeopleDirectory
         .facts(
             &mut tx,
@@ -1453,4 +1469,128 @@ async fn the_condition_facts_of_an_employee_are_those_of_the_catalogue() {
         .await
         .unwrap();
     assert!(nobody.is_empty());
+}
+
+/// T-0236 slice 6 (A2b): a path whose condition asks for a group is chosen for the members of the
+/// real group, by the group's own resolver; the path is a use of the group, so it is not deleted.
+#[tokio::test]
+async fn a_path_chosen_by_group_follows_the_members_and_holds_the_group() {
+    let w = World::new().await;
+    let picker = w.person("PICKER", w.shelves, -1).await;
+    let clerk = w.person("CLERK", w.office, -1).await;
+    let group = w
+        .create(&dynamic(
+            "Warehouse",
+            one_set(vec![GroupCondition {
+                ids: vec![w.warehouse],
+                ..condition(GroupConditionField::OrgUnit)
+            }]),
+            Vec::new(),
+        ))
+        .await
+        .unwrap();
+    let type_id = w
+        .request_type("by_group", &Audience::default())
+        .await
+        .unwrap();
+    let engine = w.engine();
+    let hr = caller(w.hr);
+    let meta = RequestMeta::default();
+    let step = |role: &str| StepSpec {
+        actor: StepActor::Role,
+        membership_id: None,
+        role_code: Some(role.into()),
+        manager_level: None,
+        sla_days: 0,
+        on_timeout: OnTimeout::Escalate,
+        if_no_actor: None,
+        reassign_to_membership_id: None,
+    };
+    let path = |condition: serde_json::Value| ChainInput {
+        name: "Warehouse path".into(),
+        priority: 10,
+        condition: Some(condition),
+        steps: vec![step("hr_admin")],
+        active: true,
+    };
+    let by_group =
+        json!({"field": "employee.group_ids", "op": "has_any", "value": [group.id.to_string()]});
+    let chain = approvals::config::create_chain(&engine, &hr, &meta, type_id, &path(by_group))
+        .await
+        .unwrap();
+    let dry = async |who: Principal| {
+        approvals::designer::dry_run(
+            &engine,
+            &caller(who),
+            &approvals::designer::DryRunInput {
+                request_type_id: type_id,
+                subject_employee_id: None,
+                answers: None,
+                use_draft: false,
+            },
+        )
+        .await
+        .unwrap()
+        .chain_id
+    };
+    assert_eq!(dry(picker.user).await, Some(chain.id));
+    assert_ne!(dry(clerk.user).await, Some(chain.id));
+    // "In the warehouse or below it" without a group gives the same answer.
+    let by_unit = json!({"field": "employee.org_unit_ids", "op": "has_any", "value": [w.warehouse.to_string()]});
+    let unit_chain = approvals::config::update_chain(
+        &engine,
+        &hr,
+        &meta,
+        chain.id,
+        None,
+        &ChainInput {
+            priority: 11,
+            ..path(by_unit)
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(dry(picker.user).await, Some(unit_chain.id));
+    assert_ne!(dry(clerk.user).await, Some(unit_chain.id));
+    // Moved to the office: the next request no longer takes the path.
+    w.move_to(picker.employee, w.office).await;
+    assert_ne!(dry(picker.user).await, Some(unit_chain.id));
+
+    // Back on the group: the path is a use of the group, and the group is not deleted while it is.
+    let by_group =
+        json!({"field": "employee.group_ids", "op": "has_none", "value": [group.id.to_string()]});
+    approvals::config::update_chain(&engine, &hr, &meta, chain.id, None, &path(by_group))
+        .await
+        .unwrap();
+    assert_eq!(dry(picker.user).await, Some(chain.id));
+    let c = ctx(&w.db, &hr);
+    let uses = groups::list_uses(&c, group.id).await.unwrap().items;
+    assert_eq!(uses.len(), 1);
+    assert_eq!(
+        (uses[0].kind, uses[0].id, uses[0].code.as_deref()),
+        (
+            GroupUseKind::ApprovalPathCondition,
+            type_id,
+            Some("by_group")
+        )
+    );
+    let refused = groups::delete(&c, &meta, group.id, 1).await.unwrap_err();
+    assert_eq!(code_of(&refused), (ErrorCode::Conflict, "id", "IN_USE"));
+    // A group of another company (or none): refused on save.
+    let error = approvals::config::create_chain(
+        &engine,
+        &hr,
+        &meta,
+        type_id,
+        &ChainInput {
+            priority: 12,
+            ..path(json!({"field": "employee.group_ids", "op": "has_any", "value": [Uuid::now_v7().to_string()]}))
+        },
+    )
+    .await
+    .unwrap_err();
+    assert_eq!(
+        code_of(&error),
+        (ErrorCode::ValidationFailed, "condition", "GROUP_NOT_FOUND")
+    );
 }
