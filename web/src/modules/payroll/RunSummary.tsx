@@ -1,6 +1,6 @@
 import type { ApiClient, Schemas } from '@datropix/api-client';
 import { ArrowDownIcon, ArrowUpIcon, MinusIcon } from 'lucide-react';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { LoadingState } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -68,45 +68,37 @@ const loadSummary = (client: ApiClient, runId: string) =>
   client.GET('/v1/payroll/runs/{run_id}/summary', { params: { path: { run_id: runId } } });
 
 /**
- * The run summary as a section that opens on demand. It is read as the run page opens, so a reader without the right
- * never sees even its heading; read again with every calculation (`calculated_at` is in the key of the caller).
+ * The summary of a calculated run, read again with every calculation: the page takes the last run's figures from it, and
+ * `RunSummary` shows the rest. A reader without the right (403, `hidden`) never sees even the button that opens it.
  */
-export function RunSummary({ run, outdated }: { run: Pick<PayrollRun, 'id'>; /** Changed after the calculation. */ outdated: boolean }) {
-  const { t } = usePayrollTranslation();
+export function useRunSummary(run: Pick<PayrollRun, 'id' | 'calculated_at'>) {
   const client = useApiClient();
-  const summary = useApiLoad(() => loadSummary(client, run.id), [client, run.id]);
-  const [open, setOpen] = useState(false);
-  const problem = summary.state.status === 'failed' ? summaryProblemOf(summary.state.failure) : null;
+  const { id, calculated_at: calculatedAt } = run;
+  const { state, reload } = useApiLoad<RunSummaryData | null>(
+    () => (calculatedAt ? loadSummary(client, id) : Promise.resolve({ data: null, response: new Response() })),
+    [client, id, calculatedAt],
+  );
+  return { state, reload, problem: state.status === 'failed' ? summaryProblemOf(state.failure) : null };
+}
+
+export type LoadedRunSummary = ReturnType<typeof useRunSummary>;
+
+/** What the panel of the run summary holds, in every state. */
+export function RunSummary({ summary, outdated }: { summary: LoadedRunSummary; /** Changed after the calculation. */ outdated: boolean }) {
+  const { t } = usePayrollTranslation();
+  const { state, problem, reload } = summary;
+  if (state.status === 'loading') return <LoadingState lines={4} label={t('runSummary.loading')} />;
+  if (state.status === 'ready') return state.data ? <SummaryBody summary={state.data} outdated={outdated} /> : null;
   if (problem === 'hidden') return null;
-
-  let body: ReactNode = null;
-  if (summary.state.status === 'loading') body = <LoadingState lines={4} label={t('runSummary.loading')} />;
-  else if (problem === 'notFound') body = <InlineMessage tone="warning" role="status">{t('runSummary.notFound')}</InlineMessage>;
-  else if (problem === 'notCalculated') body = <InlineMessage tone="info" role="status">{t('runSummary.notCalculated')}</InlineMessage>;
-  else if (problem === 'failed') {
-    body = (
-      <div role="alert" className="flex flex-wrap items-center gap-3">
-        <InlineMessage tone="danger">{t('runSummary.failed')}</InlineMessage>
-        <Button type="button" variant="outline" size="sm" onClick={summary.reload}>
-          {t('runSummary.retry')}
-        </Button>
-      </div>
-    );
-  } else if (summary.state.status === 'ready') body = <SummaryBody summary={summary.state.data} outdated={outdated} />;
-
+  if (problem === 'notFound') return <InlineMessage tone="warning" role="status">{t('runSummary.notFound')}</InlineMessage>;
+  if (problem === 'notCalculated') return <InlineMessage tone="info" role="status">{t('runSummary.notCalculated')}</InlineMessage>;
   return (
-    <details
-      className="mb-6 rounded-card border border-border bg-card"
-      open={open}
-      onToggle={(event) => setOpen(event.currentTarget.open)}
-    >
-      <summary className="cursor-pointer rounded-card px-4 py-3 font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-        {t('runSummary.title')}
-        <span className="ms-2 text-sm font-normal text-muted-foreground">{t('runSummary.hint')}</span>
-      </summary>
-      {/* Drawn only while open: its figures repeat the tiles above, and a closed section has nothing to read. */}
-      {open ? <div className="flex flex-col gap-6 border-t border-border px-4 py-4">{body}</div> : null}
-    </details>
+    <div role="alert" className="flex flex-wrap items-center gap-3">
+      <InlineMessage tone="danger">{t('runSummary.failed')}</InlineMessage>
+      <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={reload}>
+        {t('runSummary.retry')}
+      </Button>
+    </div>
   );
 }
 

@@ -3101,5 +3101,119 @@
       "whyKept": "The run keeps the values it was created with; a change of the setting applies only to the runs created after it.",
       "open": "Payroll calculation settings"
     }
+  },
+  "runPage": {
+    "period": "From {{from}} to {{to}}",
+    "path": "Payroll",
+    "newTable": "New salary table",
+    "report": "View run summary",
+    "summaryLink": "Run summary",
+    "send": "Send run for approval",
+    "openRequest": "Open the approval request",
+    "leftOut": "Left-out employees",
+    "leftOutCount": "Left-out employees ({{n}})",
+    "more": "More actions for this run",
+    "recordReport": "Names and net report",
+    "close": "Close",
+    "stage": {
+      "calculate": "Calculate",
+      "review": "Review",
+      "pay": "Pay"
+    },
+    "sheet": {
+      "label": "Attendance sheet",
+      "loading": "Loading…",
+      "failed": "Can't be shown",
+      "OPEN": "Waiting",
+      "CONFIRMED": "Confirmed",
+      "CHANGED": "Changed",
+      "LIVE": "Not confirmed",
+      "NONE": "No effect",
+      "details": "Attendance details in this run"
+    },
+    "figures": {
+      "title": "Salary summary",
+      "titleOld": "Run summary",
+      "earnings": "Earnings",
+      "earningsOld": "Total salaries",
+      "gross": "Total earnings",
+      "additions": "Additions",
+      "additionsOld": "Total additions",
+      "deductions": "Deductions",
+      "deductionsOld": "Total deductions",
+      "net": "Net pay",
+      "against": "Compared with the {{month}} run",
+      "plus": "plus",
+      "minus": "minus",
+      "equals": "equals",
+      "none": "There are no items in this part.",
+      "withLeftOut_zero": "Nobody is left out.",
+      "withLeftOut_one": "These amounts are for the whole run and include 1 left-out employee who isn't paid.",
+      "withLeftOut_two": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "withLeftOut_few": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "withLeftOut_many": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "withLeftOut_other": "These amounts are for the whole run and include {{count}} left-out employees who aren't paid.",
+      "newer": "The run was calculated again since you opened this page. Refresh to see all the new figures.",
+      "refresh": "Refresh the figures"
+    },
+    "table": {
+      "title": "Salary details of all employees",
+      "titleOld": "Additions and deductions",
+      "placeholder": "Name, number or department",
+      "name": "Employee name",
+      "customise": "Customise view",
+      "export": "Export",
+      "leftOut": "Left out",
+      "filterCount": "({{n}})"
+    },
+    "tabs": {
+      "label": "Who the table shows",
+      "all": "All employees",
+      "in": "In the run",
+      "out": "Left out"
+    },
+    "band": {
+      "employee": "Employee details",
+      "facts": "More details",
+      "fixedPay": "Salary and allowances",
+      "earnings": "Salary and allowances",
+      "additions": "Additions",
+      "deductions": "Deductions",
+      "extra": "Other details",
+      "payment": "Pay summary"
+    },
+    "col": {
+      "deductionTotal": "Total deductions"
+    },
+    "foot": {
+      "people_zero": "No employees",
+      "people_one": "1 employee",
+      "people_two": "{{count}} employees",
+      "people_few": "{{count}} employees",
+      "people_many": "{{count}} employees",
+      "people_other": "{{count}} employees",
+      "total": "Total amount",
+      "shown": "Total of those shown",
+      "whole_zero": "Whole run",
+      "whole_one": "Whole run, 1 of them left out",
+      "whole_two": "Whole run, {{count}} of them left out",
+      "whole_few": "Whole run, {{count}} of them left out",
+      "whole_many": "Whole run, {{count}} of them left out",
+      "whole_other": "Whole run, {{count}} of them left out"
+    },
+    "pager": {
+      "label": "Table pages",
+      "size": "Employees per page",
+      "sizeNow": "Employees per page: {{size}}",
+      "all": "All",
+      "shown": "Showing",
+      "of": "of",
+      "people": "employees",
+      "first": "First page",
+      "previous": "Previous page",
+      "next": "Next page",
+      "last": "Last page",
+      "page": "Page {{n}}"
+    }
   }
 }

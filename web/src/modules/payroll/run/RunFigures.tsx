@@ -1,0 +1,313 @@
+import { ArrowLeftIcon } from 'lucide-react';
+import { Fragment, type ReactNode, useState } from 'react';
+import { Button } from '@/components/ui/button';
+import { InlineMessage, focusRingClasses } from '@/components/ui/field';
+import type { LoadState } from '@/lib/apiResult';
+import { cn } from '@/lib/utils';
+import { usePick } from '@/modules/approvals/approvalsUi';
+import { shiftMonth } from '@/modules/leave/leaveModel';
+import { useMonthLabel } from '@/modules/time/timeUi';
+import { runGroupTotals } from '../groupedTable';
+import type { PayrollRun, RunColumns } from '../payrollTypes';
+import { Sar } from '../payrollUi';
+import type { RunSummaryData } from '../RunSummary';
+import type { TableDesign } from '../tableView';
+import { usePayrollTranslation } from '../usePayrollTranslation';
+import { type Part, type Segment, differsFromRun, percentChange, segmentsOf } from './runPageModel';
+
+// Tells TypeScript about the one runtime CSS variable of this file: the length of a piece of the bar.
+declare module 'react' {
+  interface CSSProperties {
+    '--piece'?: number;
+  }
+}
+
+/** Figure sizes: the riyal symbol stands smaller and quieter beside the number. */
+const figureClasses = 'font-semibold [&_[data-slot=riyal]]:size-4 [&_[data-slot=riyal]]:font-normal [&_[data-slot=riyal]]:text-muted-foreground';
+
+type Previous = NonNullable<RunSummaryData['previous']>;
+
+/** One figure of the page: its amount, and the same figure of the last run where there is one. */
+interface Figure {
+  key: Part;
+  amount: number;
+  before: number | undefined;
+}
+
+/**
+ * The run in figures, above the table: an equation whose parts can be opened (new view) or four cards (old view). Every
+ * amount comes from the one answer the table is made of (`/columns`), so the two always belong together.
+ */
+export function RunFigures({
+  run,
+  columns,
+  previous,
+  comparisonFailed,
+  onCompareAgain,
+  design,
+  outdated,
+  leftOut,
+  onSummary,
+  onNewer,
+}: {
+  run: PayrollRun;
+  columns: LoadState<RunColumns | null>;
+  /** The last locked run before this month; null = there is none, or it is not known (yet). */
+  previous: Previous | null;
+  comparisonFailed: boolean;
+  onCompareAgain: () => void;
+  design: TableDesign;
+  /** Something changed after the calculation. */
+  outdated: boolean;
+  /** People of the run who are not paid: the server's figures hold their amounts too. */
+  leftOut: number;
+  /** Opens the run summary; null = this reader has none. */
+  onSummary: (() => void) | null;
+  /** The figures are of another calculation than the page: read the run again. */
+  onNewer: () => void;
+}) {
+  const { t } = usePayrollTranslation();
+  const monthLabel = useMonthLabel();
+  if (!run.calculated_at) {
+    return (
+      <InlineMessage tone="info" role="status" className="mb-6">
+        {t('run.notCalculated')}
+      </InlineMessage>
+    );
+  }
+  const read = columns.status === 'ready' ? columns.data : null;
+  const totals = runGroupTotals(read, run.id);
+  const loading = columns.status === 'loading';
+  const old = design === 'old';
+  // Without the server's groups the salary and the additions stay one figure: they are never split here.
+  const figures: Figure[] = totals
+    ? [
+        { key: 'earnings', amount: totals.fixed_pay, before: previous?.totals.fixed_pay },
+        { key: 'additions', amount: totals.additions, before: previous?.totals.additions },
+        { key: 'deductions', amount: totals.deductions, before: previous?.totals.deductions },
+        { key: 'net', amount: totals.net, before: previous?.totals.net },
+      ]
+    : [
+        { key: 'earnings', amount: run.gross_total, before: previous?.totals.gross },
+        { key: 'deductions', amount: run.deduction_total, before: previous?.totals.deductions },
+        { key: 'net', amount: run.net_total, before: previous?.totals.net },
+      ];
+  const labelOf = (part: Part) => (part === 'earnings' && !totals ? t('runPage.figures.gross') : part === 'net' ? t('runPage.figures.net') : t(`runPage.figures.${part}${old ? 'Old' : ''}`));
+  return (
+    <section aria-label={t('totals.label')} className="mb-8">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <h2 className="text-lg font-semibold">{t(old ? 'runPage.figures.titleOld' : 'runPage.figures.title')}</h2>
+        {old && onSummary ? (
+          <Button type="button" variant="ghost" className="max-md:h-11" aria-haspopup="dialog" onClick={onSummary}>
+            {t('runPage.summaryLink')}
+            <ArrowLeftIcon className="ltr:rotate-180" aria-hidden="true" />
+          </Button>
+        ) : null}
+      </div>
+      {outdated ? (
+        <InlineMessage tone="warning" role="status" className="mb-3">
+          {t('totals.old')}
+        </InlineMessage>
+      ) : null}
+      {totals && differsFromRun(totals, run) ? (
+        <InlineMessage tone="warning" role="status" className="mb-3">
+          <p>{t('runPage.figures.newer')}</p>
+          <Button type="button" size="sm" variant="outline" className="mt-2 max-md:h-11" onClick={onNewer}>
+            {t('runPage.figures.refresh')}
+          </Button>
+        </InlineMessage>
+      ) : null}
+      {loading ? (
+        <Waiting old={old} label={t('totals.splitLoading')} />
+      ) : old ? (
+        <Cards figures={figures} labelOf={labelOf} outdated={outdated} />
+      ) : (
+        <Equation
+          figures={figures}
+          labelOf={labelOf}
+          outdated={outdated}
+          against={previous ? t('runPage.figures.against', { month: monthLabel(previous.month) }) : ''}
+          segments={read && totals ? (part) => segmentsOf(part, read, totals) : null}
+        />
+      )}
+      {leftOut > 0 ? <p className="mt-3 text-sm text-muted-foreground">{t('runPage.figures.withLeftOut', { count: leftOut })}</p> : null}
+      {/* The month is said only where it is not the one before, which everybody expects. */}
+      {!old && previous && previous.month !== shiftMonth(run.month, -1) ? (
+        <p className="mt-1 text-sm text-muted-foreground">{t('runPage.figures.against', { month: monthLabel(previous.month) })}</p>
+      ) : null}
+      {comparisonFailed ? (
+        <p className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground" role="status">
+          {t('totals.compareFailed')}
+          <Button type="button" variant="outline" size="sm" className="max-md:h-11" onClick={onCompareAgain}>
+            {t('totals.compareAgain')}
+          </Button>
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+/** The four places while the figures load: nothing moves when they come. */
+function Waiting({ old, label }: { old: boolean; label: string }) {
+  return (
+    <div role="status" className={cn('grid grid-cols-2 lg:grid-cols-4', old ? 'gap-3 md:gap-5' : 'gap-3 lg:gap-10')}>
+      <span className="sr-only">{label}</span>
+      {['a', 'b', 'c', 'd'].map((key) => (
+        <span key={key} className={cn('block animate-pulse rounded-card bg-muted motion-reduce:animate-none', old ? 'h-26' : 'h-19')} aria-hidden="true" />
+      ))}
+    </div>
+  );
+}
+
+const DASH: Record<Part, string> = { earnings: 'bg-foreground', additions: 'bg-success-fg', deductions: 'bg-danger-fg', net: 'bg-foreground' };
+
+/** The old view: four cards; what is added is green with a plus, what is taken red with a minus. */
+function Cards({ figures, labelOf, outdated }: { figures: readonly Figure[]; labelOf: (part: Part) => string; outdated: boolean }) {
+  return (
+    <dl className="grid grid-cols-2 gap-3 md:gap-5 lg:auto-cols-fr lg:grid-flow-col lg:grid-cols-none">
+      {figures.map(({ key, amount }) => {
+        const sign = amount === 0 ? null : key === 'additions' ? '+' : key === 'deductions' ? '\u2212' : null;
+        return (
+          <div key={key} data-tile={key} className="flex min-w-0 flex-col gap-2 rounded-card border border-border bg-muted p-3 md:px-6 md:py-5">
+            <dt className="flex items-center gap-2 text-sm text-muted-foreground">
+              <span className={cn('h-1 w-3 shrink-0 rounded-badge', DASH[key])} aria-hidden="true" />
+              {labelOf(key)}
+            </dt>
+            <dd
+              className={cn(
+                figureClasses,
+                'text-lg md:text-2xl',
+                outdated ? 'text-muted-foreground' : key === 'additions' ? 'text-success-fg' : key === 'deductions' ? 'text-danger-fg' : '',
+              )}
+            >
+              <span className="inline-flex items-center gap-1.5">
+                {sign ? <span>{sign}</span> : null}
+                <Sar halalas={amount} unit />
+              </span>
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
+  );
+}
+
+const SIGN: Partial<Record<Part, { text: string; key: 'plus' | 'minus' | 'equals' }>> = {
+  additions: { text: '+', key: 'plus' },
+  deductions: { text: '\u2212', key: 'minus' },
+  net: { text: '=', key: 'equals' },
+};
+
+/** Colours of the bar. Never alone: the legend beside it names each piece with its amount. */
+const PART_FILL: Record<Exclude<Part, 'net'>, string> = { earnings: 'bg-shift-2', additions: 'bg-shift-6', deductions: 'bg-destructive' };
+const ITEM_FILLS = ['bg-shift-2', 'bg-shift-5', 'bg-shift-3', 'bg-shift-1', 'bg-shift-4', 'bg-shift-7', 'bg-shift-6', 'bg-shift-8'] as const;
+
+/** The new view: the figures as an equation; the chosen one is taken apart under it. */
+function Equation({
+  figures,
+  labelOf,
+  outdated,
+  against,
+  segments,
+}: {
+  figures: readonly Figure[];
+  labelOf: (part: Part) => string;
+  outdated: boolean;
+  /** "Compared with the November run", for the percentages. */
+  against: string;
+  /** What a part is made of; null when the server sent no groups. */
+  segments: ((part: Part) => readonly Segment[]) | null;
+}) {
+  const { t } = usePayrollTranslation();
+  const [chosen, setChosen] = useState<Part>('net');
+  return (
+    <>
+      <div className="grid grid-cols-2 gap-3 lg:flex lg:items-center">
+        {figures.map(({ key, amount, before }) => {
+          const sign = SIGN[key];
+          const change = percentChange(amount, before);
+          const card = cn('flex w-full min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-card border border-input bg-card px-4 py-3 text-start');
+          const content = (
+            <>
+              <span className="text-sm text-muted-foreground">{labelOf(key)}</span>
+              <span className={cn(figureClasses, 'order-last basis-full text-lg', outdated && 'text-muted-foreground')}>
+                <Sar halalas={amount} unit />
+              </span>
+              {change ? (
+                <span className="text-xs text-muted-foreground" title={against}>
+                  <bdi dir="ltr">{change}</bdi>
+                  <span className="sr-only"> {against}</span>
+                </span>
+              ) : null}
+            </>
+          );
+          return (
+            <Fragment key={key}>
+              {sign ? (
+                <span className="hidden shrink-0 text-xl text-muted-foreground lg:block">
+                  <span aria-hidden="true">{sign.text}</span>
+                  <span className="sr-only">{t(`runPage.figures.${sign.key}`)}</span>
+                </span>
+              ) : null}
+              {segments ? (
+                <button
+                  type="button"
+                  data-tile={key}
+                  aria-pressed={chosen === key}
+                  onClick={() => setChosen(key)}
+                  className={cn(card, 'cursor-pointer hover:bg-accent aria-pressed:border-foreground aria-pressed:ring-1 aria-pressed:ring-foreground', focusRingClasses)}
+                >
+                  {content}
+                </button>
+              ) : (
+                <div data-tile={key} className={card}>
+                  {content}
+                </div>
+              )}
+            </Fragment>
+          );
+        })}
+      </div>
+      {segments ? <Breakdown title={labelOf(chosen)} segments={segments(chosen)} labelOf={labelOf} /> : null}
+    </>
+  );
+}
+
+function Breakdown({ title, segments, labelOf }: { title: string; segments: readonly Segment[]; labelOf: (part: Part) => string }) {
+  const { t } = usePayrollTranslation();
+  const pick = usePick();
+  const pieces: Array<{ key: string; label: ReactNode; amount: number; fill: string }> = segments.map((segment, index) => ({
+    key: segment.key,
+    amount: segment.amount,
+    label: 'part' in segment ? labelOf(segment.part) : pick(segment.item.name_ar, segment.item.name_en),
+    fill: 'part' in segment ? PART_FILL[segment.part] : ITEM_FILLS[index % ITEM_FILLS.length]!,
+  }));
+  return (
+    <section aria-label={title} data-breakdown="" className="mt-5" aria-live="polite">
+      <h3 className="mb-2 font-semibold">{title}</h3>
+      {pieces.length === 0 ? (
+        <p className="text-sm text-muted-foreground">{t('runPage.figures.none')}</p>
+      ) : (
+        <>
+          <ul className="mb-3 flex flex-wrap gap-x-6 gap-y-1.5 text-sm">
+            {pieces.map(({ key, label, amount, fill }) => (
+              <li key={key} className="flex items-center gap-2">
+                <span className={cn('size-2.5 shrink-0 rounded-badge', fill)} aria-hidden="true" />
+                <span className="font-semibold">
+                  <Sar halalas={amount} />
+                </span>
+                <span className="text-muted-foreground">{label}</span>
+              </li>
+            ))}
+          </ul>
+          <div className="flex h-4 gap-0.5 overflow-hidden rounded-input" aria-hidden="true">
+            {/* An amount below zero has no length; the legend still says it. */}
+            {pieces.filter(({ amount }) => amount > 0).map(({ key, amount, fill }) => (
+              <span key={key} className={cn('block min-w-1 grow-(--piece) basis-0', fill)} style={{ '--piece': amount }} />
+            ))}
+          </div>
+        </>
+      )}
+    </section>
+  );
+}

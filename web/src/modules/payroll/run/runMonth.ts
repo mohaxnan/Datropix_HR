@@ -1,0 +1,32 @@
+import type { useApiLoad } from '@/lib/apiResult';
+import type { EntryKind, PayrollRun, RunEntry, RunEntryList } from '../payrollTypes';
+
+/** The run with its one-off entries, as the table and the full list of entries share them. */
+export interface RunMonth {
+  run: PayrollRun;
+  entries: ReturnType<typeof useApiLoad<RunEntryList>>;
+  items: RunEntry[];
+  editable: boolean;
+  /** Entries changed after the calculation. */
+  changed: boolean;
+  onSaved: (entry: RunEntry, now: PayrollRun) => void;
+  onSavedMany: (entries: RunEntry[]) => void;
+  onDeleted: (entry: RunEntry) => void;
+  onEdited: (before: RunEntry, after: RunEntry) => void;
+  /** Somebody else changed an entry: the list is read again. */
+  onEntryStale: () => void;
+  /** This entry is not in the numbers yet. */
+  isNew: (entry: RunEntry) => boolean;
+  /** The files of an entry may have changed: their number is read again. */
+  onFilesClosed: () => void;
+  /** The run is no longer open: the page reads its status again. */
+  onStale: () => void;
+}
+
+/** What the panel needs of the run and its entries. */
+export const panelMonth = ({ run, items, isNew, editable, onEdited, onDeleted, onFilesClosed, onStale, onEntryStale }: RunMonth) => ({
+  run, items, isNew, editable, onEdited, onDeleted, onFilesClosed, onRefused: onStale, onStale: onEntryStale,
+});
+
+export type ShowFor = (employeeId: string, name: string) => (kind: EntryKind) => void;
+export type AddFor = ShowFor | null;
