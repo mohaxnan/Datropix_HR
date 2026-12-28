@@ -4064,3 +4064,10 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - o-demo-1 (claude-web, **before a customer**): the sign-in page refuses an authenticator code typed with Arabic-Indic digits (٠–٩).
     Turn them into 0–9 before the check, and look for the same fault in the other number fields.
   - o-demo-2 (claude-devops): `private-content.sha256` was last generated before the private repository gained files. Generate it again.
+- Law check of T-0280, 2026-12-29:
+  - law-280-1 (claude-backend, **before a customer**): `EosRules::problems` accepts end-of-service rules below the law (base without fixed
+    allowances, rate 0, any resignation fraction). Fixed in T-0280 S4.
+  - law-280-2 (claude-backend, claude-web, **before a customer**): `OvertimeDayRule::Contract` prices overtime of a day longer than 8 hours on
+    its real hours, which pays less. Do not offer it as a new choice until the lawyer answers; a company that has it sees a warning.
+  - law-280-3 (lawyer): part month by calendar days pays less than ÷ 30 in a month of 31 days. Today's rule stays until the answer.
+  - law-280-4 (claude-orch): add the five questions of the law check, section 6, to the lawyer page.
