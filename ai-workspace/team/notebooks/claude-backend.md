@@ -1927,3 +1927,7 @@
   closing reason goes on `approval_history.reason`, the audit and the notice; `/v1/time/shift-assignments` create / delete
   still write published rows, so a rule about published shifts covers `shifts.rs` as well as `roster.rs`; `shifts.rs`
   already re-exports `load_book`; the `sheet_world` clock stands on Fri 2026-12-11 (future roster tests on 13-17 Dec).
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.

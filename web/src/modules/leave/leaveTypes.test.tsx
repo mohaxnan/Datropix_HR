@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApprovalsDb, createApprovalsHandlers } from '@/mocks/approvalsHandlers';
-import { type LeaveDb, createLeaveDb, createLeaveHandlers } from '@/mocks/leaveHandlers';
+import { type LeaveDb, companyLeaveType, createLeaveDb, createLeaveHandlers, defaultLeaveTypes } from '@/mocks/leaveHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
@@ -130,6 +130,52 @@ describe('Leave types settings (T-0248 S3)', () => {
     await user.click(within(dialog).getByRole('button', { name: 'إضافة النوع' }));
     expect(await screen.findByText(/^أُضيف النوع إجازة دراسية/)).toBeInTheDocument();
     expect(db.types.at(-1)).toMatchObject({ code: 'co_study_leave', audience: { min_service_months: 12 } });
+  });
+});
+
+describe('Leave types settings: review follow-ups (T-0116 u889, q889)', () => {
+  // u889-3: the column also holds a reference to the regulation, so its title names neither.
+  it.each([
+    ['en', 'Labour law types', 'Legal source', /Law article/],
+    ['ar', 'أنواع نظام العمل', 'المصدر النظامي', /المادة في النظام/],
+  ] as const)('the column of the law reference has a neutral title (%s)', async (locale, table, title, old) => {
+    const { client } = mockApi();
+    renderScreen(<LeaveAdminPage />, { client, locale });
+    const law = await screen.findByRole('table', { name: table });
+    expect(within(law).getByRole('columnheader', { name: title })).toBeInTheDocument();
+    expect(law).not.toHaveTextContent(old);
+  });
+
+  // u889-1: the paper rule in the list takes the plural form of its days.
+  it.each([
+    ['en', 'Labour law types', /Sick leave/, 1, 'a paper is needed for more than 1 day', /more than 1 days/],
+    ['en', 'Labour law types', /Sick leave/, 2, 'a paper is needed for more than 2 days', /more than 2 day( |$)/],
+    ['ar', 'أنواع نظام العمل', /إجازة مرضية/, 1, 'يلزم مستند إذا تجاوزت الإجازة هذه المدة: يوم واحد', /المدة: 1/],
+    ['ar', 'أنواع نظام العمل', /إجازة مرضية/, 3, 'يلزم مستند إذا تجاوزت الإجازة هذه المدة: 3 أيام', /زادت الأيام عن 3/],
+  ] as const)('the paper rule of a type counts its days in words (%s, %i)', async (locale, table, row, days, sentence, wrong) => {
+    const { client, db } = mockApi();
+    db.types.find((type) => type.code === 'SICK')!.paper_after_days = days;
+    renderScreen(<LeaveAdminPage />, { client, locale });
+    const sick = within(await screen.findByRole('table', { name: table })).getByRole('row', { name: row });
+    expect(sick).toHaveTextContent(sentence);
+    expect(sick).not.toHaveTextContent(wrong);
+  });
+
+  // q889-1: two demo types had one id, so the list logged a duplicate key.
+  it('every demo leave type has its own id, and the list logs no duplicate key', async () => {
+    const ids = [...defaultLeaveTypes(), companyLeaveType()].map((type) => type.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const { client } = mockApi();
+      renderScreen(<LeaveAdminPage />, { client, locale: 'en' });
+      const law = await screen.findByRole('table', { name: 'Labour law types' });
+      expect(within(law).getByRole('row', { name: /Paternity leave/ })).toBeInTheDocument();
+      expect(within(law).getByRole('row', { name: /Bereavement leave/ })).toBeInTheDocument();
+      expect(logged.mock.calls.filter((call) => /same key/.test(String(call[0])))).toEqual([]);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

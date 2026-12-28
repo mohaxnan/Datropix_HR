@@ -1,4 +1,4 @@
-import { addDays, daysBetween, todayCivilDate } from '@datropix/date-utils';
+import { addDays, daysBetween, isCivilDate, todayCivilDate } from '@datropix/date-utils';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { asApiObject } from '@/modules/approvals/approvalsTypes';
 import type {
@@ -11,6 +11,7 @@ import type {
   HolidayStatus,
   HolidayTouchedLeave,
   LeaveBalance,
+  LeaveCalendarEntry,
   LeaveCancellationPreview,
   LeavePayRun,
   LeaveRequest,
@@ -76,6 +77,14 @@ export interface LeaveDb {
    * fixed times. Absent = one period 08:00-16:00 on every work day. An empty list = no shift that day.
    */
   shiftOf?: (employee: string, date: string) => ReadonlyArray<readonly [string, string]> | 'OPEN';
+  /**
+   * T-0254 S5: whose leave the signed-in user's `leave.request.read` covers on the calendar. Absent or COMPANY = everyone;
+   * TEAM = the employees whose manager is `me` (the only team this mock knows); SELF = nobody else; NONE = the
+   * permission is not held (403). The caller's own leave is in the answer of every reach but NONE, like the server.
+   */
+  calendarReach?: 'COMPANY' | 'TEAM' | 'SELF' | 'NONE';
+  /** T-0254 S2: requests sent before the counted dates were kept; the calendar leaves `counted_dates` out for them. */
+  withoutCountedDates?: Set<string>;
   today: string;
   seq: number;
 }
@@ -158,7 +167,8 @@ export function defaultLeaveTypes(): LeaveType[] {
     }),
     type('MARRIAGE', 'إجازة زواج', 'Marriage leave', { max_days: 5, once_per_employment: true, event_rule: 'OPTIONAL', law_ref: 'Art. 113' }),
     type('BEREAVEMENT', 'إجازة وفاة', 'Bereavement leave', { max_days: 5, event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
-    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { max_days: 3, gender: 'MALE', event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
+    // Its own id: the one made from the code is the same as BEREAVEMENT's (q889-1).
+    type('PATERNITY', 'إجازة مولود', 'Paternity leave', { id: uuid('50000000', 903), max_days: 3, gender: 'MALE', event_rule: 'REQUIRED', law_ref: 'Art. 113' }),
     type('HAJJ', 'إجازة حج', 'Hajj leave', { day_count: 'CALENDAR', min_days: 10, max_days: 15, once_per_employment: true, min_service_days: 730, law_ref: 'Art. 114' }),
     type('EXAM', 'إجازة امتحان', 'Exam leave', { event_rule: 'OPTIONAL', law_ref: 'Art. 115' }),
     type('UNPAID', 'إجازة بدون أجر', 'Unpaid leave', { day_count: 'CALENDAR', pay_bp: 0, law_ref: 'Art. 116' }),
@@ -879,6 +889,95 @@ export function maskLeave(db: LeaveDb, id: string): LeaveRequest {
   return request;
 }
 
+// --- team calendar (T-0254 S5) -------------------------------------------------------------------
+
+/** Longest range of one calendar read, first and last day included (`leave::team_calendar::MAX_RANGE_DAYS`). */
+const CALENDAR_MAX_RANGE_DAYS = 62;
+const NIL_ID = '00000000-0000-0000-0000-000000000000';
+
+/** The employees whose leave the caller reads on the calendar; null = the whole company. */
+function calendarReach(db: LeaveDb): Set<string> | null {
+  const reach = db.calendarReach ?? 'COMPANY';
+  if (reach === 'COMPANY') return null;
+  const team = reach === 'TEAM' && db.me ? db.employees.filter((e) => e.manager_id === db.me).map((e) => e.id) : [];
+  return new Set(db.me ? [db.me, ...team] : team);
+}
+
+/** The dates a request counts, as the server keeps them at submit: the days this mock's `countDays` counts. */
+function countedDates(db: LeaveDb, request: LeaveRequest): string[] {
+  const version = db.types.find((one) => one.id === request.leave_type_id) ?? db.types.find((one) => one.code === request.leave_type_code);
+  const span = Array.from({ length: daysBetween(request.start_date, request.end_date) + 1 }, (_, i) => addDays(request.start_date, i));
+  if (version?.day_count !== 'WORKING') return span;
+  return span.filter((date) => !WEEKEND.includes(dayOfWeek(date)) && !holidayOn(db, date, request.employee_id));
+}
+
+/**
+ * One request as the calendar sends it. A private type outside its circle (anyone but the employee herself and the
+ * holders of `leave.paper.open`), or a request already masked (`maskLeave`), reads `private` / "إجازة" / "Leave":
+ * nothing of the type follows it. No note, event date, paper, pay or balance.
+ */
+function calendarEntry(db: LeaveDb, request: LeaveRequest): LeaveCalendarEntry {
+  const person = db.employees.find((e) => e.id === request.employee_id);
+  if (!person) throw new MockError(500, 'INTERNAL');
+  const isPrivate = db.types.some((one) => one.code === request.leave_type_code && one.private);
+  const masked = request.leave_type_id === NIL_ID || (isPrivate && !db.opensPapers && request.employee_id !== db.me);
+  const version = db.types.find((one) => one.id === request.leave_type_id) ?? db.types.find((one) => one.code === request.leave_type_code);
+  if (!masked && !version) throw new MockError(500, 'INTERNAL');
+  return {
+    request_id: request.id,
+    employee: { id: person.id, employee_code: person.employee_code, full_name_ar: person.full_name_ar, full_name_en: person.full_name_en ?? '' },
+    leave_type_code: masked ? 'private' : request.leave_type_code,
+    leave_type_name_ar: masked || !version ? 'إجازة' : version.name_ar,
+    leave_type_name_en: masked || !version ? 'Leave' : version.name_en,
+    start_date: request.start_date,
+    end_date: request.end_date,
+    ...(db.withoutCountedDates?.has(request.id) ? {} : { counted_dates: countedDates(db, request) }),
+    ...(request.half_day ? { half_day: request.half_day } : {}),
+    days_x100: x100(request),
+    status: request.status,
+  };
+}
+
+/**
+ * `GET /v1/leave/calendar` like `leave::team_calendar::list`: page values, then the range (400 `to` BEFORE_FROM /
+ * RANGE_TOO_LONG), then the cursor, then the permission; the pending and approved requests that touch the range, of
+ * the caller's reach and his own, earliest start first, the cursor = the last start date and request id.
+ */
+function calendarPage(db: LeaveDb, url: URL) {
+  const rawLimit = url.searchParams.get('limit');
+  const limit = rawLimit === null ? 50 : Number(rawLimit);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw invalid('limit', 'OUT_OF_RANGE');
+  const cursor = url.searchParams.get('cursor') || null;
+  if (cursor && !/^[A-Za-z0-9_-]{1,512}$/.test(cursor)) throw invalid('cursor', 'INVALID_VALUE');
+  const from = url.searchParams.get('from') ?? '';
+  const to = url.searchParams.get('to') ?? '';
+  if (!isCivilDate(from)) throw invalid('from', 'INVALID_VALUE');
+  if (!isCivilDate(to)) throw invalid('to', 'INVALID_VALUE');
+  if (to < from) throw invalid('to', 'BEFORE_FROM');
+  if (daysBetween(from, to) >= CALENDAR_MAX_RANGE_DAYS) throw invalid('to', 'RANGE_TOO_LONG');
+  let after: [string, string] | null = null;
+  if (cursor) {
+    const [date = '', id = ''] = cursor.split('_');
+    if (!isCivilDate(date) || !/^[0-9a-f]{32}$/i.test(id) || cursor.split('_').length !== 2) throw invalid('cursor', 'INVALID_VALUE');
+    after = [date, id.toLowerCase()];
+  }
+  if (db.calendarReach === 'NONE') throw new MockError(403, 'FORBIDDEN');
+  const reach = calendarReach(db);
+  const plain = (id: string) => id.replaceAll('-', '').toLowerCase();
+  db.requests.forEach((r) => syncStatus(db, r));
+  const found = db.requests
+    .filter((r) => (r.status === 'PENDING' || r.status === 'APPROVED') && r.start_date <= to && r.end_date >= from && (!reach || reach.has(r.employee_id)))
+    .sort((a, b) => a.start_date.localeCompare(b.start_date) || plain(a.id).localeCompare(plain(b.id)))
+    .filter((r) => !after || r.start_date > after[0] || (r.start_date === after[0] && plain(r.id) > after[1]));
+  const items = found.slice(0, limit);
+  const last = items[items.length - 1];
+  const has_more = found.length > limit && !!last;
+  return {
+    items: items.map((r) => calendarEntry(db, r)),
+    page: { has_more, next_cursor: has_more ? `${last.start_date}_${plain(last.id)}` : null },
+  };
+}
+
 /** -1 to 3650 for the type's own request window (T-0254 S1); omitted / null pass. */
 function windowProblems(body: { request_max_past_days?: number | null; request_max_future_days?: number | null }) {
   return (['request_max_past_days', 'request_max_future_days'] as const)
@@ -1112,6 +1211,7 @@ export function createLeaveHandlers(db: LeaveDb = createLeaveDb()): RequestHandl
         });
       }),
     ),
+    http.get('*/v1/leave/calendar', ({ request }) => guard(() => HttpResponse.json(calendarPage(db, new URL(request.url))))),
     http.get('*/v1/leave/requests', ({ request }) => {
       const url = new URL(request.url);
       db.requests.forEach((r) => syncStatus(db, r));

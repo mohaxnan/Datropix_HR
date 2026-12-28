@@ -399,7 +399,9 @@ pub const TASKS_ESCALATE_AFTER_DAYS_RANGE: (i64, i64) = (0, 30);
 pub const TASKS_REPEAT_LEAD_DAYS: &str = "tasks.repeat_lead_days";
 pub const TASKS_REPEAT_LEAD_DAYS_RANGE: (i64, i64) = (0, 30);
 
-pub const SETTINGS: [SettingDef; 80] = [
+/// A slice on purpose: its length is never written by hand, so two branches that each add a setting
+/// merge to a list that still compiles.
+pub const SETTINGS: &[SettingDef] = &[
     SettingDef {
         key: TIMEZONE,
         group: SettingGroup::General,
