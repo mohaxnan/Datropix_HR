@@ -10,5 +10,5 @@
 - Nothing of the new design is built in the product.
 
 ## HANDOFF
-- 2027-01-02, 08:00 Riyadh: dispatch T-0278 S0, S1, S2 and T-0279 S1 in parallel. Before that, add the rows of the Owner's second loan
-  demonstration to the private list.
+- 2027-01-02, 08:00 Riyadh: dispatch T-0278 S0, S1, S2 and T-0279 S1 in parallel. The rows of the Owner's second loan
+  demonstration are in the private list.
