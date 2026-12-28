@@ -244,6 +244,68 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/exit-lines:
+    put:
+      tags:
+        - eos
+      operationId: resolveEosSettlementExitLines
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementExitLinesInput"
+        required: true
+      responses:
+        "200":
+          description: "The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/settlements/{settlement_id}/payment:
+    post:
+      tags:
+        - eos
+      operationId: recordEosSettlementPayment
+      parameters:
+        - name: settlement_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SettlementPaymentInput"
+        required: true
+      responses:
+        "200":
+          description: "The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Settlement"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/calendar:
     get:
       tags: [ leave ]
@@ -15201,7 +15263,7 @@ paths:
         required: true
       responses:
         "200":
-          description: The DRAFT recalculated with today's data (and new terms when given).
+          description: "The DRAFT recalculated with today's data (and new terms when given). A settlement that belongs to an exit case takes its last working day and its reason from the case: other terms here are refused with 409 `last_working_day` / `termination_type` TERMS_FROM_EXIT_CASE (change the case; it moves the settlement); no terms, or the same terms, recalculate. 409 NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -15226,7 +15288,7 @@ paths:
             format: uuid
       responses:
         "200":
-          description: The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox).
+          description: "The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT."
           content:
             application/json:
               schema:
@@ -43769,7 +43831,9 @@ components:
           description: Halalas, ≥ 0 (the kind gives the direction).
         code:
           type: string
-          description: EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING.
+          description: |-
+            EOS_FIRST_PERIOD, EOS_LATER_PERIOD, RESIGNATION_REDUCTION, LEAVE_ENCASHMENT, LOAN_OUTSTANDING,
+            CUSTODY_CHARGE, NOTICE_PAY, NOTICE_OWED, ART_77_COMPENSATION.
         kind:
           $ref: "#/components/schemas/EosLineKind"
         quantity:
@@ -43781,11 +43845,19 @@ components:
           type:
             - string
             - "null"
-          description: The rate or fraction applied, e.g. "5000bp" or "1/3".
+          description: |-
+            The rate or fraction applied, e.g. "5000bp" or "1/3"; "1/30" of the month for a notice day; for
+            ART_77_COMPENSATION how it was reached: CONTRACT_AMOUNT, 15_DAYS_PER_YEAR, REMAINING_TERM, MINIMUM_2_MONTHS.
         unit:
           oneOf:
             - $ref: "#/components/schemas/QuantityUnit"
             - type: "null"
+        wage_base:
+          type:
+            - integer
+            - "null"
+          format: int64
+          description: The monthly wage the line was calculated from, halalas; absent for a line that has none.
     EosLineKind:
       type: string
       description: Earning or deduction.
@@ -45281,7 +45353,7 @@ components:
         leave_days_x100:
           type: integer
           format: int64
-          description: Unused annual leave on the last working day, hundredths of a day.
+          description: "Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money."
         leave_encashment:
           $ref: "#/components/schemas/Money"
         lines:
@@ -45305,15 +45377,64 @@ components:
         loans_in_payroll:
           $ref: "#/components/schemas/Money"
           description: Installments a calculated payroll run already holds (deducted by that run, not here).
+        compensation:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 77: the compensation for a termination without a valid reason (line ART_77_COMPENSATION), type
+            ART_77_UNLAWFUL only: `contract_compensation` when HR typed it, else 15 days' wage per year of service
+            (indefinite contract) or the wage of the rest of the term (fixed term), at least two months' wage. Always sent.
+        contract_compensation:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: The compensation the contract fixes, typed by HR; absent = the law's amount is calculated.
+        due_by:
+          oneOf:
+            - $ref: "#/components/schemas/CivilDate"
+            - type: "null"
+          description: |-
+            Art. 88: the last day to pay the dues (`exit.due_by`). Absent without an exit case: the deadline depends on
+            who ended it, and only the case records that.
+        exit:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementExit"
+            - type: "null"
+          description: |-
+            What the settlement read of its exit case when calculated: who owed the notice, the days, the wage of the
+            notice lines. Absent for a settlement without an exit case.
         net_amount:
           $ref: "#/components/schemas/Money"
           description: |-
-            award + leave encashment − loan deduction − custody deduction (may be negative: the employee
-            owes the rest; see `loan_uncovered`).
+            award + leave encashment + notice pay + compensation − loan deduction − custody deduction − notice owed
+            (may be negative: the employee owes the rest; see `loan_uncovered`).
         note:
           type:
             - string
             - "null"
+        notice_and_compensation_confirmed:
+          type: boolean
+          description: |-
+            HR confirmed that both the Art. 76 notice pay and the Art. 77 compensation are due (warning
+            NOTICE_AND_COMPENSATION_BOTH; needed to send it). Taken back when a recalculation changes either amount.
+            Always sent.
+        notice_owed:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: what the worker owes for the notice he did not keep, DEDUCTED by this settlement (line NOTICE_OWED).
+            0 until HR confirms the set-off (`notice_owed_confirmed`); the calculated debt is `exit.notice_owed_calculated`.
+            Always sent.
+        notice_owed_confirmed:
+          type: boolean
+          description: HR confirmed that the worker's notice debt is deducted. Taken back when a recalculation changes the debt. Always sent.
+        notice_pay:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent.
+        payment:
+          oneOf:
+            - $ref: "#/components/schemas/SettlementPayment"
+            - type: "null"
+          description: The recorded payment (`POST …/payment`); absent while it is not paid.
         rules_effective_from:
           $ref: "#/components/schemas/CivilDate"
           description: The rules version used.
@@ -45342,7 +45463,167 @@ components:
             NO_CONTRACT, NET_NEGATIVE, LOANS_IN_PAYROLL, RULES_NEED_VERIFICATION, NO_ANNUAL_LEAVE_TYPE,
             CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
             ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
-            they are not in `net_amount`).
+            they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
+            NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
+    SettlementExit:
+      type: object
+      description: What the settlement keeps of its exit case, frozen with the amounts.
+      required:
+        - exit_case_id
+        - initiated_by
+        - notice_owed_by
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - released_by_consent
+        - wage_base
+        - notice_owed_calculated
+        - due_by
+      properties:
+        due_by:
+          $ref: "#/components/schemas/CivilDate"
+          description: |-
+            Art. 88: the last day to pay the dues (the last working day + 7 when the employer ended it, + 14 when the
+            worker did, + 7 otherwise).
+        exit_case_id:
+          type: string
+          format: uuid
+        initiated_by:
+          $ref: "#/components/schemas/ExitInitiatedBy"
+        notice_given_days:
+          type: integer
+          format: int32
+        notice_owed_by:
+          oneOf:
+            - $ref: "#/components/schemas/ExitNoticeSide"
+            - type: "null"
+          description: Who owed the notice; null = none under this reason or contract.
+        notice_owed_calculated:
+          $ref: "#/components/schemas/Money"
+          description: |-
+            Art. 76: what the worker owes for the notice he did not keep, whether it is deducted or not: `notice_owed`
+            is this amount once HR confirmed the set-off, else 0.
+        notice_required_days:
+          type: integer
+          format: int32
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0."
+        released_by_consent:
+          type: boolean
+          description: "The worker left early with his written consent on the case: the missing days are no debt of his."
+        wage_base:
+          $ref: "#/components/schemas/Money"
+          description: "The monthly wage of the notice lines (the actual wage: basic + housing + other); a day is 1/30 of it."
+    SettlementExitLinesInput:
+      type: object
+      description: What HR says about the exit lines of a draft settlement. Replaces what was said before.
+      required:
+        - deduct_notice_owed
+        - confirm_notice_and_compensation
+      properties:
+        confirm_notice_and_compensation:
+          type: boolean
+          description: |-
+            Both the notice pay (Art. 76) and the compensation (Art. 77) are due on this settlement. 400 NOT_BOTH_LINES
+            when it does not carry both.
+        contract_compensation:
+          oneOf:
+            - $ref: "#/components/schemas/Money"
+            - type: "null"
+          description: |-
+            The compensation the contract fixes (Art. 77), halalas 1 – 100 000 000 000 (OUT_OF_RANGE); null or absent =
+            the law's amount is calculated. Type ART_77_UNLAWFUL only (NOT_FOR_TYPE).
+        deduct_notice_owed:
+          type: boolean
+          description: |-
+            Deduct what the worker owes for the notice he did not keep (Art. 76, `exit.notice_owed_calculated`) from his
+            dues. 400 NOTHING_OWED when he owes nothing.
+      additionalProperties: false
+    SettlementPayment:
+      type: object
+      description: The payment of a settlement, as HR recorded it.
+      required:
+        - id
+        - amount
+        - paid_on
+        - method
+        - reference
+        - method_reason
+        - payee_note
+        - recorded_by_membership_id
+        - recorded_at
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: The net amount of the settlement.
+        id:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: Why not through a bank (CASH, CHEQUE).
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+        payee_note:
+          type:
+            - string
+            - "null"
+        recorded_at:
+          $ref: "#/components/schemas/Timestamp"
+        recorded_by_membership_id:
+          type: string
+          format: uuid
+        reference:
+          type:
+            - string
+            - "null"
+          description: The transfer or cheque number.
+    SettlementPaymentInput:
+      type: object
+      description: The payment HR made. The money was given or sent BEFORE this is saved; the system sends nothing.
+      required:
+        - paid_on
+        - method
+        - idempotency_key
+      properties:
+        idempotency_key:
+          type: string
+          format: uuid
+          description: |-
+            A UUID made once per opened form and sent again with every retry: the payment is stored once, and a repeat
+            answers with the settlement as it is. With other content: 409 `idempotency_key` KEY_REUSED.
+        method:
+          $ref: "#/components/schemas/PayoutMethod"
+          description: |-
+            BANK_TRANSFER; CASH only while the company recorded its exemption from paying wages through a bank (else 400
+            `method` CASH_NOT_EXEMPT); CHEQUE is NOT_OFFERED.
+        method_reason:
+          type:
+            - string
+            - "null"
+          description: |-
+            Why not through a bank, 10–300 characters (LENGTH). Required for CASH and CHEQUE (METHOD_REASON_REQUIRED),
+            refused for BANK_TRANSFER (NOT_ALLOWED).
+        paid_on:
+          $ref: "#/components/schemas/CivilDate"
+          description: Not after today in Saudi Arabia (FUTURE_DATE).
+        payee_note:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters (TOO_LONG).
+        reference:
+          type:
+            - string
+            - "null"
+          description: The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED).
+      additionalProperties: false
     SettlementDocument:
       type: object
       description: |-
@@ -48433,7 +48714,7 @@ components:
         leave_days_x100:
           type: integer
           format: int64
-          description: Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
+          description: "Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied). The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money."
         leave_encashment:
           oneOf:
             - $ref: "#/components/schemas/Money"
@@ -50809,7 +51090,7 @@ components:
         notice_given_days:
           type: integer
           format: int32
-          description: "`last_working_day − notice_date + 1`."
+          description: "`last_working_day − notice_date`: the day the notice is given is not a day of notice (0 = told on the last working day)."
         notice_shortfall_days:
           type: integer
           format: int32
@@ -51129,7 +51410,7 @@ components:
         notice_given_days:
           type: integer
           format: int32
-          description: "`last_working_day − requested_on + 1`."
+          description: "`last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today)."
         notice_shortfall_days:
           type: integer
           format: int32
