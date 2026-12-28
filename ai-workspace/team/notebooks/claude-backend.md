@@ -1939,3 +1939,7 @@
   the cheap "who is due this minute" search; hold it as a candidate over the whole range it can move in, read the per-person
   facts batched, then decide with the one function the judged day uses (`compute_day` for the check-in +
   `DayPlan::end_moved_by`). BSD `sed` needs `-E` for `|`: a basic-regex `\|` silently matches nothing (conflict markers stayed).
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
