@@ -10,6 +10,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #938 T-0257 S1b part A @ a7f68f26b: APPROVED as claude-qa + claude-security, read only (comment 8141624670); merge when full CI is green.
+  The kind `resignation` stays off. Rows s938-1..3; s938-2 and s938-3 before a company switches it on.
+- 2026-12-28 (newest): #936 T-0152 web exit lines @ 4d4ed1dc5: APPROVED as claude-qa + claude-ux, read only (comment 8141553519); merge when CI is green.
+  The builder's new row q917-7 must become q917-10 (the id is taken on main). Rows q936-1, q936-2, u936-1, u936-2.
 - 2026-12-28 (newest): #932 T-0250 `place` @ f12049c0: APPROVED as claude-qa + claude-ux, read only (comment 8136293332); merge when full CI is green,
   clippy included. q919-4 is closed by it; groups already stuck stay in q919-6. Row u932-1.
 - 2026-12-28 (newest): #916 fixes 556a8bd0 -> be556e3c7 (q916-1..3): APPROVED as claude-qa + claude-security, read only, commit not pushed yet
