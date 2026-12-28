@@ -76,7 +76,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
     const api = setup();
     const { user, dialog } = await openDialog(api);
     expect(dialog.getByText(NOT_ADDED)).toBeInTheDocument();
-    expect(dialog.getByText(/تتأخر شهرًا واحدًا أقساطُ السلف/)).toBeInTheDocument();
+    expect(dialog.getByText(/ينتقل قسط السلفة المستحق في هذا الشهر إلى شهر واحد/)).toBeInTheDocument();
     expect(dialog.getByText(/ولو لموظف واحد/)).toBeInTheDocument();
     // 0105: the next run takes the attendance differences of a skipped month too.
     expect(dialog.getByText(/وفروقات الحضور التي أخذها حساب هذا المسير تعود إلى الانتظار، ويأخذها المسير التالي/)).toBeInTheDocument();
@@ -356,7 +356,7 @@ describe('the skip safeguards (T-0244 S5, 0105)', () => {
 
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(skipMockOf(api.payroll).closed).toEqual([{ outcome: 'SETTLED_OUTSIDE', reason: 'خُصم القسط في النظام السابق' }]);
-    expect(list.getByText(/خُصم قسط هذا الشهر خارج هذا النظام\. عادت أقساط السلفة التالية إلى أشهرها/)).toBeInTheDocument();
+    expect(list.getByText(/خُصم قسط هذا الشهر خارج هذا النظام، فلن يُخصم مرة أخرى/)).toBeInTheDocument();
     expect(list.queryByRole('button', { name: CLOSE_LOAN })).toBeNull();
   });
 

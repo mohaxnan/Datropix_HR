@@ -13301,8 +13301,8 @@ paths:
         T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
         has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
         installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
-        loan of the legal entity's people with an installment due in this month moves that one and every later one
-        one month on, so the next month deducts only its own installment; each moved loan gets a new schedule
+        of the legal entity's people with an installment due in this month moves that one to a month added at the
+        end of the loan and keeps every other, so the next month deducts only its own; each moved loan gets a new schedule
         version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
         again never moves a schedule twice.
         The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
@@ -13428,8 +13428,8 @@ paths:
       operationId: unskipPayrollRun
       description: |-
         T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
-        later month. Loan installments moved by the skip stay where they are (an installment never moves to an
-        earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+        later month. Loan installments moved by the skip stay in the month added at the end of the loan
+        until the loan's own skip is taken back (`undoSkippedLoanMonth`). Needs payroll.run.manage. Audited.
       parameters:
         - name: run_id
           in: path
@@ -15693,6 +15693,105 @@ paths:
       responses:
         "200":
           description: "Moves free SCHEDULED installments to the months after the last one (balance unchanged). Needs `loans.loan.manage`; never one's own loan. 409 IN_PAYROLL / POSTPONE_LIMIT / AFTER_EXIT / STALE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/skipped-months:
+    post:
+      tags:
+        - loans
+      operationId: skipLoanMonth
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SkipLoanMonthInput"
+        required: true
+      responses:
+        "200":
+          description: "The loan after one open month was skipped (T-0279): the month reads 0 in `skipped_months` and an installment of exactly its amount comes after the last month; every other month stays. No yearly limit. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 409 `installment_seq` NOT_OPEN / IN_PAYROLL / AFTER_EXIT, `month` MONTH_CLOSED (a sent, approved, locked or skipped run of the month, or of the added one) / PAYROLL_BUSY (try again), `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/skipped-months/{skip_id}/undo:
+    post:
+      tags:
+        - loans
+      operationId: undoSkippedLoanMonth
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+        - name: skip_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UndoLoanSkipInput"
+        required: true
+      responses:
+        "200":
+          description: "The loan after a skip was taken back: the month gets its installment again, the month added for it goes and the added months after it move one month earlier. Also for a postponement (a counted one gives its yearly count back) and for a payroll month the company skipped and opened again. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 404 unknown skip; 409 `skip_id` ALREADY_UNDONE / UNDO_LATER_FIRST (a later added month was skipped too) / UNDO_TOO_LATE (the added month was deducted, settled or rescheduled), `month` MONTH_CLOSED / MONTH_PASSED (the month will not run any more) / MONTH_HAS_INSTALLMENT / PAYROLL_BUSY, `installment_seq` IN_PAYROLL, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Loan"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/loans/{loan_id}/change-amount:
+    post:
+      tags:
+        - loans
+      operationId: changeLoanMonthAmount
+      parameters:
+        - name: loan_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ChangeLoanMonthAmountInput"
+        required: true
+      responses:
+        "200":
+          description: "The loan after the amount of one open month changed: only that month and the last open installment change, which takes the difference, so the sum stays the principal. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 400 `amount` ZERO_IS_SKIP / NOTHING_CHANGED / ABOVE_BALANCE / OUT_OF_RANGE; 409 `installment_seq` MONTH_SKIPPED (undo the skip first) / LAST_INSTALLMENT (nothing after it can take the difference) / NOT_OPEN / IN_PAYROLL, `amount` LAST_INSTALLMENT_TOO_SMALL, `month` MONTH_CLOSED / PAYROLL_BUSY, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited."
           content:
             application/json:
               schema:
@@ -38169,7 +38268,7 @@ components:
         `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the
         employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM):
         LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an
-        instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
+        instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED /
         APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the
         limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him
         (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance
@@ -40142,7 +40241,7 @@ components:
           oneOf:
             - type: "null"
             - $ref: "#/components/schemas/PayrollSkipItemOutcome"
-          description: Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on).
+          description: "Null while it waits for the next run (a LOAN_INSTALLMENT: for its added month at the end of the loan)."
         outcome_reason:
           type:
             - string
@@ -44580,6 +44679,15 @@ components:
           oneOf:
             - $ref: "#/components/schemas/LoanNextInstallment"
             - type: "null"
+        skipped_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/LoanSkippedMonth"
+          description: The months that take 0, in month order (T-0279). A month that got an installment again is not here.
+        last_month_change:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/LoanMonthChange"
         schedule_version:
           type: integer
           format: int32
@@ -44939,6 +45047,12 @@ components:
             - string
             - "null"
           description: "`YYYY-MM` it was due in before it was postponed."
+        added_by_skip_id:
+          type:
+            - string
+            - "null"
+          format: uuid
+          description: The skipped month this month was added for (`LoanSkippedMonth.id`).
         schedule_version:
           type: integer
           format: int32
@@ -44965,6 +45079,60 @@ components:
           format: int32
         status:
           $ref: "#/components/schemas/InstallmentStatus"
+    LoanSkippedMonth:
+      type: object
+      description: "A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed."
+      required:
+        - id
+        - month
+        - skipped_amount
+        - counted
+        - can_undo
+        - skipped_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        skipped_amount:
+          $ref: "#/components/schemas/Money"
+          description: What the month would have taken, and gets back when the skip is undone.
+        counted:
+          type: boolean
+          description: It used the yearly postponement limit; undone, it gives its count back.
+        can_undo:
+          type: boolean
+          description: The month added for it is still open. The undo can still be refused by the payroll of the month.
+        skipped_at:
+          $ref: "#/components/schemas/Timestamp"
+        skipped_by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Who skipped it. Left out in the employee's view of his own loan, and for a user without an employee record.
+    LoanMonthChange:
+      type: object
+      description: The last skip, undo or amount change of the loan (T-0279).
+      required:
+        - kind
+        - month
+        - at
+      properties:
+        kind:
+          $ref: "#/components/schemas/LoanEventKind"
+          description: MONTH_SKIPPED, SKIP_UNDONE or AMOUNT_CHANGED.
+        month:
+          type: string
+          description: "`YYYY-MM`."
+        at:
+          $ref: "#/components/schemas/Timestamp"
+        by:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: As `LoanSkippedMonth.skipped_by`.
     LoanKind:
       type: string
       enum:
@@ -45351,6 +45519,9 @@ components:
         - CHANGE_REQUESTED
         - CHANGE_DECIDED
         - CHANGE_CLOSED
+        - MONTH_SKIPPED
+        - SKIP_UNDONE
+        - AMOUNT_CHANGED
     LoanNextInstallment:
       type: object
       required:
@@ -45559,7 +45730,17 @@ components:
           type:
             - string
             - "null"
-          description: "`YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED)."
+          description: "`YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED, MONTH_SKIPPED); SKIP_UNDONE: the added month that went; AMOUNT_CHANGED: the month that took the difference."
+        amount_before:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/Money"
+              description: "AMOUNT_CHANGED: the amount before."
+        actor:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/EmployeeRef"
+          description: Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the employee's view of his own loan, and for a user without an employee record.
     OtherActiveLoan:
       type: object
       required:
@@ -45616,6 +45797,67 @@ components:
         seq:
           type: integer
           format: int32
+    SkipLoanMonthInput:
+      type: object
+      description: Skip one open month of a loan.
+      required:
+        - installment_seq
+        - schedule_version
+      properties:
+        installment_seq:
+          type: integer
+          format: int32
+          description: The SCHEDULED installment whose month is skipped.
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters; stays under RLS, never logged.
+        schedule_version:
+          type: integer
+          format: int32
+          description: The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+      additionalProperties: false
+    UndoLoanSkipInput:
+      type: object
+      description: Take a skip back.
+      required:
+        - schedule_version
+      properties:
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters; stays under RLS, never logged.
+        schedule_version:
+          type: integer
+          format: int32
+          description: The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+      additionalProperties: false
+    ChangeLoanMonthAmountInput:
+      type: object
+      description: Another amount for one month; the last open installment takes the difference.
+      required:
+        - installment_seq
+        - amount
+        - schedule_version
+      properties:
+        installment_seq:
+          type: integer
+          format: int32
+        amount:
+          $ref: "#/components/schemas/Money"
+          description: At least 1 halala (0 is a skip) and not above the open balance.
+        reason:
+          type:
+            - string
+            - "null"
+          description: Up to 300 characters; stays under RLS, never logged.
+        schedule_version:
+          type: integer
+          format: int32
+          description: The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+      additionalProperties: false
     PostponeInput:
       type: object
       required:

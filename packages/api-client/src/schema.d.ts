@@ -3042,6 +3042,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/loans/{loan_id}/change-amount": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["changeLoanMonthAmount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/loans/{loan_id}/change-requests": {
         parameters: {
             query?: never;
@@ -3212,6 +3228,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["settleLoanEarly"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/skipped-months": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["skipLoanMonth"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/loans/{loan_id}/skipped-months/{skip_id}/undo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["undoSkippedLoanMonth"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4893,8 +4941,8 @@ export interface paths {
          * @description T-0244 S5: the month gets no salary run. Only a DRAFT or CALCULATED run that was never sent for approval,
          *     has no entry, and whose legal entity has no run of a later month. What a calculation held (loan
          *     installments, penalties, refunds, custody charges) is free again and its payslips are gone. Every loan
-         *     loan of the legal entity's people with an installment due in this month moves that one and every later one
-         *     one month on, so the next month deducts only its own installment; each moved loan gets a new schedule
+         *     of the legal entity's people with an installment due in this month moves that one to a month added at the
+         *     end of the loan and keeps every other, so the next month deducts only its own; each moved loan gets a new schedule
          *     version and its employee is told. A loan with nothing due this month is untouched, so skipping the same month
          *     again never moves a schedule twice.
          *     The next month's run can then be created. Needs payroll.run.manage. Audited with the reason.
@@ -5015,8 +5063,8 @@ export interface paths {
         put?: never;
         /**
          * @description T-0244 S5: the skip is taken back and the run is DRAFT again, only while the legal entity has no run of a
-         *     later month. Loan installments moved by the skip stay where they are (an installment never moves to an
-         *     earlier month); reschedule a loan by hand if wanted. Needs payroll.run.manage. Audited.
+         *     later month. Loan installments moved by the skip stay in the month added at the end of the loan
+         *     until the loan's own skip is taken back (`undoSkippedLoanMonth`). Needs payroll.run.manage. Audited.
          */
         post: operations["unskipPayrollRun"];
         delete?: never;
@@ -10381,6 +10429,20 @@ export interface components {
         ChainPage: {
             items: components["schemas"]["Chain"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description Another amount for one month; the last open installment takes the difference. */
+        ChangeLoanMonthAmountInput: {
+            /** @description At least 1 halala (0 is a skip) and not above the open balance. */
+            amount: components["schemas"]["Money"];
+            /** Format: int32 */
+            installment_seq: number;
+            /** @description Up to 300 characters; stays under RLS, never logged. */
+            reason?: string | null;
+            /**
+             * Format: int32
+             * @description The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+             */
+            schedule_version: number;
         };
         /** @description One level of the chart, by employee code. */
         ChartLevel: {
@@ -16329,6 +16391,7 @@ export interface components {
             installment_count: number;
             installments: components["schemas"]["LoanInstallment"][];
             kind: components["schemas"]["LoanKind"];
+            last_month_change?: null | components["schemas"]["LoanMonthChange"];
             next_installment: components["schemas"]["LoanNextInstallment"] | null;
             note: string | null;
             /** @description Still to be repaid: paid-out ACTIVE loans only, 0 otherwise (T-0193). */
@@ -16341,6 +16404,8 @@ export interface components {
              * @description Revision of the schedule; sent back by postpone / reschedule / settle (409 STALE when it moved).
              */
             schedule_version: number;
+            /** @description The months that take 0, in month order (T-0279). A month that got an installment again is not here. */
+            skipped_months?: components["schemas"]["LoanSkippedMonth"][];
             stage: components["schemas"]["LoanStage"];
             status: components["schemas"]["LoanStatus"];
             /**
@@ -16508,7 +16573,7 @@ export interface components {
             reference: string | null;
         };
         /** @enum {string} */
-        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED";
+        LoanEventKind: "REQUESTED" | "APPROVED" | "REJECTED" | "CANCELLED" | "DISBURSED" | "DISBURSEMENT_CORRECTED" | "SHIFTED" | "INSTALLMENT_DEDUCTED" | "POSTPONED" | "RESCHEDULED" | "SETTLED_EARLY" | "SETTLED_EOS" | "COMPLETED" | "CHANGE_REQUESTED" | "CHANGE_DECIDED" | "CHANGE_CLOSED" | "MONTH_SKIPPED" | "SKIP_UNDONE" | "AMOUNT_CHANGED";
         /** @description A new loan or advance request. */
         LoanInput: {
             /** @description The employee agrees that his loans take more of his wage than the limit (stored with the time). Counts only when he sends the request himself: for somebody else it is not stored (T-0228). */
@@ -16533,6 +16598,11 @@ export interface components {
         };
         /** @description One installment of the schedule. */
         LoanInstallment: {
+            /**
+             * Format: uuid
+             * @description The skipped month this month was added for (`LoanSkippedMonth.id`).
+             */
+            added_by_skip_id?: string | null;
             amount: components["schemas"]["Money"];
             closed_at: components["schemas"]["Timestamp"] | null;
             /** @description `YYYY-MM`: the payroll month it is deducted in. */
@@ -16580,6 +16650,16 @@ export interface components {
         LoanMissingConsentList: {
             /** @description By employee code, then the oldest loan first. */
             items: components["schemas"]["LoanMissingConsent"][];
+        };
+        /** @description The last skip, undo or amount change of the loan (T-0279). */
+        LoanMonthChange: {
+            at: components["schemas"]["Timestamp"];
+            /** @description As `LoanSkippedMonth.skipped_by`. */
+            by?: null | components["schemas"]["EmployeeRef"];
+            /** @description MONTH_SKIPPED, SKIP_UNDONE or AMOUNT_CHANGED. */
+            kind: components["schemas"]["LoanEventKind"];
+            /** @description `YYYY-MM`. */
+            month: string;
         };
         LoanNextInstallment: {
             amount: components["schemas"]["Money"];
@@ -16639,6 +16719,22 @@ export interface components {
             /** @description Deducted by payroll or settled. */
             repaid: components["schemas"]["Money"];
         };
+        /** @description A month of the schedule that takes 0 (T-0279): the payroll officer or the company skipped it, or it was postponed. */
+        LoanSkippedMonth: {
+            /** @description The month added for it is still open. The undo can still be refused by the payroll of the month. */
+            can_undo: boolean;
+            /** @description It used the yearly postponement limit; undone, it gives its count back. */
+            counted: boolean;
+            /** Format: uuid */
+            id: string;
+            /** @description `YYYY-MM`. */
+            month: string;
+            /** @description What the month would have taken, and gets back when the skip is undone. */
+            skipped_amount: components["schemas"]["Money"];
+            skipped_at: components["schemas"]["Timestamp"];
+            /** @description Who skipped it. Left out in the employee's view of his own loan, and for a user without an employee record. */
+            skipped_by?: null | components["schemas"]["EmployeeRef"];
+        };
         LoansReport: {
             /** @description The state is the current one (today). */
             as_of: components["schemas"]["CivilDate"];
@@ -16695,7 +16791,10 @@ export interface components {
         };
         /** @description One thing that happened to a loan. */
         LoanTimelineEntry: {
+            /** @description Who skipped the month, took the skip back or changed the amount (those three kinds only). Left out in the employee's view of his own loan, and for a user without an employee record. */
+            actor?: null | components["schemas"]["EmployeeRef"];
             amount: components["schemas"]["Money"] | null;
+            amount_before?: null | components["schemas"]["Money"];
             at: components["schemas"]["Timestamp"];
             /** Format: uuid */
             change_request_id: string | null;
@@ -16708,7 +16807,7 @@ export interface components {
             /** @description `YYYY-MM` the event is about (the installment month, the old first month). */
             month: string | null;
             reason: string | null;
-            /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED). */
+            /** @description `YYYY-MM` it moved to (POSTPONED, SHIFTED, RESCHEDULED, MONTH_SKIPPED); SKIP_UNDONE: the added month that went; AMOUNT_CHANGED: the month that took the difference. */
             to_month: string | null;
         };
         /**
@@ -17242,7 +17341,7 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month, or the company skipped its payroll month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
          * @enum {string}
          */
         NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
@@ -18963,7 +19062,7 @@ export interface components {
              */
             item_id: string;
             kind: components["schemas"]["PayrollSkipItemKind"];
-            /** @description Null while it waits for the next run (a LOAN_INSTALLMENT moved one month on). */
+            /** @description Null while it waits for the next run (a LOAN_INSTALLMENT: for its added month at the end of the loan). */
             outcome: null | components["schemas"]["PayrollSkipItemOutcome"];
             /** @description Why HR closed it; stays under RLS, never logged. */
             outcome_reason: string | null;
@@ -23942,6 +24041,21 @@ export interface components {
             option_code?: string | null;
             yes?: boolean | null;
         };
+        /** @description Skip one open month of a loan. */
+        SkipLoanMonthInput: {
+            /**
+             * Format: int32
+             * @description The SCHEDULED installment whose month is skipped.
+             */
+            installment_seq: number;
+            /** @description Up to 300 characters; stays under RLS, never logged. */
+            reason?: string | null;
+            /**
+             * Format: int32
+             * @description The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+             */
+            schedule_version: number;
+        };
         /**
          * @description Why an employee is left out of the file. ALREADY_PAID: his payment is already recorded (T-0150). WITH_LATER_SALARY: His salary goes with a later one that is not locked yet. Once it is, this month's file has him again (T-0150).
          * @enum {string}
@@ -25158,6 +25272,16 @@ export interface components {
             items: components["schemas"]["UnderpaidSickLeave"][];
             /** @description The sum of `difference`. */
             total_difference: components["schemas"]["Money"];
+        };
+        /** @description Take a skip back. */
+        UndoLoanSkipInput: {
+            /** @description Up to 300 characters; stays under RLS, never logged. */
+            reason?: string | null;
+            /**
+             * Format: int32
+             * @description The loan's `schedule_version` the caller saw (409 STALE otherwise; makes a retry safe).
+             */
+            schedule_version: number;
         };
         /** @description Days not paid, or not paid in full, for one reason. */
         UnpaidDays: {
@@ -33139,6 +33263,41 @@ export interface operations {
             };
         };
     };
+    changeLoanMonthAmount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ChangeLoanMonthAmountInput"];
+            };
+        };
+        responses: {
+            /** @description The loan after the amount of one open month changed: only that month and the last open installment change, which takes the difference, so the sum stays the principal. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 400 `amount` ZERO_IS_SKIP / NOTHING_CHANGED / ABOVE_BALANCE / OUT_OF_RANGE; 409 `installment_seq` MONTH_SKIPPED (undo the skip first) / LAST_INSTALLMENT (nothing after it can take the difference) / NOT_OPEN / IN_PAYROLL, `amount` LAST_INSTALLMENT_TOO_SMALL, `month` MONTH_CLOSED / PAYROLL_BUSY, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listLoanChangeRequests: {
         parameters: {
             query?: never;
@@ -33571,6 +33730,77 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EarlySettlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    skipLoanMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SkipLoanMonthInput"];
+            };
+        };
+        responses: {
+            /** @description The loan after one open month was skipped (T-0279): the month reads 0 in `skipped_months` and an installment of exactly its amount comes after the last month; every other month stays. No yearly limit. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 409 `installment_seq` NOT_OPEN / IN_PAYROLL / AFTER_EXIT, `month` MONTH_CLOSED (a sent, approved, locked or skipped run of the month, or of the added one) / PAYROLL_BUSY (try again), `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    undoSkippedLoanMonth: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                loan_id: string;
+                skip_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UndoLoanSkipInput"];
+            };
+        };
+        responses: {
+            /** @description The loan after a skip was taken back: the month gets its installment again, the month added for it goes and the added months after it move one month earlier. Also for a postponement (a counted one gives its yearly count back) and for a payroll month the company skipped and opened again. Needs `loans.loan.manage`. Never one's own loan. A run that is only calculated lets the installment go and asks for a new calculation; what a run that was sent, approved or locked holds is refused. 404 unknown skip; 409 `skip_id` ALREADY_UNDONE / UNDO_LATER_FIRST (a later added month was skipped too) / UNDO_TOO_LATE (the added month was deducted, settled or rescheduled), `month` MONTH_CLOSED / MONTH_PASSED (the month will not run any more) / MONTH_HAS_INSTALLMENT / PAYROLL_BUSY, `installment_seq` IN_PAYROLL, `consent` CONSENT_REQUIRED, `schedule_version` STALE. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Loan"];
                 };
             };
             /** @description Any error, in the standard error format. */

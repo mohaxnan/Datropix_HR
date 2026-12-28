@@ -2660,12 +2660,12 @@
     "whatHappens": "What happens",
     "noRun": "The run becomes Skipped: no payslips, no approval and no bank file for this month. The next month's run can then be created.",
     "payslipsGone": "The payslips of its calculation, if any, are removed.",
-    "loansMove": "Loan installments due this month, and every later one, move one month on. Each employee concerned is told.",
+    "loansMove": "The loan installment due this month moves to one month added at the end of the loan. The other installments keep their months and amounts. Each employee concerned is told.",
     "heldWait": "Penalties, custody charges and attendance differences this run's calculation had taken are free again, and the next run takes them.",
     "whenTitle": "When to skip a month",
     "whenText": "Skip a month in two cases only: (1) no wage is due to anyone, for example nobody is employed, or everybody is on unpaid leave the whole month; (2) its wages were already paid outside this system, for example before go-live, by the HR system still used beside this one, or months imported from history. Do not skip a month in which a wage is due and unpaid, even for one employee, to defer it or pay it with the next month: that is a late wage against the Labor Law, and this system never pays a skipped month's wage later.",
     "undoTitle": "Taking it back",
-    "undoText": "The skip can be taken back while this legal entity has no run of a later month. Loan installments it moved stay where they are, and items that were closed stay closed.",
+    "undoText": "The skip can be taken back while this legal entity has no run of a later month. Loan installments it moved stay in the month added at the end of the loan, and items that were closed stay closed.",
     "notAdded": "The skipped month's wage is not added to the next run.",
     "note": {
       "SKIPPED_WAGE_NOT_ADDED": "The skipped month's wage is not added to the next run."
@@ -2699,10 +2699,10 @@
       "state": {
         "waiting": "The next run takes it unless you close it before that run is sent.",
         "attendance": "The next run takes it. If it was paid or deducted outside this system, open the open differences and choose \"Settled outside the run\".",
-        "loan": "Moved one month on; it is deducted as before. If this month's installment was deducted outside this system, close it here so it is not deducted a second time.",
+        "loan": "Moved to a month added at the end of the loan, and deducted there. If this month's installment was deducted outside this system, close it here so it is not deducted a second time.",
         "settled": "This month's amount was deducted outside this system. Anything left of it is deducted by the next run.",
         "cancelled": "All that was left of it was waived.",
-        "settledLoan": "This month's installment was deducted outside this system. The loan's later installments are back in their months; the rest of the loan is unchanged."
+        "settledLoan": "This month's installment was deducted outside this system, so it is not deducted again. The rest of the loan is unchanged."
       },
       "openDifferences": "Open differences of this employee",
       "close": "Close this item",
@@ -2747,7 +2747,7 @@
         "laterRunHolds": "The run of {{month}} already holds a later installment of this loan, so closing this one now would make one month deduct two installments. Delete that run first if it was never sent, or change the loan on the loan's page."
       },
       "loanOutcome": "This month's installment was deducted outside this system",
-      "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's later installments move back to their months, so the loan ends when it was planned to. A loan installment cannot be waived here: change the loan itself on the loan's page."
+      "loanOutcomeHint": "Only this one installment counts as paid, not the rest of the loan. The loan's other installments keep their months and amounts. A loan installment cannot be waived here: change the loan itself on the loan's page."
     },
     "reason": "Reason for skipping",
     "reasonHint": "Say which case applies: no wage was due for this month, or its wages were paid outside this system (and where). The reason is shown on the run.",
@@ -2777,13 +2777,13 @@
       "reason": "Reason for skipping",
       "at": "Skipped on",
       "noReason": "No reason was kept.",
-      "next": "Loan installments due this month moved one month on. The next run takes the penalties, custody charges and attendance differences."
+      "next": "The loan installment due this month moved to a month added at the end of the loan. The next run takes the penalties, custody charges and attendance differences."
     },
     "undo": {
       "button": "Take the skip back",
       "title": "Take back the skip of {{month}}",
       "about": "The run goes back to Draft, to be calculated, sent for approval and locked like any other month.",
-      "loansStay": "Loan installments moved by the skip stay where they are; reschedule a loan by hand if wanted. Penalties and custody charges that were closed stay closed.",
+      "loansStay": "Loan installments moved by the skip stay in the month added at the end of the loan; change the loan on its page if wanted. Penalties and custody charges that were closed stay closed.",
       "confirm": "Take it back",
       "saving": "Taking it back…",
       "keep": "No, keep it skipped",
