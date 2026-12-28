@@ -23,6 +23,7 @@ use crate::compute::{
     AttendanceTotals, Away, Correction, DayFacts, DayResult, DayStatus, OpenMode, PlanKind,
     away_minutes, compute_day, local_instant,
 };
+use crate::outside::AcceptedPunches;
 use crate::punches::{check_range, punches_between};
 use crate::zones::LocationZones;
 use crate::{
@@ -423,6 +424,8 @@ pub(crate) async fn compute_days_as_if(
     let start = local_instant(read_from, chrono::NaiveTime::MIN) - Duration::days(2);
     let end = local_instant(to, chrono::NaiveTime::MIN) + Duration::days(3);
     let punches = punches_between(tx, &ids, start, end).await?;
+    // T-0255: the punches outside every window that HR accepted for a day.
+    let accepted = AcceptedPunches::read(tx, &ids, start, end).await?;
     let corrections = approved_corrections(tx, &ids, read_from, to).await?;
     let mut absences = crate::short_absence::approved(tx, &ids, read_from, to).await?;
     if let Some((employee, day, hours)) = also_away {
@@ -453,9 +456,8 @@ pub(crate) async fn compute_days_as_if(
                 employee.hire_date <= date && employee.end_date.is_none_or(|end| date <= end);
             let resolved = book.resolve(employee.id, chain, date, false);
             let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
-            let (plan, (w0, w1)) = zones.day(employee.id, plan, date);
-            let first = own.partition_point(|p| p.at < w0);
-            let last = own.partition_point(|p| p.at < w1);
+            let (plan, window) = zones.day(employee.id, plan, date);
+            let of_day = accepted.day(employee.id, date, window, own);
             let leave = leaves
                 .iter()
                 .find(|l| l.employee_id == employee.id && l.start <= date && date <= l.end);
@@ -466,9 +468,10 @@ pub(crate) async fn compute_days_as_if(
                 leave: leave.is_some(),
                 exempt: book.exempt(employee.id, date),
                 plan: plan.as_ref(),
-                punches: &own[first..last.max(first)],
+                punches: &of_day.punches,
                 correction: corrections.get(&(employee.id, date)).copied(),
                 away: &[],
+                accepted: &of_day.accepted,
             };
             let away: &[Away] = absences
                 .get(&(employee.id, date))

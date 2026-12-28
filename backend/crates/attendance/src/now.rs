@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
 use crate::compute::{DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day};
+use crate::outside::AcceptedPunches;
 use crate::punches::punches_between;
 use crate::report::approved_corrections;
 use crate::zones::LocationZones;
@@ -92,17 +93,27 @@ pub async fn of_employee(
     .await?
     .remove(&employee_id)
     .unwrap_or_default();
+    let accepted = AcceptedPunches::read(
+        &mut tx,
+        &ids,
+        midnight - Duration::days(1),
+        midnight + Duration::days(2),
+    )
+    .await?;
     let corrections = approved_corrections(&mut tx, &ids, today, today).await?;
+    // T-0255: an approved short absence moves the check-in and check-out windows of the day, so the punch
+    // he comes back with is read as his check-in here as it is on the sheet.
+    let mut absences = crate::short_absence::approved(&mut tx, &ids, today, today).await?;
+    let away = absences.remove(&(employee_id, today)).unwrap_or_default();
     tx.commit().await?;
 
     let chain = units.remove(&employee_id).unwrap_or_default();
     let resolved = book.resolve(employee_id, &chain, today, false);
     let plan = book.plan(&resolved, today, book.ramadan(employee_id, today));
-    let (plan, (from, to)) = zones.day(employee_id, plan, today);
-    let punches: Vec<Punch> = punches
-        .into_iter()
-        .filter(|punch| punch.at >= from && punch.at < to)
-        .collect();
+    let (plan, window) = zones.day(employee_id, plan, today);
+    // T-0255: with the punches HR accepted for today, without those accepted for another day.
+    let of_day = accepted.day(employee_id, today, window, &punches);
+    let punches: &[Punch] = &of_day.punches;
     let result = compute_day(&DayFacts {
         date: today,
         employed: employee.hire_date <= today && employee.end_date.is_none_or(|end| today <= end),
@@ -110,15 +121,16 @@ pub async fn of_employee(
         leave: !leaves.is_empty(),
         exempt: book.exempt(employee_id, today),
         plan: plan.as_ref(),
-        punches: &punches,
+        punches,
         correction: corrections.get(&(employee_id, today)).copied(),
-        away: &[],
+        away: &away,
+        accepted: &of_day.accepted,
     });
     let shift = plan
         .as_ref()
         .filter(|plan| plan.work_day)
         .and_then(|plan| plan.bounds(today));
-    let status = status_of(&result, &punches, shift.map(|(_, end)| end), module.now());
+    let status = status_of(&result, punches, shift.map(|(_, end)| end), module.now());
     Ok(AttendanceNow {
         status,
         check_in: result.check_in.map(Timestamp::from_datetime),
@@ -205,6 +217,7 @@ mod tests {
             punches,
             correction: None,
             away: &[],
+            accepted: &[],
         });
         status_of(&result, punches, Some(at(17)), at(hour))
     }

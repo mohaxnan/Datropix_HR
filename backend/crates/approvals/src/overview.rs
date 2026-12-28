@@ -416,7 +416,7 @@ async fn finish(
                 // Its subject is only the person who sent it (T-0191).
                 subject: request
                     .subject
-                    .filter(|_| request.request_type_code != "payroll_run"),
+                    .filter(|_| !crate::requests::about_a_month(&request.request_type_code)),
                 request_type_code: request.request_type_code,
                 requester: request.requester,
                 status: request.status,

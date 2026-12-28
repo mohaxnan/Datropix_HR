@@ -383,6 +383,11 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after)
 SELECT tenant_id, id, 24.7424, 46.6753, DATE '2026-09-02' FROM time_punches
 WHERE tenant_id = :'tenant'::uuid AND source = 'SELF_WEB';
+-- T-0255 S1 (0117): those punches are outside every punch window and were accepted for their day.
+INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id)
+SELECT p.tenant_id, p.id, DATE '2026-03-06', m.id FROM time_punches p
+JOIN LATERAL (SELECT id FROM user_memberships WHERE tenant_id = p.tenant_id ORDER BY id LIMIT 1) m ON true
+WHERE p.tenant_id = :'tenant'::uuid AND p.source = 'SELF_WEB';
 -- T-0242 S4 (0078): every synthetic employee acknowledged the self-punch notice; a manual legal hold on one of them.
 INSERT INTO privacy_notice_acks (tenant_id, employee_id, notice_key, text_version, channel, shown_at)
 SELECT tenant_id, id, 'time.self_punch', '0123456789abcdef0123456789abcdef', 'WEB', TIMESTAMPTZ '2026-03-06 04:59Z'
@@ -500,6 +505,11 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
 SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'
 FROM exit_cases WHERE tenant_id = :'tenant'::uuid;
+-- T-0257 (migration 0115): a waiting resignation request of each employee.
+INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, reason_note,
+                                  notice_required_days, notice_given_days, notice_shortfall_days)
+SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'OTHER', 'Synthetic note', 30, 31, 0
+FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
 -- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
 INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)

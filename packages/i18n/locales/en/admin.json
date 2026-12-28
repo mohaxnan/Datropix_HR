@@ -820,6 +820,7 @@
       "gosi_rates": "GOSI rates",
       "entry_names": "Addition and deduction names",
       "pay_groups": "Pay groups",
+      "pay_calculation": "Payroll calculation settings",
       "eos_rules": "End-of-service rules",
       "approval_chains": "Approval chains",
       "violation_types": "Violations table",
@@ -838,7 +839,8 @@
       "special_cases": "Special cases",
       "custody_types": "Custody types and undertaking",
       "time_policies": "Attendance policies",
-      "punch_places": "Punch places"
+      "punch_places": "Punch places",
+      "exit_plans": "Exit plans"
     },
     "syn": {
       "COMPANY": "company profile, logo, commercial registration, unified number, establishment, الشركة، الشعار، السجل التجاري، الرقم الموحد، المنشأة",
@@ -869,6 +871,7 @@
       "gosi_rates": "gosi, social insurance, التأمينات الاجتماعية",
       "entry_names": "addition names, deduction names, payroll items, bonus, fine, أسماء الإضافات والحسميات، خصم",
       "pay_groups": "pay groups, pay schedule, several runs, separate run, مجموعات الرواتب، مجموعة رواتب",
+      "pay_calculation": "payroll calculation settings, day basis, daily wage, 30 days, part month, proration, joiner, leaver, أساس أجر اليوم، راتب الشهر غير المكتمل",
       "eos_rules": "gratuity, article 84, article 85, مكافأة نهاية الخدمة، المادة 84",
       "approval_chains": "approvers, chain, workflow, مسار الموافقة، المعتمدون، سلسلة الموافقات",
       "violation_types": "violation types, penalty table, لائحة الجزاءات، جدول المخالفات، أنواع المخالفات",
@@ -889,7 +892,8 @@
       "custody_types": "custody types, undertaking, accessories, أنواع العهد، نص التعهد، ملحقات",
       "time_policies": "attendance policies, overtime, excuse, punch correction, hour rate, سياسات الحضور، العمل الإضافي",
       "punch_places": "punch places, geofence, fence, location policy, location groups, self check-in, phone punch, أماكن تسجيل الحضور، نطاق",
-      "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف"
+      "USERS": "users, invite, invitation, deactivate, reactivate, المستخدمون، دعوة، إيقاف",
+      "exit_plans": "exit plans, offboarding, clearance tasks, leaver tasks, خطط إنهاء الخدمة، إخلاء الطرف"
     },
     "key_syn": {
       "work_weekend_days": "weekend, days off, rest days, الويكند، العطلة الأسبوعية، الإجازة الأسبوعية، أيام الراحة",

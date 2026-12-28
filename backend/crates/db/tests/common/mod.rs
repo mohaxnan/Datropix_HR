@@ -506,6 +506,16 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
                  SELECT tenant_id, id, 24.7136, 46.6753, current_date + 30 FROM pu",
     },
+    // T-0255 S1 (0117): a punch outside every window that HR accepted for a work day (a new punch with it; its
+    // minute from the user id: one per runtime role).
+    TenantTable {
+        name: "time_punch_acceptances",
+        insert: "WITH pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 SELECT $1, id, TIMESTAMPTZ '2031-01-01 23:30Z' + (('x' || left(md5($2::text), 6))::bit(24)::int \
+                 * interval '1 minute'), 'OUT', 'MANUAL' FROM employees LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2031-01-01', $3 FROM pu",
+    },
     // T-0242 S4: a notice acknowledgement (version from the user id: one per runtime role) and a manual legal hold.
     TenantTable {
         name: "privacy_notice_acks",
@@ -831,6 +841,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  RETURNING tenant_id, id) \
                  INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
                  SELECT tenant_id, id, 'CREATED', $3 FROM c",
+    },
+    // T-0257 (0115): a waiting resignation request of its own employee.
+    TenantTable {
+        name: "resignation_requests",
+        insert: "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                 family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                 SELECT $1, 'fr_' || left(md5($2::text), 10), 'أ', 'ب', 'Fixture', 'Employee', 'SAU', 'MALE', \
+                 DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
+                 INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+                 notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
+                 SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 FROM e",
     },
     TenantTable {
         name: "loan_installments",
@@ -1477,6 +1498,9 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // location policy (the seed policy: the database does not check its kind).
         "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
          SELECT $1, id, 24.7136, 46.6753, DATE '2026-09-01' FROM time_punches WHERE tenant_id = $1",
+        // T-0255 S1: the seed punch is outside every window and was accepted for its day.
+        "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+         SELECT $1, id, (punched_at AT TIME ZONE 'Asia/Riyadh')::date, $3 FROM time_punches WHERE tenant_id = $1",
         // T-0265 S1b: the seed employee muted the "shift starts soon" reminder.
         "INSERT INTO time_punch_reminder_mutes (tenant_id, employee_id, before_start) \
          SELECT $1, id, true FROM employees WHERE tenant_id = $1",
@@ -1598,6 +1622,11 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          FROM employees WHERE tenant_id = $1",
         "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",
+        // T-0257: a waiting resignation request of each employee.
+        "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+         notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
+         SELECT $1, id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $3 \
+         FROM employees WHERE tenant_id = $1",
         // T-0111 files: one file waiting for its bytes and one link to it.
         "INSERT INTO files (tenant_id, owner_type, owner_id, file_name, content_type, size_bytes, sha256, \
          uploaded_by_membership_id) VALUES ($1, 'fixture', gen_random_uuid(), 'fixture.pdf', 'application/pdf', 10, \

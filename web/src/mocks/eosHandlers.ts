@@ -137,6 +137,33 @@ function compute(db: EosDb, input: Pick<SettlementInput, 'employee_id' | 'termin
   };
 }
 
+/** A new DRAFT settlement with what `compute` worked out, kept in the db. */
+function stored(db: EosDb, input: SettlementInput, calculated: ReturnType<typeof compute>): Settlement {
+  const now = new Date().toISOString();
+  const settlement: Settlement = {
+    id: uuid('b0000000', ++db.seq),
+    employee_id: input.employee_id,
+    termination_type: input.termination_type,
+    last_working_day: input.last_working_day,
+    status: 'DRAFT',
+    ...calculated,
+    rules_effective_from: '2005-01-01',
+    approval_request_id: null,
+    note: input.note ?? null,
+    calculated_at: now,
+    submitted_at: null,
+    confirmed_at: null,
+    created_at: now,
+  };
+  db.settlements.push(settlement);
+  return settlement;
+}
+
+/** Demo and tests: a DRAFT settlement as `POST /v1/eos/settlements` would save it (an exit case makes one, T-0258). */
+export function addMockSettlement(db: EosDb, input: SettlementInput): Settlement {
+  return stored(db, input, compute(db, input));
+}
+
 export function createEosHandlers(db: EosDb): RequestHandler[] {
   const find = (id: string) => db.settlements.find((settlement) => settlement.id === id);
   const guard = (run: () => Response) => {
@@ -166,23 +193,7 @@ export function createEosHandlers(db: EosDb): RequestHandler[] {
         if (db.settlements.some((s) => s.employee_id === input.employee_id && (s.status === 'DRAFT' || s.status === 'PENDING_APPROVAL'))) {
           return error(409, 'CONFLICT', [{ field: 'employee_id', code: 'OPEN_SETTLEMENT' }]);
         }
-        const now = new Date().toISOString();
-        const settlement: Settlement = {
-          id: uuid('b0000000', ++db.seq),
-          employee_id: input.employee_id,
-          termination_type: input.termination_type,
-          last_working_day: input.last_working_day,
-          status: 'DRAFT',
-          ...calculated,
-          rules_effective_from: '2005-01-01',
-          approval_request_id: null,
-          note: input.note ?? null,
-          calculated_at: now,
-          submitted_at: null,
-          confirmed_at: null,
-          created_at: now,
-        };
-        db.settlements.push(settlement);
+        const settlement = stored(db, input, calculated);
         return HttpResponse.json(settlement, { status: 201 });
       });
     }),

@@ -67,6 +67,11 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
+    // T-0257: the employee's own resignation.
+    ("last_working_day", "آخر يوم عمل مقترح", "Proposed last working day", Kind::Day),
+    ("notice_required_days", "مدة الإشعار المطلوبة بالأيام", "Notice required, in days", Kind::Count),
+    ("notice_given_days", "مدة الإشعار المقدَّمة بالأيام", "Notice given, in days", Kind::Count),
+    ("notice_shortfall_days", "النقص في مدة الإشعار بالأيام", "Notice shortfall, in days", Kind::Count),
 ];
 
 /// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.

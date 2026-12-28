@@ -69,6 +69,16 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
     ),
     ("time.device_binding", "time", &["platform", "label"]),
     (
+        "attendance_review",
+        "time",
+        &[
+            "month",
+            "legal_entity_name_ar",
+            "legal_entity_name_en",
+            "employee_count",
+        ],
+    ),
+    (
         "discipline_penalty",
         "discipline",
         &[
@@ -79,6 +89,16 @@ const OLD_BUILTIN: &[(&str, &str, &[&str])] = &[
         ],
     ),
     ("custody_request", "custody", &["kind", "category"]),
+    (
+        "resignation",
+        "exit",
+        &[
+            "last_working_day",
+            "notice_required_days",
+            "notice_given_days",
+            "notice_shortfall_days",
+        ],
+    ),
     (
         "eos_settlement",
         "eos",

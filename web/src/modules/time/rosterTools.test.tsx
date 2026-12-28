@@ -2,6 +2,7 @@ import type { Schemas } from '@datropix/api-client';
 import { addDays, todayCivilDate } from '@datropix/date-utils';
 import { configure, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { grantedPermissions } from '@/lib/permissions';
 import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { MOCK_WEEKLY_LIMIT_MINUTES, createScheduleDb, createScheduleHandlers } from '@/mocks/scheduleHandlers';
@@ -9,7 +10,8 @@ import { errorResponse, fakeApi, jsonResponse, renderScreen } from '@/test/fakeA
 import { RosterPage } from './RosterPage';
 import { scheduleApi } from './scheduleApi';
 import { ROSTER_FILTERS_KEY, rosterRange } from './scheduleModel';
-import type { Roster, RosterAssignment, RosterConflict, ScheduleDay } from './scheduleTypes';
+import { requestsOutcome, splitAffected } from './rosterToolsModel';
+import type { Roster, RosterAffectedRequest, RosterAssignment, RosterConflict, ScheduleDay } from './scheduleTypes';
 
 // Lazy-chunk screens with many calls: more than the defaults on a busy machine.
 vi.setConfig({ testTimeout: 20_000 });
@@ -392,6 +394,85 @@ describe('Publish review with conflicts across days', () => {
   });
 });
 
+const request = (n: number, overrides: Partial<RosterAffectedRequest>): RosterAffectedRequest => ({
+  request_id: `eeeeeeee-0000-4000-8000-00000000000${n}`,
+  kind: 'OVERTIME',
+  status: 'PENDING',
+  employee_id: E1,
+  work_date: DATES[2]!,
+  approval_request_id: `ffffffff-0000-4000-8000-00000000000${n}`,
+  ...overrides,
+});
+const AFFECTED = [
+  request(1, { status: 'APPROVED', employee_id: E2, kind: 'SHORT_ABSENCE' }),
+  request(2, { work_date: DATES[4]! }),
+  request(3, { kind: 'SHORT_ABSENCE' }),
+];
+const PUBLISHED = { batch_id: 'dddddddd-0000-4000-8000-000000000001', published: 1, notified: 1 };
+
+describe('Requests on days that lose their shift (T-0262 S3)', () => {
+  it('splits them by what happens to each, by day; an answer without the list counts nothing', () => {
+    expect(splitAffected(AFFECTED).closing.map((item) => item.request_id)).toEqual([AFFECTED[2]!.request_id, AFFECTED[1]!.request_id]);
+    expect(splitAffected(AFFECTED).approved).toEqual([AFFECTED[0]]);
+    expect(splitAffected(undefined)).toEqual({ closing: [], approved: [] });
+    // Closed ones outside the reader's attendance reach are counted, not listed.
+    expect(requestsOutcome({ closed_requests: 5, affected_requests: AFFECTED })).toEqual({ closed: 5, approvedLeft: 1 });
+    expect(requestsOutcome({})).toEqual({ closed: 0, approvedLeft: 0 });
+  });
+
+  it('shows before publishing which waiting requests close and which approved ones stay, then says what was done', async () => {
+    const { client } = rosterApi({
+      'POST /v1/time/roster/publish/preview': () => jsonResponse(200, { ...cleanPreview, affected_requests: AFFECTED }),
+      'POST /v1/time/roster/publish': () => jsonResponse(200, { ...PUBLISHED, closed_requests: 3, affected_requests: AFFECTED }),
+    });
+    const { user } = renderScreen(<RosterPage />, { client });
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    const closing = await within(review).findByRole('list', { name: 'طلبان ينتظران القرار سيُغلقان عند النشر' });
+    const lines = within(closing).getAllByRole('listitem');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toHaveTextContent(/^نورة \(تجريبي\)، .+: طلب استئذان عرض الطلبات$/);
+    expect(lines[1]).toHaveTextContent(/^نورة \(تجريبي\)، .+: طلب عمل إضافي عرض الطلبات$/);
+    // The employee's own list, in a new tab: the review stays open.
+    const link = within(lines[1]!).getByRole('link', { name: /^عرض الطلبات: نورة \(تجريبي\)، .+: طلب عمل إضافي \(في نافذة جديدة\)$/ });
+    expect(link).toHaveAttribute('href', `/time/overtime-requests?employee=${E1}`);
+    expect(link).toHaveAttribute('target', '_blank');
+    const approved = within(review).getByRole('list', { name: 'طلب معتمد واحد يبقى كما هو' });
+    expect(within(approved).getByRole('listitem')).toHaveTextContent(/^فهد \(تجريبي\)، .+: طلب استئذان/);
+    expect(within(approved).getByRole('link')).toHaveAttribute('href', `/time/short-absences?employee=${E2}`);
+    expect(within(review).queryByText(/^لا تشمل صلاحيتك عرض الحضور/)).toBeNull();
+
+    await user.click(within(review).getByRole('button', { name: 'نشر تغيير واحد' }));
+    expect(
+      await screen.findByText('نُشر تغيير واحد. أُشعر موظف واحد. أُغلقت 3 طلبات كانت تنتظر القرار. بقي طلب معتمد واحد كما هو ويحتاج مراجعة الموارد البشرية.'),
+    ).toBeInTheDocument();
+  });
+
+  it('reads in English, and shows nothing when no request stands on a changed day', async () => {
+    const { client } = rosterApi({
+      'POST /v1/time/roster/publish/preview': (_, index) => jsonResponse(200, { ...cleanPreview, affected_requests: index === 0 ? AFFECTED : [] }),
+    });
+    const { user } = renderScreen(<RosterPage />, { client, locale: 'en' });
+    await user.click(await screen.findByRole('button', { name: 'Review and publish' }));
+    const first = await screen.findByRole('dialog', { name: /^Review and publish roster/ });
+    expect(await within(first).findByRole('list', { name: '2 waiting requests will be closed by publishing' })).toHaveTextContent(/short absence request/);
+    expect(within(first).getByRole('list', { name: '1 approved request stays as it is' })).toBeInTheDocument();
+    await user.click(within(first).getByRole('button', { name: 'Back' }));
+    await user.click(screen.getByRole('button', { name: 'Review and publish' }));
+    const second = await screen.findByRole('dialog', { name: /^Review and publish roster/ });
+    await within(second).findByRole('button', { name: 'Publish 1 change' });
+    expect(within(second).queryByText(/will be closed by publishing|stays as it is/)).toBeNull();
+  });
+
+  it('says that requests may close unseen when the reader may not view attendance', async () => {
+    const { client } = rosterApi({ 'POST /v1/time/roster/publish/preview': () => jsonResponse(200, { ...cleanPreview, affected_requests: [] }) });
+    const { user } = renderScreen(<RosterPage />, { client, permissions: grantedPermissions(['time.roster.read', 'time.roster.assign', 'time.roster.publish']) });
+    await user.click(await screen.findByRole('button', { name: 'مراجعة ونشر' }));
+    const review = await screen.findByRole('dialog', { name: /^مراجعة ونشر الجدول/ });
+    expect(await within(review).findByText(/^لا تشمل صلاحيتك عرض الحضور\. .+ فسيغلقها النشر دون أن تظهر هنا\.$/)).toBeInTheDocument();
+  });
+});
+
 describe('Roster mock answers like the server (T-0262 S1)', () => {
   function mock() {
     const people = createPeopleDb({ count: 6, today: TODAY });
@@ -469,5 +550,36 @@ describe('Roster mock answers like the server (T-0262 S1)', () => {
     expect(draft.status).toBe('PUBLISHED');
     expect(db.exceptions).toHaveLength(1);
     expect(db.exceptions[0]!.reason).toBe('موافقة 7');
+  });
+
+  it('closes the waiting requests of a day that loses its shift, leaves the approved ones, and does the same on unpublish (S3)', async () => {
+    const { client, db } = mock();
+    const employee = db.assignments[0]!.employee_id!;
+    const workday = Array.from({ length: 7 }, (_, index) => addDays(TODAY, 10 + index)).find((date) => ![5, 6].includes(new Date(`${date}T00:00:00Z`).getUTCDay()))!;
+    const row = (n: number, status: string, work_date = workday) => ({ id: `r${n}`, employee_id: employee, work_date, status, approval_request_id: `a${n}` });
+    const [waiting, approved, rejected, otherDay] = [row(1, 'PENDING'), row(2, 'APPROVED'), row(3, 'REJECTED'), row(4, 'PENDING', addDays(workday, 7))];
+    const ended: string[] = [];
+    db.requests = {
+      rows: () => [waiting, approved, rejected, otherDay].map((item) => ({ kind: 'OVERTIME', row: item })),
+      cancelApproval: (id) => ended.push(id),
+    };
+    const rest: RosterAssignment = { ...db.assignments[0]!, id: 'cccccccc-0000-4000-8000-0000000000d1', kind: 'TEMPORARY', status: 'DRAFT', shift_id: null, rest_day: true, effective_from: workday, effective_to: workday };
+    db.assignments.push(rest);
+    const scope = { from: workday, to: workday, employee_ids: [employee] };
+    const listed = (result: { affected_requests?: RosterAffectedRequest[] }) => result.affected_requests!.map((item) => [item.request_id, item.status]);
+
+    expect(listed((await scheduleApi.previewPublish(client, scope)).data!)).toEqual([['r1', 'PENDING'], ['r2', 'APPROVED']]);
+    expect(waiting.status).toBe('PENDING');
+    const done = (await scheduleApi.publish(client, scope)).data!;
+    expect(done.closed_requests).toBe(1);
+    expect(listed(done)).toEqual([['r1', 'PENDING'], ['r2', 'APPROVED']]);
+    expect([waiting.status, approved.status, rejected.status, otherDay.status]).toEqual(['CANCELLED', 'APPROVED', 'REJECTED', 'PENDING']);
+    expect(ended).toEqual(['a1']);
+
+    // The published rest day goes back to draft: the day had no shift, so nothing stands on it.
+    expect((await scheduleApi.unpublish(client, [rest.id])).data).toMatchObject({ unpublished: 1, closed_requests: 0, affected_requests: [] });
+    // His standing pattern goes back to draft: the other day falls back to the company default.
+    expect((await scheduleApi.unpublish(client, [db.assignments[0]!.id])).data).toMatchObject({ unpublished: 1, closed_requests: 1 });
+    expect(otherDay.status).toBe('CANCELLED');
   });
 });

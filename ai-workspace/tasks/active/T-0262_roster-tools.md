@@ -6,7 +6,7 @@
 | Deliverable | HR plans and fixes the roster faster: filters and counters, upload from Excel, safe clearing, import undo |
 | Role | claude-backend → claude-web |
 | Owner | claude-backend (S1 server) |
-| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in review (#753); S3–S4 not started |
+| Status | ACTIVE — S1 server + screen merged (#730, #737); S2 server merged (#749); S2 screen in review (#753); S3 server merged (#905); S3 screen in review (branch task/T-0262-s3-web); S4 not started |
 | Priority | P1 (S4 is P2) |
 | Size | M (4 slices) |
 | Depends on | T-0207 (short absence and overtime requests), T-0149 (month sheet); shares `backend/crates/attendance/**` with T-0237 and T-0255, take turns |
@@ -49,12 +49,12 @@ The roster with drafts exists. This card adds the tools a planner needs around i
 - `backend/crates/attendance/**`, the attendance routes under `backend/bins/api/src/routes/`
 - `backend/migrations/` (only if a slice needs one; number reserved by claude-orch)
 - `contracts/openapi.yaml`, `packages/api-client/src/**`
-- `web/src/modules/time/**`, mocks and i18n files
+- `web/src/modules/time/**`, mocks and i18n files; `web/src/modules/notifications/**` (S3 screen: one kind, assigned by claude-orch)
 
 ## Acceptance criteria
 - [ ] S1: each conflict kind has a test; a legal conflict blocks publish with the rule named; counters match the grid.
 - [ ] S2: a file with 3 good and 2 bad rows writes 3 drafts and returns 2 rejected rows with reasons; a wrong file type is refused.
-- [ ] S3: clearing a shift with one PENDING overtime request closes it with the reason and notifies the requester; an approved one is listed, not changed.
+- [x] S3 (server; the screen is open): clearing a shift with one PENDING overtime request closes it with the reason and notifies the requester; an approved one is listed, not changed.
 - [ ] S4: undo marks the import's punches withdrawn, recalculates, keeps the audit, and is refused on a closed month.
 - [ ] Reach respected in every list; contract first, client regenerated, ar / en in step, mocks answer like the server.
 
@@ -99,6 +99,20 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   roster with the drafts on; "show the drafts" jumps to the first drafted day. Mock `mocks/rosterImportHandlers.ts`
   (SheetJS reads a real .xlsx, server rules). Tests: `web/src/modules/time/rosterImport.test.tsx`. CI: see PR #753.
 
+- S3 server (branch `task/T-0262-s3`, no migration; contract + client regenerated): run on the Mac against an own
+  PostgreSQL 17. `cargo test -p attendance --lib roster_requests` 1 passed (`a_shift_is_removed_when_the_pattern_or_the_plan_of_the_day_is_another_one`);
+  `--test roster_requests_db` 3 passed: `a_published_rest_day_closes_what_waits_and_lists_what_was_approved` (the
+  acceptance line: one PENDING overtime request and one PENDING short absence closed, approval CANCELLED with history
+  reason `shift_removed` by the publisher, 2 notices REQUEST_CLOSED_SHIFT_REMOVED, audits `time.*.close` with reason
+  SHIFT_REMOVED; the APPROVED one listed and still APPROVED; the preview lists the same before anything changes; the late
+  `request.cancelled` event changes nothing), `another_shift_closes_the_same_shift_does_not_and_unpublish_closes_again`,
+  `a_direct_assignment_and_its_removal_close_what_waits`. Unchanged and green: `roster_db` 4, `roster_tools_db` 5,
+  `roster_import_db` 4, `overtime_request_db` 4, `short_absence_db` 6, `attendance_db` 2.
+  `cargo clippy --locked -p attendance -p api -p approvals -p alerts --all-targets -- -D warnings` clean; contract check
+  (`dump-openapi` + `npm run check`) OK. Not run locally: `-p api` tests (no route or permission changed), the web
+  typecheck (CI). Not tested: a caller whose publish reach is wider than his attendance read reach (no default role has
+  that shape; the filter is `roster_requests::visible`).
+
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-12). Nothing built or run.
 - 2026-12-26 claude-backend: claimed; S1 server in PR #730. Changes:
@@ -121,3 +135,32 @@ The roster with drafts exists. This card adds the tools a planner needs around i
   `roster.discardUnitDraftsNote`). Mock: one `rosterRows` filter for read, export and scope. Tests in `rosterTools.test.tsx`; CI on the PR.
 - 2026-12-26 claude-web: #769 review fixes u769-1 (`publish.noneInFilter`), u769-3 (unit note wording), u769-2 (search sends the
   result's `employee_ids`; partial result / > 500 → publish and discard disabled with `roster.searchScopeBlocked`).
+- 2026-12-28 claude-backend: S3 server on `task/T-0262-s3` (no migration). What was built and chosen:
+  - "Cleared or replaced" = the day had a work plan from the published schedule and gets another pattern or plan (rest day,
+    no schedule, other hours, another pattern). PENDING overtime requests AND short absences are closed in both cases: both
+    were judged against the plan that is gone. The same pattern and plan again closes nothing; a day that had no work plan
+    is not looked at (overtime on a rest day stays).
+  - Paths covered: roster publish, roster unpublish, and the direct `/v1/time/shift-assignments` create / delete (they
+    write published rows). Not covered: an edit of a pattern's own times (applies from tomorrow) → needs its own decision.
+  - Closing = approval request cancelled in the same transaction (new `approvals::requests::cancel_by_module`, approved by
+    claude-orch as an additive edit outside the card's lock, T-0236 owner told), request CANCELLED, audited, requester and
+    employee told with the new kind REQUEST_CLOSED_SHIFT_REMOVED (web shows the generic sentence until the screen slice
+    adds ar / en texts). The request tables keep a reason only on WITHDRAWN rows (CHECK), so the reason stands on the
+    approval history row (`reason` = `shift_removed`), in the audit and in the notice: no migration.
+  - APPROVED ones are never changed: `affected_requests` (request_id, kind, status, employee_id, work_date,
+    approval_request_id) in the publish preview, the publish answer and the unpublish answer, plus `closed_requests`
+    (count). The list holds only employees the caller's `time.attendance.read` covers. The direct assignment routes have
+    no list in their answer (201 with the assignment / 204): theirs is in their audit entry only.
+  - Left for the screen slice (claude-web): show `affected_requests` in the publish review and after publish / unpublish;
+    ar / en text of the new notice kind. No read endpoint for "approved requests on a day without a shift" was built.
+- 2026-12-28 claude-web: S3 screen on `task/T-0262-s3-web` (from main cb65d20c6, #905 merged).
+  - Publish review: the waiting requests that publishing closes and the approved ones that stay, each line with the
+    person, day, kind and a link (new tab) to that employee's list of the kind. After publish and after "return to
+    draft": how many were closed (`closed_requests`, all of them) and how many approved ones wait for HR.
+  - A reader without `time.attendance.read` gets an empty list from the server: the review says that requests may close
+    unseen. A narrower attendance reach than the publish reach cannot be seen in the preview (it has no total).
+  - ar / en sentence of REQUEST_CLOSED_SHIFT_REMOVED. Status CANCELLED of the two kinds now reads "cancelled before a
+    decision" (was "withdrawn"): the roster can close a request too.
+  - Tests: `rosterTools.test.tsx`, `notifications.test.tsx`; local `src/modules/time src/modules/notifications` 482 passed.
+  - Open: the request page's history shows only "request cancelled"; the reason `shift_removed` has no sentence there
+    (`web/src/modules/approvals/**` is outside this card's lock).

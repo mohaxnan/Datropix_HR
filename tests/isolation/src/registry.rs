@@ -678,6 +678,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
              SELECT tenant_id, id, 24.7136, 46.6753, DATE '2026-08-01' FROM pu"
         ),
     },
+    // T-0255 S1 (0117): a punch outside every window that HR accepted for a work day (punch in the same statement).
+    TenantTable {
+        name: "public.time_punch_acceptances",
+        insert: with_params!(
+            employee_cte!(),
+            ", pu AS (INSERT INTO time_punches (tenant_id, employee_id, punched_at, direction, source) \
+                 SELECT tenant_id, id, TIMESTAMPTZ '2026-02-01 23:30Z', 'OUT', 'MANUAL' FROM e RETURNING tenant_id, id) \
+             INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+             SELECT pu.tenant_id, pu.id, DATE '2026-02-01', p.membership_id FROM pu, p"
+        ),
+    },
     // T-0264 S1 (0090): the company's new-hire form (code from the tag: one per company), its papers, a pre-hire
     // space (no draft: the live-draft key cannot fire) and a paper of a space made in the same statement.
     TenantTable {
@@ -1187,6 +1198,17 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  RETURNING tenant_id, id) \
              INSERT INTO exit_case_events (tenant_id, case_id, kind, changes) \
              SELECT c.tenant_id, c.id, 'CREATED', jsonb_build_object('note', p.marker) FROM c, p"
+        ),
+    },
+    // T-0257 (0115): a waiting resignation request of its own employee.
+    TenantTable {
+        name: "public.resignation_requests",
+        insert: with_params!(
+            employee_cte!(),
+            " INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+             reason_note, notice_required_days, notice_given_days, notice_shortfall_days, requested_by_membership_id) \
+             SELECT e.tenant_id, e.id, DATE '2026-12-01', DATE '2026-12-31', 'OTHER', left(p.marker, 500), 30, 31, 0, \
+             p.membership_id FROM e, p"
         ),
     },
     TenantTable {
@@ -2245,6 +2267,22 @@ pub const FK_PROBES: &[FkProbe] = &[
         statement: "INSERT INTO time_punch_positions (tenant_id, punch_id, latitude, longitude, purge_after) \
                     VALUES ($2, $1::uuid, 24.7136, 46.6753, DATE '2026-08-01')",
     },
+    // T-0255 S1 (0117): accepting another company's punch, or in the name of another company's member (an own
+    // punch that is not accepted yet, else the once-per-punch key would fire before the FK).
+    FkProbe {
+        constraint: "public.time_punch_acceptances.time_punch_acceptances_punch_fk",
+        target: FkTarget::TimePunch,
+        statement: "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+                    VALUES ($2, $1::uuid, DATE '2026-02-01', $3)",
+    },
+    FkProbe {
+        constraint: "public.time_punch_acceptances.time_punch_acceptances_accepted_by_fk",
+        target: FkTarget::Membership,
+        statement: "INSERT INTO time_punch_acceptances (tenant_id, punch_id, work_date, accepted_by_membership_id) \
+                    SELECT $2, pu.id, DATE '2026-02-01', $1::uuid FROM time_punches pu WHERE pu.tenant_id = $2 \
+                    AND NOT EXISTS (SELECT 1 FROM time_punch_acceptances a WHERE a.tenant_id = pu.tenant_id \
+                      AND a.punch_id = pu.id) ORDER BY pu.id LIMIT 1",
+    },
     FkProbe {
         constraint: "public.time_punch_location_group_items.time_punch_location_group_items_group_fk",
         target: FkTarget::PunchLocationGroup,
@@ -2423,6 +2461,17 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::TimeSheet,
         statement: "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, confirmed_by_membership_id) \
              VALUES ($2, $1::uuid, 1, DATE '2031-01-31', '{}', $3)",
+    },
+    // T-0244 S6 (0116): the approval request that reviews a version.
+    FkProbe {
+        constraint: "public.time_sheet_versions.time_sheet_versions_review_request_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: concat!(
+            sheet_probe_cte!(),
+            "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+             confirmed_by_membership_id, review_request_id) \
+             SELECT $2, s.id, 1, DATE '2031-01-31', '{}', $3, $1::uuid FROM s"
+        ),
     },
     FkProbe {
         constraint: "public.time_sheet_versions.time_sheet_versions_confirmed_by_fk",
@@ -3422,6 +3471,39 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Membership,
         statement: "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
                     SELECT $2, id, 'CHANGED', $1::uuid FROM exit_cases WHERE tenant_id = $2 ORDER BY id LIMIT 1",
+    },
+    // T-0257 (0115): a resignation request belongs to an employee, a requester, an approval request and an exit
+    // case of the same company. The last two are not INSERT columns: A's seeded request is changed.
+    FkProbe {
+        constraint: "public.resignation_requests.resignation_requests_employee_fk",
+        target: FkTarget::Employee,
+        statement: "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, \
+                    reason_code, notice_required_days, notice_given_days, notice_shortfall_days) \
+                    VALUES ($2, $1::uuid, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0)",
+    },
+    FkProbe {
+        constraint: "public.resignation_requests.resignation_requests_requested_by_fk",
+        target: FkTarget::Membership,
+        statement: "WITH l AS (SELECT id FROM legal_entities WHERE tenant_id = $2 LIMIT 1), \
+                    e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+                    family_name_en, nationality, gender, hire_date, legal_entity_id) \
+                    SELECT $2, 'probe_' || left(md5(random()::text), 10), 'أ', 'ب', 'P', 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id FROM l RETURNING id) \
+                    INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, \
+                    reason_code, notice_required_days, notice_given_days, notice_shortfall_days, \
+                    requested_by_membership_id) \
+                    SELECT $2, e.id, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0, $1::uuid FROM e",
+    },
+    FkProbe {
+        constraint: "public.resignation_requests.resignation_requests_approval_fk",
+        target: FkTarget::ApprovalRequest,
+        statement: "UPDATE resignation_requests SET approval_request_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM resignation_requests WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
+    },
+    FkProbe {
+        constraint: "public.resignation_requests.resignation_requests_exit_case_fk",
+        target: FkTarget::ExitCase,
+        statement: "UPDATE resignation_requests SET exit_case_id = $1::uuid WHERE tenant_id = $2 \
+                    AND id = (SELECT id FROM resignation_requests WHERE tenant_id = $2 ORDER BY id LIMIT 1)",
     },
     FkProbe {
         constraint: "public.eos_settlements.eos_settlements_exit_case_fk",
