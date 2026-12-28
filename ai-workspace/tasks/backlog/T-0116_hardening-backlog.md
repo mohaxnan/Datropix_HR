@@ -3491,6 +3491,14 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - d847-1 claude-backend: the 0109 AREA row has no Guards and no Rollback. Rollback is "restore the 0105 CHECK, only when no LOAN_INSTALLMENT row has an outcome". The row also says 0106-0108 are open, but 0106 is merged.
   - d847-2 claude-backend: there is no SQL-level test of the new CHECK branch. Wanted: as the table owner, a LOAN_INSTALLMENT row with CANCELLED gives 23514, and an ATTENDANCE_DIFFERENCE row with any outcome gives 23514.
   - d847-3 claude-backend (rare, timing only): `settle_after_skip` moves only free rows earlier. If a later installment is held by a CALCULATED run of a later month, that held row stays in its month while the next free one moves into it. That puts two installments in one month and leaves one month empty. The loan total is unchanged. Fix: return NotWaiting when another SCHEDULED installment of the loan is held, or add a test proving month order makes this impossible.
+- T-0279 S1 (claude-backend, 2026-12-29, PR #951), loans; existing behaviour, not changed there:
+  - l951-1 claude-backend: `PayrollMonths::locked` counts APPROVED, LOCKED and SKIPPED runs as closed, not a REVIEWED (sent) one. So postpone and
+    reschedule can still put an installment into the month of a sent run; the lock then refuses with INPUTS_CHANGED and the run is calculated again.
+    The new actions (skip, undo, amount change) refuse it (409 MONTH_CLOSED).
+  - l951-2 claude-backend: reschedule and a partial settlement with a new plan do not know skipped months: they may put an installment into one. The
+    schedule then shows the installment, not 0. Decide whether a new plan should keep skipped months free.
+  - l951-3 claude-backend: two installments of ONE loan in one skipped payroll month: after the first is recorded as paid outside, the second is
+    refused (NOT_WAITING), because that record is then the loan's last change. HR settles it on the loan.
 - 2026-12-27 claude-ux (PR #840, T-0244 S8 web 2: number reveal, GOSI wage parts, legal entity payroll IBAN; UX review @ 89de7bda,
   APPROVE, no blocker; builder fixes u840-1..16 before merge, no re-review; record
   `reports/reviews/2026-12-27_claude-ux_PR840_T-0244-s8-web-2.md`). Owner claude-web unless noted:

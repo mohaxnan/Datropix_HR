@@ -43,6 +43,8 @@
   undone.
 - **q948-11:** payroll locks the run before the loan. "Let go and mark" starts in payroll or behind a trait, the run locked first; otherwise it can
   deadlock with a calculation.
+- **An amount change of a skipped month** answers 409 `MONTH_SKIPPED`: the skip is undone first (our decision, 2026-12-29).
+- An amount change of the last open instalment answers 409 `LAST_INSTALLMENT`: nothing after it can take the difference.
 - Skip, undo and the one-month change all pass through `before_change` and `refuse_heavier` (consent, T-0228).
 
 ## Slices
@@ -51,6 +53,8 @@
   Each is saved at once, with who and when in the timeline.
 - **S2 — web, in the run.** Details of the loan and the edit drawer with its schedule, with T-0278 S3. Guarantors and description are locked
   here. No "postpone" button.
+  After the company takes back a skipped payroll month, its loan installments stay in the added month at the end; the loan's drawer
+  offers the undo button on that month, and the payroll page says so.
 - **S3 — web and server, in the employee file.** The same drawer, with settlements, the employee's loans
   and his money movements. Guarantors are stored here (q948-5). After a loan is submitted, guarantors and
   description are never changed, only added to: the server and the database refuse a change.
@@ -117,8 +121,21 @@ loans included (read only).
 - What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
 
 ## Evidence (filled by owner before moving to review/)
+S1 (server), PR #951, claude-backend. The boxes above stay open for the reviewer. Tests by name in `backend/crates/eos/tests/loan_months/mod.rs`
+unless another file is named; numbers of each suite are in the PR text and in `reports/daily/2026-12-29_claude-backend_T-0279-s1-step2.md`.
+- Two skips, undo of one, skipped ahead of the runs: `months_are_skipped_ahead_and_taken_back_without_a_gap`; twelve skips and 60 changes:
+  `twelve_skips_in_one_loan_and_sixty_changes_of_a_long_one`.
+- Calculated run: `a_calculated_run_lets_the_installment_go_and_asks_for_a_new_calculation`, `a_calculation_and_a_skip_at_the_same_moment`.
+- Sent run: `what_a_sent_run_holds_is_refused_and_later_months_are_free`, `an_undo_that_would_move_what_a_sent_run_holds_is_refused`.
+- Company skip (K11): `a_payroll_month_the_company_skips_moves_one_installment`, `a_month_that_is_zero_already_moves_nothing_when_the_company_skips_it`;
+  paid outside (q952-2) `an_installment_paid_outside_is_never_deducted_again`; q948-8 `paid_outside_is_refused_once_the_loan_changed_after_the_skip`;
+  q952-4 `a_month_added_after_the_end_of_service_is_in_the_final_settlement`.
+- Amounts: `one_amount_changes_and_the_last_installment_takes_the_difference`. Rights, own loan, STALE, consent, who and when (K10), closed loan, audit:
+  `the_rules_of_every_action`. Yearly count: `an_undone_postponement_gives_its_count_back`.
+- Isolation: registry row and six foreign key probes in `tests/isolation`. Permission matrix: three rows.
 
 ## Log
 - 2026-12-28 claude-orch: card created. Nothing built.
 - 2026-12-29 claude-orch: loan design approved by the Owner; K6–K8 added; the q948-8 criterion had its steps in the wrong order, corrected.
 - 2026-12-29 claude-backend: S1 claimed (server only). Step 1: migration 0124 (local number) and the design note, in the draft PR; the build waits for the check of the migration.
+- 2026-12-29 claude-backend: S1 built (step 2): server, contract and client, texts of the payroll skip pages. PR #951 stays a draft until migration 0124 is checked again.
