@@ -2077,3 +2077,10 @@
 - Trap (i18n): English takes only `_one` / `_other`; a text with no Arabic letter ("{{a}}: {{b}}") fails the ar test,
   so join such parts in the code.
 - Playwright: the language is `localStorage datropix.locale`; the first run of a new worktree needs minutes to warm up.
+
+## 2026-12-28 — T-0236 S6 A3 web: step record and the reader's flags (branch `task/T-0236-s6-a3-web`)
+- `approvals/stepRecord.tsx` is the one place that words a history line. `acted_as` says the capacity; `reason` only why.
+- `decide` asks for the right before the state: a step somebody else finished answers a plain 403, not 409. Read a 403 / 409 / 404
+  without details on an offered action as "the request has moved on" (`movedOn` in `RequestDialogs.tsx`).
+- `CancelDialog` is also used by the overtime and short-absence pages: its props reach them.
+- SUBMIT carries step 1: leave it out when reading the lines of a step.

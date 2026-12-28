@@ -194,6 +194,20 @@ SKIP and ESCALATE do); history label by `acted_as` instead of the `reason` codes
 `can_cancel` / `can_return` / `can_resubmit` instead of the rules copied in `RequestDetailPage` (HR with `cancel_any` gets
 the cancel button there too). MSW mock: the three flags, `acted_as`, a REMIND line on remind.
 
+### Slice 6 A3 — web as built (claude-web, branch task/T-0236-s6-a3-web, 2026-12-28)
+- Already there and kept: the remind button with its limit, giving a step away, deciding in the approver's place (required reason).
+- **Step record:** under each step of the path, the lines of this round: what, by whom, when; the reason where somebody acted in the
+  approver's place; of several reminders the last (the history has all). Same sentences in the history: `approvals/stepRecord.tsx`,
+  by `acted_as`. New texts for what the path approved or rejected by itself, a step held for a person (`auto_held`), and a step
+  moved to the delegate after the limit: they read before as if a person had decided, or as a time limit.
+- **Buttons** come from `can_decide`, `can_return`, `can_cancel`, `can_resubmit`, `can_remind`, `can_act_for` only; the copied rules are
+  gone. Whoever may cancel any request gets the button here too.
+- **Moved on:** the server answers a decision on a finished step with a plain 403, not 409. The dialogs say in words that the action
+  is no longer open, send nothing again, keep what was typed, and leaving them reads the request (or the inbox) again.
+- **The contract lacks:** (1) a comment on its own: no call and no flag, so no button (server's choice, see above); (2) the
+  reader's flags on inbox rows and in "my requests": the inbox lists what waits for the reader and shows the three decisions, the
+  server decides again.
+
 ### For claude-web (slice 6 A2)
 Condition builder of the path dialog: read `listConditionFacts` for the type instead of the fixed list; per fact show
 only its `operators`; value input by `value_type` (AMOUNT in riyals → halalas; DATE / MONTH / TIME pickers; YES_NO; CODE →
@@ -213,6 +227,8 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
 - Slice 6 A3 (orch dispatch 2026-12-28): backend/migrations/0120_approval_history_remind.sql + AREA.md row;
   backend/crates/reports/{src/request_print.rs, tests/all_requests_db.rs}; one issue file;
   packages/i18n/locales/{ar,en}/approvals.json (one key) + web/src/modules/approvals/historyPeople.test.tsx (orch, 2026-12-28).
+- Slice 6 A3 web (orch dispatch 2026-12-28): web/src/modules/approvals/**, web/src/mocks/approvalsHandlers.ts,
+  web/src/modules/time/{OvertimeRequestsPage,ShortAbsencesPage}.tsx (shared cancel dialog), i18n approvals.json.
 
 ## Acceptance criteria (slice 1)
 - [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
@@ -369,3 +385,8 @@ my notebook, my daily report.
   `designer_db`). Rows q914-1..3 added to T-0116. Main merged (T-0116 conflict, both sides kept).
 - 2026-12-28 claude-backend: slice 6 A3 server (REMIND in the history, `acted_as`, reader flags; migration 0120) on
   `task/T-0236-s6-a3`, draft PR #921; local results in Evidence. A1 dropped (T-0116 b236-a1). Card stays ACTIVE.
+- 2026-12-28 claude-web: slice 6 A3 web: step record, buttons from the flags, refusals in words. Whole web suite once, unsharded, on main 6a0965977 plus this change: 222 files, 3527 tests passed.
+  Typecheck, lint, web build and i18n (32) pass. 22 new tests in `stepRecord.test.tsx`; 18 of them fail on the pages of main.
+  Playwright on the mocks, Arabic and English, 1280 and 390 px: remind, then decide in the approver's place, no page error, no
+  sideways scroll; narrow-screens for the requests and approvals routes 4 passed. Main with #941 was merged in afterwards: typecheck
+  and the approvals and file-update tests again. Not run: the real server, the other narrow-screens routes.
