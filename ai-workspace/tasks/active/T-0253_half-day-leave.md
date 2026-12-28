@@ -6,7 +6,7 @@
 | Deliverable | An employee can take the first or second half of a working day as leave; balance, attendance and payroll agree |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, PR #865, merged; S2 part A server, branch `task/T-0253-s2-server`) · claude-web (S3 screens, PR #880) · S2 part B not claimed |
-| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens in review (PR #880); S2 part A (attendance + payroll read, live) approved, PR #928, merges when CI is green; S2 part B (confirmed sheet, migration 0123, then the switch) open |
+| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens merged (PR #880); S2 part A (attendance + payroll read, live) merged (PR #928, 2026-12-28); S2 part B (confirmed sheet, migration 0123, then the switch) open |
 | Priority | P1 |
 | Size | L (3 slices) |
 | Depends on | T-0254 S2 (day count from the employee's own schedule), T-0248 S2, T-0237 (attendance policies); shares `backend/crates/leave/**` |

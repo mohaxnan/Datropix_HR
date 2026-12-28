@@ -3,8 +3,8 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-23 (records: merges #592, #593, #605, #607, #617; T-0242 decisions) by claude-qa for claude-orch
-**Project location:** `C:\dev\Datropix_HR` (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
+**Last updated:** 2026-12-28 by claude-orch (merges of 2026-12-28, migration order, queue for 2027-01-02)
+**Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
 
@@ -68,19 +68,35 @@ Rule: ADR-0007 — quality first. NO code until the BLUEPRINT is approved by the
 | 40 | Four capabilities that need an outside provider or move money — build any of them? (a) online travel booking and payment through a travel provider; (b) a travel credit line from a vendor; (c) a government payments hub (government bills and service fees paid from the product); (d) market salary benchmarking from an outside data source. Recommended default for each: **not now** (no card is written; the in-house parts are T-0270 trips without booking and T-0273 salary bands without market data) | nothing today; would open new cards | cards T-0270, T-0273 (Out lines) |
 | ~~34~~ | DECIDED 2026-12-11 (Owner) — fewer review loops: one reviewer, one round; only isolation / auth bypass / data loss / broken build block; the rest goes to the hardening backlog (T-0116); deep security testing at phase end + external pentest (PROTOCOL §7 fast lane) | — | PROTOCOL §7 |
 
-## Ready to start now (no blockers)
+## Where the work stands (2026-12-28)
 
-_None._ T-0162…T-0166 are done (#393–#397). Small findings wait in T-0116 and go with the next screens work.
+Weekly usage limit: no new slices since 58 %, orderly stop at 62 %. Work resumes after the reset on **2027-01-02, 08:00 Riyadh**.
+main has migrations **0001–0122** without gaps.
 
-**Current (2026-12-23):** main has migrations up to **0073**. Merged: 0071 T-0240 groups slice 2 (#593), 0072 T-0242 S1
-punch places (#607), T-0242 W1 punch places web (#617), T-0244 S1 web run summary (#605), 0073 T-0178 S1 statutory leave
-types (#592, card done; S2–S6 owed a new card). Next on T-0242: S4 → S2 → S3 (S2/S3 need T-0245). P0 before any real tenant
-with 0073: T-0247.
+**Merged on 2026-12-28 (evening of the reset week):**
+| Area | PRs |
+|---|---|
+| Requests and approvals | #914 path conditions by group, unit and manager · #921 reminder and "decided in place of" marks (0120) |
+| Payroll and exit | #919 calculation settings screens · #932 placement that would block a pay group is refused · #876 resignation request (0115) · #917 final settlement: notice, Art. 77, payment record (0118) · #925 exit plans screen |
+| Attendance and leave | #905 + #923 requests closed by a roster change · #879 attendance sheet review by approval (0116) · #877 flexible start (0117) · #920 + #924 punch reminders and mutes (0119) · #928 half-day leave in attendance and payroll, switch still off (T-0253 S2 part A) |
+| Letters | #895 own letter kinds, wording versions, Hijri dates, preview (0121) · #916 letters requested by kind, issued with version and number (0122). Rollout: start the new worker before the new api (row q916-5) |
+| Employee file and tasks | #890 update many files from one Excel file (server) · #929 stale task message |
 
-Building follows `phases/ROADMAP_CORE_HR.md`, slice by slice. **Next step is the Owner's:** try the payroll slice (T-0168) on the local demo (main 8c4727da).
+**Open pull requests:** none.
 
-Approved and waiting, merge strictly in this order: #412 (T-0180, migration 0041) after the Owner's try → #419 (files on an entry) and #415 (month confirmation, migration 0042) → #422 (its screen). `rust` stays red on #415 and #422 until 0041 is on main. #412 must take main first (conflicts).
-T-0149 part 3 (payroll reads the sheet) is not started: it waits for the Owner's answers #36 and #37, and for b415-1 (T-0116).
+**First work after the reset, in this order:**
+1. Check that CI on main passed in full on its last commit.
+2. T-0152 web: the screen where HR confirms the exit lines. Until it exists no customer uses settlements for exits with a notice debt or Art. 77 compensation.
+3. T-0257 S1b safety slice: `needs_person` on for resignation. The resignation kind stays off for every company until then.
+4. T-0253 S2 part B (0123): half-day leave in sheet mode, then the switch. The decisions are in the card; the rows marked "before the half-day switch is turned on" come first.
+5. T-0151 S2: the web page for the Excel file update.
+6. T-0176 S3 letters. Row q916-6 comes before the numbering screen.
+7. Payment reversal record (T-0152), with row q917-6.
+8. T-0265 mobile part; web part of T-0236 slice 6 A3.
+
+**Migration numbers:** 0123 T-0253 S2 part B · 0124 T-0264 S5 · next free 0125. A number goes to work that is close to merging, never to a slice nobody has started.
+
+Building follows `phases/ROADMAP_CORE_HR.md`. Owner questions #36 and #37 are still open.
 
 ## Active work
 
@@ -97,6 +113,7 @@ _None open in code._ Deploy pipeline code is complete (build → dry-run → dep
 bootstrap-migrate image pinned by digest in ECR); it has not run against AWS yet (#17).
 
 ## Recent changes
+- 2026-12-28 — Project runs on the Mac. See "Where the work stands" above for the merges of the day. Migration numbers were reassigned so that ready work does not wait for unbuilt slices.
 - 2026-12-22/23 — Merged #593 (0071, T-0240 groups slice 2), #607 (0072, T-0242 S1), #617 (T-0242 W1), #605 (T-0244 S1 web), #592 (0073, T-0178 S1 → done). T-0242 Owner questions O1–O3 decided by claude-orch under the 2026-12-11 delegation (no map; web punch per policy, off by default; positions 180 days default and max) + A2 (notice version bump on `keep_outside_position`).
 - 2026-12-16 — Night run. Merged: T-0168 (#403, #406), T-0169 (#399), T-0171 (#401), T-0182 (#405), T-0183 (#411), T-0184 (#417), T-0185 (#418, #421), T-0186 backend (#420), T-0187 (#425), T-0188 backend (#423), T-0111 F0–F2 (#404, #408, #414, #416), T-0149 parts 1, 2a, 4a (#407, #410, #413). Demo updated twice and walked three times in a real browser (reports/reviews/2026-12-16_claude-qa_demo-walk*.md). Approve + lock and the handover sheet passed in the first walk but were not walked again after the update. Never tested: bank file, printing on paper, a real phone.
 - 2026-12-15 — Roadmap for core HR written (`phases/ROADMAP_CORE_HR.md`) with 15 new cards: payroll first, every slice ends in something the Owner can use. T-0168 and T-0169 in build.

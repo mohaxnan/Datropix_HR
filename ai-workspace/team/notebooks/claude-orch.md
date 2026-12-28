@@ -1,18 +1,15 @@
 # NOTEBOOK — claude-orch
 
 > Role: orchestrator / tech lead — plans, interviews the Owner, writes blueprint & specs, assigns
-> and reviews work, keeps STATUS/BOARD true. · Last updated: 2026-12-07
+> and reviews work, keeps STATUS/BOARD true. · Last updated: 2026-12-28
 
 ## 1. My area
 ai-workspace structure, STATUS.md, BOARD.md, phases/, decisions/, architecture/, specs/, IDEAS.md.
 I do not write product code.
 
 ## 2. Current state
-- Workspace built (ADR-0001), strategy decided (ADR-0006 side-by-side (private), ADR-0007 quality first,
-  ADR-0008 Jisr connector is a product feature, always live).
-- Reference map done by claude-jisr (private). Connector spec T-0023 (private).
-- Sensitive knowledge lives in the private companion repo (PRIVATE-REPO.md, ADR-0015).
-- Next: Owner interview (requirements) → blueprint T-0018…T-0022 → specs → Owner approval → Phase 1.
+- The live picture is in STATUS.md, "Where the work stands". Read that first; this notebook does not repeat it.
+- Project runs on the Owner's Mac since 2026-12-27. No open pull requests at the end of 2026-12-28.
 
 ## 3. Binding decisions
 ADR-0001…0008 (decisions/README.md). Owner = final approver.
@@ -24,6 +21,11 @@ ADR-0001…0008 (decisions/README.md). Owner = final approver.
 ## 5. Lessons learned
 - 2026-12-07: Owner felt answers were long and vague → keep replies short, concrete, and act.
 - Prefer files over repeated agent queries; external checks are named and read-only.
+- 2026-12-28: check a merge with `cargo check --workspace --tests`, never with a few `-p` crates. With `-p`, test-only
+  features are not switched on and good code looks broken (`Storage::in_memory`).
+- 2026-12-28: the reviewers' migration sha256 is taken without comment and blank lines. Compute it the same way before comparing.
+- 2026-12-28: give a migration number only to work close to merging. Numbers held by unbuilt slices blocked ready pull requests.
+- 2026-12-28: each push to main replaces the pending CI run of main, so push merges in batches.
 
 ## 6. Dependencies
 Owner answers (STATUS.md "Waiting on Owner"), T-0023 (private).
