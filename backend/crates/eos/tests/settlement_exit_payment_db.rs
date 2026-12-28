@@ -19,7 +19,7 @@ use eos::exit_cases::{
 use eos::exit_lines::{self, CompensationTerm};
 use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason, ExitNoticeSide};
 use eos::rules::{EosLine, EosLineKind, TerminationType};
-use eos::settlement_payments::{self, SettlementPaymentInput};
+use eos::settlement_payments::{self, SettlementPaymentInput, SettlementPaymentReversalInput};
 use eos::settlements::{
     self, RecalculateInput, Settlement, SettlementExitLinesInput, SettlementInput, SettlementStatus,
 };
@@ -216,7 +216,35 @@ fn said(deduct: bool, both: bool, contract: Option<i64>) -> SettlementExitLinesI
         deduct_notice_owed: deduct,
         confirm_notice_and_compensation: both,
         contract_compensation: contract.map(Money::from_halalas),
+        ..SettlementExitLinesInput::default()
     }
+}
+
+fn reversal(payment_id: Uuid, key: Uuid, reason: &str) -> SettlementPaymentReversalInput {
+    SettlementPaymentReversalInput {
+        payment_id,
+        reason: reason.to_owned(),
+        idempotency_key: key,
+    }
+}
+
+/// A CONFIRMED settlement with something to pay, last working day 2026-12-20.
+async fn confirmed_settlement(w: &World, code: &str) -> (Uuid, Settlement) {
+    let worker = employee(w, code, "INDEFINITE").await;
+    let (case_id, draft) = confirmed_case(
+        w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerWithNotice,
+            ExitInitiatedBy::Employer,
+            day(2026, 10, 1),
+            day(2026, 12, 20),
+        ),
+    )
+    .await;
+    assert!(draft.net_amount.halalas() > 0);
+    confirm_row(w, draft.id).await;
+    (case_id, draft)
 }
 
 /// The net of the row equals its parts (the CHECK of migration 0118, read back).
@@ -413,6 +441,10 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
     assert_eq!(moved.notice_owed.halalas(), 0);
     assert!(!moved.notice_owed_confirmed);
     assert!(warned(&moved, "NOTICE_OWED_NOT_DEDUCTED"));
+    // A change of the case took the confirmation back, and the settlement says so (q917-6).
+    assert!(!warned(&draft, "NOTICE_CONFIRMATION_TAKEN_BACK"));
+    assert!(!warned(&again, "NOTICE_CONFIRMATION_TAKEN_BACK"));
+    assert!(warned(&moved, "NOTICE_CONFIRMATION_TAKEN_BACK"));
     assert_eq!(moved.due_by, Some(day(2026, 12, 30)));
 
     // The database refuses a deduction nobody confirmed, and both notice sides at once.
@@ -855,6 +887,8 @@ async fn a_confirmed_settlement_is_paid_once() {
     assert_eq!(payment.reference.as_deref(), Some("TRF-1"));
     assert_eq!(payment.recorded_by_membership_id, w.hr.membership_id);
     assert_eq!(paid.status, SettlementStatus::Confirmed);
+    // Paid on 11 December, nine days before the last working day: accepted, and said (q917-2).
+    assert!(warned(&paid, "PAID_BEFORE_LAST_DAY"));
 
     // The same key with the same content: the first result, nothing stored again.
     let repeat =
@@ -1040,12 +1074,560 @@ async fn nobody_records_his_own_payment() {
     let paid = settlement_payments::record(&w.eos, &owner, &meta(), his.id, &cash)
         .await
         .unwrap();
+    assert!(!warned(&paid, "PAID_BEFORE_LAST_DAY"), "paid after it");
     let payment = paid.payment.unwrap();
     assert_eq!(payment.method, PayoutMethod::Cash);
     assert_eq!(payment.reference, None);
     assert_eq!(payment.recorded_by_membership_id, w.owner.membership_id);
     // He reads his own settlement's payment state like any reader with the right.
     assert_eq!(payments_of(&w, his.id).await, 1);
+}
+
+/// q917-1: a wrong payment record is reversed with a reason and the right one recorded after it. Both
+/// rows stay, one payment is live, the settlement stays CONFIRMED with the same net, its case is as it
+/// was, and an old retry never passes for a payment.
+#[tokio::test]
+async fn a_wrong_payment_is_reversed_and_the_right_one_recorded() {
+    let w = world().await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let (case_id, draft) = confirmed_settlement(&w, "S401").await;
+    let case_before = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
+    let (first_key, reversal_key) = (Uuid::now_v7(), Uuid::now_v7());
+    let first = transfer(first_key, "TRF-WRONG");
+    let paid = settlement_payments::record(&w.eos, &hr, &meta(), draft.id, &first)
+        .await
+        .unwrap();
+    let wrong = paid.payment.clone().unwrap();
+    let take_back = reversal(wrong.id, reversal_key, "  synthetic wrong date ");
+
+    // Rights, isolation, the reason, and the payment that is meant.
+    let refusal = async |who: &Principal, input: &SettlementPaymentReversalInput| {
+        settlement_payments::reverse(&w.eos, &caller(who), &meta(), draft.id, input)
+            .await
+            .unwrap_err()
+    };
+    assert_eq!(
+        refusal(&w.officer, &take_back).await.code,
+        ErrorCode::Forbidden
+    );
+    assert_eq!(
+        refusal(&w.stranger, &take_back).await.code,
+        ErrorCode::NotFound
+    );
+    for (reason, code) in [("  ", "REQUIRED"), ("too short", "LENGTH")] {
+        let error = refusal(&w.hr, &reversal(wrong.id, reversal_key, reason)).await;
+        refused(&error, ErrorCode::ValidationFailed, "reason", code);
+    }
+    let error = refusal(
+        &w.hr,
+        &reversal(Uuid::now_v7(), reversal_key, "synthetic wrong date"),
+    )
+    .await;
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "payment_id",
+        "NOT_FOUND",
+    );
+    let still = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(still, paid, "a refusal changes nothing");
+
+    let unpaid = settlement_payments::reverse(&w.eos, &hr, &meta(), draft.id, &take_back)
+        .await
+        .unwrap();
+    assert_eq!(unpaid.payment, None);
+    assert!(!warned(&unpaid, "PAID_BEFORE_LAST_DAY"));
+    assert_eq!(unpaid.status, SettlementStatus::Confirmed);
+    assert_eq!(unpaid.net_amount, paid.net_amount);
+    assert_eq!(unpaid.payment_reversals.len(), 1);
+    let kept = unpaid.payment_reversals[0].clone();
+    assert_eq!(kept.payment, wrong, "the wrong record stays as it was");
+    assert_eq!(kept.reason, "synthetic wrong date");
+    assert_eq!(kept.reversed_by_membership_id, w.hr.membership_id);
+
+    // The same save again changes nothing; other content under its key, or a second reversal, is refused.
+    let repeat = settlement_payments::reverse(&w.eos, &hr, &meta(), draft.id, &take_back)
+        .await
+        .unwrap();
+    assert_eq!(repeat, unpaid);
+    let error = refusal(
+        &w.hr,
+        &reversal(wrong.id, reversal_key, "another synthetic reason"),
+    )
+    .await;
+    refused(&error, ErrorCode::Conflict, "idempotency_key", "KEY_REUSED");
+    let again = reversal(wrong.id, Uuid::now_v7(), "synthetic wrong date");
+    let error = refusal(&w.owner, &again).await;
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "payment_id",
+        "ALREADY_REVERSED",
+    );
+    // A late retry of the reversed payment is not answered as paid.
+    let error = settlement_payments::record(&w.eos, &hr, &meta(), draft.id, &first)
+        .await
+        .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "idempotency_key", "KEY_REUSED");
+    // The database: no payment beside the reversal that does not name it.
+    let unnamed = "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id) \
+         SELECT $1, id, net_amount, DATE '2026-12-11', 'BANK_TRANSFER', 'SQL-1', $3 FROM eos_settlements WHERE id = $2";
+    assert_eq!(
+        sqlstate_of(&w, unnamed, draft.id).await.as_deref(),
+        Some("23505")
+    );
+
+    // The right payment, by somebody else; a second one is refused by the service and the database.
+    let right = settlement_payments::record(
+        &w.eos,
+        &owner,
+        &meta(),
+        draft.id,
+        &transfer(Uuid::now_v7(), "TRF-RIGHT"),
+    )
+    .await
+    .unwrap();
+    let live = right.payment.clone().unwrap();
+    assert_ne!(live.id, wrong.id);
+    assert_eq!(live.reference.as_deref(), Some("TRF-RIGHT"));
+    assert_eq!(live.amount, paid.net_amount);
+    assert_eq!(right.payment_reversals, vec![kept.clone()]);
+    let error = settlement_payments::record(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &transfer(Uuid::now_v7(), "TRF-3"),
+    )
+    .await
+    .unwrap_err();
+    refused(&error, ErrorCode::Conflict, "payment", "ALREADY_PAID");
+    let named = "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id, replaces_reversal_id) \
+         SELECT $1, s.id, s.net_amount, DATE '2026-12-11', 'BANK_TRANSFER', 'SQL-1', $3, r.id \
+         FROM eos_settlements s JOIN eos_settlement_payment_reversals r ON r.settlement_id = s.id WHERE s.id = $2";
+    for sql in [unnamed, named] {
+        assert_eq!(
+            sqlstate_of(&w, sql, draft.id).await.as_deref(),
+            Some("23505")
+        );
+    }
+    // The repeat of the old reversal leaves the new payment alone.
+    let repeat = settlement_payments::reverse(&w.eos, &hr, &meta(), draft.id, &take_back)
+        .await
+        .unwrap();
+    assert_eq!(repeat.payment, Some(live.clone()));
+
+    // The new one can be wrong too: history in order, still nothing live twice.
+    let second = reversal(live.id, Uuid::now_v7(), "synthetic second mistake");
+    let twice = settlement_payments::reverse(&w.eos, &hr, &meta(), draft.id, &second)
+        .await
+        .unwrap();
+    assert_eq!(twice.payment, None);
+    let order: Vec<Uuid> = twice
+        .payment_reversals
+        .iter()
+        .map(|r| r.payment.id)
+        .collect();
+    assert_eq!(order, vec![wrong.id, live.id]);
+    let last = settlement_payments::record(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &transfer(Uuid::now_v7(), "TRF-LAST"),
+    )
+    .await
+    .unwrap();
+    assert_eq!(payments_of(&w, draft.id).await, 3);
+
+    // Every reader agrees: the list and the document.
+    let page = settlements::list(
+        &w.eos,
+        &hr,
+        settlements::SettlementFilter {
+            employee_id: Some(draft.employee_id),
+            status: None,
+        },
+        &kernel::PageRequest::new(None, None).unwrap(),
+    )
+    .await
+    .unwrap();
+    assert_eq!(page.items, vec![last.clone()]);
+    let document = settlements::document(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(document.settlement, last);
+    // The exit case did not notice.
+    let case_after = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
+    assert_eq!(case_after, case_before);
+
+    // Neither row is ever changed or removed.
+    for sql in [
+        "UPDATE eos_settlement_payment_reversals SET reason = 'another synthetic reason' \
+         WHERE tenant_id = $1 AND settlement_id = $2 AND $3::uuid IS NOT NULL",
+        "DELETE FROM eos_settlement_payment_reversals \
+         WHERE tenant_id = $1 AND settlement_id = $2 AND $3::uuid IS NOT NULL",
+        "UPDATE eos_settlement_payments SET replaces_reversal_id = NULL \
+         WHERE tenant_id = $1 AND settlement_id = $2 AND $3::uuid IS NOT NULL",
+    ] {
+        assert_eq!(
+            sqlstate_of(&w, sql, draft.id).await.as_deref(),
+            Some("42501")
+        );
+    }
+
+    // Two reversals, two audit rows, no free text and no reference in them.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let audited: Vec<(serde_json::Value, serde_json::Value)> = sqlx::query_as(
+        "SELECT before_data, after_data FROM audit_events \
+         WHERE action = 'eos.settlement.payment_reverse' AND entity_id = $1",
+    )
+    .bind(draft.id)
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(audited.len(), 2);
+    for (before, after) in &audited {
+        assert_eq!(before["amount"], paid.net_amount.halalas());
+        assert_eq!(before["method"], "BANK_TRANSFER");
+        let text = format!("{before}{after}");
+        assert!(!text.contains("TRF-") && !text.contains("synthetic"));
+    }
+}
+
+/// Nobody reverses the payment record of his own settlement.
+#[tokio::test]
+async fn nobody_reverses_his_own_payment() {
+    let w = world().await;
+    let (_, settlement) = confirmed_settlement(&w, "S402").await;
+    let paid = settlement_payments::record(
+        &w.eos,
+        &caller(&w.owner),
+        &meta(),
+        settlement.id,
+        &transfer(Uuid::now_v7(), "TRF-1"),
+    )
+    .await
+    .unwrap();
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query("UPDATE employees SET membership_id = $2 WHERE id = $1")
+        .bind(settlement.employee_id)
+        .bind(w.hr.membership_id)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let input = reversal(
+        paid.payment.unwrap().id,
+        Uuid::now_v7(),
+        "synthetic wrong date",
+    );
+    let error =
+        settlement_payments::reverse(&w.eos, &caller(&w.hr), &meta(), settlement.id, &input)
+            .await
+            .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::ValidationFailed,
+        "settlement_id",
+        "OWN_SETTLEMENT",
+    );
+    settlement_payments::reverse(&w.eos, &caller(&w.owner), &meta(), settlement.id, &input)
+        .await
+        .unwrap();
+}
+
+/// Two people at the same moment: one reversal and one new payment win, also when both go around the
+/// service and its row lock.
+#[tokio::test]
+async fn two_requests_at_once_leave_one_live_payment() {
+    let w = world().await;
+    let (hr, owner) = (caller(&w.hr), caller(&w.owner));
+    let (_, settlement) = confirmed_settlement(&w, "S403").await;
+    let id = settlement.id;
+    let paid =
+        settlement_payments::record(&w.eos, &hr, &meta(), id, &transfer(Uuid::now_v7(), "TRF-1"))
+            .await
+            .unwrap();
+    let wrong = paid.payment.unwrap().id;
+    let (one_input, other_input) = (
+        reversal(wrong, Uuid::now_v7(), "synthetic wrong date"),
+        reversal(wrong, Uuid::now_v7(), "synthetic wrong date"),
+    );
+    let (none, ours) = (meta(), meta());
+    let (a, b) = tokio::join!(
+        settlement_payments::reverse(&w.eos, &hr, &none, id, &one_input),
+        settlement_payments::reverse(&w.eos, &owner, &ours, id, &other_input),
+    );
+    let lost = match (a, b) {
+        (Ok(_), Err(error)) | (Err(error), Ok(_)) => error,
+        other => panic!("one of two reversals wins: {other:?}"),
+    };
+    refused(&lost, ErrorCode::Conflict, "payment_id", "ALREADY_REVERSED");
+
+    // Straight into the database: the second insert waits for the first and then meets the key.
+    const NAMED: &str = "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, \
+         reference, recorded_by_membership_id, replaces_reversal_id) \
+         SELECT $1, s.id, s.net_amount, DATE '2026-12-11', 'BANK_TRANSFER', 'SQL-1', $3, r.id \
+         FROM eos_settlements s JOIN eos_settlement_payment_reversals r ON r.settlement_id = s.id WHERE s.id = $2";
+    let mut first = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(NAMED)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .bind(w.hr.membership_id)
+        .execute(&mut *first)
+        .await
+        .unwrap();
+    let (second, ()) = tokio::join!(sqlstate_of(&w, NAMED, id), async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        first.rollback().await.unwrap();
+    });
+    assert_eq!(second, None, "the first one gave up: the second is let in");
+    let mut first = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(NAMED)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .bind(id)
+        .bind(w.hr.membership_id)
+        .execute(&mut *first)
+        .await
+        .unwrap();
+    let (second, ()) = tokio::join!(sqlstate_of(&w, NAMED, id), async {
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        first.commit().await.unwrap();
+    });
+    assert_eq!(second.as_deref(), Some("23505"));
+
+    // The same through the service, after that one is reversed.
+    let live = settlements::get(&w.eos, &hr, id).await.unwrap().payment;
+    settlement_payments::reverse(
+        &w.eos,
+        &hr,
+        &meta(),
+        id,
+        &reversal(live.unwrap().id, Uuid::now_v7(), "synthetic wrong date"),
+    )
+    .await
+    .unwrap();
+    let (pay_a, pay_b) = (
+        transfer(Uuid::now_v7(), "TRF-A"),
+        transfer(Uuid::now_v7(), "TRF-B"),
+    );
+    let (a, b) = tokio::join!(
+        settlement_payments::record(&w.eos, &hr, &none, id, &pay_a),
+        settlement_payments::record(&w.eos, &owner, &ours, id, &pay_b),
+    );
+    let lost = match (a, b) {
+        (Ok(_), Err(error)) | (Err(error), Ok(_)) => error,
+        other => panic!("one of two payments wins: {other:?}"),
+    };
+    refused(&lost, ErrorCode::Conflict, "payment", "ALREADY_PAID");
+    assert_eq!(payments_of(&w, id).await, 3);
+}
+
+/// q917-6: once a confirmed deduction was taken back, the settlement keeps saying so through further
+/// recalculations and is not sent, until HR answers: deduct, or do not deduct.
+#[tokio::test]
+async fn a_deduction_taken_back_is_said_until_hr_answers() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    const TAKEN_BACK: &str = "NOTICE_CONFIRMATION_TAKEN_BACK";
+    for (code, deduct) in [("S404", true), ("S405", false)] {
+        let worker = employee(&w, code, "INDEFINITE").await;
+        let mut resign = case_input(
+            worker,
+            ExitLegalReason::Resignation,
+            ExitInitiatedBy::Employee,
+            day(2026, 12, 1),
+            day(2026, 12, 11),
+        );
+        resign.resignation_submitted_on = Some(day(2026, 12, 1));
+        let (_, draft) = confirmed_case(&w, &resign).await;
+        let answer = async |deduct: bool| {
+            settlements::resolve_exit_lines_of(
+                &w.eos,
+                &hr,
+                &meta(),
+                draft.id,
+                &said(deduct, false, None),
+            )
+            .await
+            .unwrap()
+        };
+        let recalculate = async || {
+            settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &Default::default())
+                .await
+                .unwrap()
+        };
+        // Never confirmed: the general warning only.
+        let never = recalculate().await;
+        assert!(warned(&never, "NOTICE_OWED_NOT_DEDUCTED") && !warned(&never, TAKEN_BACK));
+        assert!(!warned(&answer(true).await, TAKEN_BACK));
+
+        raise_other_allowance(&w, worker, 30_000).await;
+        for _ in 0..2 {
+            let taken = recalculate().await;
+            assert_eq!(taken.notice_owed.halalas(), 0);
+            assert!(warned(&taken, "NOTICE_OWED_NOT_DEDUCTED") && warned(&taken, TAKEN_BACK));
+            let error = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+                .await
+                .unwrap_err();
+            refused(
+                &error,
+                ErrorCode::Conflict,
+                "exit_lines",
+                "CONFIRMATION_OUTDATED",
+            );
+        }
+        let answered = answer(deduct).await;
+        assert!(!warned(&answered, TAKEN_BACK));
+        assert_eq!(warned(&answered, "NOTICE_OWED_NOT_DEDUCTED"), !deduct);
+        let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+            .await
+            .unwrap();
+        assert_eq!(sent.status, SettlementStatus::PendingApproval);
+        assert_eq!(sent.notice_owed.halalas(), if deduct { 620_000 } else { 0 });
+        assert!(!warned(&sent, TAKEN_BACK));
+    }
+}
+
+/// q917-10: with the amounts HR saw, the exit lines are saved only while they are the current ones.
+#[tokio::test]
+async fn the_exit_lines_are_held_to_the_amounts_hr_saw() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S406", "INDEFINITE").await;
+    let (_, draft) = confirmed_case(
+        &w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerNoValidReason,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 10),
+        ),
+    )
+    .await;
+    let seen = |s: &Settlement, contract: Option<i64>| SettlementExitLinesInput {
+        seen_notice_owed: Some(Money::from_halalas(0)),
+        seen_notice_pay: Some(s.notice_pay),
+        seen_compensation: Some(s.compensation),
+        ..said(false, true, contract)
+    };
+    let save = async |input: SettlementExitLinesInput| {
+        settlements::resolve_exit_lines_of(&w.eos, &hr, &meta(), draft.id, &input).await
+    };
+    let changed = |error: AppError, fields: &[&str]| {
+        assert_eq!(error.code, ErrorCode::Conflict);
+        let expected: Vec<_> = fields
+            .iter()
+            .map(|f| ((*f).to_owned(), "AMOUNTS_CHANGED".to_owned()))
+            .collect();
+        assert_eq!(codes(&error), expected);
+    };
+    // What HR saw is current: saved, also when this very save replaces the compensation.
+    save(seen(&draft, None)).await.unwrap();
+    let typed = save(seen(&draft, Some(5_000_000))).await.unwrap();
+    assert_eq!(typed.compensation.halalas(), 5_000_000);
+    // Somebody still on the old page: his save does not replace the one above.
+    changed(
+        save(seen(&draft, None)).await.unwrap_err(),
+        &["seen_compensation"],
+    );
+    let mut owed = seen(&typed, Some(5_000_000));
+    owed.seen_notice_owed = Some(Money::from_halalas(1));
+    changed(save(owed).await.unwrap_err(), &["seen_notice_owed"]);
+
+    // The wage moves while HR reads the page: refused, nothing stored; without the seen amounts as before.
+    raise_other_allowance(&w, worker, 30_000).await;
+    changed(
+        save(seen(&typed, Some(5_000_000))).await.unwrap_err(),
+        &["seen_notice_pay"],
+    );
+    let stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(stored, typed);
+    let blind = save(said(false, true, Some(5_000_000))).await.unwrap();
+    assert_eq!(blind.notice_pay.halalas(), 1_860_000);
+    save(seen(&blind, Some(5_000_000))).await.unwrap();
+}
+
+/// Migration 0123 over a payment recorded before it: the row is untouched and live, the code of the
+/// release before (it never names the new column) still cannot add a second one, and it can be reversed.
+#[tokio::test]
+async fn a_payment_recorded_before_the_migration_stays_live() {
+    let db = TestDb::create_empty().await;
+    db::migrations::MIGRATOR
+        .run_to(122, db.migrator())
+        .await
+        .unwrap();
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let hr = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::HrAdmin).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let settlement: Uuid = sqlx::query_scalar(
+        "WITH l AS (INSERT INTO legal_entities (tenant_id, name_ar, name_en) \
+           VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') RETURNING id), \
+         e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+           family_name_en, nationality, gender, hire_date, legal_entity_id) \
+           SELECT $1, 'M9', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', id FROM l \
+           RETURNING id) \
+         INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
+           wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
+         SELECT $1, id, 'CONTRACT_END', DATE '2026-12-10', 365, 100, 100, 0, 0, 100, '{}' FROM e RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    for status in ["PENDING_APPROVAL", "CONFIRMED"] {
+        sqlx::query(
+            "UPDATE eos_settlements SET status = $2, \
+             confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN now() END WHERE id = $1",
+        )
+        .bind(settlement)
+        .bind(status)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    }
+    const OLD_INSERT: &str = "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, \
+         reference, recorded_by_membership_id) VALUES ($1, $2, 100, DATE '2026-12-11', 'BANK_TRANSFER', 'SQL-1', $3) \
+         ON CONFLICT DO NOTHING RETURNING id";
+    let old_insert = async |tx: &mut db::TenantTx| -> Option<Uuid> {
+        sqlx::query_scalar(OLD_INSERT)
+            .bind(t)
+            .bind(settlement)
+            .bind(hr.membership_id)
+            .fetch_optional(&mut **tx)
+            .await
+            .unwrap()
+    };
+    let payment = old_insert(&mut tx)
+        .await
+        .expect("paid before the migration");
+    tx.commit().await.unwrap();
+
+    db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    assert_eq!(old_insert(&mut tx).await, None);
+    let live: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM eos_settlement_payments p WHERE p.replaces_reversal_id IS NULL AND NOT EXISTS \
+         (SELECT 1 FROM eos_settlement_payment_reversals r WHERE r.payment_id = p.id)",
+    )
+    .fetch_all(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(live, vec![payment]);
+    sqlx::query(
+        "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, idempotency_key, \
+         reversed_by_membership_id) VALUES ($1, $2, $3, 'Synthetic reason', gen_random_uuid(), $4)",
+    )
+    .bind(t)
+    .bind(settlement)
+    .bind(payment)
+    .bind(hr.membership_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
 }
 
 /// Migration 0118 (3): the day a notice is given stops counting. An open case stored with the old

@@ -1,5 +1,15 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { LetterInput, LetterLanguage, LetterStatus, LetterTemplateInput, LetterType } from './lettersTypes';
+import type {
+  LetterInput,
+  LetterKindInput,
+  LetterKindPatch,
+  LetterLanguage,
+  LetterPreviewInput,
+  LetterStatus,
+  LetterTemplateInput,
+  LetterType,
+  TemplateText,
+} from './lettersTypes';
 
 export const LETTERS_PAGE_SIZE = 50;
 
@@ -23,6 +33,21 @@ export const lettersApi = {
   templates: (client: ApiClient) => client.GET('/v1/letters/templates'),
   updateTemplate: (client: ApiClient, type: LetterType, language: LetterLanguage, body: LetterTemplateInput) =>
     client.PUT('/v1/letters/templates/{letter_type}/{language}', { params: { path: { letter_type: type, language } }, body }),
+  /** Every kind: the five built-in ones first, then the company's own. Kinds are never deleted. */
+  kinds: (client: ApiClient) => client.GET('/v1/letters/kinds'),
+  createKind: (client: ApiClient, body: LetterKindInput) => client.POST('/v1/letters/kinds', { body }),
+  updateKind: (client: ApiClient, code: string, body: LetterKindPatch) =>
+    client.PATCH('/v1/letters/kinds/{code}', { params: { path: { code } }, body }),
+  /** A new version of a COMPANY kind's wording; a built-in letter is saved with `updateTemplate`. */
+  saveWording: (client: ApiClient, code: string, language: LetterLanguage, body: TemplateText) =>
+    client.PUT('/v1/letters/kinds/{code}/templates/{language}', { params: { path: { code, language } }, body }),
+  /** Newest first: the first one is the current wording. */
+  versions: (client: ApiClient, code: string, language: LetterLanguage) =>
+    client.GET('/v1/letters/kinds/{code}/templates/{language}/versions', { params: { path: { code, language } } }),
+  /** The field catalog. The request questions of a kind are added by the screen, which knows unsaved ones too. */
+  placeholders: (client: ApiClient) => client.GET('/v1/letters/placeholders'),
+  /** A PDF for an invented employee; nothing is stored. */
+  preview: (client: ApiClient, body: LetterPreviewInput) => client.POST('/v1/letters/preview', { body, parseAs: 'blob' }),
   /** Public: no session needed. */
   verify: (client: ApiClient, code: string) => client.GET('/v1/letters/verify/{code}', { params: { path: { code } } }),
 };

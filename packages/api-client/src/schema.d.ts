@@ -2154,6 +2154,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/settlements/{settlement_id}/payment/reversal": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["reverseEosSettlementPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/settlements/{settlement_id}/recalculate": {
         parameters: {
             query?: never;
@@ -22582,8 +22598,13 @@ export interface components {
             notice_owed_confirmed?: boolean;
             /** @description Art. 76: the wage of the notice days the employer did not give (line NOTICE_PAY), from the exit case. Always sent. */
             notice_pay?: components["schemas"]["Money"];
-            /** @description The recorded payment (`POST …/payment`); absent while it is not paid. */
+            /** @description The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment was reversed. */
             payment?: components["schemas"]["SettlementPayment"] | null;
+            /**
+             * @description Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first. None of them
+             *     counts as paid. Always sent.
+             */
+            payment_reversals?: components["schemas"]["SettlementPaymentReversal"][];
             /** @description The rules version used. */
             rules_effective_from: components["schemas"]["CivilDate"];
             service: components["schemas"]["ServicePeriod"];
@@ -22602,7 +22623,9 @@ export interface components {
              *     CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
              *     ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: see `GET /v1/payroll/open-differences?employee_id=`;
              *     they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's confirmation),
-             *     NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
+             *     NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount changed: blocks sending while a
+             *     debt is left, until HR deducts it or not on the exit lines), NOTICE_AND_COMPENSATION_BOTH (blocks sending until
+             *     HR confirmed it), PAID_BEFORE_LAST_DAY (the recorded payment is dated before the last working day).
              */
             warnings: string[];
         };
@@ -22676,6 +22699,16 @@ export interface components {
              *     dues. 400 NOTHING_OWED when he owes nothing.
              */
             deduct_notice_owed: boolean;
+            /** @description The `compensation` HR saw, before the amount this request types: 409 `seen_compensation` AMOUNTS_CHANGED. */
+            seen_compensation?: components["schemas"]["Money"] | null;
+            /**
+             * @description The worker's notice debt HR saw (`exit.notice_owed_calculated`, 0 without one). With it, 409
+             *     `seen_notice_owed` AMOUNTS_CHANGED when it is not the amount of today; nothing is stored. Absent = not
+             *     checked (as the other two).
+             */
+            seen_notice_owed?: components["schemas"]["Money"] | null;
+            /** @description The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED. */
+            seen_notice_pay?: components["schemas"]["Money"] | null;
         };
         /** @description A new settlement draft. */
         SettlementInput: {
@@ -22726,12 +22759,43 @@ export interface components {
              *     refused for BANK_TRANSFER (NOT_ALLOWED).
              */
             method_reason?: string | null;
-            /** @description Not after today in Saudi Arabia (FUTURE_DATE). */
+            /**
+             * @description Not after today in Saudi Arabia (FUTURE_DATE). Before the last working day it is accepted, and the settlement
+             *     carries the warning PAID_BEFORE_LAST_DAY.
+             */
             paid_on: components["schemas"]["CivilDate"];
             /** @description Up to 300 characters (TOO_LONG). */
             payee_note?: string | null;
             /** @description The transfer or cheque number, up to 60 characters (TOO_LONG). Required unless CASH (REFERENCE_REQUIRED). */
             reference?: string | null;
+        };
+        /** @description A payment record that was wrong and was taken back. The payment is shown as it was recorded. */
+        SettlementPaymentReversal: {
+            /** Format: uuid */
+            id: string;
+            payment: components["schemas"]["SettlementPayment"];
+            /** @description Why the record was wrong, as HR typed it. */
+            reason: string;
+            reversed_at: components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            reversed_by_membership_id: string;
+        };
+        /** @description Takes back a wrong payment record. It moves no money. */
+        SettlementPaymentReversalInput: {
+            /**
+             * Format: uuid
+             * @description A UUID made once per opened form and sent again with every retry: the reversal is stored once, and a repeat
+             *     answers with the settlement as it is. With other content: 409 `idempotency_key` KEY_REUSED.
+             */
+            idempotency_key: string;
+            /**
+             * Format: uuid
+             * @description The payment HR saw as wrong (`payment.id` of the settlement): a newer one is never reversed by mistake. 400
+             *     NOT_FOUND when it is no payment of this settlement.
+             */
+            payment_id: string;
+            /** @description Why the record is wrong, 10–300 characters (REQUIRED, LENGTH). */
+            reason: string;
         };
         /** @enum {string} */
         SettlementStatus: "DRAFT" | "PENDING_APPROVAL" | "CONFIRMED" | "CANCELLED";
@@ -30739,7 +30803,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT. */
+            /** @description The DRAFT recalculated with what HR said about its exit lines: the worker's notice debt is deducted only when confirmed here (NOTICE_OWED line), and a settlement with both the notice pay and the Art. 77 compensation can be sent only when confirmed here (409 NOTICE_AND_COMPENSATION_BOTH on submit). 400 `contract_compensation` OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT; 409 `seen_notice_owed` / `seen_notice_pay` / `seen_compensation` AMOUNTS_CHANGED when an amount sent as seen is not the current one (nothing is stored: recalculate and check again). */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30775,6 +30839,41 @@ export interface operations {
         };
         responses: {
             /** @description The settlement with its recorded payment (its whole net amount; the system records, it sends no money). 400 `settlement_id` OWN_SETTLEMENT, `method` CASH_NOT_EXEMPT / NOT_OFFERED, bad fields; 409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Settlement"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    reverseEosSettlementPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                settlement_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettlementPaymentReversalInput"];
+            };
+        };
+        responses: {
+            /** @description The settlement without a payment: the wrong record is kept under `payment_reversals` with who, when and why, and the right payment can be recorded. Corrects the record only: no money moves, the settlement stays CONFIRMED. 400 `reason` REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND (no payment of this settlement); 409 `payment_id` ALREADY_REVERSED, `idempotency_key` KEY_REUSED. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30840,7 +30939,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since, or an earlier change took the notice deduction back and HR has not answered, warning NOTICE_CONFIRMATION_TAKEN_BACK: recalculate, read the new amounts, set the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

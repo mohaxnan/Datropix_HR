@@ -101,6 +101,8 @@ pub struct Tenant {
     /// T-0152 S2: a CONFIRMED settlement of this tenant, one of three without a payment (payment fixtures and
     /// FK probes; the table fixture pays the first by id).
     pub eos_settlement: Uuid,
+    pub eos_settlement_payment: Uuid,
+    pub eos_settlement_payment_reversal: Uuid,
     /// T-0242 S4: the employee's objection to `violation` (legal hold FK probes).
     pub objection: Uuid,
     /// T-0242 S3: the ACTIVE phone of the tenant's employee (device FK probes).
@@ -620,6 +622,8 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         punch_location_group: Uuid::nil(),
         exit_case: Uuid::nil(),
         eos_settlement: Uuid::nil(),
+        eos_settlement_payment: Uuid::nil(),
+        eos_settlement_payment_reversal: Uuid::nil(),
         objection: Uuid::nil(),
         time_device: Uuid::nil(),
         leave_entitlement: Uuid::nil(),
@@ -907,7 +911,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("exit case");
-    // T-0152 S2: three CONFIRMED settlements, each of an employee of its own (one open settlement per employee).
+    // T-0152 S2: five CONFIRMED settlements, each of an employee of its own (one open settlement per employee).
     // A payment needs a CONFIRMED one and an INSERT fixture cannot confirm it. The owner moves the status the
     // way the approval decision does. Their ids sort last, so whoever takes the first settlement of the tenant
     // still gets a DRAFT one (a CONFIRMED row refuses every UPDATE).
@@ -915,7 +919,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
         "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
            family_name_en, nationality, gender, hire_date, legal_entity_id) \
          SELECT o.tenant_id, 'QS' || n, 'أ', 'ب', $3, 'B', 'SAU', 'MALE', DATE '2026-01-01', o.legal_entity_id \
-         FROM employees o, generate_series(1, 3) AS n WHERE o.tenant_id = $1 AND o.id = $2 RETURNING tenant_id, id) \
+         FROM employees o, generate_series(1, 5) AS n WHERE o.tenant_id = $1 AND o.id = $2 RETURNING tenant_id, id) \
          INSERT INTO eos_settlements (id, tenant_id, employee_id, termination_type, last_working_day, service_days, \
            wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
          SELECT overlay(gen_random_uuid()::text PLACING 'ffffffff' FROM 1 FOR 8)::uuid, tenant_id, id, 'CONTRACT_END', DATE '2026-12-31', 365, 100, 100, 0, 0, 100, '{}' FROM e RETURNING id",
@@ -938,6 +942,39 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
             .expect("confirm settlements");
     }
     tenant.eos_settlement = *settlements.iter().max().expect("a settlement");
+    // T-0152 (0123): two of them are paid, the second payment is reversed; the others stay unpaid.
+    let mut to_pay = settlements.iter().filter(|s| **s != tenant.eos_settlement);
+    for reversed in [false, true] {
+        let payment: Uuid = sqlx::query_scalar(
+            "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+             payee_note, recorded_by_membership_id) \
+             VALUES ($1, $2, 100, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-0', left($3, 300), $4) RETURNING id",
+        )
+        .bind(id)
+        .bind(to_pay.next().expect("a settlement to pay"))
+        .bind(&tenant.marker)
+        .bind(tenant.owner_membership)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("settlement payment");
+        if !reversed {
+            tenant.eos_settlement_payment = payment;
+            continue;
+        }
+        tenant.eos_settlement_payment_reversal = sqlx::query_scalar(
+            "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+             idempotency_key, reversed_by_membership_id) \
+             SELECT tenant_id, settlement_id, id, left('Synthetic reason ' || $3, 300), gen_random_uuid(), $4 \
+             FROM eos_settlement_payments WHERE tenant_id = $1 AND id = $2 RETURNING id",
+        )
+        .bind(id)
+        .bind(payment)
+        .bind(&tenant.marker)
+        .bind(tenant.owner_membership)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("settlement payment reversal");
+    }
     // T-0257: a waiting resignation request of the tenant's employee (the FK probes change it).
     sqlx::query(
         "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \

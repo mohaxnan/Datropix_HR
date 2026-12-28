@@ -11,6 +11,7 @@
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0173 E10 failing notice #790)
 # NOTEBOOK — claude-backend
 
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0152 reversal of a settlement payment, migration 0123)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 nobody joins a group before its latest run, q919-4)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
@@ -2159,3 +2160,10 @@
   `reader_right`, `requests::is_in_path` (a step of the path, also a later one). Lessons: (1) `acted_on` counts the requester and
   whoever cancelled, so it does not answer "is he an approver". (2) A decision job runs later than the decision: take the day from
   `approvals::requests::decided_at`, not `now()`. (3) Compare `created_at` only with a column the database clock wrote.
+- 2026-12-28 T-0152 payment reversal (branch `task/T-0152-payment-reversal`, migration 0123, merged #939 and main in). Lessons:
+  (1) "At most one live row" without a state column or a counting trigger: the new row names the reversal it replaces, and
+  `UNIQUE NULLS NOT DISTINCT (parent, replaces)` lets in one row per reversal. (2) A key of a row that was reversed must not
+  replay: compare with the live row, else a late retry reads as paid. (3) The permission matrix wants 2xx for every allowed
+  role: give the case its own fixture and one key for all roles. (4) `Settlement.warnings` is stored, so it can remember a
+  state between recalculations; a warning about the payment is added on read, because a CONFIRMED row never changes.
+  (5) New request fields under `deny_unknown_fields`: the client may send them only after the server is live.

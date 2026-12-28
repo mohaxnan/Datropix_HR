@@ -13,6 +13,21 @@ export type LetterTemplateList = Schemas['LetterTemplateList'];
 export type Placeholder = Schemas['Placeholder'];
 export type LetterVerification = Schemas['LetterVerification'];
 
+/** Letter kinds, versions and the field catalog (T-0176 S1). */
+export type LetterKind = Schemas['LetterKind'];
+export type LetterKindList = Schemas['LetterKindList'];
+export type LetterKindInput = Schemas['LetterKindInput'];
+export type LetterKindPatch = Schemas['LetterKindPatch'];
+export type AnswerField = Schemas['AnswerField'];
+export type AnswerType = Schemas['AnswerType'];
+export type DateStyle = Schemas['DateStyle'];
+export type TemplateText = Schemas['TemplateText'];
+export type LetterTemplateVersion = Schemas['LetterTemplateVersion'];
+export type LetterPlaceholder = Schemas['LetterPlaceholder'];
+export type LetterPlaceholderList = Schemas['LetterPlaceholderList'];
+export type LetterPreviewInput = Schemas['LetterPreviewInput'];
+export type PlaceholderClass = Schemas['PlaceholderClass'];
+
 export const LETTER_TYPES: readonly LetterType[] = ['SALARY_CERTIFICATE', 'EXPERIENCE', 'NOC', 'EMBASSY', 'SALARY_TRANSFER'];
 export const LETTER_LANGUAGES: readonly LetterLanguage[] = ['AR', 'EN'];
 export const LETTER_STATUSES: readonly LetterStatus[] = ['PENDING', 'ISSUED', 'REJECTED', 'CANCELLED', 'REVOKED', 'ISSUE_FAILED'];

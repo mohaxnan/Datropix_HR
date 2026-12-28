@@ -1,4 +1,4 @@
-import type { LetterInput, LetterLanguage, LetterTemplate, LetterType } from './lettersTypes';
+import type { LetterInput, LetterLanguage, LetterType } from './lettersTypes';
 
 /** Server limits (T-0123 `letters.rs` / `templates.rs`). */
 export const ADDRESSEE_MAX = 200;
@@ -73,30 +73,16 @@ export function placeholderTokens(text: string): string[] {
   return out;
 }
 
-/** Tokens that are not in the placeholder list (unique, in order). */
+/** `gender:masculine|feminine` with one `|` and at least one side (the server's `templates::gender_forms`). */
+export function isGenderSwitch(key: string): boolean {
+  const forms = key.startsWith('gender:') ? key.slice('gender:'.length).split('|') : [];
+  return forms.length === 2 && forms.some((form) => form !== '');
+}
+
+/** Tokens that are neither in the placeholder list nor a gender switch (unique, in order). */
 export function unknownPlaceholders(text: string, known: Iterable<string>): string[] {
   const allowed = new Set(known);
-  return [...new Set(placeholderTokens(text).filter((key) => !allowed.has(key)))];
-}
-
-export interface TemplateFormValues {
-  title: string;
-  body: string;
-  active: boolean;
-}
-
-export type TemplateFormErrors = Partial<Record<'title' | 'body', string>>;
-
-export function validateTemplate(values: TemplateFormValues, known: readonly string[]): TemplateFormErrors {
-  const errors: TemplateFormErrors = {};
-  const title = values.title.trim();
-  if (!title) errors.title = 'form.required';
-  else if (title.length > TITLE_MAX) errors.title = 'form.tooLong';
-  else if (unknownPlaceholders(title, known).length > 0) errors.title = 'templates.error.unknown';
-  if (!values.body.trim()) errors.body = 'form.required';
-  else if (values.body.length > BODY_MAX) errors.body = 'form.tooLong';
-  else if (unknownPlaceholders(values.body, known).length > 0) errors.body = 'templates.error.unknown';
-  return errors;
+  return [...new Set(placeholderTokens(text).filter((key) => !allowed.has(key) && !isGenderSwitch(key)))];
 }
 
 /** Inserts `{{key}}` at the caret (replacing a selection); returns the new text and caret. */
@@ -105,10 +91,6 @@ export function insertPlaceholder(text: string, key: string, start: number, end:
   const from = Math.max(0, Math.min(start, text.length));
   const to = Math.max(from, Math.min(end, text.length));
   return { text: text.slice(0, from) + token + text.slice(to), caret: from + token.length };
-}
-
-export function templateKey(template: Pick<LetterTemplate, 'letter_type' | 'language'>): string {
-  return `${template.letter_type}/${template.language}`;
 }
 
 // --- public verification -------------------------------------------------------------------------

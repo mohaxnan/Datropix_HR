@@ -8,7 +8,6 @@ import { createMockApiClient } from '@/mocks/mockApiClient';
 import { createPeopleDb } from '@/mocks/peopleData';
 import { createPeopleHandlers } from '@/mocks/peopleHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { LetterTemplatesPage } from './LetterTemplatesPage';
 import { LettersPage, MyLettersPage } from './LettersPages';
 import { VerifyLetterPage } from './VerifyLetterPage';
 
@@ -193,45 +192,6 @@ describe('HR letters list', () => {
     ]);
     renderScreen(<LettersPage />, { client });
     expect(await screen.findByText('لا تملك صلاحية لعرض هذه الصفحة')).toBeInTheDocument();
-  });
-});
-
-describe('Letter templates', () => {
-  it('lists 5 types × 2 languages and edits one with a placeholder', async () => {
-    const { client, db } = mockApi();
-    const { user } = renderScreen(<LetterTemplatesPage />, { client, permissions: ALL });
-    const table = await screen.findByRole('table', { name: 'نماذج الخطابات' });
-    expect(within(table).getAllByRole('row')).toHaveLength(1 + 10);
-
-    await user.click(screen.getByRole('button', { name: 'تعديل تعريف بالراتب — عربي' }));
-    const dialog = await screen.findByRole('dialog', { name: 'تعديل نموذج تعريف بالراتب — عربي' });
-    const body = within(dialog).getByLabelText(/^نص الخطاب/);
-    expect(body).toHaveAttribute('dir', 'rtl');
-    await user.clear(body);
-    await user.type(body, 'نص {{{{bad.key}} ');
-    expect(within(dialog).getByText('حقول غير معروفة:')).toBeInTheDocument();
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
-    expect(within(dialog).getByText(/في النص حقول غير معروفة: bad.key/)).toBeInTheDocument();
-
-    await user.clear(body);
-    await user.type(body, 'الراتب الإجمالي: ');
-    await user.click(within(dialog).getByRole('button', { name: /salary\.total/ }));
-    expect(body).toHaveValue('الراتب الإجمالي: {{salary.total}}');
-    await user.click(within(dialog).getByRole('checkbox', { name: /مفعّل/ }));
-    await user.click(within(dialog).getByRole('button', { name: 'حفظ' }));
-    expect(await screen.findByText('حُفظ نموذج تعريف بالراتب — عربي.')).toBeInTheDocument();
-    const saved = db.templates.find((item) => item.letter_type === 'SALARY_CERTIFICATE' && item.language === 'AR')!;
-    expect(saved).toMatchObject({ body: 'الراتب الإجمالي: {{salary.total}}', active: false });
-    // The Arabic row comes first (types × AR, EN).
-    const row = within(screen.getByRole('table', { name: 'نماذج الخطابات' })).getAllByRole('rowheader', { name: 'تعريف بالراتب' })[0]!.closest('tr')!;
-    expect(within(row).getByText('موقوف')).toBeInTheDocument();
-  });
-
-  it('offers no editing without the manage permission', async () => {
-    const { client } = mockApi();
-    renderScreen(<LetterTemplatesPage />, { client, permissions: grantedPermissions([PERMISSION.lettersTemplateRead]) });
-    await screen.findByRole('table', { name: 'نماذج الخطابات' });
-    expect(screen.queryByRole('button', { name: /^تعديل/ })).toBeNull();
   });
 });
 
