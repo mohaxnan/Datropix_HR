@@ -270,6 +270,9 @@ pub struct ExitCase {
     pub settlement_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub settlement_status: Option<SettlementStatus>,
+    /// The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resignation_request_id: Option<Uuid>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub cancel_reason: Option<ExitCancelReason>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
@@ -634,6 +637,7 @@ async fn view(
         warnings.push("ONLY_ADMIN".to_owned());
     }
     let settlement = settlements::of_exit_case(tx, stored.id).await?;
+    let resignation_request_id = crate::resignations::of_exit_case(tx, stored.id).await?;
     let terms = &stored.terms;
     let resignation = terms
         .resignation_submitted_on
@@ -676,6 +680,7 @@ async fn view(
         version: stored.version,
         settlement_id: settlement.map(|(id, _)| id),
         settlement_status: settlement.map(|(_, status)| status),
+        resignation_request_id,
         cancel_reason: stored.cancel_reason,
         cancel_note: stored.cancel_note,
         warnings,
@@ -895,6 +900,57 @@ async fn ensure_settlement(
     Ok(id)
 }
 
+// --- opened by a resignation request --------------------------------------------------------------
+
+/// Opens the DRAFT case of a finally approved resignation request (T-0257, the worker): a
+/// RESIGNATION by the employee, the request day as notice date and submission day, the last working
+/// day he proposed and the notice figures the approver was shown. `None` when the employee already
+/// has an open case (nothing is written). Nobody is the creator: history and audit name the system.
+pub(crate) async fn open_for_resignation(
+    tx: &mut TenantTx,
+    request: &crate::resignations::ResignationRequest,
+) -> Result<Option<Uuid>, AppError> {
+    let id: Option<Uuid> = sqlx::query_scalar(
+        "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+         notice_required_days, notice_given_days, resignation_submitted_on) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $5) \
+         ON CONFLICT (tenant_id, employee_id) WHERE status IN ('DRAFT', 'IN_PROGRESS') DO NOTHING RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.employee_id)
+    .bind(ExitInitiatedBy::Employee.db_value())
+    .bind(ExitLegalReason::Resignation.db_value())
+    .bind(request.requested_on.as_naive())
+    .bind(request.last_working_day.as_naive())
+    .bind(request.notice_required_days)
+    .bind(request.notice_given_days)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("insert the exit case of a resignation request"))?;
+    let Some(id) = id else {
+        return Ok(None);
+    };
+    let stored = load(tx, id, false).await?.ok_or_else(AppError::internal)?;
+    let mut snapshot = snapshot(&stored.terms, &stored);
+    snapshot.insert("resignation_request_id".into(), json!(request.id));
+    let snapshot = Value::Object(snapshot);
+    add_event(tx, id, ExitCaseEventKind::Created, snapshot.clone(), None).await?;
+    audit::record(
+        tx,
+        &Actor::System,
+        &RequestMeta::default(),
+        AuditEvent {
+            action: EXIT_CASE_CREATED,
+            entity_type: "exit_case",
+            entity_id: Some(id),
+            before: None,
+            after: Some(snapshot),
+        },
+    )
+    .await?;
+    Ok(Some(id))
+}
+
 // --- services ------------------------------------------------------------------------------------
 
 /// Needs `eos.exit.manage`. 400 every problem of the terms (unknown employee, dates, fields the
@@ -1085,7 +1141,7 @@ pub async fn list(
     Ok(ExitCasePage { items, page })
 }
 
-fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(DateTime<Utc>, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (micros, id) = cursor.split_once('_').ok_or_else(bad)?;
     let at = DateTime::from_timestamp_micros(micros.parse().map_err(|_| bad())?).ok_or_else(bad)?;

@@ -8,9 +8,11 @@
 
 use std::collections::{HashMap, HashSet};
 
+use approvals::condition::Facts;
 use chrono::NaiveDate;
 use db::TenantTx;
 use kernel::AppError;
+use serde_json::Value;
 use sqlx::Row;
 use uuid::Uuid;
 
@@ -209,6 +211,99 @@ pub(crate) async fn people(
         }
     }
     Ok(people)
+}
+
+/// The `employee.*` facts a path condition reads about one employee on `today` (approvals
+/// `fact_catalog::EMPLOYEE_FACTS`, T-0236 slice 6): what a group condition reads of [`Person`], by the
+/// same rules (the latest contract; full months since the hire date; in probation until its last day),
+/// so "in the group" and "the condition holds" never disagree. Unlike [`people`] the employee may
+/// have any status: a request about somebody who has left still finds its path. A fact he does not
+/// have is left out. Empty = no such employee in this tenant.
+pub(crate) async fn condition_facts(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    today: NaiveDate,
+) -> Result<Facts, AppError> {
+    let row: Option<PersonRow> = sqlx::query_as(
+        "SELECT e.id, e.legal_entity_id, e.org_unit_id, e.work_location_id, e.position_id, e.manager_id, \
+           e.hire_date, c.contract_type, c.probation_end_date \
+         FROM employees e \
+         LEFT JOIN LATERAL ( \
+           SELECT contract_type, probation_end_date FROM contracts \
+           WHERE tenant_id = e.tenant_id AND employee_id = e.id \
+           ORDER BY start_date DESC, id DESC LIMIT 1) c ON true \
+         WHERE e.tenant_id = $1 AND e.id = $2",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("read condition facts"))?;
+    let mut facts = Facts::new();
+    let Some((_, entity, unit, location, position, manager, hired, contract_type, probation_end)) =
+        row
+    else {
+        return Ok(facts);
+    };
+    let ids = [
+        ("legal_entity_id", Some(entity)),
+        ("org_unit_id", unit),
+        ("work_location_id", location),
+        ("position_id", position),
+        ("manager_id", manager),
+    ];
+    for (key, id) in ids {
+        if let Some(id) = id {
+            facts.insert(key.to_owned(), Value::String(id.to_string()));
+        }
+    }
+    if let Some(contract_type) = contract_type {
+        facts.insert("contract_type".to_owned(), Value::String(contract_type));
+    }
+    facts.insert(
+        "service_months".to_owned(),
+        Value::from(approvals::audience::full_months(hired, today)),
+    );
+    facts.insert(
+        "in_probation".to_owned(),
+        Value::Bool(probation_end.is_some_and(|end| today <= end)),
+    );
+    // The list facts (always there, possibly empty, so "has none of" holds for somebody without a
+    // unit or a manager): the unit with the units above it, and the whole reporting line above him.
+    let parents = crate::directory::unit_parents(tx).await?;
+    let ids =
+        |ids: Vec<Uuid>| Value::Array(ids.iter().map(|id| Value::String(id.to_string())).collect());
+    facts.insert(
+        "org_unit_ids".to_owned(),
+        ids(crate::directory::units_up(&parents, unit)),
+    );
+    facts.insert(
+        "manager_ids_above".to_owned(),
+        ids(line_above(tx, employee).await?),
+    );
+    Ok(facts)
+}
+
+/// Everybody above `employee` in the reporting line, nearest first, as [`managers_above`] walks it
+/// (at most [`MAX_LINE`] people; a circle in old data ends at the first person met twice), read for
+/// this one line only.
+async fn line_above(tx: &mut TenantTx, employee: Uuid) -> Result<Vec<Uuid>, AppError> {
+    sqlx::query_scalar(
+        "WITH RECURSIVE line (id, depth, seen) AS ( \
+           SELECT e.manager_id, 1, ARRAY[e.id] FROM employees e \
+           WHERE e.tenant_id = $1 AND e.id = $2 AND e.manager_id IS NOT NULL \
+           UNION ALL \
+           SELECT m.manager_id, line.depth + 1, line.seen || m.id \
+           FROM line JOIN employees m ON m.tenant_id = $1 AND m.id = line.id \
+           WHERE m.manager_id IS NOT NULL AND NOT (m.id = ANY(line.seen)) AND line.depth < $3) \
+         SELECT id FROM line WHERE NOT (id = ANY(seen)) ORDER BY depth",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(i32::try_from(MAX_LINE).unwrap_or(i32::MAX))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the reporting line"))
 }
 
 /// The direct manager of every employee of the company, former ones too (a line may pass through

@@ -1800,3 +1800,212 @@ async fn leave_is_paid_on_the_exact_days_and_the_liability_report_agrees() {
         }
     }
 }
+
+/// Migration 0118, part (4): the resignation requests of 0115 follow the same rule. Only a request
+/// still PENDING that holds exactly the old count moves, with the shortfall that follows from it,
+/// and the two facts of its open approval request move with it; a decided request and its approval
+/// request keep what was decided on. Leaving today (0 days given) is storable afterwards.
+#[tokio::test]
+async fn the_migration_moves_open_resignation_requests_and_their_approval_facts() {
+    let db = TestDb::create_empty().await;
+    db::migrations::MIGRATOR
+        .run_to(117, db.migrator())
+        .await
+        .unwrap();
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let owner = member_with_role(db.migrator(), db.app_user(), tenant, DefaultRole::Owner).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    let request_type: Uuid = sqlx::query_scalar(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+         VALUES ($1, 'synthetic_resignation', 'نوع', 'type') RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // (code, requested on, last day, required, given, shortfall as stored before, decided?)
+    let rows = [
+        // 2026-12-11 … 2026-12-31 was 21 days and 9 short: now 20 and 10.
+        ("N1", "2026-12-11", "2026-12-31", 30, 21, 9, false),
+        // Exactly on time before (30 of 30): now 29 and one day short.
+        ("N2", "2026-12-02", "2026-12-31", 30, 30, 0, false),
+        // Leaving the same day was 1 day and 29 short: now 0 and 30.
+        ("N3", "2026-12-11", "2026-12-11", 30, 1, 29, false),
+        // A fixed term owes no notice: the days move, the shortfall stays 0.
+        ("N4", "2026-12-11", "2026-12-31", 0, 21, 0, false),
+        // Decided: as it was decided.
+        ("N5", "2026-12-11", "2026-12-31", 30, 21, 9, true),
+        // Not the old count (a hand-made row): not guessed at.
+        ("N6", "2026-12-11", "2026-12-31", 30, 5, 25, false),
+    ];
+    let mut ids = Vec::new();
+    for (code, requested, last, required, given, shortfall, decided) in rows {
+        let employee: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        let approval: Uuid = sqlx::query_scalar(
+            "INSERT INTO approval_requests (tenant_id, request_type_id, requester_membership_id, subject_ref, facts, \
+             chain_id, chain_version, steps, current_step, assignee_role_code) \
+             VALUES ($1, $2, $3, $4, jsonb_build_object('last_working_day', $5::text, 'notice_required_days', $6::int, \
+               'notice_given_days', $7::int, 'notice_shortfall_days', $8::int), gen_random_uuid(), 1, \
+               '[{\"synthetic\": true}]', 1, 'owner') RETURNING id",
+        )
+        .bind(t)
+        .bind(request_type)
+        .bind(owner.membership_id)
+        .bind(employee)
+        .bind(last)
+        .bind(required)
+        .bind(given)
+        .bind(shortfall)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        let request: Uuid = sqlx::query_scalar(
+            "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+             notice_required_days, notice_given_days, notice_shortfall_days) \
+             VALUES ($1, $2, $3::date, $4::date, 'PERSONAL', $5, $6, $7) RETURNING id",
+        )
+        .bind(t)
+        .bind(employee)
+        .bind(requested)
+        .bind(last)
+        .bind(required)
+        .bind(given)
+        .bind(shortfall)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        sqlx::query("UPDATE resignation_requests SET approval_request_id = $2 WHERE id = $1")
+            .bind(request)
+            .bind(approval)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        if decided {
+            sqlx::query(
+                "UPDATE approval_requests SET status = 'REJECTED', current_step = NULL, assignee_role_code = NULL, \
+                 decided_at = now() WHERE id = $1",
+            )
+            .bind(approval)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+            sqlx::query(
+                "UPDATE resignation_requests SET status = 'REJECTED', decided_at = now() WHERE id = $1",
+            )
+            .bind(request)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        ids.push((employee, request));
+    }
+    tx.commit().await.unwrap();
+    // Leaving today could not be stored as 0 days before (N5's employee has no waiting request).
+    let today = "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, \
+         reason_code, notice_required_days, notice_given_days, notice_shortfall_days) \
+         VALUES ($1, $2, DATE '2026-12-11', DATE '2026-12-11', 'PERSONAL', 30, $3, 30)";
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    assert!(
+        sqlx::query(today)
+            .bind(t)
+            .bind(ids[4].0)
+            .bind(0)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+    );
+    tx.rollback().await.unwrap();
+
+    db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
+
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let mut seen = Vec::new();
+    for (_, request) in &ids {
+        let row: (i32, i32, i32, i64, i64, serde_json::Value) = sqlx::query_as(
+            "SELECT r.notice_required_days, r.notice_given_days, r.notice_shortfall_days, \
+               (a.facts ->> 'notice_given_days')::bigint, (a.facts ->> 'notice_shortfall_days')::bigint, a.steps \
+             FROM resignation_requests r JOIN approval_requests a ON a.id = r.approval_request_id WHERE r.id = $1",
+        )
+        .bind(request)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        // The chain already chosen is not touched.
+        assert_eq!(row.5, serde_json::json!([{"synthetic": true}]));
+        seen.push((row.0, row.1, row.2, row.3, row.4));
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (30, 20, 10, 20, 10), // PENDING: moved, facts with it
+            (30, 29, 1, 29, 1),   // PENDING, was exactly on time: one day short now
+            (30, 0, 30, 0, 30),   // PENDING, leaving the same day: 0 given
+            (0, 20, 0, 20, 0),    // PENDING, fixed term: no shortfall either way
+            (30, 21, 9, 21, 9),   // REJECTED: as it was decided, its facts too
+            (30, 5, 25, 5, 25),   // not the old count: untouched
+        ]
+    );
+    // The other facts of a moved approval request are still there.
+    let facts: serde_json::Value = sqlx::query_scalar(
+        "SELECT a.facts FROM resignation_requests r JOIN approval_requests a ON a.id = r.approval_request_id \
+         WHERE r.id = $1",
+    )
+    .bind(ids[0].1)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        facts,
+        serde_json::json!({"last_working_day": "2026-12-31", "notice_required_days": 30,
+            "notice_given_days": 20, "notice_shortfall_days": 10})
+    );
+    // 0 days is storable now; a negative count never is.
+    sqlx::query(today)
+        .bind(t)
+        .bind(ids[4].0)
+        .bind(0)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    tx.rollback().await.unwrap();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    assert!(
+        sqlx::query(today)
+            .bind(t)
+            .bind(ids[4].0)
+            .bind(-1)
+            .execute(&mut *tx)
+            .await
+            .is_err()
+    );
+    tx.rollback().await.unwrap();
+    // Both tables are under forced RLS again.
+    let forced: Vec<bool> = sqlx::query_scalar(
+        "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class \
+         WHERE oid IN ('public.resignation_requests'::regclass, 'public.approval_requests'::regclass)",
+    )
+    .fetch_all(db.migrator())
+    .await
+    .unwrap();
+    assert_eq!(forced, vec![true, true]);
+    db.drop_database().await;
+}

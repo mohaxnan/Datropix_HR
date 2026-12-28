@@ -67,6 +67,11 @@ pub(crate) const FACTS: &[(&str, &str, &str, Kind)] = &[
     ("service_days", "مدة الخدمة بالأيام", "Service in days", Kind::Count),
     ("net_amount", "صافي المستحقات", "Net due", Kind::Money),
     ("platform", "نظام الجوال", "Phone system", Kind::Code),
+    // T-0257: the employee's own resignation.
+    ("last_working_day", "آخر يوم عمل مقترح", "Proposed last working day", Kind::Day),
+    ("notice_required_days", "مدة الإشعار المطلوبة بالأيام", "Notice required, in days", Kind::Count),
+    ("notice_given_days", "مدة الإشعار المقدَّمة بالأيام", "Notice given, in days", Kind::Count),
+    ("notice_shortfall_days", "النقص في مدة الإشعار بالأيام", "Notice shortfall, in days", Kind::Count),
 ];
 
 /// (type, fact, Arabic, English): where the words of [`FACTS`] would say something else about this type.
@@ -201,5 +206,24 @@ mod tests {
         for (_, fact, _, _) in OF_TYPE {
             assert!(FACTS.iter().any(|(key, ..)| key == fact), "{fact}");
         }
+    }
+
+    /// The codes the paper has words for are the codes the designer offers for the same fact
+    /// (approvals `fact_catalog`, T-0236 slice 6). `warnings` holds several codes at once: a
+    /// condition only asks whether it is there.
+    #[test]
+    fn the_codes_with_words_are_the_choices_of_the_fact_catalogue() {
+        use std::collections::{BTreeMap, BTreeSet};
+        let mut offered: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (_, facts) in approvals::fact_catalog::BUILTIN_FACTS {
+            for fact in facts.iter().filter(|fact| !fact.options.is_empty()) {
+                offered.entry(fact.key).or_default().extend(fact.options);
+            }
+        }
+        let mut worded: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+        for (fact, code, _, _) in CODES.iter().filter(|(fact, ..)| *fact != "warnings") {
+            worded.entry(fact).or_default().insert(code);
+        }
+        assert_eq!(offered, worded);
     }
 }

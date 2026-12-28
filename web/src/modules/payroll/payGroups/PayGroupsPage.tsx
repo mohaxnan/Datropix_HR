@@ -75,9 +75,12 @@ export function PayGroupsPage() {
           ) : null
         }
       />
-      <p className="mb-4 text-sm">
+      <p className="mb-4 flex flex-wrap gap-x-6 gap-y-1 text-sm">
         <Link href={PAYROLL_PATHS.runs} className="text-primary underline-offset-4 hover:underline">
           {t('groups.backToRuns')}
+        </Link>
+        <Link href={PAYROLL_PATHS.calculationSettings()} className="text-primary underline-offset-4 hover:underline">
+          {t('calc.companyLink')}
         </Link>
       </p>
       <div ref={doneRef} role="status" aria-live="polite" tabIndex={-1} className="outline-none">
@@ -172,6 +175,7 @@ function EntityGroups({
               <tr>
                 <th scope="col" className={thClasses}>{t('groups.col.name')}</th>
                 <th scope="col" className={thClasses}>{t('groups.col.state')}</th>
+                <th scope="col" className={thClasses}>{t('calc.col')}</th>
                 {mayManage ? <th scope="col" className={thClasses}>{t('groups.col.actions')}</th> : null}
               </tr>
             </thead>
@@ -214,6 +218,14 @@ function EntityGroups({
                       {group.is_default || !group.active ? (
                         <span className="mt-1 block text-xs text-muted-foreground">{t(group.is_default ? 'groups.defaultHint' : 'groups.offHint')}</span>
                       ) : null}
+                    </td>
+                    <td className={tdClasses}>
+                      <Link
+                        href={PAYROLL_PATHS.calculationSettings(group.id)}
+                        className="text-primary underline-offset-4 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                      >
+                        {t('calc.groupLink')} <span className="sr-only">{groupName(group)}</span>
+                      </Link>
                     </td>
                     {mayManage ? (
                       <td className={tdClasses}>

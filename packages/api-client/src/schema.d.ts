@@ -801,6 +801,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/approvals/request-types/{request_type_id}/condition-facts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listConditionFacts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/approvals/request-types/{request_type_id}/form": {
         parameters: {
             query?: never;
@@ -1962,6 +1978,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listResignationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -2322,6 +2386,32 @@ export interface paths {
         };
         /** @description The file behind a link, as an attachment that is not cached; `Content-Type` is the file's own type. 404 for an expired link, another person and another company. Audited. */
         get: operations["openFileLink"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/leave/calendar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+         *     that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+         *     `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+         *     assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+         *     read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+         *     "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+         *     event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+         *     `to` RANGE_TOO_LONG for more than 62 days.
+         */
+        get: operations["listLeaveCalendar"];
         put?: never;
         post?: never;
         delete?: never;
@@ -3311,6 +3401,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createMyPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyResignationRequests"];
+        put?: never;
+        post: operations["createMyResignationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawMyResignationRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -8041,7 +8163,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). */
+        /** @description Needs `time.roster.publish`. Makes the drafts of the range and filter effective in one batch, notifies the affected employees (SCHEDULE_PUBLISHED, ids only) unless `notify` is false or the company switched it off, and audits `time.roster.publish` with counts and range. A draft that starts before today needs `time.roster.change_past` and is refused inside a locked payroll month, and on a day whose attendance sheet is confirmed (409, detail `from` SHEET_CONFIRMED, T-0149). A legal conflict of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a `legal_exception_reason` (audited with the conflicts). T-0262 S3 - a day that had a work plan from the published schedule and gets another pattern or plan (a rest day, no schedule, other hours, another pattern) loses its shift. In the same transaction every overtime request and short absence of that employee and day that WAITS is closed - its approval request is cancelled with the history reason `shift_removed`, the request becomes CANCELLED, both are audited, and the requester and the employee are told (REQUEST_CLOSED_SHIFT_REMOVED). An APPROVED one is never changed - it is listed in `affected_requests` for HR to decide (take it back, or leave it). */
         post: operations["publishRoster"];
         delete?: never;
         options?: never;
@@ -8058,7 +8180,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. */
+        /** @description Needs `time.roster.publish`. The drafts a publish of this range and filter would make effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. `affected_requests` (T-0262 S3) lists the overtime requests and short absences that stand on a day whose published shift the publish would remove or replace - PENDING ones would be closed, APPROVED ones stay. Nothing is changed. */
         post: operations["previewRosterPublish"];
         delete?: never;
         options?: never;
@@ -8075,7 +8197,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. */
+        /** @description Needs `time.roster.publish`. Returns published changes that start after today to draft (409 PAST_DATE for one that already started). Audited. A day that falls back to another pattern or plan loses its shift - its waiting overtime requests and short absences are closed and the approved ones listed, as in the publish (T-0262 S3). */
         post: operations["unpublishRoster"];
         delete?: never;
         options?: never;
@@ -9852,7 +9974,7 @@ export interface components {
         /** @description A chain (create and full replace). */
         ChainInput: {
             active: boolean;
-            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. */
+            /** @description Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`. */
             condition?: Record<string, never> | null;
             /** @description 1–200 characters. */
             name: string;
@@ -10041,6 +10163,29 @@ export interface components {
         };
         /** @enum {string} */
         Condition: "NEW" | "GOOD" | "FAIR" | "POOR" | "DAMAGED" | "LOST";
+        /** @description One fact a condition of this request type may read. */
+        ConditionFact: {
+            /** @description As written in a condition leaf: `request.days`, `employee.work_location_id`. */
+            field: string;
+            field_type: null | components["schemas"]["FieldType"];
+            key: string;
+            /** @description A form field: its label. Null for the fixed facts, which the screen words. */
+            label_ar: string | null;
+            label_en: string | null;
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked. */
+            operators: string[];
+            /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
+            options: components["schemas"]["FactOption"][];
+            reference: null | components["schemas"]["FactReference"];
+            source: components["schemas"]["FactSource"];
+            value_type: components["schemas"]["FactValueType"];
+        };
+        /** @description The facts a condition of one request type may read. */
+        ConditionFactCatalogue: {
+            facts: components["schemas"]["ConditionFact"][];
+            /** @description A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it). */
+            open_request_facts: boolean;
+        };
         /** @description A contract. */
         Contract: {
             basic_salary: components["schemas"]["Money"];
@@ -12973,6 +13118,11 @@ export interface components {
             objection_heard_on: components["schemas"]["CivilDate"] | null;
             /** @description null = not said. */
             rehire_eligible: boolean | null;
+            /**
+             * Format: uuid
+             * @description The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+             */
+            resignation_request_id?: string | null;
             resignation_submitted_on: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
@@ -13206,6 +13356,27 @@ export interface components {
          * @enum {string}
          */
         ExpiryDocument: "CONTRACT" | "ID" | "PASSPORT";
+        /** @description One choice of a CODE fact. A form field's choice carries its labels; a built-in code is worded by the screen. */
+        FactOption: {
+            code: string;
+            label_ar: string | null;
+            label_en: string | null;
+        };
+        /**
+         * @description The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about; EMPLOYEE_GROUP = an employee group the caller may read.
+         * @enum {string}
+         */
+        FactReference: "LEGAL_ENTITY" | "ORG_UNIT" | "WORK_LOCATION" | "POSITION" | "EMPLOYEE" | "LEAVE_TYPE" | "VIOLATION" | "LOAN" | "EMPLOYEE_GROUP";
+        /**
+         * @description Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about.
+         * @enum {string}
+         */
+        FactSource: "REQUEST" | "EMPLOYEE";
+        /**
+         * @description How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`); REFERENCE_LIST several ids at once (the groups the employee is in, his unit with the units above it, the managers above him), asked with `has_any` / `has_none`.
+         * @enum {string}
+         */
+        FactValueType: "NUMBER" | "AMOUNT" | "SHARE_BP" | "YES_NO" | "CODE" | "REFERENCE" | "DATE" | "MONTH" | "TIME" | "TEXT" | "REFERENCE_LIST";
         FeatureFlagsResponse: {
             flags: components["schemas"]["FeatureFlagView"][];
         };
@@ -13658,7 +13829,7 @@ export interface components {
             code: string | null;
             /**
              * Format: uuid
-             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+             * @description The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE and APPROVAL_PATH_CONDITION = the request type).
              */
             id: string;
             kind: components["schemas"]["GroupUseKind"];
@@ -13669,7 +13840,7 @@ export interface components {
          * @description What kind of setting names the group.
          * @enum {string}
          */
-        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
+        GroupUseKind: "REQUEST_TYPE_AUDIENCE" | "APPROVAL_PATH_CONDITION" | "LEAVE_TYPE_AUDIENCE" | "TIME_POLICY_TARGET";
         /** @description Where a group is used. */
         GroupUses: {
             items: components["schemas"]["GroupUse"][];
@@ -14343,6 +14514,38 @@ export interface components {
              * @description Hundredths of a day.
              */
             available_before_x100: number;
+        };
+        /** @description One leave on the team calendar (T-0254 S5). */
+        LeaveCalendarEntry: {
+            /** @description The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept. */
+            counted_dates?: components["schemas"]["CivilDate"][] | null;
+            /**
+             * Format: int64
+             * @description Hundredths of a day the request takes: 50 for a half day.
+             */
+            days_x100: number;
+            employee: components["schemas"]["EmployeeRef"];
+            /** @description Inclusive; may lie after `to`. */
+            end_date: components["schemas"]["CivilDate"];
+            /** @description The half of the day and its clock times. Left out for a request of whole days. */
+            half_day?: null | components["schemas"]["HalfDay"];
+            /** @description `private` for a private type the reader may not see (then the names are "إجازة" / "Leave"). */
+            leave_type_code: string;
+            leave_type_name_ar: string;
+            leave_type_name_en: string;
+            /**
+             * Format: uuid
+             * @description The leave request.
+             */
+            request_id: string;
+            /** @description May lie before `from`. */
+            start_date: components["schemas"]["CivilDate"];
+            /** @description PENDING or APPROVED; refused and cancelled requests are never listed. */
+            status: components["schemas"]["LeaveStatus"];
+        };
+        LeaveCalendarPage: {
+            items: components["schemas"]["LeaveCalendarEntry"][];
+            page: components["schemas"]["PageInfo"];
         };
         /** @description How an approved leave was taken back. */
         LeaveCancellation: {
@@ -16109,6 +16312,13 @@ export interface components {
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
         };
+        /** @description The caller's own resignation requests. */
+        MyResignationRequests: {
+            /** @description The company takes resignation requests (switched on, with a chain) and the caller has an employee file. */
+            available: boolean;
+            /** @description Newest first, at most 20. */
+            items: components["schemas"]["ResignationRequest"][];
+        };
         MySchedule: {
             days: components["schemas"]["ScheduleDay"][];
             /** Format: uuid */
@@ -16338,10 +16548,10 @@ export interface components {
          */
         NotificationEntityType: "APPROVAL_REQUEST" | "HR_LETTER" | "PAYSLIP" | "CUSTODY_ASSIGNMENT" | "VIOLATION" | "EMPLOYEE" | "IDENTITY_DOCUMENT" | "CONTRACT" | "SCHEDULE" | "TASK" | "LOAN" | "ATTENDANCE_SHEET" | "LEAVE_REQUEST" | "CUSTODY_REQUEST" | "CUSTODY_DAMAGE_CASE" | "EMAIL_SENDING";
         /**
-         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
+         * @description What happened. Events: APPROVAL_WAITING (a request waits for your decision), REQUEST_APPROVED / REQUEST_REJECTED (your request, or a request about you), LETTER_READY, PAYSLIP_AVAILABLE (the payroll run was locked), CUSTODY_ASSIGNED, VIOLATION_DECIDED, BANK_ACCOUNT_CHANGED (an employee's IBAN changed; the value is never sent). Daily scan: DOCUMENT_EXPIRING, CONTRACT_ENDING, PROBATION_ENDING (at the company's lead days, and 0 = the date has come), CUSTODY_UNACKNOWLEDGED, APPROVAL_PENDING_LONG. Discipline (T-0142): VIOLATION_RECORDED (to the employee: a charge was recorded, `due_date` = last day of his statement window), OBJECTION_SUBMITTED (to the deciders, `due_date` = answer deadline), OBJECTION_DECIDED (to the employee, `decision` = ACCEPTED / AMENDED / REJECTED), OBJECTION_UNANSWERED (daily scan, to the deciders and the employee, `due_date` = the passed answer deadline). Loans (T-0154, to the employee, `period` = YYYY-MM): LOAN_DISBURSED, LOAN_SHIFTED (the schedule moved; `period` = new first month), LOAN_CARRIED (an instalment waits for a later month), LOAN_COMPLETED, LOAN_CHANGE_DECIDED (`decision` = APPLIED / APPROVED / NOT_APPLIED / REJECTED), LOAN_CONSENT_ASKED (his loans would take more of his wage than the limit: he says whether he agrees, T-0228). LOAN_CONSENT_ANSWERED goes to whoever requested the loan for him (`decision` = AGREED / REFUSED). Attendance sheet (T-0149, to the employee, `period` = the attendance month): ATTENDANCE_OPEN_DAYS (the month ended and days of his still need something; daily scan), ATTENDANCE_CONFIRMED, ATTENDANCE_DIFFERENCE_ADDED (a difference of his is in a salary: the pay run that takes it was locked). Leave (T-0221, to the employee): LEAVE_CANCELLED (HR took back an approved leave of his, `due_date` = its first day). Approvals (T-0206): APPROVAL_REMINDER (a request still waits for your decision: somebody reminded you, or the time limit is near; `due_date` = the limit or null, `pending_days` = days since it was sent), APPROVAL_STEP_TAKEN (a step that waited for you was given to somebody else or decided in your place; `decision` = HANDED_OVER / APPROVED / REJECTED / RETURNED, with `actor` and `given_to`). Custody (T-0154): CUSTODY_DISPUTED (to the custody officers: an employee reported a problem with a hand-over), CUSTODY_REQUEST_WAITING (to the custody officers: a request waits for the hand-over or the collection, `due_date` = the day wanted), CUSTODY_RETURN_DUE (to the employee: an item he holds is expected back on `due_date`), CUSTODY_RETURN_OVERDUE (daily scan, to the custody officers), CUSTODY_REQUEST_CLOSED (to the employee: HR closed his approved request; the reason stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case), CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` = ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request), REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence, `due_date` = its day). Salary payment (T-0150, `period` = the salary month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say that nothing arrived), SALARY_RECORD_UNDONE (to the employee: the record was withdrawn), SALARY_CARRY_FAILED (to who can record payments: an unpaid salary could not go with the next one, because the employee is not in that run; it is due in its own month again). E-mail (T-0173 E10): EMAIL_DELIVERY_FAILING (to who holds `alerts.email.manage` company-wide, at most once per `state` and Saudi day, in-app only: the company's notice e-mails are not getting out; `state` = AUTH_FAILED (sending is paused: the server refused the sign-in) or FAILING (since the last sent mail and within 24 hours: one mail failed at the server, or 5 failed for any reason); `entity_type` EMAIL_SENDING, `entity_id` = the company). Punch reminders (T-0265): PUNCH_REMINDER (to an employee who checks in himself, on a work day of his published schedule with fixed hours, never on leave, a holiday or a rest day; in-app only; `due_date` = the work day, `state` = BEFORE_START (the shift starts soon and he has no punch yet), BEFORE_LATE (the late grace ends soon and he has no punch yet), BEFORE_END (the shift ends soon and he is in) or AFTER_END (the shift ended and he has not checked out); once per employee, day and state; `entity_type` EMPLOYEE, `entity_id` = his own employee id; the minutes are the company settings `time.punch_reminder.*`).
          * @enum {string}
          */
-        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
+        NotificationKind: "APPROVAL_WAITING" | "REQUEST_APPROVED" | "REQUEST_REJECTED" | "LETTER_READY" | "PAYSLIP_AVAILABLE" | "CUSTODY_ASSIGNED" | "VIOLATION_DECIDED" | "BANK_ACCOUNT_CHANGED" | "DOCUMENT_EXPIRING" | "CONTRACT_ENDING" | "PROBATION_ENDING" | "CUSTODY_UNACKNOWLEDGED" | "APPROVAL_PENDING_LONG" | "VIOLATION_RECORDED" | "OBJECTION_SUBMITTED" | "OBJECTION_DECIDED" | "OBJECTION_UNANSWERED" | "SCHEDULE_PUBLISHED" | "TASK_ASSIGNED" | "TASK_DUE_SOON" | "TASK_DUE_TODAY" | "TASK_OVERDUE" | "TASK_ESCALATED" | "TASK_REMINDER" | "TASK_MENTION" | "TASK_DONE" | "TASK_REASSIGNED" | "TASK_CANCELLED" | "LOAN_DISBURSED" | "LOAN_SHIFTED" | "LOAN_CARRIED" | "LOAN_COMPLETED" | "LOAN_CHANGE_DECIDED" | "LOAN_CONSENT_ASKED" | "LOAN_CONSENT_ANSWERED" | "ATTENDANCE_OPEN_DAYS" | "ATTENDANCE_CONFIRMED" | "ATTENDANCE_DIFFERENCE_ADDED" | "LEAVE_CANCELLED" | "APPROVAL_REMINDER" | "APPROVAL_STEP_TAKEN" | "CUSTODY_DISPUTED" | "CUSTODY_REQUEST_WAITING" | "CUSTODY_RETURN_DUE" | "CUSTODY_RETURN_OVERDUE" | "CUSTODY_CHARGED" | "CUSTODY_CHARGE_OBJECTED" | "CUSTODY_CHARGE_DECIDED" | "CUSTODY_REQUEST_CLOSED" | "SHORT_ABSENCE_WITHDRAWN" | "OVERTIME_REQUEST_WITHDRAWN" | "REQUEST_CLOSED_SHIFT_REMOVED" | "SALARY_PAID" | "SALARY_RECEIPT_REMINDER" | "SALARY_NOT_RECEIVED" | "SALARY_SHEET_RECORDED" | "SALARY_RECORD_UNDONE" | "SALARY_CARRY_FAILED" | "EMAIL_DELIVERY_FAILING" | "PUNCH_REMINDER";
         /** @description The legal entity a notification is about, read live (T-0191). */
         NotificationLegalEntity: {
             /** Format: uuid */
@@ -16582,7 +16792,7 @@ export interface components {
             /** @description DUE: since the lock, or since the last payment was undone. NOT_RECEIVED: since he said so. CARRIED: since the last step of its payment history. */
             since: components["schemas"]["Timestamp"];
             status: components["schemas"]["OpenSalaryStatus"];
-            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet. */
+            /** @description CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet. */
             with_month: string | null;
         };
         /** @description A page of the salaries that are still due. The sums are of everything that matches the filter, on every page. */
@@ -17280,6 +17490,16 @@ export interface components {
             /** @description `YYYY-MM`. */
             month: string;
         };
+        /** @description A pay group that has somebody placed in it for a month it never ran (q852-6). */
+        PayGroupUnrunMonth: {
+            is_default: boolean;
+            /** @description `YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`. */
+            month: string;
+            name_ar: string;
+            name_en: string | null;
+            /** Format: uuid */
+            pay_group_id: string;
+        };
         /** @description The payroll months of one employee in a calendar year (card T-0168). */
         PayHistory: {
             /** Format: uuid */
@@ -17604,6 +17824,8 @@ export interface components {
              * @description People with at least one reason that STOPS the salary.
              */
             stopped_count: number;
+            /** @description `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description Where the payroll month of one legal entity stands. */
         PayrollMonthState: {
@@ -17619,6 +17841,8 @@ export interface components {
             run: components["schemas"]["PayrollRun"] | null;
             /** @description All six, in order. */
             steps: components["schemas"]["PayrollMonthStep"][];
+            /** @description `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people. */
+            unrun_pay_group_months?: components["schemas"]["PayGroupUnrunMonth"][];
         };
         /** @description One step of a payroll month. */
         PayrollMonthStep: {
@@ -19633,6 +19857,89 @@ export interface components {
             ok: boolean;
         };
         /**
+         * @description Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one.
+         * @enum {string}
+         */
+        ResignationCaseProblem: "OPEN_CASE";
+        /**
+         * @description Why he resigns (his own choice from a short list).
+         * @enum {string}
+         */
+        ResignationReason: "BETTER_OPPORTUNITY" | "PERSONAL" | "FAMILY" | "RELOCATION" | "STUDY" | "WORK_CONDITIONS" | "OTHER";
+        /** @description A resignation request. */
+        ResignationRequest: {
+            /**
+             * Format: uuid
+             * @description The approval request that decides it.
+             */
+            approval_request_id: string | null;
+            case_problem: components["schemas"]["ResignationCaseProblem"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description The exit case the approval opened.
+             */
+            exit_case_id: string | null;
+            /** Format: uuid */
+            id: string;
+            last_working_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description `last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today).
+             */
+            notice_given_days: number;
+            /**
+             * Format: int32
+             * @description The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75).
+             */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0. Information for the approver.
+             */
+            notice_shortfall_days: number;
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description His own words; null in lists. */
+            reason_note: string | null;
+            requested_on: components["schemas"]["CivilDate"];
+            status: components["schemas"]["ResignationStatus"];
+        };
+        /** @description A new resignation request (for oneself). */
+        ResignationRequestInput: {
+            last_working_day: components["schemas"]["CivilDate"];
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description Up to 500 characters; required with OTHER. */
+            reason_note?: string | null;
+        };
+        ResignationRequestPage: {
+            items: components["schemas"]["ResignationRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description Where the company stands with resignation requests. */
+        ResignationSettings: {
+            /**
+             * Format: int32
+             * @description Active chains of the type.
+             */
+            active_chains: number;
+            /** @description Switched on and given a chain: employees can send a request. */
+            available: boolean;
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request type: switch it on and give it a chain there.
+             */
+            request_type_id: string;
+        };
+        /**
+         * @description PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+         * @enum {string}
+         */
+        ResignationStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
+        /**
          * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
          *     `exceeding`), `numerator / denominator` of the award is paid.
          */
@@ -19839,6 +20146,21 @@ export interface components {
             items: components["schemas"]["RosterRow"][];
             page: components["schemas"]["PageInfo"];
             to: components["schemas"]["CivilDate"];
+        };
+        /** @description One request on a day whose published shift a roster change removes or replaces (T-0262 S3). */
+        RosterAffectedRequest: {
+            /**
+             * Format: uuid
+             * @description Its approval request (history at `/v1/approvals/requests/{id}`).
+             */
+            approval_request_id: string | null;
+            /** Format: uuid */
+            employee_id: string;
+            kind: components["schemas"]["RosterRequestKind"];
+            /** Format: uuid */
+            request_id: string;
+            status: components["schemas"]["RosterRequestStatus"];
+            work_date: components["schemas"]["CivilDate"];
         };
         RosterAssignment: {
             change_reason: string | null;
@@ -20072,6 +20394,8 @@ export interface components {
             work_location_id?: string | null;
         };
         RosterPublishPreview: {
+            /** @description The overtime requests and short absences on a day whose published shift this publish removes or replaces (T-0262 S3) - PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
             /** @description A legal conflict is listed - publish is refused unless an exception is recorded. */
             blocked: boolean;
             changes: components["schemas"]["RosterAssignment"][];
@@ -20085,8 +20409,15 @@ export interface components {
             warnings: components["schemas"]["RosterPublishWarning"][];
         };
         RosterPublishResult: {
+            /** @description The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR to decide. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
             /** Format: uuid */
             batch_id: string;
+            /**
+             * Format: int64
+             * @description Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) - all of them, also those outside the list.
+             */
+            closed_requests?: number;
             /** Format: int64 */
             notified: number;
             /** Format: int64 */
@@ -20099,6 +20430,16 @@ export interface components {
             /** Format: uuid */
             employee_id: string;
         };
+        /**
+         * @description OVERTIME: an overtime request (`/v1/time/overtime-requests/{id}`). SHORT_ABSENCE: a short absence (`/v1/time/short-absences/{id}`).
+         * @enum {string}
+         */
+        RosterRequestKind: "OVERTIME" | "SHORT_ABSENCE";
+        /**
+         * @description Where the request stood before the roster change. PENDING: it waited - the change closes it (in an answer: it was closed). APPROVED: never changed by the roster, HR decides.
+         * @enum {string}
+         */
+        RosterRequestStatus: "PENDING" | "APPROVED";
         RosterRow: {
             days: components["schemas"]["ScheduleDay"][];
             employee_code: string;
@@ -20140,6 +20481,13 @@ export interface components {
             assignment_ids: string[];
         };
         RosterUnpublishResult: {
+            /** @description The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR to decide. Only employees whose attendance the caller may read (`time.attendance.read`). */
+            affected_requests?: components["schemas"]["RosterAffectedRequest"][];
+            /**
+             * Format: int64
+             * @description Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) - all of them, also those outside the list.
+             */
+            closed_requests?: number;
             /** Format: int64 */
             unpublished: number;
         };
@@ -20796,7 +21144,7 @@ export interface components {
             month: string | null;
             /**
              * Format: uuid
-             * @description The later run; null while the legal entity has no open one.
+             * @description The later run; null while the employee's pay group has no open one.
              */
             run_id: string | null;
         };
@@ -26293,6 +26641,37 @@ export interface operations {
             };
         };
     };
+    listConditionFacts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_type_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation, and three lists: the employee groups he is in, his org unit with the units above it, the managers above him: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE, and `condition` GROUP_NOT_FOUND for an employee group that is not the company's (a group named in a path needs the right to read groups, and is not deleted while the path names it: 409 `id` IN_USE); a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConditionFactCatalogue"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     getRequestForm: {
         parameters: {
             query?: {
@@ -29122,6 +29501,102 @@ export interface operations {
             };
         };
     };
+    listResignationRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosRules: {
         parameters: {
             query?: never;
@@ -30021,6 +30496,44 @@ export interface operations {
                 };
                 content: {
                     "application/octet-stream": components["schemas"]["FileContent"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listLeaveCalendar: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description First day of the range. */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Last day of the range, inclusive; at most 62 days from `from` to `to`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the pending and approved leave that touches the range, earliest start first. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["LeaveCalendarPage"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -32456,6 +32969,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SelfPunchRefused"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyResignationRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResignationRequests"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResignationRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
                 };
             };
             /** @description Any error, in the standard error format. */

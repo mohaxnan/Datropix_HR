@@ -256,6 +256,60 @@ confirmed, with a reason (T-0258 S1 "no plan"); (b) the case completes when the 
 settlement may still be unpaid: the steps strip keeps "payment" open and the list keeps the row under "settlement
 not paid"; (c) the access end stays its own choice, apart from the last working day (`access_ends`, built in S1).
 
+### Next slice: reversal of a wrong settlement payment (not before 2 January 2027, 08:00 Riyadh)
+A handoff for whoever builds it without having seen slice S2. Nothing of it is built; no code for it is in PR #917.
+
+- **Why.** A recorded settlement payment can never be corrected today (T-0116 q917-1): a wrong date, method or
+  reference, or a payment recorded on the wrong settlement, stays for ever. This has to land before any company uses
+  settlement payment.
+- **What exists (S2, migration `backend/migrations/0118_settlement_exit_lines_and_payment.sql`, part 2).**
+  - Table `eos_settlement_payments`: tenant table, RLS enabled and forced, INSERT and SELECT only for the runtime
+    roles (no UPDATE, no DELETE grant).
+  - One per settlement: `CONSTRAINT eos_settlement_payments_one_per_settlement UNIQUE (tenant_id, settlement_id)`;
+    one per key: unique index `eos_settlement_payments_key (tenant_id, idempotency_key)`.
+  - Trigger `eos_settlement_payments_check` (AFTER INSERT): the settlement is CONFIRMED and the amount is its net.
+    Trigger `eos_settlement_payments_frozen` (BEFORE UPDATE): a payment row never changes.
+  - Service `backend/crates/eos/src/settlement_payments.rs` (`record`, audit action `eos.settlement.payment_record`;
+    409 `status` NOT_CONFIRMED, `payment` ALREADY_PAID, `net_amount` NOTHING_TO_PAY, `idempotency_key` KEY_REUSED;
+    400 `settlement_id` OWN_SETTLEMENT; method rules of salary payments). The settlement read shows it as `payment`
+    (`backend/crates/eos/src/settlements.rs`).
+  - Endpoint `POST /v1/eos/settlements/{settlement_id}/payment` in `backend/bins/api/src/routes/eos.rs`, contract in
+    `contracts/openapi.yaml`, permission `eos.settlement.manage`.
+  - Tests: `backend/crates/eos/tests/settlement_exit_payment_db.rs` (`a_confirmed_settlement_is_paid_once`,
+    `nobody_records_his_own_payment`); harness rows in `backend/crates/db/tests/common/mod.rs`,
+    `backend/crates/db/tests/isolation.rs` (`OWN_INSERT_REFUSED`) and `tests/isolation/src/{registry,fixture}.rs`.
+- **Open questions, each with a recommendation (to be decided by claude-orch / the Owner, not decided here).**
+  1. The shape. Recommended: a separate insert-only table of reversals (one row per reversed payment: payment id,
+     reason code, free-text reason, who, when), never an UPDATE or DELETE of the payment, so the frozen trigger and
+     the "never changed" rule stay. Alternative: a `reversed_at` column on the payment, which needs the frozen
+     trigger opened for that one column and loses the "row never changes" guarantee.
+  2. How one-per-settlement allows the new, correct payment. Recommended: replace the UNIQUE constraint by a rule
+     "at most one payment that is not reversed" (a partial unique index needs the state on the payment row, so
+     either a narrow status column set only by the reversal trigger, or a trigger that counts un-reversed payments).
+     The AFTER INSERT check and the service's ALREADY_PAID answer must read the same rule. Say what the settlement
+     read shows: the live payment as `payment`, the reversed ones as history.
+  3. Who may reverse. Recommended: the same right as recording, never on one's own settlement (as OWN_SETTLEMENT
+     today), with a required reason. Whether the person who recorded the payment may reverse it himself, or a second
+     person must, is a product decision; no fixed approver is assumed anywhere.
+  4. R12 (cancel). Today a CONFIRMED settlement cannot be cancelled, nor its exit case, so a paid one cannot. Decide
+     whether a reversal changes that (recommended: no; a reversal corrects the record of the payment, it does not
+     reopen the settlement) and what happens when the money really went out and comes back (out of scope here, or a
+     second reason code).
+  5. Audit and screen. Recommended: one audit entry per reversal with ids, amount, method and reason code, never the
+     reference, the free-text reason or the note (as the payment); the screen shows "paid" only for a live payment
+     and lists reversed ones with who and when; `due_by` warnings count a settlement with only reversed payments as
+     unpaid.
+  6. Idempotency of the reversal and of the payment that follows it (a reversed payment's key must not answer a new
+     payment with the old result).
+- **Tests it must have.** Reverse then record again: exactly one live payment, the net is counted once in every
+  read and report; reverse twice refused; a second live payment refused in the service and in the database (two
+  transactions at the same time too); reversal of another company's payment gives 404 and is refused by RLS; nobody
+  reverses on his own settlement; reason required; the audit carries no reference or free text; the old key does
+  not replay; a payment row still refuses UPDATE and DELETE; migration test over existing payments (all stay live);
+  db and isolation harness rows for the new table.
+- **Migration number.** Ask claude-orch; do not take one.
+- **Stay out of** `backend/crates/payroll/src` (wide edits of another PR are on their way there).
+
 ## Out (do NOT do here)
 A second pay run in the same month (payroll slice 4); signed files (T-0111); talking to government services (Qiwa,
 GOSI, Mudad, Muqeem); rehire; a company list of internal reasons; medical insurance removal; return-ticket booking
@@ -405,3 +459,9 @@ effect on service (Q9).
     before; their settlement DRAFT follows at its next calculation.
   - Accepted by claude-orch as built: `PUT .../exit-lines`, the idempotency key in the body, Art. 77 compensation
     without a case. Moved to T-0116: points 5, 6, 7, 8 and 12 of the entry above, q917-1..3 and the leave accrual row.
+  - **Resignation requests (0115, after #876 merged)**: the same notice rule. 0118 part (4) relaxes their CHECK to
+    `>= 0` and moves PENDING requests that hold exactly the old count (given and the shortfall that follows), together
+    with the two notice facts of their open approval request; decided requests are not written; the chain already
+    chosen for a waiting request is not chosen again. A resignation for today is stored with 0 days given (it would
+    have failed on the old CHECK). `resignations::create` reads fixed term from the contract that covers the last
+    working day, as the exit case does. Release note (4): a waiting resignation request shows one day of notice less.

@@ -1,3 +1,4 @@
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0250 group correctness, q852-1/-4/-5/-6)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0251 S1 #868: main with 0112 + 0113 merged, local checks green)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0251 S1 server #868)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0258 S1 #867: main with 0112 merged, first local compile green)
@@ -11,6 +12,7 @@
 # NOTEBOOK — claude-backend
 
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 policy order follow-up)
+> Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 server, team calendar read)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-27 (T-0244 S4 server #801)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0264 S2 server #750)
 > Role: Rust/Axum API: kernel, platform + service crates, handlers, worker, OpenAPI (team/ROSTER.md) · Last updated: 2026-12-26 (T-0173 S2 server #752)
@@ -32,6 +34,19 @@
 - Out-of-zone need → issue in ai-workspace/reports/issues/ + tell claude-orch.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 IN REVIEW (draft PR, all local checks green) T-0250 group correctness (branch task/T-0250-group-correctness, stacked on #868 = base
+  origin/task/T-0251-s1-server, own agent worktree, no migration). T-0116 q852-1, -4, -5 (race), -6 (server). One rule for
+  "the employee's group in the run's month": Rust `pay_groups::employee_groups_at`, SQL macro `pay_groups::run_pays!(run alias,
+  employee expr)`; used by `carry::going_with`, payments `home_join!`, open payments `with_month`,
+  `attendance_difference::passed_months`. `pay_groups::refuse_turned_off` after the month-order lock in `place`,
+  `runs::create_for`, `trial::create_for`. `pay_groups::unrun_months` -> optional `unrun_pay_group_months` on month check and
+  state (contract + client regenerated). Still per entity: q852-2, -3, `carry::next_start`.
+  LESSONS: prove "failed before" by `git diff -- <fix files> > patch; git apply -R patch`, run only the new tests, `git apply`
+  again (never stash: shared). A race on an advisory lock is tested with a gate transaction that takes the same
+  `pg_advisory_xact_lock` + the competing write, `tokio::join!` with the call under test, and commits once `pg_stat_activity`
+  shows one `wait_event_type = 'Lock'`. A check that calculates in a rolled-back transaction (`month::check`) must read "which
+  months have a run" BEFORE it inserts its temporary run. SQL fragments shared between queries = `macro_rules!` + `concat!` of
+  literals only (the sql_text_scan flags `format!`). The machine is shared: orch may pause cargo; then commit locally and report.
 - 2026-12-28 T-0251 S1 PR #868 merged up to main (0112, 0113), all local checks green, pushed and marked ready. Only fix
   beyond the merge: db `TENANT_TABLES` 148 -> 149.
   LESSONS: two branches that each add one entry to a counted array and each bump the length to the same number merge
@@ -66,6 +81,10 @@
   last policy for everybody (every kind); a new policy for everybody goes to the bottom, except PUNCH_LOCATION (above the last
   one, as before: three test files open punching for everybody with one save). A change never moves a policy. No migration.
   Trap: after creating a named policy the default is no longer `list(..)[0]`; tests that looked it up that way break.
+- 2026-12-28 IN REVIEW T-0254 S5 server (branch task/T-0254-s5-server, agent worktree, no migration): `GET /v1/leave/calendar?from=&to=`
+  (`leave::team_calendar`): PENDING + APPROVED requests touching a range (max 62 days) for everyone the reader's `leave.request.read`
+  covers + his own, paged, masked by the list's `hide_private` before type names are read. Reach = `people::directory::subjects_of`
+  (batched) + `Grants::covers`, the same decision as `require_on_employee`. Web follow-up open: the screen still reads the list.
 - 2026-12-27 IN REVIEW T-0258 S1 server PR #867 (branch task/T-0258-s1-server, migration 0113 given by orch; 0110-0112
   open, gapless red until they merge; stripped sha256 `40ea5b78...`; claude-db sign-off + claude-qa review needed).
   An exit plan = one task_rules row on event EOS_CASE_OPENED + one exit_plans row (audience, DRAFT/PUBLISHED/ARCHIVED,
@@ -1413,6 +1432,11 @@
   items), then mark the holder run for recalculation. Isolation FK probes run as BOTH app_user and app_worker, so a
   new table needs INSERT/UPDATE grants for both. `bool` decoded from SQL with a possibly-NULL side needs coalesce.
 
+- 2026-12-28 lesson (T-0254 S5): a list "within the reader's reach" over another table: read the DISTINCT employees of the candidate
+  rows, `people::directory::subjects_of` them (3 statements), keep those `Grants::covers`, then page in SQL with `employee_id = ANY`.
+  The reader's own employee is NOT covered by a TEAM grant: decide on purpose whether "own" is added. Killing a cargo test run leaves
+  its `TestDb` database behind on the throwaway server.
+
 ## 6. Dependencies
 - T-0008 DONE (merged). T-0010 in REVIEW (claude-qa).
 - T-0013 (claude-devops) must call `npm --prefix contracts/tools run ci` (needs cargo + root `npm ci`).
@@ -1837,8 +1861,54 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+
+- 2026-12-27 T-0257 S1 server (branch task/T-0257-s1-server, migration 0115): a kind that must be "off until the company
+  switches it on" = `approvals::config::ensure_optional_builtin_type` (row written disabled, no chain, default_steps empty)
+  plus `switch_of().takes_requests()` before offering or taking a request; never a default chain. A new kind in
+  `approvals::kinds` needs the same code in: money.rs old lists, request_names.rs OLD_BUILTIN, approvals_db.rs builtin_facts,
+  reports request_words (every fact AND every code value), worker main (register + two tests), api
+  `ops/builtin_request_facts.sql` + the permission_matrix fact check. Kinds of one module must agree on money, so a
+  non-money kind next to a money module gets its own module name (`exit` next to `eos`). Withdraw regardless of the
+  type's cancel setting = `approvals::requests::withdraw_in` (module transaction). UPDATE-only FK columns need a seeded
+  row in `tests/isolation/src/fixture.rs` for their probes. A worktree has no contracts/tools/node_modules: junction to
+  another worktree's (ignored by git), then `node src/cli.mjs generate`.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+- 2026-12-28 T-0257 S1 first compile (PR #876): the never-compiled code built clean; the only reds were in the test file.
+  A test whose LAST step is an expected SQL error still holds its `TenantTx`: `drop(tx)` before `w.db.drop_database()`,
+  or the test parks forever with every connection idle (looks like a deadlock, is the pool waiting). `nextest -E` with
+  `--workspace` still builds every test binary (26 GB): on a shared disk run `-p <crate>` one at a time and check
+  `df -m ~` between crates. A forged decision event (`INSERT INTO outbox_events` as app_worker in the other tenant)
+  is a cheap way to prove a decision job cannot cross companies.
+  A new request kind also goes into `bins/api/tests/money_types.rs` (`all_builtin_types`).
+
+- 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
+  list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
+  needs its row there or `every_builtin_fact_has_its_type_and_nothing_else_has_one` fails (open PRs that add a kind, e.g.
+  #876 resignation, must add it after this merges). A string enum in the contract must be UPPER_SNAKE (lint), so the
+  operators go out as plain strings (`eq`, `not_in`). The condition parser already refuses `gt` on a yes/no: test an
+  operator that does not fit with `in`. Never `s.replace(s[i:j], …)` with an unchecked slice in a Python edit: an empty
+  slice rewrote a whole file (restored with git checkout). Mac: the compose Postgres does not start (init script "bad
+  interpreter: Permission denied", infra); a throwaway `initdb` in the scratchpad on its own port works with
+  `TEST_DATABASE_ADMIN_URL` / `TEST_DATABASE_ROLE_PASSWORD`. Build rules of orch (final, same night): `source ~/dev/BUILD-LIMITS.env` before cargo / npm; NO shared cargo target
+  (it can run another branch's binary: a test there once failed to find my own new module); own `backend/target`, `-p` tests only,
+  `rm -rf backend/target` after the push; a full run only with `~/dev/_fulltest.lock`. PR #881 green at 46b99490.
+- 2026-12-28 T-0236 slice 6 A2b (branch task/T-0236-s6-a2b, no migration): a condition fact can be a LIST (JSON array in
+  `Facts`): `employee.group_ids`, `org_unit_ids` (own unit first, then upwards), `manager_ids_above`; asked with `has_any` /
+  `has_none` (`condition::Op`), type REFERENCE_LIST in the catalogue. Group membership is NOT in the port's `facts`: the
+  engine adds it (`fact_catalog::employee_facts`) by asking `OrgDirectory::group_members` only about the groups the
+  candidate paths name; so `group_ids` takes no `is_set` / `is_not_set` ("in no group" would hold for everybody; review B1
+  of #914, `FactDef::operators`), while the two org lists do. LESSON: a fact the engine fills only in part must not offer
+  an operator that speaks about the whole. The tasks engine still calls the port's `facts` directly, so task rules have no `group_ids`
+  (T-0209 slice 2). A setting that names a group = `lock_groups` + `require_group_reader` on save and one block in
+  `people::groups::uses::uses_of` (new kind APPROVAL_PATH_CONDITION; the web labels kinds by a dynamic i18n key, so a
+  new kind compiles). Adding a fact to `EMPLOYEE_FACTS` breaks the exact list in
+  `designer_db.rs::a_path_condition_reads_the_facts_of_the_catalogue_and_no_other`: update it in the same change.
+  Local: approvals + people check, tests and clippy on the worktree's own target cost 1.1 GB without the api crate; the
+  api build was left to CI (disk fell to 22 GB). The B1 fix itself was not built locally (machine load): CI of #914 proves it.
+  Issue for claude-devops on the compose Postgres (exit 126) filed.
+  NEXT: A3 (step record marks, reader action flags). A1 is dropped as a slice by orch (audiences exist for leave types,
+  #895 brings them for letter kinds; the rest is a T-0116 row).
 
 - 2026-12-28 T-0116 hardening batch mac1 (PR #884, branch task/T-0116-batch-mac1, no migration, no contract change): 8 rows
   (identity invite client, people unmask / reveal isolation tests / hired papers CheckAgain / GOSI wage date, alerts claim /
@@ -1878,6 +1948,17 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0257 S1 last head (PR #876): in this codebase "fact a module sends" and "fact a condition may ask"
+  are ONE list (`kinds::condition_facts` = `fact_catalog::BUILTIN_FACTS` = what the api fact-check test allows on a
+  stored request). A value that must not choose a path (here: why he resigns) therefore cannot be an approval fact at
+  all: keep it on the module's own record. Then remove it in every place a fact lives: kinds, request_names OLD_BUILTIN,
+  approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
+  Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
+  the next step; kill by pid and check `ps` after.
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
 
 - 2026-12-28 T-0152 S2 (branch task/T-0152-s2-settlement-payment, migration 0118): lessons.
   - A BEFORE INSERT trigger that reads the parent does not see a parent written by the same statement (a CTE), so a
@@ -1906,3 +1987,9 @@
   - A data fix in a migration on a FORCE RLS table: NO FORCE, fix, FORCE again in the same transaction; keep triggers
     intact (bump `version` as they demand) and write the history row the application would write.
   - Prove a review fix: undo the fix (copy the file aside), run the new test, see it fail, restore the file.
+  - A number stored twice (a record and the `facts` of its approval request) is corrected in both places in the same
+    statement, for open ones only; the chain chosen at submit is a snapshot and is not chosen again (say so).
+  - Resolving a YAML conflict by keeping both sides: the lines after the conflict belong to the LAST operation only;
+    the first one needs its own tail (`default:` response) back. `generate` names the broken operation.
+  - A background check chain that is stopped from outside can leave `cargo test --no-run` running as an orphan
+    (ppid 1) that recreates `target`: list processes by working directory before deleting caches.

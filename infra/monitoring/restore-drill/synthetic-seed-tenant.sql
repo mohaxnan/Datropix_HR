@@ -506,6 +506,11 @@ FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
 SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'
 FROM exit_cases WHERE tenant_id = :'tenant'::uuid;
+-- T-0257 (migration 0115): a waiting resignation request of each employee.
+INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, reason_note,
+                                  notice_required_days, notice_given_days, notice_shortfall_days)
+SELECT tenant_id, id, DATE '2026-12-01', DATE '2026-12-31', 'OTHER', 'Synthetic note', 30, 30, 0
+FROM employees WHERE tenant_id = :'tenant'::uuid;
 -- T-0123 letters (migration 0023): one template, one ISSUED salary certificate per employee (status, PDF and hashes
 -- are not INSERT columns: issued the way the decision job does; the hash derives from the letter id, globally unique).
 INSERT INTO letter_templates (tenant_id, letter_type, language, title, body)

@@ -1,6 +1,7 @@
 # NOTEBOOK — claude-web
 
-> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 slice 2 part 1 web, PR #878 ready for review)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0237 web review follow-ups, branch `task/T-0237-policy-web-followups`, PR open)
+> Role: React/Vite web app, UI system (Tailwind/shadcn/Motion), RTL, i18n, Hijri display (team/ROSTER.md) · Last updated: 2026-12-28 (T-0254 S5 web 2: the team calendar reads `GET /v1/leave/calendar`, stacked on #901)
 
 ## 1. My area (what I own, what I must not touch)
 - Own: `web/**`, `packages/i18n/**`, `packages/design-tokens/**`, `packages/date-utils/**` (`packages/ui/**` if created).
@@ -1958,3 +1959,52 @@
   seeds in that month. The two halves of one day arrive in list order (approved list first), not first half first.
 - Trap: `SessionProvider` renders its children while the session loads: a view read once in `useState` misses the membership.
 - Shared limits on the Mac: `source /Users/uq/dev/BUILD-LIMITS.env`, vitest `--maxWorkers=2`, changed files only while working.
+## 2026-12-28 — T-0237 web review follow-ups (PR open, branch `task/T-0237-policy-web-followups` from main dcbb858a4)
+- Rows closed in T-0116: q897-1, u878-1..4, u889-1..3, q889-1. Web and strings only.
+- q897-1, what the server does (read before writing a sentence about a policy): `policies::load_kind_for` has no date in its
+  query, so every reader gets the policies as saved now; `on` only judges group members. Overtime: requests read it at preview and
+  send, payroll reads the rate when a run is calculated (`payroll/src/runs.rs` `months_of`), so the border is a LOCKED run, not a
+  confirmed sheet. Excuse and punch correction: preview and send only. Punch place: at the punch. The web keeps this in
+  `policyModel.countsForEarlierDays` and says it in `policyUi.NoStartDateNotice` (form + delete dialog, overtime only).
+- A change of order moves the rate the same way and has no dialog; not said anywhere yet.
+- `excuseProblemKey(problem, kind)` names the part of the day from the preview's `kind`; the allowed parts are not in any answer.
+- Trap: a live region that must stay mounted but empty is a flex child and doubles the gap; `empty:absolute` takes it out of
+  the column without `display: none` (which would end the region for a screen reader).
+- Trap: the Arabic dual from `common.days` is nominative («يومان»): put it after a colon, not after a preposition.
+- Trap: the demo leave type ids are made from the code (length × 7 + first letter): two codes can collide; give a new type its own id.
+
+## 2026-12-28 — T-0254 S5 web 2: the team calendar reads the calendar of the reader's reach (branch `task/T-0254-s5-web2`, stacked on #901)
+- `leave/useLeaveCalendar.ts`: `readLeaveCalendar` (every page, 200 a page, at most 10; a later page that fails = `stopped: FAILED`,
+  the bound = `LIMIT`) and `useLeaveCalendar(client, month)`: the answer is stored WITH its month, client and attempt, and the state is
+  derived (`loading` unless they match). No `setState('loading')` in the effect, so no frame shows one month's data under another's name.
+- The model works on `LeaveCalendarEntry` (`request_id`, `employee.id`): `holds` (first to last date) against `countsOn` (`counted_dates`).
+  Names of people and types come from the entry; the page reads no directory and no type list any more.
+- Mock: `LeaveDb.calendarReach` (COMPANY default / TEAM = `manager_id === me` / SELF / NONE = 403) and `withoutCountedDates`; the mock
+  masks a private type by itself on the calendar (IDDAH is the seeded private type), and still honours `maskLeave`.
+- Trap: an MSW handler that returns nothing lets the request through to the next handler: a spy or a "hold this month" gate needs no
+  copy of the mock. Put it BEFORE the real handlers in the list.
+- Trap: test data `employee i % 7` with `day i % 28` puts the same person on a day every time (7 divides 28); use 27.
+- Left open: o-S5-3 (a view kept on the server), the grey of the weekend per person (o-S5-4), more than 2,000 leaves in one month.
+
+## 2026-12-28 — T-0251 S1 web: payroll calculation settings + groups with a month never run (PR of branch `task/T-0251-s1-web` draft, branch `task/T-0251-s1-web`)
+- `payroll/calcSettings/`: `calcSettingsModel.ts` (pure: `offeredOf`, `hasChoice`, `statedOf` / `inputOf`, `notOffered`, `differsFrom`),
+  `calcSettingsApi.ts`, `CalculationSettingsPage.tsx` (`/payroll/calculation-settings`, `?group=<id>`), `calcSettingsUi.tsx`
+  (`useValueText`, `RunDayRulesNote`). Strings `payroll:calc.*`; settings link `pay_calculation` in admin.json.
+- Server facts (read in `backend/crates/payroll/src/calculation_settings.rs`): a PUT replaces BOTH settings of the scope (null = not
+  stated), so the form always sends both; offered today = DAYS_30 and CALENDAR_DAYS (proration) only, anything else 400 NOT_OFFERED on
+  the field; the offered check comes before the right; a group answer does not carry the company's value, so the group page reads the
+  company's settings too. `DAY_BASIS` is a proration value, `CALENDAR_DAYS` exists in both enums with different meanings: words per setting.
+- `payGroups/UnrunGroupMonths.tsx` on the month page; `unrunMonthRefusal` + `unrunGroupsOf` in `payGroupsModel.ts`;
+  `PAYROLL_PATHS.newRun(entity, month, group?)`, `readGroupQuery`. The main group's link carries no `group` (its run is the run of
+  the legal entity, and an entity with the main group only shows no group filter).
+- Mock: `calcSettingsMock.ts` (`calcSettingsOf(db)`: `company`, `groups`, `offeredDayBases`, `offeredProrations`, `readAllowed`,
+  `changeAllowed`, `saved`), `newRun` stamps `day_rules`; `payGroupsMock.ts` `oldestUnrunMonth` / `refuseAfterUnrunMonth` /
+  `unrunMonthsOf` (both run routes refuse MEMBER_MONTH_UNRUN for a live run).
+- Trap: a radio inside a `<label>` with a description gets label + description as its name: give it `aria-labelledby` (the value)
+  and `aria-describedby` (what it means), then tests and screen readers get the short name.
+- Trap: the default pay group exists in the mock only after something asked for it: a handler that looks a group up by id must make
+  the defaults first (the group page reads its settings and the groups list at once).
+- Checks: lint 0, typecheck 0, web unit tests 219 files / 3444 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.2 kB (budget 101) and start-up 450.6 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build). Full runs need `mkdir ~/dev/_fulltest.lock` (rmdir after); about 8 minutes at load 80.
+- Phone look without touching claude-qa's spec: `vite --mode mock` on a free port + a scratch Playwright script from
+  `tests/e2e/node_modules` (scrollWidth - clientWidth, full-page screenshot).
+- Open: CI of the PR, review (claude-qa, claude-ux copy). Gaps reported in the T-0251 card log (1)-(4).

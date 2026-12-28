@@ -24,6 +24,21 @@
 --                         (always before it is sent); a settlement past DRAFT is frozen and stays as it was confirmed.
 --                         Both tables are under NO FORCE for these statements only (the 0033 pattern; FORCE RLS would
 --                         hide every row from the migrator) and FORCE is restored in the same transaction.
+-- (4) resignation_requests (0115)   the same rule for the employee's own request: `notice_given_days` =
+--                         `last_working_day - requested_on`. The CHECK `notice_given_days >= 1` is found by its
+--                         definition and replaced by `>= 0` (leaving today = 0 days given; the code now stores 0 there).
+--                         Rows: only a request still PENDING that holds exactly the old count, and whose shortfall
+--                         is the one that count gives, gets the new count and the shortfall that follows from it
+--                         (`greatest(required - given, 0)`), so required, given and shortfall stay consistent.
+--                         Decided requests (APPROVED, REJECTED, WITHDRAWN, CANCELLED) keep what was decided on. The
+--                         0115 trigger guards status and employee only and is untouched.
+--                         The approval request of such a PENDING request carries the same two numbers as facts
+--                         (`facts.notice_given_days`, `facts.notice_shortfall_days`: what the approver reads, what a
+--                         resubmission selects its chain by, what a task rule reads after the decision). They are
+--                         moved with it, for an approval request still open (IN_APPROVAL, RETURNED) only, so the
+--                         request and its facts say the same. The chain and steps already chosen for it are NOT
+--                         chosen again: a request that was exactly on time and is now one day short stays on the
+--                         chain it was sent on. Same NO FORCE / FORCE pattern, same transaction.
 --
 -- Expand only for (1) and (2): the code of the release before it never names the new columns (they default to 0 /
 -- false) and no settlement row is written or changed. One thing that code can no longer do while both run: recalculate
@@ -34,6 +49,7 @@
 -- which the relaxed CHECK accepts; a case it creates or changes after this migration keeps the old count until the new
 -- code changes that case again (every change recalculates it). A client that read a corrected case before the
 -- migration sends the old version and gets 409 STALE_VERSION once, then reads it again.
+-- (4) with the release before it: the same; it stores + 1 (never 0), which the relaxed CHECK accepts.
 --
 -- Written by claude-backend (card T-0152 slice 2; 0118 given by claude-orch, 0114 to 0117 belong to other cards),
 -- claude-db sign-off pending.
@@ -252,3 +268,52 @@ $do$;
 
 ALTER TABLE exit_case_events FORCE ROW LEVEL SECURITY;
 ALTER TABLE exit_cases FORCE ROW LEVEL SECURITY;
+
+-- (4) ---------------------------------------------------------------------------------------------------------------
+
+DO $do$
+DECLARE
+    found name;
+BEGIN
+    SELECT conname INTO STRICT found
+      FROM pg_constraint
+     WHERE conrelid = 'resignation_requests'::regclass
+       AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%notice_given_days >= 1%';
+    EXECUTE format('ALTER TABLE resignation_requests DROP CONSTRAINT %I', found);
+END
+$do$;
+ALTER TABLE resignation_requests
+    ADD CONSTRAINT resignation_requests_notice_given_days_check CHECK (notice_given_days >= 0);
+
+ALTER TABLE resignation_requests NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE approval_requests NO FORCE ROW LEVEL SECURITY;
+
+DO $do$
+DECLARE
+    fixed bigint;
+BEGIN
+    WITH corrected AS (
+        UPDATE resignation_requests
+           SET notice_given_days = last_working_day - requested_on,
+               notice_shortfall_days = greatest(notice_required_days - (last_working_day - requested_on), 0)
+         WHERE status = 'PENDING'
+           AND notice_given_days = last_working_day - requested_on + 1
+           AND notice_shortfall_days = greatest(notice_required_days - notice_given_days, 0)
+        RETURNING tenant_id, approval_request_id, notice_given_days, notice_shortfall_days
+    )
+    UPDATE approval_requests a
+       SET facts = a.facts || jsonb_build_object('notice_given_days', c.notice_given_days,
+                                                 'notice_shortfall_days', c.notice_shortfall_days)
+      FROM corrected c
+     WHERE a.tenant_id = c.tenant_id
+       AND a.id = c.approval_request_id
+       AND a.status IN ('IN_APPROVAL', 'RETURNED')
+       AND a.facts ? 'notice_given_days';
+    GET DIAGNOSTICS fixed = ROW_COUNT;
+    RAISE NOTICE '0118: open resignation requests whose approval facts were moved with their notice days: %', fixed;
+END
+$do$;
+
+ALTER TABLE approval_requests FORCE ROW LEVEL SECURITY;
+ALTER TABLE resignation_requests FORCE ROW LEVEL SECURITY;

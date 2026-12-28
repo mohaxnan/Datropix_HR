@@ -1034,7 +1034,52 @@ pub async fn list(
     Ok(LeaveRequestPage { items, page })
 }
 
-fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
+/// The PENDING and APPROVED requests that touch `from..=to` (first and last day included), earliest start first: of
+/// `employees`, or of the whole company (`None`). At most `limit`, after the request `after` (start date, id). Without
+/// paper and today's tiers, and NOT masked: the caller applies [`hide_private`] (T-0254 S5, [`crate::team_calendar`]).
+pub(crate) async fn touching(
+    tx: &mut TenantTx,
+    employees: Option<&[Uuid]>,
+    from: NaiveDate,
+    to: NaiveDate,
+    after: Option<(NaiveDate, Uuid)>,
+    limit: i64,
+) -> Result<Vec<LeaveRequest>, AppError> {
+    let (after_date, after_id) = after.unzip();
+    let rows = sqlx::query(concat!(
+        "SELECT ",
+        request_columns!(),
+        " WHERE r.tenant_id = $1 AND r.status IN ('PENDING', 'APPROVED') \
+           AND r.start_date BETWEEN $8 AND $3 AND r.end_date >= $2 \
+           AND ($4::uuid[] IS NULL OR r.employee_id = ANY($4)) \
+           AND ($5::date IS NULL OR (r.start_date, r.id) > ($5, $6)) \
+         ORDER BY r.start_date, r.id LIMIT $7"
+    ))
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(from)
+    .bind(to)
+    .bind(employees)
+    .bind(after_date)
+    .bind(after_id)
+    .bind(limit)
+    .bind(earliest_start(from))
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("list the leave requests of a date range"))?;
+    rows.iter()
+        .map(to_request)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(query_failed("read leave request"))
+}
+
+/// The earliest start date of a request that can still hold `day`: a request spans at most [`MAX_SPAN_DAYS`] days
+/// (also a CHECK of the table), so a read of a date range never walks the whole history.
+pub(crate) fn earliest_start(day: NaiveDate) -> NaiveDate {
+    day.checked_sub_signed(chrono::Duration::days(MAX_SPAN_DAYS - 1))
+        .unwrap_or(NaiveDate::MIN)
+}
+
+pub(crate) fn decode_cursor(cursor: &str) -> Result<(NaiveDate, Uuid), AppError> {
     let bad = || invalid("cursor", "INVALID_VALUE");
     let (date, id) = cursor.split_once('_').ok_or_else(bad)?;
     let date: CivilDate = date.parse().map_err(|_| bad())?;

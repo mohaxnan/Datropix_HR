@@ -306,6 +306,62 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/leave/calendar:
+    get:
+      tags: [ leave ]
+      operationId: listLeaveCalendar
+      description: |-
+        The team leave calendar (T-0254 S5): the PENDING and APPROVED leave requests that touch `from`..`to` (a leave
+        that starts before `from` or ends after `to` is included, with its own dates), of every employee your
+        `leave.request.read` covers (your team, your org unit, your legal entity or the whole company, as the role is
+        assigned) and your own. Needs `leave.request.read` at any scope. Earliest start first; paged like every list:
+        read on while `page.has_more`. A leave of a private type reads as code `private` with the names "إجازة" /
+        "Leave" outside its circle, by the rule of `listLeaveRequests`. Only what a calendar shows is sent: no note,
+        event date, paper, pay or balance. Refused and cancelled requests are never listed. 400 `to` BEFORE_FROM;
+        `to` RANGE_TOO_LONG for more than 62 days.
+      parameters:
+        - name: from
+          in: query
+          description: First day of the range.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          description: Last day of the range, inclusive; at most 62 days from `from` to `to`.
+          required: true
+          schema:
+            type: string
+            format: date
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: A page of the pending and approved leave that touches the range, earliest start first.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LeaveCalendarPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/leave/day-count:
     get:
       tags: [ leave ]
@@ -7660,6 +7716,31 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+  /v1/approvals/request-types/{request_type_id}/condition-facts:
+    get:
+      tags:
+        - "approvals"
+      operationId: "listConditionFacts"
+      parameters:
+        - name: "request_type_id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+      responses:
+        "200":
+          description: "The facts a path condition of this request type may read, each with its value type, its operators and its choices: the module's facts of a built-in type, the form fields a condition can read (draft, else published), `request.on_behalf` and the employee facts (legal entity, org unit, work location, position, direct manager, contract type, months of service, in probation, and three lists: the employee groups he is in, his org unit with the units above it, the managers above him: the facts an employee group may read, nothing beyond them). A changed or new condition is held against this list when a path is saved: `condition….field` UNKNOWN_FACT, `condition….op` NOT_FOR_THIS_FACT, `condition….value` INVALID_VALUE, and `condition` GROUP_NOT_FOUND for an employee group that is not the company's (a group named in a path needs the right to read groups, and is not deleted while the path names it: 409 `id` IN_USE); a path saved earlier keeps its condition while it is sent back unchanged. Needs approvals.type.manage."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConditionFactCatalogue"
+        default:
+          description: "Any error, in the standard error format."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
   /v1/approvals/request-types/{request_type_id}/chains:
     get:
       tags:
@@ -11037,7 +11118,9 @@ paths:
       operationId: previewRosterPublish
       description: Needs `time.roster.publish`. The drafts a publish of this range and filter would make
         effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts
-        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`.
+        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. `affected_requests`
+        (T-0262 S3) lists the overtime requests and short absences that stand on a day whose published shift
+        the publish would remove or replace - PENDING ones would be closed, APPROVED ones stay. Nothing is changed.
       requestBody:
         content:
           application/json:
@@ -11069,6 +11152,12 @@ paths:
         of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict
         (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a
         `legal_exception_reason` (audited with the conflicts).
+        T-0262 S3 - a day that had a work plan from the published schedule and gets another pattern or plan (a
+        rest day, no schedule, other hours, another pattern) loses its shift. In the same transaction every
+        overtime request and short absence of that employee and day that WAITS is closed - its approval request
+        is cancelled with the history reason `shift_removed`, the request becomes CANCELLED, both are audited,
+        and the requester and the employee are told (REQUEST_CLOSED_SHIFT_REMOVED). An APPROVED one is never
+        changed - it is listed in `affected_requests` for HR to decide (take it back, or leave it).
       requestBody:
         content:
           application/json:
@@ -11093,7 +11182,9 @@ paths:
       tags: [time]
       operationId: unpublishRoster
       description: Needs `time.roster.publish`. Returns published changes that start after today to draft (409
-        PAST_DATE for one that already started). Audited.
+        PAST_DATE for one that already started). Audited. A day that falls back to another pattern or plan loses
+        its shift - its waiting overtime requests and short absences are closed and the approved ones listed, as
+        in the publish (T-0262 S3).
       requestBody:
         content:
           application/json:
@@ -20727,6 +20818,168 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
   # --- end T-0152 S1 ---------------------------------------------------------------------------
+  # --- T-0257 S1: resignation requests (own section, additive) ----------------------------------
+  /v1/me/resignation-requests:
+    get:
+      tags:
+        - me
+      operationId: listMyResignationRequests
+      responses:
+        "200":
+          description: "The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MyResignationRequests"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+    post:
+      tags:
+        - me
+      operationId: createMyResignationRequest
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ResignationRequestInput"
+        required: true
+      responses:
+        "201":
+          description: "The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/me/resignation-requests/{request_id}/withdraw:
+    post:
+      tags:
+        - me
+      operationId: withdrawMyResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-settings:
+    get:
+      tags:
+        - eos
+      operationId: getResignationSettings
+      responses:
+        "200":
+          description: "Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationSettings"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests:
+    get:
+      tags:
+        - eos
+      operationId: listResignationRequests
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            type: string
+            enum:
+              - PENDING
+              - APPROVED
+              - REJECTED
+              - WITHDRAWN
+              - CANCELLED
+        - name: employee_id
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: limit
+          in: query
+          description: Page size, 1–200 (default 50).
+          required: false
+          schema:
+            type: integer
+            format: int32
+            maximum: 200
+            minimum: 1
+        - name: cursor
+          in: query
+          description: "`page.next_cursor` of the previous page; omit for the first page."
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequestPage"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  /v1/eos/resignation-requests/{request_id}:
+    get:
+      tags:
+        - eos
+      operationId: getResignationRequest
+      parameters:
+        - name: request_id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: "One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ResignationRequest"
+        default:
+          description: Any error, in the standard error format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+  # --- end T-0257 S1 ---------------------------------------------------------------------------
 components:
   securitySchemes:
     session:
@@ -21900,6 +22153,31 @@ components:
           type:
             - string
             - "null"
+    PayGroupUnrunMonth:
+      type: object
+      description: "A pay group that has somebody placed in it for a month it never ran (q852-6)."
+      required:
+        - pay_group_id
+        - name_ar
+        - name_en
+        - is_default
+        - month
+      properties:
+        pay_group_id:
+          type: string
+          format: uuid
+        name_ar:
+          type: string
+        name_en:
+          type:
+            - string
+            - "null"
+        is_default:
+          type: boolean
+        month:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          description: "`YYYY-MM`: the oldest month somebody is placed in the group for that has no run of it, skipped ones counted as runs and trial runs not. The group runs or skips it under `POST /v1/payroll/pay-groups/{id}/runs`."
     SuppressionReason:
       type: string
       description: Why a member is not mailed. PERMANENT_REFUSAL = the mail server refused the address for good (a new login e-mail lifts it); HR_MARKED = HR marked the member.
@@ -23048,6 +23326,57 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/LeaveRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    LeaveCalendarEntry:
+      type: object
+      description: One leave on the team calendar (T-0254 S5).
+      required: [ request_id, employee, leave_type_code, leave_type_name_ar, leave_type_name_en, start_date, end_date, days_x100, status ]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+          description: The leave request.
+        employee:
+          $ref: "#/components/schemas/EmployeeRef"
+        leave_type_code:
+          type: string
+          description: "`private` for a private type the reader may not see (then the names are \"إجازة\" / \"Leave\")."
+        leave_type_name_ar:
+          type: string
+        leave_type_name_en:
+          type: string
+        start_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: May lie before `from`.
+        end_date:
+          $ref: "#/components/schemas/CivilDate"
+          description: Inclusive; may lie after `to`.
+        counted_dates:
+          type: [ array, "null" ]
+          items:
+            $ref: "#/components/schemas/CivilDate"
+          description: The dates the request counts, in order, as stored at submit. Left out for requests sent before it was kept.
+        half_day:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/HalfDay"
+          description: The half of the day and its clock times. Left out for a request of whole days.
+        days_x100:
+          type: integer
+          format: int64
+          description: "Hundredths of a day the request takes: 50 for a half day."
+        status:
+          $ref: "#/components/schemas/LeaveStatus"
+          description: PENDING or APPROVED; refused and cancelled requests are never listed.
+    LeaveCalendarPage:
+      type: object
+      required: [ items, page ]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/LeaveCalendarEntry"
         page:
           $ref: "#/components/schemas/PageInfo"
     LeaveStatus:
@@ -27294,6 +27623,7 @@ components:
       description: What kind of setting names the group.
       enum:
         - REQUEST_TYPE_AUDIENCE
+        - APPROVAL_PATH_CONDITION
         - LEAVE_TYPE_AUDIENCE
         - TIME_POLICY_TARGET
     GroupUse:
@@ -27311,7 +27641,7 @@ components:
         id:
           type: string
           format: uuid
-          description: The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE = the request type).
+          description: The id of the thing that holds the setting (REQUEST_TYPE_AUDIENCE and APPROVAL_PATH_CONDITION = the request type).
         code:
           type:
             - string
@@ -30019,7 +30349,7 @@ components:
           type:
             - "object"
             - "null"
-          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type."
+          description: "Safe condition (`all` / `any` / `{field, op, value}`); null = matches everything (fallback). Besides form and module facts, `request.on_behalf` (yes/no, set by the server: someone other than the employee filed it) is on every type. The facts a condition may read, with their types and operators: `GET /v1/approvals/request-types/{request_type_id}/condition-facts`."
         name:
           type: "string"
           description: "1–200 characters."
@@ -30046,6 +30376,71 @@ components:
             $ref: "#/components/schemas/Chain"
         page:
           $ref: "#/components/schemas/PageInfo"
+    ConditionFact:
+      type: "object"
+      description: "One fact a condition of this request type may read."
+      required:
+        - "field"
+        - "source"
+        - "key"
+        - "value_type"
+        - "operators"
+        - "reference"
+        - "options"
+        - "field_type"
+        - "label_ar"
+        - "label_en"
+      properties:
+        field:
+          type: "string"
+          description: "As written in a condition leaf: `request.days`, `employee.work_location_id`."
+        source:
+          $ref: "#/components/schemas/FactSource"
+        key:
+          type: "string"
+        value_type:
+          $ref: "#/components/schemas/FactValueType"
+        operators:
+          type: "array"
+          items:
+            type: "string"
+          description: "The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked."
+        reference:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FactReference"
+        options:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/FactOption"
+          description: "The choices of a CODE fact with a fixed list (empty otherwise)."
+        field_type:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/FieldType"
+        label_ar:
+          type:
+            - "string"
+            - "null"
+          description: "A form field: its label. Null for the fixed facts, which the screen words."
+        label_en:
+          type:
+            - "string"
+            - "null"
+    ConditionFactCatalogue:
+      type: "object"
+      description: "The facts a condition of one request type may read."
+      required:
+        - "facts"
+        - "open_request_facts"
+      properties:
+        facts:
+          type: "array"
+          items:
+            $ref: "#/components/schemas/ConditionFact"
+        open_request_facts:
+          type: "boolean"
+          description: "A company type without a form: its requests carry whatever names the sender gives, so a `request.*` name outside this list is accepted too (and holds only when a request has it)."
     Decision:
       type: "string"
       description: "A step decision."
@@ -31167,6 +31562,58 @@ components:
         - "ANYONE"
         - "TEAM"
         - "SAME_UNIT"
+    FactOption:
+      type: "object"
+      description: "One choice of a CODE fact. A form field's choice carries its labels; a built-in code is worded by the screen."
+      required:
+        - "code"
+        - "label_ar"
+        - "label_en"
+      properties:
+        code:
+          type: "string"
+        label_ar:
+          type:
+            - "string"
+            - "null"
+        label_en:
+          type:
+            - "string"
+            - "null"
+    FactReference:
+      type: "string"
+      description: "The record a REFERENCE fact points at, where the screen reads its choices. ORG_UNIT = exactly this unit; EMPLOYEE = an employee id (the direct manager); LEAVE_TYPE / VIOLATION = the code of the company's leave type / violation; LOAN = the loan a change request is about; EMPLOYEE_GROUP = an employee group the caller may read."
+      enum:
+        - "LEGAL_ENTITY"
+        - "ORG_UNIT"
+        - "WORK_LOCATION"
+        - "POSITION"
+        - "EMPLOYEE"
+        - "LEAVE_TYPE"
+        - "VIOLATION"
+        - "LOAN"
+        - "EMPLOYEE_GROUP"
+    FactSource:
+      type: "string"
+      description: "Where a fact is read from: REQUEST = `request.*`, the request itself; EMPLOYEE = `employee.*`, the person the request is about."
+      enum:
+        - "REQUEST"
+        - "EMPLOYEE"
+    FactValueType:
+      type: "string"
+      description: "How the value of a fact is read. NUMBER a whole number; AMOUNT halalas; SHARE_BP basis points (10000 = all); YES_NO true / false; CODE one code of a closed list; REFERENCE the id (or company code) of a record; DATE `YYYY-MM-DD`; MONTH `YYYY-MM`; TIME `HH:MM`; TEXT free or joined text (only `is_set` / `is_not_set`); REFERENCE_LIST several ids at once (the groups the employee is in, his unit with the units above it, the managers above him), asked with `has_any` / `has_none`."
+      enum:
+        - "NUMBER"
+        - "AMOUNT"
+        - "SHARE_BP"
+        - "YES_NO"
+        - "CODE"
+        - "REFERENCE"
+        - "DATE"
+        - "MONTH"
+        - "TIME"
+        - "TEXT"
+        - "REFERENCE_LIST"
     FieldOption:
       type: "object"
       required:
@@ -35590,6 +36037,44 @@ components:
         blocked:
           type: boolean
           description: A legal conflict is listed - publish is refused unless an exception is recorded.
+        affected_requests:
+          type: array
+          description: The overtime requests and short absences on a day whose published shift this publish removes
+            or replaces (T-0262 S3) - PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose
+            attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
+    RosterRequestKind:
+      type: string
+      description: "OVERTIME: an overtime request (`/v1/time/overtime-requests/{id}`). SHORT_ABSENCE: a short absence
+        (`/v1/time/short-absences/{id}`)."
+      enum: [OVERTIME, SHORT_ABSENCE]
+    RosterRequestStatus:
+      type: string
+      description: "Where the request stood before the roster change. PENDING: it waited - the change closes it (in an
+        answer: it was closed). APPROVED: never changed by the roster, HR decides."
+      enum: [PENDING, APPROVED]
+    RosterAffectedRequest:
+      type: object
+      description: One request on a day whose published shift a roster change removes or replaces (T-0262 S3).
+      required: [request_id, kind, status, employee_id, work_date, approval_request_id]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/RosterRequestKind"
+        status:
+          $ref: "#/components/schemas/RosterRequestStatus"
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: Its approval request (history at `/v1/approvals/requests/{id}`).
     RosterConflictCode:
       type: string
       description: WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with
@@ -35637,6 +36122,17 @@ components:
         notified:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterUnpublishInput:
       type: object
       required: [assignment_ids]
@@ -35654,6 +36150,17 @@ components:
         unpublished:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterImportRowStatus:
       type: string
       description: "DRAFTED: the row is a draft change now. REJECTED: nothing was written for it, `problems` says why."
@@ -36391,7 +36898,10 @@ components:
         stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
-        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary
+        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request),
+        REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the
+        shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence,
+        `due_date` = its day). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -36459,6 +36969,7 @@ components:
         - CUSTODY_REQUEST_CLOSED
         - SHORT_ABSENCE_WITHDRAWN
         - OVERTIME_REQUEST_WITHDRAWN
+        - REQUEST_CLOSED_SHIFT_REMOVED
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
@@ -37863,6 +38374,12 @@ components:
           $ref: "#/components/schemas/OpenDifferenceSum"
           description: >-
             The sums of `open_differences`.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run_id` is the run of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6): nobody pays those people for it until the group runs or skips that month. Empty for a legal entity without placed people.
     PayrollMonthState:
       type: object
       description: >-
@@ -37904,6 +38421,12 @@ components:
             $ref: "#/components/schemas/PayrollMonthStep"
           description: >-
             All six, in order.
+        unrun_pay_group_months:
+          type: array
+          items:
+            $ref: "#/components/schemas/PayGroupUnrunMonth"
+          description: >-
+            `run` and the steps are of the default pay group only. These are the pay groups of the legal entity that have somebody placed for a month up to this one and never ran it (T-0250, q852-6). Empty for a legal entity without placed people.
     PayrollMonthStep:
       type: object
       description: >-
@@ -41683,7 +42206,7 @@ components:
           type: [string, "null"]
           description: >-
             CARRIED only: `YYYY-MM`, it goes with the salary of this month: the run it was tied to when that run was sent, else the
-            next run of the legal entity that was not sent yet. Null otherwise, and when no such run exists yet.
+            next run of the employee's pay group that was not sent yet. Null otherwise, and when no such run exists yet.
         since:
           $ref: "#/components/schemas/Timestamp"
           description: >-
@@ -41931,7 +42454,7 @@ components:
             - string
             - "null"
           format: uuid
-          description: "The later run; null while the legal entity has no open one."
+          description: "The later run; null while the employee's pay group has no open one."
         month:
           type:
             - string
@@ -49832,6 +50355,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/SettlementStatus"
             - type: "null"
+        resignation_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
         cancel_reason:
           oneOf:
             - $ref: "#/components/schemas/ExitCancelReason"
@@ -50023,3 +50550,138 @@ components:
           description: Up to 500 characters.
       additionalProperties: false
     # --- end T-0152 S1 -------------------------------------------------------------------------
+    # --- T-0257 S1: resignation requests (own section, additive) --------------------------------
+    ResignationReason:
+      type: string
+      description: Why he resigns (his own choice from a short list).
+      enum: [BETTER_OPPORTUNITY, PERSONAL, FAMILY, RELOCATION, STUDY, WORK_CONDITIONS, OTHER]
+    ResignationStatus:
+      type: string
+      description: PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+      enum: [PENDING, APPROVED, REJECTED, WITHDRAWN, CANCELLED]
+    ResignationCaseProblem:
+      type: string
+      description: "Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one."
+      enum: [OPEN_CASE]
+    ResignationRequest:
+      type: object
+      description: A resignation request.
+      required:
+        - id
+        - employee_id
+        - requested_on
+        - last_working_day
+        - reason_code
+        - reason_note
+        - notice_required_days
+        - notice_given_days
+        - notice_shortfall_days
+        - status
+        - approval_request_id
+        - exit_case_id
+        - case_problem
+        - decided_at
+        - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        employee_id:
+          type: string
+          format: uuid
+        requested_on:
+          $ref: "#/components/schemas/CivilDate"
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: His own words; null in lists.
+        notice_required_days:
+          type: integer
+          format: int32
+          description: "The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75)."
+        notice_given_days:
+          type: integer
+          format: int32
+          description: "`last_working_day − requested_on`: the day the request is sent is not a day of notice (0 = leaving today)."
+        notice_shortfall_days:
+          type: integer
+          format: int32
+          description: "`notice_required_days − notice_given_days`, at least 0. Information for the approver."
+        status:
+          $ref: "#/components/schemas/ResignationStatus"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: The approval request that decides it.
+        exit_case_id:
+          type: [string, "null"]
+          format: uuid
+          description: The exit case the approval opened.
+        case_problem:
+          oneOf:
+            - $ref: "#/components/schemas/ResignationCaseProblem"
+            - type: "null"
+        decided_at:
+          oneOf:
+            - $ref: "#/components/schemas/Timestamp"
+            - type: "null"
+        created_at:
+          $ref: "#/components/schemas/Timestamp"
+    ResignationRequestPage:
+      type: object
+      required: [items, page]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+        page:
+          $ref: "#/components/schemas/PageInfo"
+    MyResignationRequests:
+      type: object
+      description: The caller's own resignation requests.
+      required: [available, items]
+      properties:
+        available:
+          type: boolean
+          description: The company takes resignation requests (switched on, with a chain) and the caller has an employee file.
+        items:
+          type: array
+          description: Newest first, at most 20.
+          items:
+            $ref: "#/components/schemas/ResignationRequest"
+    ResignationSettings:
+      type: object
+      description: Where the company stands with resignation requests.
+      required: [request_type_id, enabled, active_chains, available]
+      properties:
+        request_type_id:
+          type: string
+          format: uuid
+          description: "The approvals request type: switch it on and give it a chain there."
+        enabled:
+          type: boolean
+        active_chains:
+          type: integer
+          format: int32
+          description: Active chains of the type.
+        available:
+          type: boolean
+          description: "Switched on and given a chain: employees can send a request."
+    ResignationRequestInput:
+      type: object
+      description: A new resignation request (for oneself).
+      required: [last_working_day, reason_code]
+      properties:
+        last_working_day:
+          $ref: "#/components/schemas/CivilDate"
+        reason_code:
+          $ref: "#/components/schemas/ResignationReason"
+        reason_note:
+          type: [string, "null"]
+          description: Up to 500 characters; required with OTHER.
+      additionalProperties: false
+    # --- end T-0257 S1 -------------------------------------------------------------------------

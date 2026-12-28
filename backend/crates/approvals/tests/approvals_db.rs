@@ -19,7 +19,7 @@ use approvals::requests::{
 use approvals::timeout::TimeoutOutcome;
 use approvals::{Approvals, MembershipDirectory};
 use audit::RequestMeta;
-use chrono::{TimeDelta, TimeZone, Utc};
+use chrono::{NaiveDate, TimeDelta, TimeZone, Utc};
 use db::TenantTx;
 use db::testing::TestDb;
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, PageRequest, TenantContext};
@@ -70,8 +70,18 @@ impl OrgDirectory for FakeOrg {
         Box::pin(async { Ok(None) })
     }
 
-    fn facts<'a>(&'a self, _tx: &'a mut TenantTx, _subject_ref: Uuid) -> OrgFuture<'a, Facts> {
-        Box::pin(async { Ok(json!({"grade": "g7"}).as_object().cloned().unwrap()) })
+    fn facts<'a>(
+        &'a self,
+        _tx: &'a mut TenantTx,
+        _subject_ref: Uuid,
+        _today: NaiveDate,
+    ) -> OrgFuture<'a, Facts> {
+        Box::pin(async {
+            Ok(json!({"contract_type": "FIXED"})
+                .as_object()
+                .cloned()
+                .unwrap())
+        })
     }
 }
 
@@ -351,8 +361,8 @@ fn events(history: &[approvals::requests::HistoryEntry]) -> Vec<HistoryEvent> {
 #[tokio::test]
 async fn chain_selection_by_priority_condition_and_fallback() {
     let w = World::new().await;
-    let big = json!({"field": "request.amount_halalas", "op": "gte", "value": 1_000_000});
-    let grade = json!({"field": "employee.grade", "op": "eq", "value": "g9"});
+    let big = json!({"field": "request.principal", "op": "gte", "value": 1_000_000});
+    let contract = json!({"field": "employee.contract_type", "op": "eq", "value": "INDEFINITE"});
     w.request_type(
         "loan",
         vec![
@@ -365,19 +375,19 @@ async fn chain_selection_by_priority_condition_and_fallback() {
                     role_step("hr_admin"),
                 ],
             ),
-            (20, Some(grade), vec![role_step("owner")]),
+            (20, Some(contract), vec![role_step("owner")]),
         ],
     )
     .await;
-    // Big amount → priority 10 (the priority-20 chain needs grade g9; the employee is g7).
+    // Big amount → priority 10 (the priority-20 chain needs an INDEFINITE contract; his is FIXED).
     let big = w
-        .submit(w.employee, "loan", json!({"amount_halalas": 5_000_000}))
+        .submit(w.employee, "loan", json!({"principal": 5_000_000}))
         .await
         .unwrap();
     assert_eq!(big.assignee_membership_id, Some(w.manager.membership_id));
     // Small amount → the fallback (no condition).
     let small = w
-        .submit(w.employee, "loan", json!({"amount_halalas": 1}))
+        .submit(w.employee, "loan", json!({"principal": 1}))
         .await
         .unwrap();
     assert_eq!(small.assignee_role_code.as_deref(), Some("hr_admin"));
@@ -388,13 +398,13 @@ async fn chain_selection_by_priority_condition_and_fallback() {
         "letter",
         vec![(
             5,
-            Some(json!({"field": "request.kind", "op": "eq", "value": "x"})),
+            Some(json!({"field": "request.language", "op": "eq", "value": "x"})),
             vec![role_step("hr_admin")],
         )],
     )
     .await;
     let error = w
-        .submit(w.employee, "letter", json!({"kind": "y"}))
+        .submit(w.employee, "letter", json!({"language": "y"}))
         .await
         .unwrap_err();
     assert_eq!(error.code, ErrorCode::ValidationFailed);
@@ -691,6 +701,12 @@ fn builtin_facts(code: &str) -> (&'static str, serde_json::Value, &'static str) 
             "payroll",
             json!({"month": "2026-11", "employee_count": 3, "net_total": 9_000_000}),
             "net_total",
+        ),
+        "resignation" => (
+            "exit",
+            json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
+                "notice_given_days": 21, "notice_shortfall_days": 9}),
+            "notice_shortfall_days",
         ),
         other => panic!("new built-in type {other}: add the facts its module sends"),
     }
