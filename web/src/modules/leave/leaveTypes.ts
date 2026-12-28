@@ -24,6 +24,8 @@ export type LeavePayRun = Schemas['LeavePayRun'];
 /** What everyone who sees a request is told about its paper (T-0208). */
 export type LeavePaper = Schemas['LeavePaper'];
 export type LeaveStatus = Schemas['LeaveStatus'];
+/** One leave on the team calendar (T-0254 S5): the person and the type by name, as the server sends them to this reader. */
+export type LeaveCalendarEntry = Schemas['LeaveCalendarEntry'];
 export type Holiday = Schemas['Holiday'];
 export type HolidayInput = Schemas['HolidayInput'];
 export type HolidayEdit = Schemas['HolidayEdit'];

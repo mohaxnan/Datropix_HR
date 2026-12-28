@@ -24,7 +24,7 @@ import {
 } from './leaveModel';
 import { defaultLeaveTypes } from '@/mocks/leaveHandlers';
 import { calendarRows } from './TeamCalendarPage';
-import type { LeaveRequest } from './leaveTypes';
+import type { LeaveCalendarEntry } from './leaveTypes';
 
 describe('days in hundredths', () => {
   it('formats and parses whole, half and negative days (Arabic digits too)', () => {
@@ -143,20 +143,20 @@ describe('months', () => {
     expect(weekday('2026-12-11')).toBe(5);
   });
 
-  it('groups the requests that touch a month by employee', () => {
-    const request = (id: string, employee: string, start: string, end: string) =>
-      ({ id, employee_id: employee, start_date: start, end_date: end }) as LeaveRequest;
+  it('groups the leaves that touch a month by employee, under the name the calendar sends', () => {
+    const leave = (id: string, employee: string, name: string, start: string, end: string) =>
+      ({ request_id: id, employee: { id: employee, employee_code: employee, full_name_ar: name, full_name_en: name }, start_date: start, end_date: end }) as LeaveCalendarEntry;
     const rows = calendarRows(
       [
-        request('1', 'b', '2026-11-28', '2026-12-02'),
-        request('2', 'a', '2026-12-10', '2026-12-12'),
-        request('3', 'a', '2027-01-01', '2027-01-03'),
-        request('4', 'b', '2026-12-20', '2026-12-21'),
+        leave('4', 'b', 'Badr', '2026-12-20', '2026-12-21'),
+        leave('1', 'b', 'Badr', '2026-11-28', '2026-12-02'),
+        leave('2', 'a', 'Ahmad', '2026-12-10', '2026-12-12'),
+        leave('3', 'a', 'Ahmad', '2027-01-01', '2027-01-03'),
       ],
       '2026-12',
-      (id) => (id === 'a' ? 'Ahmad' : 'Badr'),
+      (one) => one.employee.full_name_en,
     );
-    expect(rows.map((r) => [r.name, r.requests.map((q) => q.id)])).toEqual([
+    expect(rows.map((r) => [r.name, r.leaves.map((q) => q.request_id)])).toEqual([
       ['Ahmad', ['2']],
       ['Badr', ['1', '4']],
     ]);

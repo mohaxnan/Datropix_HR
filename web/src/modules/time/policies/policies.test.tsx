@@ -10,7 +10,7 @@ import { createSettingsHandlers } from '@/mocks/settingsHandlers';
 import { createTimeDb, createTimeHandlers } from '@/mocks/timeHandlers';
 import { addPolicy, linkPolicyGroups } from '@/mocks/timePoliciesHandlers';
 import { renderScreen } from '@/test/fakeApi';
-import { PoliciesPage } from './PoliciesPage';
+import { PoliciesPage, PolicyList } from './PoliciesPage';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -419,5 +419,119 @@ describe('attendance policies page (T-0237)', () => {
     open(setup(), MANAGE, '/admin/time/policies', 'ar');
     expect(await screen.findByRole('tab', { name: 'العمل الإضافي' })).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/تُطبَّق عليه السياسة الأعلى في القائمة وحدها/)).toBeInTheDocument();
+  });
+
+  // q897-1: a policy has no start date. Only the overtime kind changes what earlier days are paid, so only it says so.
+  const NO_START = {
+    en: { title: /^No start date: what you save here also counts for earlier days$/, any: /no start date/i, del: /^Deleting has no start date either/ },
+    ar: { title: /^بلا تاريخ بداية: ما تحفظه هنا يسري أيضًا على الأيام السابقة$/, any: /بلا تاريخ بداية/, del: /^الحذف أيضًا بلا تاريخ بداية/ },
+  } as const;
+
+  it('overtime: the form says before the save that the policy also counts for earlier days, new and changed alike', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'OVERTIME');
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    const { user } = open(api);
+    await list();
+    await user.click(screen.getByRole('button', { name: 'New overtime policy' }));
+    const fresh = await screen.findByRole('dialog', { name: 'New overtime policy' });
+    expect(within(fresh).getByText(NO_START.en.title)).toBeInTheDocument();
+    // What it is for pay: every run not locked yet, earlier days and a confirmed sheet included; a locked run stays.
+    expect(within(fresh).getByText(/A run that is not locked yet pays all the overtime of its month at the rate saved by then/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/also when the attendance sheet of that month is already confirmed/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/A locked run is not calculated again while it stays locked\.$/)).toBeInTheDocument();
+    // What it is for requests, and that a change works the same way.
+    expect(within(fresh).getByText(/^Overtime requests sent after you save are checked against the policies as they are then.*Requests already sent are not checked again\.$/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/^This is so for a new policy and for a change to a saved one, such as its rate or the people it covers\.$/)).toBeInTheDocument();
+    // It is there before anything was sent.
+    expect(api.sent).toEqual([]);
+    expect(api.asked).toEqual([]);
+    await user.keyboard('{Escape}');
+    await user.click(within(await list()).getByRole('button', { name: 'Edit Drivers' }));
+    const changed = await screen.findByRole('dialog', { name: /Drivers/ });
+    expect(within(changed).getByText(NO_START.en.title)).toBeInTheDocument();
+    expect(within(changed).getByText(/such as its rate or the people it covers/)).toBeInTheDocument();
+  });
+
+  it('overtime: deleting says the same before the delete, and a policy that cannot be deleted says only why', async () => {
+    const api = setup();
+    const { user } = open(api);
+    await user.click(within(await list()).getByRole('button', { name: 'Delete السياسة الافتراضية' }));
+    const blocked = await screen.findByRole('dialog', { name: 'Delete policy “السياسة الافتراضية”' });
+    expect(within(blocked).getByText(/This is the last policy of its kind/)).toBeInTheDocument();
+    expect(within(blocked).queryByText(NO_START.en.any)).toBeNull();
+    await user.keyboard('{Escape}');
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'Drivers', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    await user.click(screen.getByRole('tab', { name: 'Excuses' }));
+    await user.click(screen.getByRole('tab', { name: 'Overtime' }));
+    await user.click(within(await list()).getByRole('button', { name: 'Delete Drivers' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Delete policy “Drivers”' });
+    expect(
+      within(dialog).getByText(
+        /^Deleting has no start date either: payroll runs that are not locked yet pay the overtime of these employees, also for earlier days, at the rate of the next policy that covers them, or at the legal rate if no policy covers them\.$/,
+      ),
+    ).toBeInTheDocument();
+    expect(api.sent).toEqual([]);
+  });
+
+  it.each([
+    ['EXCUSE', 'Excuse policies in order', 'New excuse policy'],
+    ['PUNCH_CORRECTION', 'Punch-correction policies in order', 'New punch-correction policy'],
+  ] as const)('%s: neither the form nor the delete dialog says anything about earlier days', async (kind, listName, addName) => {
+    const api = setup();
+    addPolicy(api.time.policies, kind);
+    addPolicy(api.time.policies, kind, { name: 'Field', applies_to_all: false, employee_ids: [api.people.employees[1]!.id] });
+    const { user } = open(api, MANAGE, `/admin/time/policies?kind=${kind}`);
+    await list(listName);
+    await user.click(screen.getByRole('button', { name: addName }));
+    const fresh = await screen.findByRole('dialog', { name: addName });
+    expect(within(fresh).getByLabelText(/^Policy name/)).toBeInTheDocument();
+    expect(within(fresh).queryByText(NO_START.en.any)).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(await list(listName)).getByRole('button', { name: 'Edit Field' }));
+    const changed = await screen.findByRole('dialog', { name: /Field/ });
+    expect(within(changed).getByLabelText(/^Policy name/)).toBeInTheDocument();
+    expect(within(changed).queryByText(NO_START.en.any)).toBeNull();
+    await user.keyboard('{Escape}');
+    await user.click(within(await list(listName)).getByRole('button', { name: 'Delete Field' }));
+    const removing = await screen.findByRole('dialog', { name: 'Delete policy “Field”' });
+    expect(within(removing).getByRole('button', { name: 'Delete policy' })).toBeInTheDocument();
+    expect(within(removing).queryByText(NO_START.en.any)).toBeNull();
+  });
+
+  it('punch place: the form says nothing about earlier days (a place policy is read at the punch)', async () => {
+    const api = setup();
+    const { user } = renderScreen(<PolicyList kind="PUNCH_LOCATION" />, { client: api.client, locale: 'en', permissions: grantedPermissions(MANAGE) });
+    await list('Punch place policies in order');
+    await user.click(screen.getByRole('button', { name: 'New place policy' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New place policy' });
+    expect(within(dialog).getByLabelText(/^Policy name/)).toBeInTheDocument();
+    expect(within(dialog).queryByText(NO_START.en.any)).toBeNull();
+  });
+
+  it('Arabic: the overtime form and its delete dialog say it, the excuse form does not', async () => {
+    const api = setup();
+    addPolicy(api.time.policies, 'OVERTIME');
+    addPolicy(api.time.policies, 'OVERTIME', { name: 'سائقون', applies_to_all: false, employee_ids: [api.people.employees[2]!.id] });
+    const { user } = open(api, MANAGE, '/admin/time/policies', 'ar');
+    await list('سياسات العمل الإضافي بالترتيب');
+    await user.click(screen.getByRole('button', { name: 'سياسة عمل إضافي جديدة' }));
+    const fresh = await screen.findByRole('dialog', { name: 'سياسة عمل إضافي جديدة' });
+    expect(within(fresh).getByText(NO_START.ar.title)).toBeInTheDocument();
+    expect(within(fresh).getByText(/فالمسير غير المقفل يصرف كل العمل الإضافي في شهره بالمعدل المحفوظ وقت الحساب.*ولو كان كشف حضور ذلك الشهر مؤكدًا\. والمسير المقفل لا يُعاد حسابه ما دام مقفلًا\.$/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/^طلبات العمل الإضافي التي تُرسل بعد الحفظ تُفحص على السياسات كما هي وقتها.*والطلبات المرسلة قبل ذلك لا تُفحص من جديد\.$/)).toBeInTheDocument();
+    expect(within(fresh).getByText(/^هذا يصح للسياسة الجديدة ولأي تعديل على سياسة محفوظة، مثل معدلها أو من تشملهم\.$/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(within(await list('سياسات العمل الإضافي بالترتيب')).getByRole('button', { name: 'احذف سائقون' }));
+    const removing = await screen.findByRole('dialog', { name: 'حذف السياسة «سائقون»' });
+    expect(within(removing).getByText(NO_START.ar.del)).toBeInTheDocument();
+    expect(within(removing).getByText(/بمعدل السياسة التالية التي تشملهم، أو بالمعدل النظامي إن لم تشملهم أي سياسة\.$/)).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('tab', { name: 'الاستئذان' }));
+    await list('سياسات الاستئذان بالترتيب');
+    await user.click(screen.getByRole('button', { name: 'سياسة استئذان جديدة' }));
+    const excuse = await screen.findByRole('dialog', { name: 'سياسة استئذان جديدة' });
+    expect(within(excuse).getAllByRole('radio').length).toBeGreaterThan(0);
+    expect(within(excuse).queryByText(NO_START.ar.any)).toBeNull();
   });
 });

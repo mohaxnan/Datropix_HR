@@ -157,7 +157,7 @@ function TypesTable({
               type.once_per_employment ? t('types.once') : null,
               type.min_service_days ? t('types.service', { days: days(type.min_service_days) }) : null,
               type.gender ? t(`types.gender.${type.gender}`) : null,
-              typeof type.paper_after_days !== 'number' ? null : type.paper_after_days === 0 ? t('types.paperAlways') : t('types.paperAfter', { n: type.paper_after_days }),
+              typeof type.paper_after_days !== 'number' ? null : type.paper_after_days === 0 ? t('types.paperAlways') : t('types.paperAfter', { days: days(type.paper_after_days) }),
               type.event_rule === 'REQUIRED' ? t('types.eventRequired') : type.event_rule === 'OPTIONAL' ? t('types.eventOptional') : null,
               type.self_service === false ? t('types.hrOnly') : null,
               type.private ? t('types.privateShort') : null,

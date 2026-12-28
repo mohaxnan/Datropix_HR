@@ -8,6 +8,7 @@ import {
   REASON_KINDS,
   REFUSALS,
   edgesOf,
+  excuseProblemKey,
   figureRows,
   hoursOf,
   leftOfLimit,
@@ -131,6 +132,28 @@ describe('the form and the answers of the server', () => {
     for (const text of [...Object.values(arabic.policy.problem), ...Object.values(arabic.policy.leftNow), arabic.figures.title, arabic.reasonKind.PERSONAL]) {
       expect(text).toMatch(/[\u0600-\u06FF]/);
     }
+  });
+
+  it('names the part of the day a refusal is about; every other refusal, and an unknown part, keep their own sentence (u878-1)', () => {
+    expect(excuseProblemKey('KIND_NOT_ALLOWED', 'LATE_ARRIVAL')).toBe('short.policy.kindNotAllowed.LATE_ARRIVAL');
+    expect(excuseProblemKey('KIND_NOT_ALLOWED', 'EARLY_LEAVE')).toBe('short.policy.kindNotAllowed.EARLY_LEAVE');
+    expect(excuseProblemKey('KIND_NOT_ALLOWED', 'MID_DAY')).toBe('short.policy.kindNotAllowed.MID_DAY');
+    for (const unknown of [null, undefined, 'FULL_DAY'] as const) expect(excuseProblemKey('KIND_NOT_ALLOWED', unknown)).toBe('short.policy.problem.KIND_NOT_ALLOWED');
+    expect(excuseProblemKey('OVER_MONTHLY_MINUTES', 'LATE_ARRIVAL')).toBe('short.policy.problem.OVER_MONTHLY_MINUTES');
+    for (const locale of ['ar', 'en'] as const) {
+      const { policy, form, limit } = timeResources[locale].short;
+      expect(Object.keys(policy.kindNotAllowed).sort()).toEqual(['EARLY_LEAVE', 'LATE_ARRIVAL', 'MID_DAY']);
+      // u878-2: the policy has one name in every sentence about it.
+      const name = locale === 'ar' ? /سياسة الاستئذان/ : /excuse policy/;
+      const sentences = [...Object.values(policy.problem), ...Object.values(policy.kindNotAllowed), form.reasonKindHint];
+      for (const text of sentences) expect(text).toMatch(locale === 'ar' ? /سياسة استئذان|سياسة الاستئذان/ : /excuse policy/i);
+      for (const text of Object.values(policy.kindNotAllowed)) expect(text).toMatch(name);
+      expect(JSON.stringify(timeResources[locale].short)).not.toMatch(locale === 'ar' ? /سياسة الحضور/ : /attendance policy/i);
+      // u878-4: the two limits say whose they are.
+      expect([limit.left, limit.leftAfter].every((text) => (locale === 'ar' ? /حد الشركة/ : /company's limit/).test(text))).toBe(true);
+      expect(policy.before).toMatch(locale === 'ar' ? /حدود السياسة/ : /policy's limits/);
+    }
+    for (const text of Object.values(timeResources.ar.short.policy.kindNotAllowed)) expect(text).toMatch(/[\u0600-\u06FF]/);
   });
 
   it('lays the day out before and after an approval; a day that is not over has no figures', () => {
