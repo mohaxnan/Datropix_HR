@@ -3,7 +3,7 @@
 > Only claude-orch edits this file (after every phase change, assignment change, or Owner decision).
 > Every other file links here instead of repeating the current phase.
 
-**Last updated:** 2026-12-28 by claude-orch (second round of 2026-12-28, migration order, queue for 2027-01-02)
+**Last updated:** 2026-12-28 by claude-orch (payroll run screen is the first job on 2027-01-02: T-0278, T-0279)
 **Project location:** `~/dev/Datropix_HR` on the Owner's Mac since 2026-12-27 (before: `C:\dev\Datropix_HR`) (outside any cloud-synced folder). Private companion repo: see PRIVATE-REPO.md.
 
 ---
@@ -85,6 +85,11 @@ main has migrations **0001–0123** without gaps.
 **Open pull requests:** none.
 
 **First work after the reset, in this order:**
+First of all, check item 1 (CI on main).
+
+0. **T-0278 (payroll run screen) and T-0279 (loan schedule), before everything below.** The Owner approved the design on 2026-12-28.
+   Start with T-0278 S0 + S1 + S2 and T-0279 S1 in parallel. Scope = the acceptance list named in the cards, line by line; the Owner sees
+   each slice in the demo. Items 1–8 follow, or run beside it only where they do not touch the payroll or loan files.
 1. Check that CI on main passed in full on its last commit.
 2. One run against the real server, with pictures, of the pages that were only seen on mocks: exit lines (#936), Excel update with a
    file saved by Excel itself (#941), step record (#942), letter kinds with a real Arabic and English preview (#943). No customer

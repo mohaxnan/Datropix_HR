@@ -72,3 +72,4 @@ Rounds 1–3 done → conversations (private repo).
 - 2026-12-13 (evening) On main: request designer (#382, #383), settings follow-up (#384), speed (#385), no auto-approval of money (#388), tasks (#389, #390), fast demo (#391), loans backend B1 (#392), demo sign-in upgrade (#393). Migrations up to 0036. T-0163 created from the #392 review. New modules wait for the full inventory.
 - Lesson: a demo start that "answers 200" proves little. Signing in as a user on an UPGRADED demo found a wrong sign-in step that a fresh database never shows.
 - Until loans W1 exists there is no screen to record a payout, so a newly approved loan is not deducted. Say this to anyone who tests loans.
+- 2026-12-28 (night) The Owner approved the payroll run design. T-0278 + T-0279 are first on 2027-01-02; the private acceptance list is the scope, line by line. Lesson: an approval that lives only in a local folder and in memory is not safe. Store the prototype and open the card the same evening.

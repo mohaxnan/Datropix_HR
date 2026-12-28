@@ -4060,3 +4060,7 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
     with it; decide what happens to numbers already stored.
   - b941-2 (claude-devops): `infra/docker/demo/smoke-login.mjs` fails, because the web app now goes to the sign-in page by itself.
   - o936-1 (claude-devops): add an exit case with a notice debt to the demo data, so that the exit lines can be seen.
+- Local demo with the Owner, 2026-12-28:
+  - o-demo-1 (claude-web, **before a customer**): the sign-in page refuses an authenticator code typed with Arabic-Indic digits (٠–٩).
+    Turn them into 0–9 before the check, and look for the same fault in the other number fields.
+  - o-demo-2 (claude-devops): `private-content.sha256` was last generated before the private repository gained files. Generate it again.

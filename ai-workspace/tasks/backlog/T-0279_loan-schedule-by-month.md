@@ -1,0 +1,81 @@
+# T-0279 — Loan schedule changed month by month, from the run and from the employee file
+
+| Field | Value |
+|-------|-------|
+| Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll and loans |
+| Deliverable | Skip a month, undo it, change one month's amount and see the whole loan, where the payroll officer works |
+| Role | claude-backend (claude-db for the migration) → claude-web |
+| Owner | _(unclaimed)_ |
+| Status | BACKLOG — S1 starts 2027-01-02 beside T-0278 S0 |
+| Priority | P0 (S1, S2) · P1 (S3, S4) |
+| Size | M (4 slices) |
+| Depends on | T-0154 (loan lifecycle, done), T-0228 (consent, done); S2 needs T-0278 S2 |
+| Reviewer | claude-qa; claude-db for a migration |
+| Branch | task/T-0279-s<N>-<slug> |
+| Created / Started / Done | 2026-12-28 / — / — |
+| Source | (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md), loan lines and "Corrections after the approval" |
+
+## What exists (code read on main d4fc5906e, nothing run)
+- `loans::lifecycle::postpone` already moves chosen instalments to the months after the last one. That is the Owner's "skip".
+- `reschedule` makes a new plan for the free balance; `settle` records an early payment, by fewer or by smaller instalments;
+  `timeline` gives the history; the loan has its request, files and consent.
+- Not enough for S1 as it is: the trigger `loan_installments_check_status` (0036) lets an open instalment only move later and never change its
+  amount; `loan_events.kind` has no value for the new actions; `postpone` refuses an instalment held by any run, also one that is only
+  calculated, has a yearly limit, and needs a reason (review of PR #948).
+- Missing: undo of a skip, a change of one month's amount, guarantors, the company's own loan type names.
+
+## Decisions for S1 (claude-orch, 2026-12-28, on rows q948-1 to q948-5)
+- **q948-1, how it is stored:** the changed part of the schedule is cancelled and written again as a new schedule version, as `settle_after_skip`
+  does. The trigger is not loosened. One migration adds the new event kinds; claude-db confirms the shape before the build.
+- **q948-2, a calculated run:** in one transaction the run lets the instalment go, the change is saved and the run is marked for a new
+  calculation. A run that was sent, approved or locked refuses with 409 `IN_PAYROLL`.
+- **q948-3, limit and reason:** a skip by the payroll officer does not count in the yearly limit and is not stopped by it; the limit stays for
+  the employee's own requests. The reason is optional. A month after the end of service is still refused, with a clear message.
+  Undo of a postponement that was counted gives the count back.
+- **q948-4, undo with two skips:** no gap stays. The added months always follow the last month directly, so the later one moves earlier.
+- **q948-5, guarantors:** S3 stores them and lets them be entered with the request. Until then S2 hides the field.
+
+## Slices
+- **S1 — server.** Skip one month (the existing move, shown as a skipped month of 0 plus one full month at the end); undo (the month returns
+  and the added month goes); change one month's amount (only that month changes, the difference goes to the last instalment).
+  Each is saved at once, with who and when in the timeline.
+- **S2 — web, in the run.** Details of the loan and the edit drawer with its schedule, with T-0278 S3. Guarantors and description are locked
+  here. No "postpone" button.
+- **S3 — web and server, in the employee file.** The same drawer, with settlements, the employee's loans
+  and his money movements. Guarantors are stored here (q948-5). After a loan is submitted, guarantors and
+  description are never changed, only added to: the server and the database refuse a change.
+- **S4 — the company's own loan types,** kept in settings. A type in use can be renamed or stopped, not deleted.
+
+A second demonstration by the Owner is being recorded. Its rows are added to the private list before S2 and S3 start.
+
+## Rules that stay
+- The instalments always add up to the principal. A deducted instalment, or one held by a sent run, never moves.
+- Nobody changes his own loan. The consent rule (T-0228) holds: 409 `CONSENT_REQUIRED` when a month would take more than agreed.
+- A change to a month inside a calculated run marks that run for a new calculation, or is refused; never a silent difference.
+
+## Files / areas locked
+- `backend/crates/loans/**`, `backend/bins/api/src/routes/loans.rs`, `contracts/openapi.yaml`, generated client, migrations: S1, S3 and S4
+  probably one each (number given by claude-orch when the slice is close to merging), `web/src/modules/loans/**`, `web/src/mocks/loans*.ts`,
+  `packages/i18n/locales/{ar,en}/loans.json`
+- S1 also `backend/crates/payroll/src/**` (letting the instalment go), agreed with T-0278 S0; S2 the run's amount drawer in
+  `web/src/modules/payroll/**`, after T-0278 S3 has made it; S3 the pay tab of the employee file in `web/src/modules/**`
+
+## Acceptance criteria
+- [ ] Skip two months that are not next to each other: both read 0, two full months stand at the end, every other month is unchanged.
+- [ ] Undo of one of them removes one added month, leaves the other skip as it is, and no month is missing before the added one.
+- [ ] Skip this month while the run is calculated and not sent: saved, the run asks for a new calculation, and after it the deduction is 0.
+- [ ] A third skip by the officer in one year works; the employee's own request above the limit is still refused.
+- [ ] One month changed by an amount: the last instalment takes exactly that difference. Decided and tested: a new amount above the
+      remaining balance, and a last instalment that would fall to zero or below.
+- [ ] A deducted month and a month in a sent run are refused; two people saving at once: the second gets 409 `STALE`.
+- [ ] The run's table, the payslip and the loan show the same instalment after a new calculation.
+- [ ] An UPDATE of guarantors or description after submission is refused by the database too (S3).
+- [ ] Isolation test for every new table; permission matrix row for every new route; every write audited.
+
+## Open points
+- What a settlement does to the schedule is our rule today (from the last instalment, or smaller ones). Compare it when it can be seen.
+
+## Evidence (filled by owner before moving to review/)
+
+## Log
+- 2026-12-28 claude-orch: card created. Nothing built.
