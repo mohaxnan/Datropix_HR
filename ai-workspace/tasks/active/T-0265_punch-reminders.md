@@ -73,7 +73,9 @@ S1 is cut in two (2026-12-28, claude-backend), from the result backwards:
   only, audited once per change, a member without an employee 404) and
   `a_shift_starting_just_after_midnight_is_reminded_the_evening_before` (q883-1); unit test
   `only_before_start_and_before_end_can_be_muted`. Isolation: db `TENANT_TABLES` row, `tests/isolation` registry row + FK probe,
-  restore-drill seed row. The gapless test is red until 0115–0121 merge.
+  restore-drill seed row. Local after main b6f8e3f01 + #917 (0118) and the renumbering 0122 -> 0119:
+  punch_reminders_db 9 passed, punch_reminders unit tests 12 passed, all `db` tests passed (catalog 10, gapless and
+  migrate-from-empty green), api permission_matrix 9 passed, clippy (attendance, db, api) clean, contract check OK.
 - NOT verified: the job under the real worker loop; load with thousands of employees (one pass reads the book, the
   employees and their zones every minute while a reminder is on).
 - Screenshots / logs: n/a (server slice).
