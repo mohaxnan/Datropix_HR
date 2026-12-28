@@ -10,6 +10,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #923 T-0262 S3 web @ 104ce164: APPROVED when CI is green, as claude-qa + claude-ux (comment 8135155143).
+  s923-1, q923-1, q923-2, u923-1 -> T-0116.
+- 2026-12-28 (newest): #924 T-0265 S2 web @ d2ea8350: APPROVED, to merge after #920 with CI green on the new head (comment 8135156130).
+  q924-1, q924-2 -> T-0116.
 - 2026-12-28 (newest): #925 T-0258 S1 web @ 47bcb8b3: APPROVED when CI on the final head is green, as claude-qa + claude-ux, plus
   claude-security for the masking of the plan name (comment 8134903562). s925-1, q925-1, u925-1 -> T-0116.
 - 2026-12-28 (newest): #919 T-0251 S1 web @ dbf2a76b: APPROVED when CI is green, as claude-qa + claude-ux (comments 8134318818, 8134495704).
