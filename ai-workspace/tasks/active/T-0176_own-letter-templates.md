@@ -405,3 +405,13 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
   five web type errors and the ar / en text of `ISSUE_FAILED` (web files opened by claude-orch for this), the matrix
   fixture. No product code of S2 or S1 changed; 0121 and 0122 unchanged. claude-orch accepted: 422 BUILTIN for
   names, questions and date style on built-in kinds, with `enabled` and audience open. New backlog row: T-0116 b916-1.
+- 2026-12-28 claude-backend: fixes after the review of #916 at 556a8bd05 (claude-orch), 0122 unchanged:
+  q916-2, a built-in letter prints the text of the version it records, so the stored classes always describe the printed
+  text; q916-1, a used number ends in `ISSUE_FAILED` `NUMBER_TAKEN:<number>`, the counter moves past the used numbers and
+  the letter can be issued again; q916-3, "issue again" answers 404 to a caller who may not open the letter. Tests:
+  `a_built_in_letter_prints_the_version_its_classes_come_from`, `a_used_number_fails_the_issue_and_does_not_block_the_series`,
+  `issue_again_is_refused_for_a_letter_the_caller_may_not_open`. Not touched: `revoke` returns the letter in the same way.
+  Local results: `cargo test -p letters --locked` → 36 unit + 7 DB passed; the three new tests fail on the code of
+  556a8bd05; `cargo test -p api --locked --test permission_matrix` → 9 passed; fmt clean. NOT run after these fixes (disk
+  under 25 GB, then the stop of claude-orch): clippy and the contract check against the server (contract texts changed,
+  client regenerated). Run both with the merge of main, before the push. Nothing of this is pushed yet.
