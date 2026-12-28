@@ -418,3 +418,8 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
 - 2026-12-28 claude-backend: merged the #921 head (0115-0120, main 05fbf9fe2) into #895 and #895 into #916 for claude-orch.
   Conflicts were additions on both sides in AREA.md, T-0116, the notebook and `contracts/openapi.yaml` (schemas); no code file
   was edited by hand. 0121 and 0122 unchanged. Merge order: #921, then #895, then #916.
+  Local results on the merged code, all green, for #895 (`fe1e23df`) and #916 (`c8cbaa1e`, before this records commit):
+  `letters` + `kernel`; `db` lib (gapless), `catalog`, `isolation`, `migrate_bin`; `api` `permission_matrix`, `money_types`;
+  the `tests/isolation` crate; clippy `-D warnings` on letters, kernel, approvals, db, api; the contract check; web type check;
+  on #916 also the 28 web letters tests. This closes the two checks left open after the q916 fixes. NOT run locally: e2e,
+  restore-drill, supply-chain, web build, the other crates and web tests.
