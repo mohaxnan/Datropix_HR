@@ -6950,27 +6950,17 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
             .unwrap();
         tx.commit().await.unwrap();
         assert!(!switch.takes_requests());
-        let builtin = eos::resignations::resignation_type();
-        approvals::config::update_type(
-            &engine,
-            &as_owner,
-            &audit::RequestMeta::default(),
-            switch.id,
-            &approvals::config::RequestTypeUpdate {
-                name_ar: builtin.name_ar.to_owned(),
-                name_en: builtin.name_en.to_owned(),
-                enabled: true,
-                submit_mode: approvals::config::SubmitMode::OwnSelf,
-                category: None,
-                description_ar: None,
-                description_en: None,
-                submit_limit: None,
-                requester_can_cancel: None,
-                reference_prefix: None,
-            },
+        // Nobody may switch the kind on through the api yet (s938-1): the fixture writes it.
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE approval_request_types SET enabled = true WHERE tenant_id = $1 AND id = $2",
         )
+        .bind(t)
+        .bind(switch.id)
+        .execute(&mut *tx)
         .await
         .unwrap();
+        tx.commit().await.unwrap();
         approvals::config::create_chain(
             &engine,
             &as_owner,

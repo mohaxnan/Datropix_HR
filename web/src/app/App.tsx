@@ -83,6 +83,9 @@ const ExpiringDocumentsPage = lazy(() =>
 const ContractReviewsPage = lazy(() =>
   import('@/modules/people/reviews/ContractReviewsPage').then((module) => ({ default: module.ContractReviewsPage })),
 );
+const FileUpdatePage = lazy(() =>
+  import('@/modules/people/fileUpdate/FileUpdatePage').then((module) => ({ default: module.FileUpdatePage })),
+);
 const JisrImportPage = lazy(() =>
   import('@/modules/people/JisrImportPage').then((module) => ({ default: module.JisrImportPage })),
 );
@@ -321,6 +324,7 @@ export const ROUTES: Readonly<Record<string, ComponentType>> = {
   '/people/expiring-documents': ExpiringDocumentsPage,
   '/people/contract-reviews': ContractReviewsPage,
   '/people/import': JisrImportPage,
+  '/people/file-update': FileUpdatePage,
   '/requests': MyRequestsPage,
   '/approvals': InboxPage,
   '/all-requests': AllRequestsPage,

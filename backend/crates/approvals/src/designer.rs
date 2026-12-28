@@ -772,13 +772,12 @@ async fn check(
         }
         // A path stored before T-0160 may still let the clock approve a money request: block.
         // The same for a kind a person must approve (s879-1).
-        if crate::money::needs_person(&request_type.code, request_type.module.as_deref()) {
-            for problem in crate::money::step_problems(&chain.steps) {
-                errors.push(issue(
-                    crate::money::NOT_ALLOWED_FOR_MONEY,
-                    format!("chains[{}].{}", chain.id, problem.field),
-                ));
-            }
+        let module = request_type.module.as_deref();
+        for problem in crate::money::problems_of(&request_type.code, module, &chain.steps) {
+            errors.push(issue(
+                crate::money::NOT_ALLOWED_FOR_MONEY,
+                format!("chains[{}].{}", chain.id, problem.field),
+            ));
         }
         for (i, step) in chain.steps.iter().enumerate() {
             if let (StepActor::Person, Some(member)) = (step.actor, step.membership_id)
@@ -1200,7 +1199,9 @@ pub async fn dry_run(
             // The owning module's rules are not asked here: at run time one may still hold a step.
             let by_system = match step.actor {
                 StepActor::AutoApprove if !money => Some(engine::AUTO_APPROVED),
-                StepActor::AutoReject => Some(engine::AUTO_REJECTED),
+                StepActor::AutoReject if !crate::money::person_rejects(&request_type.code) => {
+                    Some(engine::AUTO_REJECTED)
+                }
                 _ => None,
             };
             if let Some(reason) = by_system {

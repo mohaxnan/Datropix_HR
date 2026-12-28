@@ -449,6 +449,10 @@ pub async fn create_type(
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }
+    if let Some(code) = input.code.as_deref() {
+        let enabled = input.enabled.unwrap_or(true);
+        crate::kinds::check_ready(code, input.module.as_deref(), enabled)?;
+    }
     let tenant = *tx.tenant().tenant_id.as_uuid();
     if designer {
         // Names are unique per company in the designer (spec 10 §2), case-insensitively.
@@ -627,6 +631,7 @@ pub async fn update_type(
     let before = find_type(&mut tx, id)
         .await?
         .ok_or_else(AppError::not_found)?;
+    crate::kinds::check_ready(&before.code, before.module.as_deref(), input.enabled)?;
     let row = sqlx::query(concat!(
         "UPDATE approval_request_types SET name_ar = $3, name_en = $4, enabled = $5, submit_mode = $6, \
            category = COALESCE($7, category), \
@@ -1500,9 +1505,11 @@ async fn validate_chain(
     }
     // Payroll, loans, end of service: a timeout never approves (T-0160). The same for a kind a person must
     // approve (s879-1).
-    if crate::money::needs_person(&request_type.code, request_type.module.as_deref()) {
-        problems.extend(crate::money::step_problems(&input.steps));
-    }
+    problems.extend(crate::money::problems_of(
+        &request_type.code,
+        request_type.module.as_deref(),
+        &input.steps,
+    ));
     if !problems.is_empty() {
         return Err(AppError::validation(problems));
     }

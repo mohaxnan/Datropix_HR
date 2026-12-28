@@ -13519,6 +13519,8 @@ export interface components {
             objection_heard_on: components["schemas"]["CivilDate"] | null;
             /** @description null = not said. */
             rehire_eligible: boolean | null;
+            /** @description The day the company accepted that request (its final approval); absent when HR opened the case. */
+            resignation_accepted_on?: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
              * @description The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
@@ -20666,6 +20668,8 @@ export interface components {
         ResignationReason: "BETTER_OPPORTUNITY" | "PERSONAL" | "FAMILY" | "RELOCATION" | "STUDY" | "WORK_CONDITIONS" | "OTHER";
         /** @description A resignation request. */
         ResignationRequest: {
+            /** @description The day the company accepted the resignation: the Saudi day of the final approval. Null unless APPROVED; nothing is ever accepted by the passing of days. */
+            accepted_on: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
              * @description The approval request that decides it.
@@ -20699,11 +20703,18 @@ export interface components {
              * @description `notice_required_days − notice_given_days`, at least 0. Information for the approver.
              */
             notice_shortfall_days: number;
+            /**
+             * Format: int32
+             * @description Days since it was sent, while it waits for a decision (0 = sent today); null once decided.
+             */
+            open_days: number | null;
             reason_code: components["schemas"]["ResignationReason"];
             /** @description His own words; null in lists. */
             reason_note: string | null;
             requested_on: components["schemas"]["CivilDate"];
             status: components["schemas"]["ResignationStatus"];
+            /** @description APPROVED, then taken back with the company's agreement: the day HR recorded it by cancelling the exit case as WITHDRAWN (who and why are on the case). */
+            withdrawal_recorded_on: components["schemas"]["CivilDate"] | null;
         };
         /** @description A new resignation request (for oneself). */
         ResignationRequestInput: {
@@ -30303,7 +30314,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). */
+            /** @description The case CANCELLED, its settlement draft too (409 AFTER_LAST_DAY, ALREADY_ACCEPTED, WITHDRAWAL_CLOSED, SETTLEMENT_PENDING, SETTLEMENT_CONFIRMED). The case of an approved resignation request is cancelled only as WITHDRAWN with a note (400 `note` REQUIRED), at any time; another reason: 409 `reason` RESIGNATION_APPROVED_NEEDS_CASE. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -30405,7 +30416,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404. */
+            /** @description One resignation request with the employee's reason and note, the approval request that decides it and the exit case it opened. For holders of eos.exit.read and for whoever is a step of the request's own approval path (this is where an approver reads the reason: it is never an approval fact); anyone else: 403. Unknown or another company's: 404 for a holder of the right. */
             200: {
                 headers: {
                     [name: string]: unknown;

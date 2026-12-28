@@ -44,6 +44,8 @@ export const PEOPLE_PATHS = {
   group: (id: string) => `/people/groups/${encodeURIComponent(id)}`,
   newGroup: '/people/groups/new',
   importJisr: '/people/import',
+  /** Many employee files completed from one Excel file (T-0151 S2); the list's filters come along in the address. */
+  fileUpdate: '/people/file-update',
 } as const;
 
 export type EmployeeRoute = { kind: 'new' } | { kind: 'view'; id: string } | { kind: 'edit'; id: string };

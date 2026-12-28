@@ -381,7 +381,8 @@ pub(crate) async fn first_active(
 }
 
 /// May the system take `decision` on a request of this path by itself? Never an approval of a money
-/// type (T-0160) or of a kind a person must approve (s879-1), and never a decision a rule of the owning module refuses now (the same
+/// type (T-0160) or of a kind a person must approve (s879-1), never a rejection of a kind a person must reject (s938-2),
+/// and never a decision a rule of the owning module refuses now (the same
 /// [`crate::DecideGuard`]s a person's decision passes, e.g. the employee's statement window of a
 /// penalty). A guard that FAILS (database down, a server error) is not a refusal: the error goes back
 /// to the caller, so a job retries later instead of handing the step to HR admin for nothing (s567-1).
@@ -393,6 +394,9 @@ async fn system_may_decide(
     last: bool,
 ) -> Result<bool, AppError> {
     if decision == Decision::Approve && crate::money::needs_person(of.type_code, of.module) {
+        return Ok(false);
+    }
+    if decision == Decision::Reject && crate::money::person_rejects(of.type_code) {
         return Ok(false);
     }
     module_allows(engine, tx, of, decision, last).await

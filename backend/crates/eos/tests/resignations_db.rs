@@ -16,7 +16,9 @@ use audit::RequestMeta;
 use chrono::{NaiveDate, TimeZone, Utc};
 use db::testing::TestDb;
 use eos::Eos;
-use eos::exit_cases::{ExitCaseFilter, ExitCaseInput, ExitCaseStatus};
+use eos::exit_cases::{
+    ExitCancelInput, ExitCancelReason, ExitCaseFilter, ExitCaseInput, ExitCaseStatus,
+};
 use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason};
 use eos::resignations::{
     self, ResignationCaseProblem, ResignationFilter, ResignationReason, ResignationRequest,
@@ -221,7 +223,7 @@ async fn set_type(w: &World, enabled: bool, requester_can_cancel: bool) {
         &RequestTypeUpdate {
             name_ar: builtin.name_ar.to_owned(),
             name_en: builtin.name_en.to_owned(),
-            enabled,
+            enabled: false,
             submit_mode: SubmitMode::OwnSelf,
             category: None,
             description_ar: None,
@@ -233,6 +235,18 @@ async fn set_type(w: &World, enabled: bool, requester_can_cancel: bool) {
     )
     .await
     .unwrap();
+    if enabled {
+        // Nobody may switch the kind on through the api yet (s938-1): the test writes it.
+        let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+        sqlx::query(
+            "UPDATE approval_request_types SET enabled = true WHERE tenant_id = $1 AND code = 'resignation'",
+        )
+        .bind(w.tenant.tenant_id.as_uuid())
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        tx.commit().await.unwrap();
+    }
 }
 
 /// The company's own chain: here the owner role decides (any chain would do; the server names none).
@@ -254,6 +268,61 @@ async fn give_chain(w: &World) {
     .unwrap();
 }
 
+async fn deactivate(w: &World, employee: Uuid) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-12-10' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+async fn decide(w: &World, approval: Uuid, decision: Decision) -> Result<(), AppError> {
+    let engine = &w.eos.approvals;
+    let detail = approvals::requests::get(engine, &caller(&w.owner), approval).await?;
+    let input = DecisionInput {
+        decision,
+        activation: detail.request.activation,
+        comment: (decision != Decision::Approve).then(|| "Synthetic answer".to_owned()),
+    };
+    approvals::requests::decide(engine, &caller(&w.owner), &meta(), approval, &input)
+        .await
+        .map(|_| ())
+}
+
+async fn send_again(
+    w: &World,
+    engine: &approvals::Approvals,
+    approval: Uuid,
+) -> Result<(), AppError> {
+    let input = approvals::requests::ResubmitInput {
+        facts: None,
+        answers: None,
+        comment: None,
+    };
+    approvals::requests::resubmit(engine, &caller(&w.staff), &meta(), approval, &input)
+        .await
+        .map(|_| ())
+}
+
+async fn cancel_case(
+    w: &World,
+    case: &eos::exit_cases::ExitCase,
+    reason: ExitCancelReason,
+    note: Option<&str>,
+) -> Result<eos::exit_cases::ExitCase, AppError> {
+    let input = ExitCancelInput {
+        version: case.version,
+        reason,
+        note: note.map(str::to_owned),
+    };
+    eos::exit_cases::cancel(&w.eos, &caller(&w.hr), &meta(), case.id, &input).await
+}
+
 async fn switch_on(w: &World) {
     set_type(w, true, true).await;
     give_chain(w).await;
@@ -273,18 +342,7 @@ async fn ask(w: &World, who: &Principal, last: CivilDate) -> Result<ResignationR
 
 /// The owner answers the approval request; the worker applies it.
 async fn answer(w: &World, approval: Uuid, decision: Decision) {
-    let engine = &w.eos.approvals;
-    let detail = approvals::requests::get(engine, &caller(&w.owner), approval)
-        .await
-        .unwrap();
-    let input = DecisionInput {
-        decision,
-        activation: detail.request.activation,
-        comment: (decision != Decision::Approve).then(|| "Synthetic answer".to_owned()),
-    };
-    approvals::requests::decide(engine, &caller(&w.owner), &meta(), approval, &input)
-        .await
-        .unwrap();
+    decide(w, approval, decision).await.unwrap();
     drain(w).await;
 }
 
@@ -434,16 +492,7 @@ async fn the_kind_is_off_until_the_company_switches_it_on_and_gives_it_a_chain()
 async fn an_inactive_employee_cannot_send_a_resignation() {
     let w = world().await;
     switch_on(&w).await;
-    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
-    sqlx::query(
-        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-12-10' WHERE tenant_id = $1 AND id = $2",
-    )
-    .bind(w.tenant.tenant_id.as_uuid())
-    .bind(w.staff_employee)
-    .execute(&mut *tx)
-    .await
-    .unwrap();
-    tx.commit().await.unwrap();
+    deactivate(&w, w.staff_employee).await;
     let refused = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap_err();
     assert_eq!(refused.code, ErrorCode::ValidationFailed);
     assert_eq!(codes(&refused), one("employee_id", "INACTIVE"));
@@ -521,6 +570,12 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
     assert_eq!(approved.status, ResignationStatus::Approved);
     assert_eq!(approved.case_problem, None);
     assert!(approved.decided_at.is_some());
+    // d876-1: the final approval is the acceptance, with its day; nothing is open any more.
+    assert_eq!(created.open_days, Some(0));
+    assert_eq!(created.accepted_on, None);
+    assert_eq!(approved.accepted_on, Some(day(2026, 12, 11)));
+    assert_eq!(approved.open_days, None);
+    assert_eq!(approved.withdrawal_recorded_on, None);
     let case_id = approved.exit_case_id.unwrap();
     assert_eq!(count(&w, CASES).await, 1);
     let case = eos::exit_cases::get(&w.eos, &caller(&w.hr), case_id)
@@ -538,6 +593,7 @@ async fn an_approved_resignation_opens_exactly_one_exit_case_linked_both_ways() 
         (30, 20)
     );
     assert_eq!(case.resignation_request_id, Some(created.id));
+    assert_eq!(case.resignation_accepted_on, Some(day(2026, 12, 11)));
     // The system opened it: the history has one row without an actor.
     assert_eq!(case.events.len(), 1);
     assert_eq!(case.events[0].actor_membership_id, None);
@@ -805,6 +861,28 @@ async fn refusals_an_open_case_at_approval_and_isolation() {
         .unwrap();
     assert_eq!(cases.items[0].id, by_hr.id);
     assert_eq!(cases.items[0].resignation_request_id, None);
+    // d876-2: HR's own case carries the approved resignation now: it goes only with a recorded withdrawal.
+    let refused = cancel_case(&w, &by_hr, ExitCancelReason::EnteredInError, None)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        codes(&refused),
+        one("reason", "RESIGNATION_APPROVED_NEEDS_CASE")
+    );
+    cancel_case(
+        &w,
+        &by_hr,
+        ExitCancelReason::Withdrawn,
+        Some("Synthetic why"),
+    )
+    .await
+    .unwrap();
+    assert!(
+        hr_reads(&w, created.id)
+            .await
+            .withdrawal_recorded_on
+            .is_some()
+    );
 
     // Reading the company's requests needs `eos.exit.read`: not an HR officer, not the employee.
     for who in [&w.officer, &w.staff] {
@@ -1003,5 +1081,197 @@ async fn a_chain_condition_on_the_reason_is_refused() {
     .await
     .unwrap();
     assert_eq!(count(&w, chains).await, 1);
+    w.db.drop_database().await;
+}
+
+/// s938-3, s876-6: an employee who became inactive sends no returned request again and is not finally approved;
+/// refusing and withdrawing still work. A returned request whose last working day has passed is not sent again.
+#[tokio::test]
+async fn an_employee_who_became_inactive_is_not_approved_and_sends_nothing_again() {
+    let w = world().await;
+    switch_on(&w).await;
+    let engine = &w.eos.approvals;
+    // Returned while he is active: he may send it again, until the last working day has passed.
+    let first = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap();
+    let approval = first.approval_request_id.unwrap();
+    decide(&w, approval, Decision::Return).await.unwrap();
+    let offered = async || {
+        approvals::requests::get(engine, &caller(&w.staff), approval)
+            .await
+            .unwrap()
+            .can_resubmit
+    };
+    assert!(offered().await);
+    let later = Eos::new(
+        w.db.app_user().clone(),
+        Arc::new(FakeClock::new(
+            Utc.with_ymd_and_hms(2027, 1, 1, 9, 0, 0).unwrap(),
+        )),
+    );
+    let late = send_again(&w, &later.approvals, approval)
+        .await
+        .unwrap_err();
+    assert_eq!(late.code, ErrorCode::Conflict);
+    assert_eq!(codes(&late), one("last_working_day", "IN_THE_PAST"));
+    // Nor once he is inactive; he can still withdraw it.
+    let second = ask(&w, &w.other, day(2026, 12, 31)).await.unwrap();
+    deactivate(&w, w.staff_employee).await;
+    let refused = send_again(&w, engine, approval).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(codes(&refused), one("employee_id", "INACTIVE"));
+    assert!(!offered().await);
+    let withdrawn = resignations::withdraw(&w.eos, &caller(&w.staff), &meta(), first.id)
+        .await
+        .unwrap();
+    assert_eq!(withdrawn.status, ResignationStatus::Withdrawn);
+
+    // One that waits when he becomes inactive: no final approval, but it can be refused.
+    deactivate(&w, w.other_employee).await;
+    let waiting = second.approval_request_id.unwrap();
+    let refused = decide(&w, waiting, Decision::Approve).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(codes(&refused), one("employee_id", "INACTIVE"));
+    assert_eq!(
+        approval_status(&w, waiting).await,
+        RequestStatus::InApproval
+    );
+    decide(&w, waiting, Decision::Reject).await.unwrap();
+    drain(&w).await;
+    assert_eq!(
+        hr_reads(&w, second.id).await.status,
+        ResignationStatus::Rejected
+    );
+    assert_eq!(count(&w, CASES).await, 0);
+    w.db.drop_database().await;
+}
+
+/// s876-1, s876-8: the reason is read by whoever is a step of the request's own path (a later step too) and by
+/// holders of `eos.exit.read`; `approvals.request.read` alone opens neither page.
+#[tokio::test]
+async fn the_reason_is_read_by_the_path_and_by_exit_readers_only() {
+    let w = world().await;
+    set_type(&w, true, true).await;
+    let person = |member: Uuid| -> approvals::chain::StepSpec {
+        serde_json::from_value(
+            json!({"actor": "PERSON", "membership_id": member, "sla_days": 2,
+            "on_timeout": "ESCALATE"}),
+        )
+        .unwrap()
+    };
+    let mut steps = eos::approval_type().default_steps;
+    steps.push(person(w.other.membership_id));
+    approvals::config::create_chain(
+        &w.eos.approvals,
+        &caller(&w.hr),
+        &meta(),
+        type_id(&w).await,
+        &ChainInput {
+            name: "Company chain".to_owned(),
+            priority: 0,
+            condition: None,
+            steps,
+            active: true,
+        },
+    )
+    .await
+    .unwrap();
+    let created = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap();
+    let approval = created.approval_request_id.unwrap();
+    let engine = &w.eos.approvals;
+    // The second step reads both pages before his turn; HR by his right; the approver of the first step.
+    for who in [&w.other, &w.hr, &w.owner] {
+        let read = resignations::get(&w.eos, &caller(who), created.id)
+            .await
+            .unwrap();
+        assert_eq!(read.reason_code, ResignationReason::Other);
+        assert_eq!(read.reason_note.as_deref(), Some(NOTE));
+        assert_eq!(read.open_days, Some(0));
+        let page = approvals::requests::get(engine, &caller(who), approval)
+            .await
+            .unwrap();
+        assert!(page.request.facts.get("reason_code").is_none());
+    }
+    // An HR officer reads approval requests, but is no step here: neither page. Nor a colleague.
+    for who in [&w.officer, &w.unlinked] {
+        let refused = resignations::get(&w.eos, &caller(who), created.id)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+        let refused = approvals::requests::get(engine, &caller(who), approval)
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Forbidden);
+    }
+    // The employee opens his own approval request as before.
+    approvals::requests::get(engine, &caller(&w.staff), approval)
+        .await
+        .unwrap();
+    w.db.drop_database().await;
+}
+
+/// d876-1, d876-2: the open days grow while nobody decides and nothing is accepted by them; the case of an
+/// approved resignation goes only as WITHDRAWN with a reason, also after the 7 days, and the record says who
+/// and when.
+#[tokio::test]
+async fn an_accepted_resignation_keeps_its_case_until_a_withdrawal_is_recorded() {
+    let w = world().await;
+    switch_on(&w).await;
+    let created = ask(&w, &w.staff, day(2027, 3, 1)).await.unwrap();
+    let later = Eos::new(
+        w.db.app_user().clone(),
+        Arc::new(FakeClock::new(
+            Utc.with_ymd_and_hms(2027, 1, 20, 9, 0, 0).unwrap(),
+        )),
+    );
+    let waiting = resignations::get(&later, &caller(&w.hr), created.id)
+        .await
+        .unwrap();
+    assert_eq!(waiting.status, ResignationStatus::Pending);
+    assert_eq!(waiting.open_days, Some(40));
+    assert_eq!(waiting.accepted_on, None);
+
+    answer(&w, created.approval_request_id.unwrap(), Decision::Approve).await;
+    let case_id = hr_reads(&w, created.id).await.exit_case_id.unwrap();
+    let case = eos::exit_cases::get(&w.eos, &caller(&w.hr), case_id)
+        .await
+        .unwrap();
+    for reason in [
+        ExitCancelReason::DecidedOtherwise,
+        ExitCancelReason::EnteredInError,
+    ] {
+        let refused = cancel_case(&w, &case, reason, Some("Synthetic why"))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code, ErrorCode::Conflict);
+        assert_eq!(
+            codes(&refused),
+            one("reason", "RESIGNATION_APPROVED_NEEDS_CASE")
+        );
+    }
+    let silent = cancel_case(&w, &case, ExitCancelReason::Withdrawn, Some("  "))
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&silent), one("note", "REQUIRED"));
+    assert_eq!(count(&w, CASES).await, 1);
+
+    let input = ExitCancelInput {
+        version: case.version,
+        reason: ExitCancelReason::Withdrawn,
+        note: Some("Synthetic why".to_owned()),
+    };
+    let cancelled = eos::exit_cases::cancel(&later, &caller(&w.hr), &meta(), case_id, &input)
+        .await
+        .unwrap();
+    assert_eq!(cancelled.status, ExitCaseStatus::Cancelled);
+    assert_eq!(cancelled.cancel_note.as_deref(), Some("Synthetic why"));
+    assert!(cancelled.cancelled_at.is_some());
+    assert_eq!(
+        cancelled.events.last().unwrap().actor_membership_id,
+        Some(w.hr.membership_id)
+    );
+    let after = hr_reads(&w, created.id).await;
+    assert_eq!(after.status, ResignationStatus::Approved);
+    assert_eq!(after.accepted_on, Some(day(2026, 12, 11)));
+    assert!(after.withdrawal_recorded_on.is_some());
     w.db.drop_database().await;
 }

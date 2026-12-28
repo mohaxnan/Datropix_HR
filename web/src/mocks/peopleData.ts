@@ -1,3 +1,4 @@
+import type { FileUpdateColumn } from '@/modules/people/fileUpdate/fileUpdateModel';
 import { addDays, civilDateToHijri, formatHijriParts, todayCivilDate } from '@datropix/date-utils';
 import type { Contract, DocumentType, Employee, EmploymentEvent, IdentityDocument, OrgUnit, Position } from '@/modules/people/peopleTypes';
 import { MOCK_ME } from './approvalsHandlers';
@@ -106,6 +107,8 @@ export interface PeopleDb {
   prehire?: PrehireDb;
   /** Contract and probation decisions (T-0211 S1); made by `createPeopleHandlers` on first use. */
   reviews?: ReviewMockDb;
+  /** Columns the caller may not change from a file (T-0151). */
+  fileUpdate?: { refused: FileUpdateColumn[] };
   today: string;
 }
 
