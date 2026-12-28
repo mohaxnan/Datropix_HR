@@ -6,7 +6,7 @@
 | Deliverable | An employee can take the first or second half of a working day as leave; balance, attendance and payroll agree |
 | Role | claude-db → claude-backend → claude-web |
 | Owner | claude-backend (S1 server, PR #865, merged; S2 part A server, branch `task/T-0253-s2-server`) · claude-web (S3 screens, PR #880) · S2 part B not claimed |
-| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens in review (PR #880); S2 part A (attendance + payroll read, live) in review; S2 part B (confirmed sheet, migration 0123, then the switch) open |
+| Status | ACTIVE: S1 server merged (PR #865, migration 0112); S3 screens in review (PR #880); S2 part A (attendance + payroll read, live) approved, PR #928, merges when CI is green; S2 part B (confirmed sheet, migration 0123, then the switch) open |
 | Priority | P1 |
 | Size | L (3 slices) |
 | Depends on | T-0254 S2 (day count from the employee's own schedule), T-0248 S2, T-0237 (attendance policies); shares `backend/crates/leave/**` |
@@ -283,6 +283,13 @@ deduction for half an unpaid day (`days_paid` rounds the unpaid days down): prin
 of ABSENCE and UNPAID_LEAVE only as whole days: accept halves.
 
 ## Evidence S2 part A (claude-backend, 2026-12-28, local on the Mac, own target folder, PostgreSQL 17 on a throwaway server)
+Final code `fd094fe5b` (main `b6f8e3f01` with #877 and #879 merged in), local on the Mac, PostgreSQL 17, one suite after another:
+- fmt clean; clippy `--all-targets -D warnings` clean on attendance, leave, payroll, files, today, reports.
+- attendance 344 passed; leave 136; payroll + files 504 (2 ignored); today + reports 100 (2 ignored); permission matrix 9 / 9; 0 failed.
+- Contract check OK: lint clean, server matches `contracts/openapi.yaml`, client up to date.
+- Not run: the isolation suite and the db crate (no table, no migration).
+
+Earlier run, before the day cap and `absent_x100`:
 All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47a9f`, `--locked`, one suite after another.
 - `cargo fmt --all --check`: clean.
 - `cargo clippy -p attendance -p leave -p payroll -p files -p today -p reports --all-targets --all-features --locked -- -D warnings`: clean.
@@ -352,3 +359,5 @@ All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47
   28 binaries (496 passed, 0 failed, the cap tests and `half_day_pay_db` among them). STILL TO RUN after #877 lands: `cargo test -p
   payroll -p files --features files/test-util` in full, `cargo test -p attendance`, `-p leave`, `-p today -p reports`, the permission
   matrix, `npm --prefix contracts/tools run check`, clippy on leave / today / reports.
+- 2026-12-28 claude-backend: #877 and #879 are in main and merged into the branch (only import lines of `short_absence.rs` conflicted in code); full
+  local tests green (Evidence S2 part A); claude-qa approved #928; pushed once. Part B: from 2 January 2027, 08:00 Riyadh.

@@ -2046,4 +2046,5 @@
   compiling crates that depend on it: the results are of neither tree; stop the chain, then rerun. (5) A port that returns
   rows of one date needs a full ORDER BY (two halves came back in uuid order). (6) Test DBs of a failed or killed run stay on
   the throwaway server: drop `test_<32 hex>` after each suite (port 55437 only). NEXT: part B = the confirmed sheet stores
-  the half (migration 0123, `sheet/**` after #879), then `HALF_DAY_ATTENDANCE_READY` true and NEEDS_FULL_PAY lifted.
+  the half (migration 0123, `sheet/**` after #879), then `HALF_DAY_ATTENDANCE_READY` true and NEEDS_FULL_PAY lifted. State of the
+  whole leave & attendance area: `reports/daily/2026-12-28_0530_claude-backend_leave-attendance-area-handoff.md`.

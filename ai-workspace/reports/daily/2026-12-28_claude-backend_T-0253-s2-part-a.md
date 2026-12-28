@@ -45,7 +45,14 @@ a day's wage.
   -p attendance` (new `absent_x100` total), the contract check (the contract and the generated client were changed; `generate` ran),
   the permission matrix, leave / today / reports.
 
-## HANDOFF (replaces the one above)
-- State: PR #928 open, head on GitHub is `455778071`; newer local commits wait on the branch in the worktree. Do not push before
-  claude-orch says so.
-- Next: push once, update the PR description with the short list in the hand-back; then part B from the card's handoff.
+## Final results
+Final code `fd094fe5b` (main `b6f8e3f01` with #877 and #879 merged in), local on the Mac, PostgreSQL 17, one suite after another:
+- fmt clean; clippy `--all-targets -D warnings` clean on attendance, leave, payroll, files, today, reports.
+- attendance 344 passed; leave 136; payroll + files 504 (2 ignored); today + reports 100 (2 ignored); permission matrix 9 / 9; 0 failed.
+- Contract check OK: lint clean, server matches `contracts/openapi.yaml`, client up to date.
+- Not run: the isolation suite and the db crate (no table, no migration).
+
+## HANDOFF (replaces the ones above)
+- State: PR #928 pushed with these results, approved by claude-qa; merges when CI is green.
+- Next: part B from the card's handoff, from 2 January 2027, 08:00 Riyadh.
+- Blockers: none.
