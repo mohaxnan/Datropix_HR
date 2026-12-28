@@ -18,7 +18,7 @@ import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
-import { addMockSettlement, createEosDb, createEosHandlers } from './eosHandlers';
+import { addMockSettlement, createEosDb, createEosHandlers, giveMockExit } from './eosHandlers';
 import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
@@ -165,6 +165,11 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   const leaver = people.employees[5]!;
   const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
   confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id);
+  // Its exit lines (T-0152 S2): he left 20 days before the end of his notice. A second case carries both the notice
+  // pay and the Art. 77 compensation, which HR must confirm before sending.
+  giveMockExit(eos, leaverSettlement, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
+  const unlawful = addMockSettlement(eos, { employee_id: people.employees[6]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: people.today });
+  giveMockExit(eos, unlawful, { initiated_by: 'EMPLOYER', notice_owed_by: 'EMPLOYER', required: 60, given: 15, compensation: { amount: Math.round((1_110_000 * unlawful.service_days) / (2 * 365)), basis: '15_DAYS_PER_YEAR', days: unlawful.service_days } });
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });

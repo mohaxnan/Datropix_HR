@@ -12,8 +12,16 @@ import { FormDialog, Notice, usePick } from '@/modules/approvals/approvalsUi';
 import { TerminationSelect, eosFieldErrors } from './EosCalculatorPage';
 import { ExitCasePlan } from '@/modules/tasks/exitPlans/ExitCasePlan';
 import { EosCustodySection } from './EosCustodySection';
+import { EosExitLinesSection } from './EosExitLinesSection';
 import { eosApi } from './eosApi';
-import { type CalculatorErrors, isConfirmationOutdated, isCustodyOutstanding, settlementActions } from './eosModel';
+import {
+  type CalculatorErrors,
+  exitLinesOf,
+  isBothLinesUnconfirmed,
+  isConfirmationOutdated,
+  isCustodyOutstanding,
+  settlementActions,
+} from './eosModel';
 import type { Settlement, SettlementDocument, TerminationType } from './eosTypes';
 import { EosBreakdown, SettlementStatusBadge, useServiceText } from './eosUi';
 import { EOS_PATHS } from './paths';
@@ -59,23 +67,51 @@ function SettlementView({
   const [custodyBlocked, setCustodyBlocked] = useState(false);
   const [confirmationOutdated, setConfirmationOutdated] = useState(false);
   const custodyHeading = useRef<HTMLHeadingElement | null>(null);
+  // The exit lines (T-0152 S2): why sending stopped, a change not saved yet, and what the last save changed.
+  const [exitBlocked, setExitBlocked] = useState<'unsaved' | 'bothRefused' | null>(null);
+  const [exitDirty, setExitDirty] = useState(false);
+  const [exitNotice, setExitNotice] = useState<'savedChanged' | 'notDraft' | null>(null);
+  const exitHeading = useRef<HTMLHeadingElement | null>(null);
 
   const s = settlement;
   const name = pick(doc.employee.full_name_ar, doc.employee.full_name_en) || t('common.unknownEmployee');
   const actions = permissions.can(PERMISSION.eosManage) ? settlementActions(s.status) : [];
   const draft = s.status !== 'CONFIRMED';
 
-  function jumpToCustody() {
-    const heading = custodyHeading.current;
+  function jumpTo(target: typeof custodyHeading) {
+    const heading = target.current;
     if (!heading) return;
     heading.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
     heading.focus({ preventScroll: true });
   }
+  const jumpToCustody = () => jumpTo(custodyHeading);
+  const jumpToExitLines = () => jumpTo(exitHeading);
+
+  /** Somebody else sent or cancelled it meanwhile: show it as it stands. */
+  async function showAsItStands() {
+    const fresh = await callApi(() => eosApi.get(client, s.id));
+    if (!fresh.ok) {
+      setFailure(fresh.failure);
+      return;
+    }
+    setNotice(null);
+    setExitNotice('notDraft');
+    onChange(fresh.data);
+    requestAnimationFrame(jumpToExitLines);
+  }
 
   async function submit() {
+    setNotice(null);
+    setExitNotice(null);
+    if (exitDirty) {
+      // What HR ticked is not in the net yet: sending now would leave it out.
+      setExitBlocked('unsaved');
+      jumpToExitLines();
+      return;
+    }
+    setExitBlocked(null);
     setBusy(true);
     setFailure(null);
-    setNotice(null);
     setCustodyBlocked(false);
     setConfirmationOutdated(false);
     const outcome = await callApi(() => eosApi.submit(client, s.id));
@@ -97,6 +133,11 @@ function SettlementView({
     setBusy(false);
     if (isConfirmationOutdated(outcome.failure)) {
       setConfirmationOutdated(true);
+      return;
+    }
+    if (isBothLinesUnconfirmed(outcome.failure)) {
+      setExitBlocked('bothRefused');
+      requestAnimationFrame(jumpToExitLines);
       return;
     }
     setFailure(outcome.failure);
@@ -151,6 +192,21 @@ function SettlementView({
             {t('detail.confirmationOutdated')}
           </InlineMessage>
         ) : null}
+        {exitBlocked ? (
+          <InlineMessage tone="danger" role="alert">
+            <p>{t(`exitLines.${exitBlocked}`)}</p>
+            {exitLinesOf(s).shown ? (
+              <button type="button" className="mt-1 inline-flex min-h-11 items-center underline underline-offset-4" onClick={jumpToExitLines}>
+                {t('exitLines.goTo')}
+              </button>
+            ) : null}
+          </InlineMessage>
+        ) : null}
+        {exitNotice ? (
+          <InlineMessage tone="warning" role="alert">
+            {t(`exitLines.${exitNotice}`)}
+          </InlineMessage>
+        ) : null}
         {s.status === 'DRAFT' && s.warnings.includes('CUSTODY_CHANGED') ? (
           <InlineMessage tone="warning" role="status">
             {t('warning.CUSTODY_CHANGED')}
@@ -166,6 +222,26 @@ function SettlementView({
         ) : null}
         {s.status === 'DRAFT' ? <InlineMessage tone="info">{t('detail.draftHint')}</InlineMessage> : null}
         {s.status === 'CANCELLED' ? <InlineMessage tone="warning">{t('detail.cancelledHint')}</InlineMessage> : null}
+        {/* The exit lines (T-0152 S2): notice debt, notice pay, Art. 77 compensation, confirmed by HR. */}
+        {s.status !== 'CANCELLED' && exitLinesOf(s).shown ? (
+          <EosExitLinesSection
+            key={`exit-${s.id}-${s.calculated_at}-${s.status}`}
+            settlement={s}
+            editable={s.status === 'DRAFT' && permissions.can(PERMISSION.eosManage)}
+            outdated={confirmationOutdated}
+            headingRef={exitHeading}
+            onDirtyChange={setExitDirty}
+            onNotDraft={showAsItStands}
+            onSaved={(next, changed) => {
+              onChange(next);
+              setExitBlocked(null);
+              setFailure(null);
+              setNotice(changed ? null : t('exitLines.saved'));
+              setExitNotice(changed ? 'savedChanged' : null);
+              requestAnimationFrame(jumpToExitLines);
+            }}
+          />
+        ) : null}
         {/* Un-returned custody (T-0125): charged or waived before the settlement can be sent. */}
         {s.status !== 'CANCELLED' ? (
           <EosCustodySection
@@ -268,8 +344,14 @@ function SettlementView({
           onDone={(next) => {
             onChange(next);
             setDialog(null);
-            setConfirmationOutdated(false);
+            setExitBlocked(null);
+            setExitNotice(null);
             setNotice(t('detail.recalculated'));
+            if (confirmationOutdated) {
+              // The new amounts are confirmed next: take HR there.
+              setConfirmationOutdated(false);
+              requestAnimationFrame(jumpToExitLines);
+            }
           }}
         />
       ) : null}
@@ -288,7 +370,10 @@ function SettlementView({
   );
 }
 
-/** Recalculate with today's data; the reason and the last working day can change too. */
+/**
+ * Recalculate with today's data; the reason and the last working day can change too, except on a settlement of an exit
+ * case: there the case holds them (the server refuses with TERMS_FROM_EXIT_CASE).
+ */
 function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; onClose: () => void; onDone: (s: Settlement) => void }) {
   const { t } = useEosTranslation();
   const client = useApiClient();
@@ -328,7 +413,7 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
   return (
     <FormDialog
       title={t('terms.title')}
-      description={t('terms.hint')}
+      description={settlement.exit ? t('terms.exitHint') : t('terms.hint')}
       saving={saving}
       failure={failure}
       hasErrors={Object.keys(errors).length > 0}
@@ -336,12 +421,16 @@ function TermsDialog({ settlement, onClose, onDone }: { settlement: Settlement; 
       onSubmit={submit}
       submitLabel={t('terms.submit')}
     >
-      <Field label={t('calc.type')} required error={errors.termination_type ? t(errors.termination_type) : undefined}>
-        {(control) => <TerminationSelect control={control} value={type} onChange={setType} />}
-      </Field>
-      <Field label={t('calc.endDate')} required error={errors.last_working_day ? t(errors.last_working_day) : undefined}>
-        {(control) => <Input {...control} type="date" name="last_working_day" value={day} onChange={(event) => setDay(event.target.value)} />}
-      </Field>
+      {settlement.exit ? null : (
+        <>
+          <Field label={t('calc.type')} required error={errors.termination_type ? t(errors.termination_type) : undefined}>
+            {(control) => <TerminationSelect control={control} value={type} onChange={setType} />}
+          </Field>
+          <Field label={t('calc.endDate')} required error={errors.last_working_day ? t(errors.last_working_day) : undefined}>
+            {(control) => <Input {...control} type="date" name="last_working_day" value={day} onChange={(event) => setDay(event.target.value)} />}
+          </Field>
+        </>
+      )}
     </FormDialog>
   );
 }

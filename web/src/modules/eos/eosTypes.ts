@@ -42,3 +42,6 @@ export type SettlementDocument = Schemas['SettlementDocument'];
 export type CustodyItem = Schemas['CustodyItem'];
 export type CustodyCharge = Schemas['CustodyCharge'];
 export type SettlementCustodyInput = Schemas['SettlementCustodyInput'];
+/** What a settlement read of its exit case, and what HR says about its exit lines (T-0152 S2). */
+export type SettlementExit = Schemas['SettlementExit'];
+export type SettlementExitLinesInput = Schemas['SettlementExitLinesInput'];

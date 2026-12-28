@@ -257,6 +257,8 @@ settlement may still be unpaid: the steps strip keeps "payment" open and the lis
 not paid"; (c) the access end stays its own choice, apart from the last working day (`access_ends`, built in S1).
 
 ### First web item after 2 January 2027: confirm the exit lines
+**Built 2026-12-28 (claude-web), in review: branch `task/T-0152-web-exit-lines`; the Owner asked not to wait for January.**
+
 Order: this screen first, then the reversal record (next section). No server work is needed for it; the endpoint is
 in PR #917.
 
@@ -504,3 +506,16 @@ effect on service (Q9).
   once on that tree, local Postgres 17: fmt clean; workspace clippy clean (`-D warnings`); nextest eos + leave 259 of 259; people + loans + custody 308 of 308; reports + approvals 165 of 165 (2 skipped by the suite); db without bootstrap_master 110 of 110 (gapless tests green: 0116 and 0117 are on main); api permission_matrix + money_types 10 of 10; contract tools ci: 21 of 21 tests, "lint clean, server matches contracts/openapi.yaml, client up to date", typecheck clean; web typecheck clean; isolation suite: fmt clean, clippy clean, 38 passed, 0 failed.
   Not run locally: the full workspace test run (attendance, payroll, tenancy, worker and the other crates),
   `db::bootstrap_master`, doc tests, web tests and lint, e2e.
+- 2026-12-28 claude-web: the web item "confirm the exit lines" (branch `task/T-0152-web-exit-lines`, no server change).
+  - Section "Exit amounts" on `/eos/settlements/<id>` (`EosExitLinesSection`): the worker's notice debt, the notice pay and
+    the Art. 77 compensation with the server's amounts, days, wage and basis; HR deducts the debt or not, confirms that
+    both amounts are due, types the contract's compensation. `eos.settlement.read` alone sees the lines, no control.
+  - The three amounts are also rows of the printed settlement, so the net adds up on paper.
+  - Refusals: 400 at the field; NOT_DRAFT reloads the settlement; CONFIRMATION_OUTDATED closes the form until a
+    recalculation, then leads to it; NOTICE_AND_COMPENSATION_BOTH leads to it. A tick that is not saved stops sending.
+  - The terms are hidden on a settlement with `exit` (q917-5).
+  - The contract has no way to "decline": not confirmed and declined are the same (`false`), and the warning stays.
+  - Gaps of the contract: q917-6 (open), q917-7, q917-8 (no version and no seen amounts in the request).
+  - Evidence: typecheck, lint, build; vitest eos + exitPlans + mocks + app 98 passed, i18n 32 passed; 8 of the 9 new tests
+    fail on the page of main; seen in Chromium against the mocks (ar, en), the eos routes of narrow-screens 5 passed. No axe
+    test exists in the repo.

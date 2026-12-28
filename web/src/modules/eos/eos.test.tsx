@@ -2,7 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
-import { type EosDb, createEosDb, createEosHandlers, decideSettlement } from '@/mocks/eosHandlers';
+import { type EosDb, createEosDb, createEosHandlers, decideSettlement, giveMockExit } from '@/mocks/eosHandlers';
 import { createCustodyDb } from '@/mocks/custodyHandlers';
 import { createLoansDb, createLoansHandlers, outstandingFor } from '@/mocks/loansHandlers';
 import { createMockApiClient } from '@/mocks/mockApiClient';
@@ -325,6 +325,178 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: WITH_PAPER });
     const section = await screen.findByRole('region', { name: 'العهد غير المسلّمة' });
     expect(within(section).getByRole('button', { name: /إخلاء طرف العهد/ })).toBeInTheDocument();
+  });
+});
+
+describe('exit lines of a settlement (T-0152 S2)', () => {
+  /** He owes 20 days of notice. */
+  async function owing(locale?: 'en') {
+    const world = mockApi();
+    const draft = await draftFor(world.client, world.people.employees[0]!.id);
+    giveMockExit(world.db, world.db.settlements[0]!, { initiated_by: 'EMPLOYEE', notice_owed_by: 'EMPLOYEE', required: 30, given: 10 });
+    const debt = world.db.settlements[0]!.exit!.notice_owed_calculated;
+    return { ...world, id: draft.id, debt, saved: () => world.db.settlements[0]!, open: (permissions = ALL) => renderScreen(<EosSettlementPage id={draft.id} />, { client: world.client, permissions, locale }) };
+  }
+  /** The employer owes notice pay and the Art. 77 compensation. */
+  async function both() {
+    const world = mockApi();
+    const created = await eosApi.create(world.client, { employee_id: world.people.employees[0]!.id, termination_type: 'ART_77_UNLAWFUL', last_working_day: '2026-06-30' });
+    giveMockExit(world.db, world.db.settlements[0]!, {
+      initiated_by: 'EMPLOYER',
+      notice_owed_by: 'EMPLOYER',
+      required: 60,
+      given: 15,
+      compensation: { amount: 2_500_000, basis: '15_DAYS_PER_YEAR', days: 1_460 },
+    });
+    return { ...world, id: created.data!.id, saved: () => world.db.settlements[0]! };
+  }
+
+  it('shows the debt with its reason; HR deducts it, then takes the deduction back (Arabic)', async () => {
+    const { open, saved, debt } = await owing();
+    const net = saved().net_amount;
+    const { user } = open();
+    const section = await screen.findByRole('region', { name: 'مبالغ إنهاء الخدمة' });
+    expect(debt).toBeGreaterThan(0);
+    expect(section).toHaveTextContent(formatSar(debt));
+    expect(section).toHaveTextContent('مهلة الإشعار 30 يومًا، أُعطي منها 10، والناقص 20.');
+    expect(section).toHaveTextContent('على الموظف مبلغ عن مهلة الإشعار لم يُخصم من هذا الصافي.');
+
+    await user.click(within(section).getByRole('checkbox', { name: 'أؤكد خصم مبلغ مهلة الإشعار من مستحقات الموظف' }));
+    await user.click(within(section).getByRole('button', { name: 'احفظ التأكيد' }));
+    expect(await screen.findByText('حُفظ ما أكّدته وأُعيد حساب التسوية.')).toBeInTheDocument();
+    expect(saved()).toMatchObject({ notice_owed: debt, notice_owed_confirmed: true, net_amount: net - debt });
+    expect(screen.queryByText(/لم يُخصم من هذا الصافي/)).toBeNull();
+    // On the paper too, so the net adds up.
+    expect(screen.getByText('خصم مهلة الإشعار الناقصة (المادة 76)')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'مبالغ إنهاء الخدمة' })).toHaveFocus());
+
+    await user.click(screen.getByRole('checkbox', { name: /أؤكد خصم/ }));
+    await user.click(screen.getByRole('button', { name: 'احفظ التأكيد' }));
+    await waitFor(() => expect(saved()).toMatchObject({ notice_owed: 0, notice_owed_confirmed: false, net_amount: net }));
+    expect((await screen.findAllByText(/لم يُخصم من هذا الصافي/)).length).toBeGreaterThan(0);
+  });
+
+  it('without the write permission: the lines and the warning, no control', async () => {
+    const { open, debt } = await owing('en');
+    open(grantedPermissions([PERMISSION.employeeRead, PERMISSION.eosRead]));
+    const section = await screen.findByRole('region', { name: 'Exit amounts' });
+    expect(section).toHaveTextContent(formatSar(debt));
+    expect(section).toHaveTextContent('Not deducted from the dues');
+    expect(section).toHaveTextContent(/not deducted from this net/);
+    expect(within(section).queryByRole('checkbox')).toBeNull();
+    expect(within(section).queryByRole('button')).toBeNull();
+  });
+
+  it('a ticked confirmation that is not saved stops the sending', async () => {
+    const { open, saved } = await owing('en');
+    const { user } = open();
+    await user.click(await screen.findByRole('checkbox', { name: /I confirm deducting/ }));
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the exit amounts have a change that is not saved');
+    expect(saved().status).toBe('DRAFT');
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(saved()).toMatchObject({ status: 'PENDING_APPROVAL', notice_owed_confirmed: true }));
+  });
+
+  it('both amounts: not sent before HR confirms them; the contract amount is checked, then goes in halalas', async () => {
+    const { client, id, saved } = await both();
+    const { user } = renderScreen(<EosSettlementPage id={id} />, { client, permissions: ALL, locale: 'en' });
+    const section = await screen.findByRole('region', { name: 'Exit amounts' });
+    expect(section).toHaveTextContent('15 days of wage for each year of service, over 1460 days of service.');
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('it has both the notice pay and the Article 77 compensation');
+    expect(saved().status).toBe('DRAFT');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Exit amounts' })).toHaveFocus());
+
+    const amount = screen.getByRole('textbox', { name: 'Compensation fixed in the contract (SAR)' });
+    await user.type(amount, '12x');
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    expect(await screen.findByText('Type an amount above zero with at most 2 decimals.')).toBeInTheDocument();
+    await waitFor(() => expect(amount).toHaveFocus());
+    await user.clear(amount);
+    await user.type(amount, '30000.50');
+    await user.click(screen.getByRole('checkbox', { name: /I confirm that both/ }));
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    expect(await screen.findByText('What you confirmed was saved and the settlement recalculated.')).toBeInTheDocument();
+    // The server keeps the warning; the page no longer says that sending is blocked.
+    expect(saved().warnings).toContain('NOTICE_AND_COMPENSATION_BOTH');
+    expect(screen.queryByText(/cannot be sent for approval until HR confirms/)).toBeNull();
+    expect(saved()).toMatchObject({ compensation: 3_000_050, contract_compensation: 3_000_050, notice_and_compensation_confirmed: true });
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(saved().status).toBe('PENDING_APPROVAL'));
+  });
+
+  it('the debt changed after it was confirmed: recalculate, confirm the new amount, send (CONFIRMATION_OUTDATED)', async () => {
+    const { client, db, id, open, saved } = await owing('en');
+    await eosApi.resolveExitLines(client, id, { deduct_notice_owed: true, confirm_notice_and_compensation: false });
+    db.exits.get(id)!.given = 5;
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Send for approval' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the amount changed since it was confirmed');
+    // The amounts on the screen are old: nothing to confirm yet.
+    expect(screen.queryByRole('checkbox', { name: /I confirm deducting/ })).toBeNull();
+    expect(screen.getByText(/Recalculate first, then confirm the new amounts here/)).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Recalculate' }));
+    await user.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'Recalculate' }));
+    const confirm = await screen.findByRole('checkbox', { name: /I confirm deducting/ });
+    expect(confirm).not.toBeChecked();
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Exit amounts' })).toHaveFocus());
+    await user.click(confirm);
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    await waitFor(() => expect(saved().notice_owed_confirmed).toBe(true));
+    await user.click(screen.getByRole('button', { name: 'Send for approval' }));
+    await waitFor(() => expect(saved().status).toBe('PENDING_APPROVAL'));
+  });
+
+  it('says so when the amount moved while saving, and when the settlement is no longer a draft', async () => {
+    const { db, id, open, saved } = await owing('en');
+    const { user } = open();
+    await user.click(await screen.findByRole('checkbox', { name: /I confirm deducting/ }));
+    db.exits.get(id)!.given = 5;
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('the amounts changed while saving');
+
+    // Somebody else sends it.
+    db.settlements[0] = { ...saved(), status: 'PENDING_APPROVAL' };
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('the settlement is no longer a draft'));
+    expect(screen.queryByRole('button', { name: 'Save confirmation' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Exit amounts' })).toBeInTheDocument();
+  });
+
+  it('a refusal of the server stands at its field (NOTHING_OWED)', async () => {
+    const { db, id, open, saved } = await owing('en');
+    const { user } = open();
+    const box = await screen.findByRole('checkbox', { name: /I confirm deducting/ });
+    await user.click(box);
+    db.exits.get(id)!.given = 30;
+    await user.click(screen.getByRole('button', { name: 'Save confirmation' }));
+    expect(await screen.findByText(/By today's data the employee owes nothing for notice/)).toBeInTheDocument();
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(saved().notice_owed_confirmed).toBe(false);
+  });
+
+  it('hides the terms on a settlement of an exit case: it is only recalculated (q917-5)', async () => {
+    const { open } = await owing('en');
+    const { user } = open();
+    await user.click(await screen.findByRole('button', { name: 'Recalculate' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Recalculate' });
+    expect(dialog).toHaveTextContent('come from the exit case and can be changed only there');
+    expect(within(dialog).queryByLabelText(/Last working day/)).toBeNull();
+    expect(within(dialog).queryByRole('combobox')).toBeNull();
+    await user.click(within(dialog).getByRole('button', { name: 'Recalculate' }));
+    expect(await screen.findByText("Recalculated with today's data.")).toBeInTheDocument();
+  });
+
+  it('a settlement without exit lines has no such section', async () => {
+    const { client, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale: 'en' });
+    await screen.findByRole('heading', { level: 1 });
+    expect(screen.queryByRole('region', { name: 'Exit amounts' })).toBeNull();
   });
 });
 

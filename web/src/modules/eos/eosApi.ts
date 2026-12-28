@@ -1,5 +1,5 @@
 import type { ApiClient } from '@datropix/api-client';
-import type { RecalculateInput, SettlementCustodyInput, SettlementInput, SettlementStatus } from './eosTypes';
+import type { RecalculateInput, SettlementCustodyInput, SettlementExitLinesInput, SettlementInput, SettlementStatus } from './eosTypes';
 
 const one = (id: string) => ({ path: { settlement_id: id } });
 
@@ -25,6 +25,12 @@ export const eosApi = {
    */
   resolveCustody: (client: ApiClient, id: string, body: SettlementCustodyInput) =>
     client.PUT('/v1/eos/settlements/{settlement_id}/custody', { params: one(id), body }),
+  /**
+   * What HR says about the exit lines of a DRAFT (T-0152 S2): deduct the worker's notice debt, both amounts are due,
+   * the compensation the contract fixes. Replaces what was said before; recalculates.
+   */
+  resolveExitLines: (client: ApiClient, id: string, body: SettlementExitLinesInput) =>
+    client.PUT('/v1/eos/settlements/{settlement_id}/exit-lines', { params: one(id), body }),
   /**
    * DRAFT → PENDING_APPROVAL (recalculated in the same step; a person confirms it in the approvals
    * inbox). 409 `custody: CUSTODY_OUTSTANDING` while an item is neither charged nor waived.
