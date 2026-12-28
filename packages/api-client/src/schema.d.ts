@@ -1978,6 +1978,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listResignationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -3321,6 +3369,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createMyPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyResignationRequests"];
+        put?: never;
+        post: operations["createMyResignationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawMyResignationRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -12995,6 +13075,11 @@ export interface components {
             objection_heard_on: components["schemas"]["CivilDate"] | null;
             /** @description null = not said. */
             rehire_eligible: boolean | null;
+            /**
+             * Format: uuid
+             * @description The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+             */
+            resignation_request_id?: string | null;
             resignation_submitted_on: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
@@ -16183,6 +16268,13 @@ export interface components {
             /** @description Newest month first. */
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description The caller's own resignation requests. */
+        MyResignationRequests: {
+            /** @description The company takes resignation requests (switched on, with a chain) and the caller has an employee file. */
+            available: boolean;
+            /** @description Newest first, at most 20. */
+            items: components["schemas"]["ResignationRequest"][];
         };
         MySchedule: {
             days: components["schemas"]["ScheduleDay"][];
@@ -19721,6 +19813,89 @@ export interface components {
             free_balance: components["schemas"]["Money"];
             ok: boolean;
         };
+        /**
+         * @description Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one.
+         * @enum {string}
+         */
+        ResignationCaseProblem: "OPEN_CASE";
+        /**
+         * @description Why he resigns (his own choice from a short list).
+         * @enum {string}
+         */
+        ResignationReason: "BETTER_OPPORTUNITY" | "PERSONAL" | "FAMILY" | "RELOCATION" | "STUDY" | "WORK_CONDITIONS" | "OTHER";
+        /** @description A resignation request. */
+        ResignationRequest: {
+            /**
+             * Format: uuid
+             * @description The approval request that decides it.
+             */
+            approval_request_id: string | null;
+            case_problem: components["schemas"]["ResignationCaseProblem"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description The exit case the approval opened.
+             */
+            exit_case_id: string | null;
+            /** Format: uuid */
+            id: string;
+            last_working_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description `last_working_day − requested_on + 1`.
+             */
+            notice_given_days: number;
+            /**
+             * Format: int32
+             * @description The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75).
+             */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0. Information for the approver.
+             */
+            notice_shortfall_days: number;
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description His own words; null in lists. */
+            reason_note: string | null;
+            requested_on: components["schemas"]["CivilDate"];
+            status: components["schemas"]["ResignationStatus"];
+        };
+        /** @description A new resignation request (for oneself). */
+        ResignationRequestInput: {
+            last_working_day: components["schemas"]["CivilDate"];
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description Up to 500 characters; required with OTHER. */
+            reason_note?: string | null;
+        };
+        ResignationRequestPage: {
+            items: components["schemas"]["ResignationRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description Where the company stands with resignation requests. */
+        ResignationSettings: {
+            /**
+             * Format: int32
+             * @description Active chains of the type.
+             */
+            active_chains: number;
+            /** @description Switched on and given a chain: employees can send a request. */
+            available: boolean;
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request type: switch it on and give it a chain there.
+             */
+            request_type_id: string;
+        };
+        /**
+         * @description PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+         * @enum {string}
+         */
+        ResignationStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
         /**
          * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
          *     `exceeding`), `numerator / denominator` of the award is paid.
@@ -29155,6 +29330,102 @@ export interface operations {
             };
         };
     };
+    listResignationRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosRules: {
         parameters: {
             query?: never;
@@ -32457,6 +32728,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SelfPunchRefused"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyResignationRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResignationRequests"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResignationRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
                 };
             };
             /** @description Any error, in the standard error format. */

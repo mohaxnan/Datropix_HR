@@ -1861,8 +1861,26 @@
   (S2–S4 already merged), so check `gh pr list --state all --search "T-0252 in:title"` and the Log before trusting a card
   header. A PR shown CLOSED may have been merged locally (read its last comment). T-0252 left: S5 (lawyer Q9, forbidden
   until answered) and S6 (needs the time-off balance of T-0237 slice 2 on main first). 0112 not used by me.
+
+- 2026-12-27 T-0257 S1 server (branch task/T-0257-s1-server, migration 0115): a kind that must be "off until the company
+  switches it on" = `approvals::config::ensure_optional_builtin_type` (row written disabled, no chain, default_steps empty)
+  plus `switch_of().takes_requests()` before offering or taking a request; never a default chain. A new kind in
+  `approvals::kinds` needs the same code in: money.rs old lists, request_names.rs OLD_BUILTIN, approvals_db.rs builtin_facts,
+  reports request_words (every fact AND every code value), worker main (register + two tests), api
+  `ops/builtin_request_facts.sql` + the permission_matrix fact check. Kinds of one module must agree on money, so a
+  non-money kind next to a money module gets its own module name (`exit` next to `eos`). Withdraw regardless of the
+  type's cancel setting = `approvals::requests::withdraw_in` (module transaction). UPDATE-only FK columns need a seeded
+  row in `tests/isolation/src/fixture.rs` for their probes. A worktree has no contracts/tools/node_modules: junction to
+  another worktree's (ignored by git), then `node src/cli.mjs generate`.
 - 2026-12-27 lesson (T-0253): a DB test that ends with `w.db.drop_database()` must drop or commit every open `TenantTx` first;
   an open one makes the drop wait forever and the CI shard hangs until cancelled (nextest prints SLOW, no failure).
+- 2026-12-28 T-0257 S1 first compile (PR #876): the never-compiled code built clean; the only reds were in the test file.
+  A test whose LAST step is an expected SQL error still holds its `TenantTx`: `drop(tx)` before `w.db.drop_database()`,
+  or the test parks forever with every connection idle (looks like a deadlock, is the pool waiting). `nextest -E` with
+  `--workspace` still builds every test binary (26 GB): on a shared disk run `-p <crate>` one at a time and check
+  `df -m ~` between crates. A forged decision event (`INSERT INTO outbox_events` as app_worker in the other tenant)
+  is a cheap way to prove a decision job cannot cross companies.
+  A new request kind also goes into `bins/api/tests/money_types.rs` (`all_builtin_types`).
 
 - 2026-12-28 T-0236 slice 6 A2 (branch task/T-0236-s6-condition-facts, no migration, first session on the Mac): the typed
   list of condition facts is `approvals::fact_catalog` (employee facts + per-kind typed facts); a new kind in `kinds.rs`
@@ -1930,6 +1948,13 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0257 S1 last head (PR #876): in this codebase "fact a module sends" and "fact a condition may ask"
+  are ONE list (`kinds::condition_facts` = `fact_catalog::BUILTIN_FACTS` = what the api fact-check test allows on a
+  stored request). A value that must not choose a path (here: why he resigns) therefore cannot be an approval fact at
+  all: keep it on the module's own record. Then remove it in every place a fact lives: kinds, request_names OLD_BUILTIN,
+  approvals_db sample, `ops/builtin_request_facts.sql`, reports `request_words` (FACTS and CODES), the module's submit.
+  Stopping a background chain: `pkill -f` on a marker in the command line also kills the shell that was about to run
+  the next step; kill by pid and check `ps` after.
 - 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
   now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
   Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
