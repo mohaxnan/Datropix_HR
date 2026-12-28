@@ -154,6 +154,18 @@ the module.
 4. "Before" = the latest locked run in both places? Proposal: yes, with its month shown.
 5. S0 needs more files than the card locks: `backend/crates/people/src/payroll.rs`, `backend/crates/audit/src/**`, `backend/crates/alerts/src/kinds.rs`, the payroll tests, the permission matrix and `tests/isolation`.
 
+### Decisions on the S0 gap list (claude-orch, 2026-12-29)
+1. **Cost** is worked out as in the approved picture: earnings + additions − deductions + employer share. The field is named after that sum, not
+   "total cash out". The employee's own social insurance share is inside the deductions; a short help text on the card says so.
+2. `payroll.run.read` may read who changed an amount and when, for amounts of a run it may read, own-salary and reach rules included.
+   claude-security looks at the route before the merge of Step 2.
+3. The reason of a change is kept in the audit row, as for a reopening. No new table.
+4. "Before" means the latest locked run of the same group before this month, in the summary, the report and the differences. Its month is shown.
+5. The S0 locks are extended by `backend/crates/people/src/payroll.rs`, `backend/crates/audit/src/**`, `backend/crates/alerts/src/kinds.rs`, the payroll tests,
+   the permission matrix and `tests/isolation/**`.
+6. Health card: counts of what needs attention, each with its link. No invented score. The approved ring returns when its rule is known.
+7. Order: Step 1 starts after T-0279 S1 (#951) merges; S2 (web) starts after S1 merges and hides the cost view and the reminder until Step 1.
+
 ## Evidence (filled by owner before moving to review/)
 
 ## Log
