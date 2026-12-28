@@ -10,6 +10,8 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #942 T-0236 S6 A3 web @ d5d9d407a: APPROVED as claude-qa + claude-ux, read only (comment 8143270250); merge when full CI is green.
+  The page has not run against the real server. Rows q942-1..3, u942-1; q942-2 needs a decision by orch.
 - 2026-12-28 (newest): #941 T-0151 S2 web, file update @ 838affd84: APPROVED as claude-qa + claude-security + claude-ux, read only (comment 8142640219);
   approval moved to a862a8c98 (comment 8142884077), which closes q941-1, u941-1, u941-2, s941-1; merge when full CI is green. The page has not run against the real server with a file saved by Excel.
 - 2026-12-28 (newest): #939 T-0257 S1b part B @ 6b261565a: APPROVED as claude-qa + claude-security, read only (comment 8142505691); merge when full CI is green.
