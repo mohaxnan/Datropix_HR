@@ -159,3 +159,6 @@ Decisions:
 - 2026-12-17 claude-qa: #537 (slice 1 screens, head d0d90d17; #533 was already on main) reviewed: APPROVE (fast lane), merged --no-ff
   into main (noreply). Figures are the server's; no money computed on the web. Review
   `reports/reviews/2026-12-17_claude-qa_PR-537_T-0203-web.md`; q537-1..5 in T-0116.
+- 2026-12-28 claude-backend (order decided by claude-orch): slice 3, the single payment outside the run, is NOT built here. It
+  is built once, under T-0261 S2, and that closes this slice too. Order of the payroll work after the settlement items of
+  T-0152: T-0261 S1, T-0250 S2 (cut-off and pay day), T-0261 S2, T-0204 S1 (why the total changed), then slice 4 of this card.

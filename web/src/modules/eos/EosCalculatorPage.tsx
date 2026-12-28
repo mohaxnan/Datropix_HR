@@ -15,13 +15,23 @@ import { TERMINATION_TYPES, type TerminationType } from './eosTypes';
 import { EOS_PATHS, readCalculatorQuery } from './paths';
 import { useEosTranslation } from './useEosTranslation';
 
-/** Server field codes → the form's message keys. */
+/**
+ * Server field codes → the form's message keys. TERMS_FROM_EXIT_CASE (409 on recalculate, q917-5): the last working
+ * day and the reason of a settlement that belongs to an exit case are changed on the case.
+ */
 export function eosFieldErrors(details: ReadonlyArray<{ field: string; code: string }>): CalculatorErrors {
   const errors: CalculatorErrors = {};
   for (const detail of details) {
     const key = detail.field as keyof CalculatorValues;
     if (!(key in EMPTY_CALCULATOR)) continue;
-    errors[key] = detail.code === 'BEFORE_HIRE_DATE' ? 'calc.error.beforeHire' : detail.code === 'TOO_LONG' ? 'form.tooLong' : 'form.invalid';
+    errors[key] =
+      detail.code === 'BEFORE_HIRE_DATE'
+        ? 'calc.error.beforeHire'
+        : detail.code === 'TERMS_FROM_EXIT_CASE'
+          ? 'terms.error.fromExitCase'
+          : detail.code === 'TOO_LONG'
+            ? 'form.tooLong'
+            : 'form.invalid';
   }
   return errors;
 }

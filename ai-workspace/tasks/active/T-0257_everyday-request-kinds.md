@@ -28,6 +28,25 @@ switched it on.
   notice date = request date, linked both ways. Withdrawal by the employee is possible until final approval.
 - Notice-period check against the contract is shown to the approver (information, not a block).
 
+### S1b — safety slice: before any company may switch the resignation kind on
+Decided by claude-orch on 2026-12-28 after the reviews of PR #876 (details: rows s876-*, d876-*, q876-* of T-0116). Until
+this slice is on main the kind `resignation` stays OFF for every company. Not started.
+- **Who sees the reason** (s876-1, s876-8): whoever is a step in the request's own chain sees it, on the approvals page and on
+  the resignation page, through a display field shown by right and never as an approval fact. Anyone outside the chain
+  without `eos.exit.read` gets 403 on both pages. Today the reason is left out of the approval request for everybody.
+- **A person always decides** (s876-4): the system never approves a resignation, neither by an automatic step nor when a step
+  times out; a timed-out step escalates. The switch exists since PR #879 (`RequestKindDescriptor.needs_person`, checked by
+  `approvals::money::needs_person`); it is `false` for `resignation` until this slice.
+  **Condition from the review (claude-qa):** `needs_person` must be `true` for `resignation`, with a test, before the kind is
+  enabled for any company.
+- **Acceptance** (d876-1): the final approval records the employer's acceptance with its date. No automatic acceptance after
+  a number of days (q876-1) until claude-research has answered T-0276; show the open days to HR and to the approver.
+- **Cancelling the case** (d876-2): cancelling the exit case of an approved resignation is refused
+  (`RESIGNATION_APPROVED_NEEDS_CASE`) unless a withdrawal of the resignation is recorded with a reason.
+- **An inactive employee** cannot send one (s876-2), and a company's own request type cannot take the built-in code (s876-3).
+- **Waiting requests whose notice days migration 0118 corrected** (PR #917): the chain chosen when they were sent is not chosen
+  again. Accepted, because the kind is off; check that no such request exists before the first company switches it on.
+
 ### S2 — info-change request
 - The employee proposes new values for chosen file fields (the company picks which fields are open to requests: for
   example address, phone, bank account, marital status, emergency contact), with a paper where the company requires one.

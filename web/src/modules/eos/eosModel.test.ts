@@ -5,6 +5,7 @@ import {
   custodyFormOf,
   custodyServerErrors,
   daysInclusive,
+  isConfirmationOutdated,
   isCustodyOutstanding,
   uncharged,
   validateCustody,
@@ -161,5 +162,11 @@ describe('custody resolution form (T-0125)', () => {
   it('recognises the submit refusal for unresolved custody', () => {
     expect(isCustodyOutstanding({ code: 'CONFLICT', details: [{ field: 'custody', code: 'CUSTODY_OUTSTANDING' }] })).toBe(true);
     expect(isCustodyOutstanding({ code: 'CONFLICT', details: [{ field: 'status', code: 'NOT_DRAFT' }] })).toBe(false);
+  });
+
+  it('recognises the submit refusal for amounts that changed after they were confirmed (q917-5)', () => {
+    expect(isConfirmationOutdated({ details: [{ field: 'exit_lines', code: 'CONFIRMATION_OUTDATED' }] })).toBe(true);
+    expect(isConfirmationOutdated({ details: [{ field: 'exit_lines', code: 'NOTICE_AND_COMPENSATION_BOTH' }] })).toBe(false);
+    expect(isConfirmationOutdated({ details: [] })).toBe(false);
   });
 });
