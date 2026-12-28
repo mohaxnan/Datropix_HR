@@ -151,7 +151,7 @@ describe('skipping a payroll month (T-0244 S5)', () => {
 
     await user.click(skipped.getByRole('button', { name: UNDO }));
     const dialog = within(await screen.findByRole('dialog'));
-    expect(dialog.getByText(/أقساط السلف التي أخّرها التخطّي تبقى في مكانها/)).toBeInTheDocument();
+    expect(dialog.getByText(/تبقى أقساط السلف التي نقلها التخطّي في الشهر المضاف آخر السلفة/)).toBeInTheDocument();
     await user.click(dialog.getByRole('button', { name: UNDO_CONFIRM }));
     expect(await screen.findByText('تم التراجع عن التخطّي. المسير مسودة من جديد: احسبه.')).toBeInTheDocument();
     expect(api.draft).toMatchObject({ status: 'DRAFT', skip_reason: null });
