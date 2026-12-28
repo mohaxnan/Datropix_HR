@@ -228,7 +228,7 @@ describe('Work patterns list', () => {
   it('explains why a pattern in use cannot be turned off and links to its roster', async () => {
     const { client, requests } = fakeApi({
       'GET /v1/time/patterns': () => jsonResponse(200, { items: [OFFICE, SPLIT] }),
-      [`POST /v1/time/patterns/${SPLIT_ID}/deactivate`]: () => errorResponse(409, 'IN_USE', [{ field: 'people_count', code: '6' }]),
+      [`POST /v1/time/patterns/${SPLIT_ID}/deactivate`]: () => errorResponse(409, 'CONFLICT', [{ field: 'people_count', code: 'IN_USE' }]),
     });
     const { user } = renderScreen(<PatternsPage />, { client, permissions: grantedPermissions(ALL) });
     await user.click(await screen.findByRole('button', { name: 'إجراءات دوام الفترتين (مثال)' }));

@@ -618,7 +618,10 @@ export function overlapsOf(failure: ApiFailure): Overlap[] {
   });
 }
 
-/** The people count a 409 IN_USE carries (detail `people_count`; its code holds the number). */
+/**
+ * The people count for a refused turn-off. The server answers 409 `CONFLICT` with `people_count` IN_USE and no
+ * number (`attendance::patterns`), so the count is the one the list already shows (`fallback`).
+ */
 export function inUseCount(failure: ApiFailure, fallback: number): number {
   const detail = failure.details.find((item) => item.field === 'people_count');
   const parsed = detail ? Number(detail.code) : Number.NaN;

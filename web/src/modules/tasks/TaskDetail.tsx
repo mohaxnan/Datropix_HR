@@ -15,7 +15,7 @@ import { type ApiFailure, callApi } from '@/lib/apiResult';
 import { useDateFormatters } from '@/lib/date';
 import { Link } from '@/app/router';
 import { useMyMembershipId, usePick } from '@/modules/approvals/approvalsUi';
-import { ConfirmDialog, EditTaskDialog, ReassignDialog, ReasonDialog, knownFailureKey } from './TaskDialogs';
+import { ConfirmDialog, EditTaskDialog, ReassignDialog, ReasonDialog, STALE_KEY, knownFailureKey } from './TaskDialogs';
 import { AnswerDialog, AsksFor, EarlierSteps, ResultSection } from './TaskAnswers';
 import { TaskChecklist } from './TaskChecklist';
 import { TaskComments } from './TaskComments';
@@ -153,7 +153,7 @@ export function TaskDetail({
     if (!outcome.ok) {
       setDialog(null);
       setFailure(outcome.failure);
-      if (outcome.failure.code === 'STATE_CHANGED') onReload();
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onReload();
       return;
     }
     changed(outcome.data, noticeKey);
@@ -451,14 +451,15 @@ export function TaskDetail({
           task={task}
           action={dialog.action}
           onClose={() => setDialog(null)}
+          onStale={onReload}
           onDone={(next) => changed(next, `notice.${dialog.action === 'close-unproven' ? 'closed_unproven' : dialog.action}`)}
         />
       ) : null}
       {dialog?.kind === 'reassign' ? (
-        <ReassignDialog task={task} onClose={() => setDialog(null)} onDone={(next) => changed(next, 'notice.reassigned')} />
+        <ReassignDialog task={task} onClose={() => setDialog(null)} onStale={onReload} onDone={(next) => changed(next, 'notice.reassigned')} />
       ) : null}
       {dialog?.kind === 'edit' ? (
-        <EditTaskDialog task={task} onClose={() => setDialog(null)} onDone={(next) => changed(next, 'notice.saved')} />
+        <EditTaskDialog task={task} onClose={() => setDialog(null)} onStale={onReload} onDone={(next) => changed(next, 'notice.saved')} />
       ) : null}
       {dialog?.kind === 'answer' ? (
         <AnswerDialog
