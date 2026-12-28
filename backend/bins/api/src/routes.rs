@@ -15,6 +15,7 @@ pub mod auth;
 pub mod custody;
 pub mod discipline;
 pub mod eos;
+pub mod eos_resignations;
 pub mod exit_plans;
 pub mod files;
 pub mod health;
@@ -42,6 +43,7 @@ pub mod people_catalogues;
 pub mod people_chart;
 pub mod people_fields;
 pub mod people_file;
+pub mod people_file_update;
 pub mod people_groups;
 pub mod people_reviews;
 pub mod people_structure;
@@ -762,6 +764,15 @@ fn benefit_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
         .routes(routes!(eos::confirm_exit_case))
         .routes(routes!(eos::cancel_exit_case))
         .routes(routes!(eos::get_employee_exit_case))
+        // T-0257 slice 1: resignation requests.
+        .routes(routes!(
+            eos_resignations::list_my_resignation_requests,
+            eos_resignations::create_my_resignation_request
+        ))
+        .routes(routes!(eos_resignations::withdraw_my_resignation_request))
+        .routes(routes!(eos_resignations::get_resignation_settings))
+        .routes(routes!(eos_resignations::list_resignation_requests))
+        .routes(routes!(eos_resignations::get_resignation_request))
         .routes(routes!(letters::list_letters, letters::request_letter))
         .routes(routes!(letters::list_letter_templates))
         .routes(routes!(letters::update_letter_template))
@@ -937,6 +948,12 @@ fn workplace_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> 
 fn report_routes(router: OpenApiRouter<AppState>) -> OpenApiRouter<AppState> {
     router
         .routes(routes!(reports::export_employees))
+        .routes(routes!(people_file_update::export_employee_file_update))
+        .routes(routes!(people_file_update::check_employee_file_update))
+        .routes(routes!(people_file_update::commit_employee_file_update))
+        .routes(routes!(
+            people_file_update::download_rejected_employee_file_update_rows
+        ))
         .routes(routes!(reports::create_employee_summary_pdf))
         .routes(routes!(reports::list_reports))
         .routes(routes!(reports::get_headcount_report))

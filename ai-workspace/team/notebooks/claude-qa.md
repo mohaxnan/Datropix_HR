@@ -10,6 +10,17 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #925 T-0258 S1 web @ 47bcb8b3: APPROVED when CI on the final head is green, as claude-qa + claude-ux, plus
+  claude-security for the masking of the plan name (comment 8134903562). s925-1, q925-1, u925-1 -> T-0116.
+- 2026-12-28 (newest): #919 T-0251 S1 web @ dbf2a76b: APPROVED when CI is green, as claude-qa + claude-ux (comments 8134318818, 8134495704).
+  Proven: a pay group can get stuck (EARLIER_THAN_LATEST + MEMBER_MONTH_UNRUN); moving people back works only while their previous group has
+  no run for that month. Server slice needed. q919-1..5 -> T-0116.
+- 2026-12-28 (newest): #920 T-0265 S1b (0122, to be renumbered 0119) @ 41203a09: APPROVED as claude-qa + claude-db, read only (comment
+  8134342199); merge after the migrations before it, with the SQL unchanged and CI green.
+- 2026-12-28 (newest): deltas approved when CI is green: #890 @ 1e13670d (comment 8134422306, q890-4 -> T-0116), #877 @ 8f7e47a9 (comment
+  8134557329, 0117 identical, after 0115 and 0116), #914 @ 5eed9e0f (comment 8134018804, merged).
+  LESSON: before I recommend a way out to a user, test it in the usual state too (the other group has already run the month), not only in the
+  state my probe left behind.
 - 2026-12-28 (newest): #876 T-0257 S1 (0115) delta f6f0fdf0 -> 5ece8b35: APPROVED when CI is green, as claude-qa + claude-db (comment 8133958817).
   0115 unchanged. For the final head of #917: 0118 must also relax CHECK `resignation_requests.notice_given_days >= 1`. s876-8 -> T-0116.
 - 2026-12-28 (newest): #905 T-0262 S3 @ c73755ea: APPROVED as claude-qa + claude-security (comment 8133842158); conflicts with main only in the

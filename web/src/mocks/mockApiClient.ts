@@ -17,7 +17,8 @@ import { departmentHeadFor } from './departmentHeads';
 import { seedDrafts } from './draftHandlers';
 import { createDisciplineDb, createDisciplineHandlers } from './disciplineHandlers';
 import { configuredEmailDb, createEmailHandlers, demoEmailLog } from './emailHandlers';
-import { createEosDb, createEosHandlers } from './eosHandlers';
+import { addMockSettlement, createEosDb, createEosHandlers } from './eosHandlers';
+import { confirmMockExit, createExitPlansDb, createExitPlansHandlers } from './exitPlansMock';
 import { createFilesDb, createFilesHandlers } from './filesHandlers';
 import { linkGroupsToApprovals, membersOf } from './groupsHandlers';
 import { createBalanceYearDb, createBalanceYearHandlers, yearEndLine } from './leaveBalanceYearHandlers';
@@ -156,6 +157,13 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   seedAnswerTasks(tasks);
   const taskRules = createTaskRulesDb();
   linkTaskRules(taskRules, tasks, approvals);
+  // Exit plans (T-0258 S1): a published default plan and a draft; one confirmed exit case whose settlement shows
+  // the plan that ran and its tasks.
+  const eos = createEosDb({ loans, custody });
+  const exitPlans = createExitPlansDb({ people });
+  const leaver = people.employees[5]!;
+  const leaverSettlement = addMockSettlement(eos, { employee_id: leaver.id, termination_type: 'RESIGNATION', last_working_day: people.today });
+  confirmMockExit(exitPlans, taskRules, tasks, leaver.id, leaverSettlement.id);
   const leave = createLeaveDb({ employees: people.employees, approvals, files, opensPapers: true });
   leave.types.find((type) => type.code === 'SICK')!.paper_after_days = 1;
   const sheet = createSheetDb(time, { owner: true, seed: true });
@@ -218,7 +226,8 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     ...createSickReviewHandlers(payroll),
     ...createPayrollHandlers(payroll),
     ...createLoansHandlers(loans),
-    ...createEosHandlers(createEosDb({ loans, custody })),
+    ...createEosHandlers(eos),
+    ...createExitPlansHandlers(exitPlans),
     ...createCustodyHandlers(custody),
     ...createDisciplineHandlers(discipline),
     ...createLettersHandlers(letters),

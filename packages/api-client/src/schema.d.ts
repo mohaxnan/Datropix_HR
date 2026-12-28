@@ -1978,6 +1978,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/eos/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listResignationRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-requests/{request_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationRequest"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/eos/resignation-settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getResignationSettings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/eos/rules": {
         parameters: {
             query?: never;
@@ -3321,6 +3369,38 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["createMyPunch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["listMyResignationRequests"];
+        put?: never;
+        post: operations["createMyResignationRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/me/resignation-requests/{request_id}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["withdrawMyResignationRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -5715,6 +5795,98 @@ export interface paths {
         get: operations["countEmployees"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 2: what the filled file would change, row by row, and the rejected rows with field and reason.
+         *     Nothing is saved. An empty cell keeps the value; a cell with exactly `-` clears it; a masked number left
+         *     as exported keeps the stored one. A row that asks for a change over values that changed after its export
+         *     is rejected (`row` OUTDATED); a row that asks for what is stored already is UNCHANGED. An employee number
+         *     that is unknown or outside your reach is `employee_code` NOT_FOUND (the same code). Every value is
+         *     checked by the single-employee endpoint of its column. Needs `people.employee.read` and one of
+         *     `people.employee.write`, `people.personal.write` (403 before the file is read). The file is read in
+         *     memory and not kept.
+         */
+        post: operations["checkEmployeeFileUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/commit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 3: the same file saved. Every CHANGED row is written by the single-employee endpoint of its
+         *     columns (their checks, audit rows and notices), all in one transaction; a rejected row saves nothing of
+         *     itself, a failed request saves nothing at all. The same rights, rules and refusals as the check. Audited
+         *     once for the file (columns, counts and the ids of the changed employees, never a value).
+         */
+        post: operations["commitEmployeeFileUpdate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * @description Step 1 of updating many employee files from one Excel file (T-0151 S1): the file to fill in. One row
+         *     per employee the filters find among those you read in the list, with the employee number (the key), the
+         *     name (read only), the present values of the chosen columns and a stamp of the row. A column comes only
+         *     with its read right; account numbers are always masked (last 4 characters), a file never reveals one.
+         *     Needs `people.employee.read` at any scope. Audited (columns and count, never a value).
+         */
+        get: operations["exportEmployeeFileUpdate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/people/employees/file-update/rejected": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * @description Step 4: the rejected rows of the same file as a new Excel file, as they were typed, each with its
+         *     reason in Arabic in the last column; corrected, it is sent like any other file. Nothing is saved and no
+         *     stored value is shown. The same rights and refusals of the file as a whole.
+         */
+        post: operations["downloadRejectedEmployeeFileUpdateRows"];
         delete?: never;
         options?: never;
         head?: never;
@@ -13003,6 +13175,11 @@ export interface components {
             objection_heard_on: components["schemas"]["CivilDate"] | null;
             /** @description null = not said. */
             rehire_eligible: boolean | null;
+            /**
+             * Format: uuid
+             * @description The employee's own resignation request that opened the case (T-0257); absent when HR opened it.
+             */
+            resignation_request_id?: string | null;
             resignation_submitted_on: components["schemas"]["CivilDate"] | null;
             /**
              * Format: uuid
@@ -13340,6 +13517,74 @@ export interface components {
          * @enum {string}
          */
         FileStatus: "AWAITING_UPLOAD" | "QUARANTINED" | "CLEAN" | "INFECTED" | "SCAN_FAILED" | "REMOVED";
+        /** @description One value a row changes. */
+        FileUpdateChange: {
+            column: components["schemas"]["FileUpdateColumn"];
+            /** @description The value after; null when it is cleared. Masked like `old_value`. */
+            new_value: string | null;
+            /** @description The stored value before; null when there was none. An account number is masked (last 4 characters). */
+            old_value: string | null;
+            /** @description The change moves where the salary is paid: show these apart, before saving. */
+            sensitive: boolean;
+        };
+        /**
+         * @description A column of the file that updates many employees. The codes are stable.
+         * @enum {string}
+         */
+        FileUpdateColumn: "WORK_EMAIL" | "WORK_PHONE" | "WORK_PHONE_EXTENSION" | "MOBILE" | "PERSONAL_EMAIL" | "ADDRESS_BUILDING_NO" | "ADDRESS_STREET" | "ADDRESS_DISTRICT" | "ADDRESS_CITY" | "ADDRESS_POSTAL_CODE" | "ADDRESS_ADDITIONAL_NO" | "ADDRESS_SHORT" | "EMERGENCY_NAME" | "EMERGENCY_RELATIONSHIP" | "EMERGENCY_PHONE" | "IBAN" | "SALARY_DESTINATION" | "PAYROLL_CARD_NUMBER" | "FOREIGN_ACCOUNT" | "FOREIGN_BANK_BIC" | "FOREIGN_BANK_NAME";
+        /** @description What one file does (commit) or would do (check). */
+        FileUpdateResult: {
+            /** Format: int64 */
+            changed: number;
+            /** @description True: the CHANGED rows are saved. False: a check, nothing was saved. */
+            committed: boolean;
+            /**
+             * @description Columns of the file the caller may not change: a row that asks for a change of one is rejected, and
+             *     when he may not see the column either, a row that fills it at all.
+             */
+            refused_columns: components["schemas"]["FileUpdateColumn"][];
+            /** Format: int64 */
+            rejected: number;
+            rows: components["schemas"]["FileUpdateRow"][];
+            /** Format: int64 */
+            unchanged: number;
+        };
+        /** @description One filled row of the file. */
+        FileUpdateRow: {
+            /**
+             * @description CHANGED only: every value that differs after the row, also one the row did not name (a way of paying
+             *     that drops the number of the old one).
+             */
+            changes: components["schemas"]["FileUpdateChange"][];
+            /** @description As typed in the file. */
+            employee_code: string;
+            /**
+             * Format: uuid
+             * @description Null when the number is unknown or outside the caller's reach.
+             */
+            employee_id: string | null;
+            /**
+             * @description Empty unless REJECTED. `field`: `employee_code` (REQUIRED, NOT_FOUND = unknown or outside the caller's
+             *     reach), `row` (REPEATED_IN_FILE, OUTDATED = the file changed after the export), `stamp` (REQUIRED,
+             *     INVALID_VALUE), or the field of a column as its own endpoint names it (`work_email`,
+             *     `national_address.postal_code`, `emergency_contact.phone`, `iban`, …) with that endpoint's code
+             *     (INVALID_FORMAT, INVALID_VALUE, REQUIRED, DUPLICATE, NOT_FOR_DESTINATION, CASH_NOT_EXEMPT, …),
+             *     NOT_ALLOWED (the caller may not change the column, or may not see it) or CANNOT_CLEAR.
+             */
+            problems: components["schemas"]["FieldError"][];
+            /**
+             * Format: int64
+             * @description The row number in Excel (the headers are row 1).
+             */
+            row: number;
+            status: components["schemas"]["FileUpdateRowStatus"];
+        };
+        /**
+         * @description CHANGED: the row changes the file (a check says it would, a commit did). UNCHANGED: every filled cell
+         *     already is the stored value. REJECTED: nothing of the row is saved, `problems` says why.
+         * @enum {string}
+         */
+        FileUpdateRowStatus: "CHANGED" | "UNCHANGED" | "REJECTED";
         /**
          * @description DEFAULT = no stored value (the default in code) · PLAN = from the subscription plan · TENANT = company override.
          * @enum {string}
@@ -16196,6 +16441,13 @@ export interface components {
             /** @description Newest month first. */
             items: components["schemas"]["MyPayslipItem"][];
             page: components["schemas"]["PageInfo"];
+        };
+        /** @description The caller's own resignation requests. */
+        MyResignationRequests: {
+            /** @description The company takes resignation requests (switched on, with a chain) and the caller has an employee file. */
+            available: boolean;
+            /** @description Newest first, at most 20. */
+            items: components["schemas"]["ResignationRequest"][];
         };
         MySchedule: {
             days: components["schemas"]["ScheduleDay"][];
@@ -19746,6 +19998,89 @@ export interface components {
             free_balance: components["schemas"]["Money"];
             ok: boolean;
         };
+        /**
+         * @description Why an approved request opened no exit case: OPEN_CASE = the employee already had an open one.
+         * @enum {string}
+         */
+        ResignationCaseProblem: "OPEN_CASE";
+        /**
+         * @description Why he resigns (his own choice from a short list).
+         * @enum {string}
+         */
+        ResignationReason: "BETTER_OPPORTUNITY" | "PERSONAL" | "FAMILY" | "RELOCATION" | "STUDY" | "WORK_CONDITIONS" | "OTHER";
+        /** @description A resignation request. */
+        ResignationRequest: {
+            /**
+             * Format: uuid
+             * @description The approval request that decides it.
+             */
+            approval_request_id: string | null;
+            case_problem: components["schemas"]["ResignationCaseProblem"] | null;
+            created_at: components["schemas"]["Timestamp"];
+            decided_at: components["schemas"]["Timestamp"] | null;
+            /** Format: uuid */
+            employee_id: string;
+            /**
+             * Format: uuid
+             * @description The exit case the approval opened.
+             */
+            exit_case_id: string | null;
+            /** Format: uuid */
+            id: string;
+            last_working_day: components["schemas"]["CivilDate"];
+            /**
+             * Format: int32
+             * @description `last_working_day − requested_on + 1`.
+             */
+            notice_given_days: number;
+            /**
+             * Format: int32
+             * @description The notice the law requires of him: 30 days under an indefinite contract, none under a fixed term (Art. 75).
+             */
+            notice_required_days: number;
+            /**
+             * Format: int32
+             * @description `notice_required_days − notice_given_days`, at least 0. Information for the approver.
+             */
+            notice_shortfall_days: number;
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description His own words; null in lists. */
+            reason_note: string | null;
+            requested_on: components["schemas"]["CivilDate"];
+            status: components["schemas"]["ResignationStatus"];
+        };
+        /** @description A new resignation request (for oneself). */
+        ResignationRequestInput: {
+            last_working_day: components["schemas"]["CivilDate"];
+            reason_code: components["schemas"]["ResignationReason"];
+            /** @description Up to 500 characters; required with OTHER. */
+            reason_note?: string | null;
+        };
+        ResignationRequestPage: {
+            items: components["schemas"]["ResignationRequest"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /** @description Where the company stands with resignation requests. */
+        ResignationSettings: {
+            /**
+             * Format: int32
+             * @description Active chains of the type.
+             */
+            active_chains: number;
+            /** @description Switched on and given a chain: employees can send a request. */
+            available: boolean;
+            enabled: boolean;
+            /**
+             * Format: uuid
+             * @description The approvals request type: switch it on and give it a chain there.
+             */
+            request_type_id: string;
+        };
+        /**
+         * @description PENDING until the company's chain decides; WITHDRAWN = taken back by the employee; CANCELLED = its approval request was cancelled.
+         * @enum {string}
+         */
+        ResignationStatus: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
         /**
          * @description From `min_years` of service on (or only when the service EXCEEDS `min_years`, with
          *     `exceeding`), `numerator / denominator` of the award is paid.
@@ -29180,6 +29515,102 @@ export interface operations {
             };
         };
     };
+    listResignationRequests: {
+        parameters: {
+            query?: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                employee_id?: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                status?: "PENDING" | "APPROVED" | "REJECTED" | "WITHDRAWN" | "CANCELLED";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Resignation requests of the company in every status, newest first (no note). Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequestPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One resignation request with the employee's note, the approval request that decides it and the exit case it opened. Needs eos.exit.read; unknown or another company's: 404. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    getResignationSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Where the company stands with resignation requests: the approvals request type to switch on and give a chain (`/v1/approvals/request-types/{request_type_id}`), whether it is enabled, its active chains, and whether employees can send a request. The type starts switched off and without a chain. Needs eos.exit.read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationSettings"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
     listEosRules: {
         parameters: {
             query?: never;
@@ -32482,6 +32913,99 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SelfPunchRefused"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listMyResignationRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The caller's own resignation requests, newest first (at most 20), with his note, and whether the company takes such requests (`available`: the kind is switched on and has a chain, and the caller has an employee file). Needs approvals.request.submit. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MyResignationRequests"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    createMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResignationRequestInput"];
+            };
+        };
+        responses: {
+            /** @description The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    withdrawMyResignationRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The request, WITHDRAWN: its approval request is cancelled in the same transaction and no exit case is opened. Possible until the final approval, whatever the type's own cancel setting. Only the caller's own (another's or unknown: 404); 409 `status` NOT_PENDING. Audited. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResignationRequest"];
                 };
             };
             /** @description Any error, in the standard error format. */
@@ -38820,6 +39344,174 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["EmployeeCounts"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    checkEmployeeFileUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description What the filled file would change, row by row: old and new value per column (account numbers masked; `sensitive` marks a change of where the salary is paid), and the rejected rows with their problems. Nothing is saved. An empty cell leaves the value as it is; a cell with exactly `-` clears it; a masked number left as exported keeps the stored one. A row that asks for a change after the values its export showed were changed is rejected (`row` OUTDATED), never written over. An employee number that is unknown or outside the caller's reach is `employee_code` NOT_FOUND; one that is twice in the file is `row` REPEATED_IN_FILE on each. A cell that asks for a change of a column the caller may not change is NOT_ALLOWED on its field, and so is any filled cell of a column he may not see (the columns are listed in `refused_columns`). Every other problem is the one the single-employee endpoint of the column gives. Needs people.employee.read and one of people.employee.write, people.personal.write (403 before the file is read). The file as a whole: 413 `file` TOO_LARGE; 415 `file` NOT_XLSX (not an .xlsx, whatever its name) or MACROS_NOT_ALLOWED (macros, ActiveX or embedded objects); 400 `file` EMPTY_FILE, TOO_MANY_ROWS (more than 1000 rows), MISSING_COLUMNS (`employee_code`, `stamp`, or `columns` when no column to update is there) or REPEATED_COLUMNS. Audited (columns and counts). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpdateResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    commitEmployeeFileUpdate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The same file as checkEmployeeFileUpdate, saved: every CHANGED row is written through the single-employee endpoint of its columns (their checks, audit rows and notices), all rows in one transaction: everything of the good rows is saved, or nothing when the request fails. A rejected row saves nothing of itself; downloadRejectedEmployeeFileUpdateRows gives those rows as a file. The same rights, rules and refusals as the check. Audited once for the file (columns, counts and the ids of the changed employees). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FileUpdateResult"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    exportEmployeeFileUpdate: {
+        parameters: {
+            query?: {
+                area_id?: string;
+                business_unit_id?: string;
+                /**
+                 * @description Codes of `FileUpdateColumn` separated by commas (the file keeps its own order); none = every column the
+                 *     caller may see. WORK_EMAIL, WORK_PHONE, WORK_PHONE_EXTENSION come with the list; MOBILE, PERSONAL_EMAIL,
+                 *     the ADDRESS_ and EMERGENCY_ columns need `people.personal.read`; IBAN, SALARY_DESTINATION,
+                 *     PAYROLL_CARD_NUMBER and the FOREIGN_ columns need `people.employee.read` for the whole company (403,
+                 *     `columns.<CODE>` NOT_ALLOWED per refused column; 400 `columns` INVALID_VALUE for an unknown or repeated
+                 *     code).
+                 */
+                columns?: string;
+                contract_end_from?: string;
+                contract_end_to?: string;
+                contract_type?: "FIXED" | "INDEFINITE";
+                /** @description Conditions on the company's own fields, as in `listEmployees`. */
+                custom_filters?: string;
+                document_expiry?: "EXPIRED" | "EXPIRING" | "EXPIRED_OR_EXPIRING";
+                employment_state?: "ACTIVE" | "NEW" | "PROBATION" | "NOTICE" | "TERMINATED";
+                expiry_document?: "CONTRACT" | "ID" | "PASSPORT";
+                expiry_within_days?: number;
+                grade_id?: string;
+                group_id?: string;
+                hire_date_from?: string;
+                hire_date_to?: string;
+                /**
+                 * @description True: only employees whose file lacks a value in one of the columns (an account number counts only for
+                 *     the way the employee is paid; an extension never counts).
+                 */
+                lacking_only?: boolean;
+                legal_entity_id?: string;
+                manager_id?: string;
+                nationality?: string;
+                org_unit_id?: string;
+                payment_details?: "PRESENT" | "MISSING";
+                position_id?: string;
+                q?: string;
+                status?: "ACTIVE" | "INACTIVE";
+                user_account?: "LINKED" | "NONE";
+                work_location_id?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description An Excel file to fill in and send back: one row per employee the filters find among those the caller reads in the list, with the employee number (the key), the name (read only), the present values of the columns and a stamp of the row (attachment, not cached). Account numbers are masked (last 4 characters): a file never reveals one. Needs people.employee.read at any scope. 400 `file` TOO_MANY_ROWS above 1000 employees (narrow the filters), or above 10000 before `lacking_only` narrows them. Audited (columns and count). */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    downloadRejectedEmployeeFileUpdateRows: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/octet-stream": components["schemas"]["FileContent"];
+            };
+        };
+        responses: {
+            /** @description The rejected rows of this file as an Excel file, as typed, each with its reason in Arabic as the last column (attachment, not cached). The same check as checkEmployeeFileUpdate, so after a commit of the same file these are the rows it did not save. Nothing is saved and no stored value is shown. The same rights and refusals of the file as a whole. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": components["schemas"]["XlsxWorkbook"];
                 };
             };
             /** @description Any error, in the standard error format. */

@@ -7,7 +7,7 @@
 -- The release before this one never writes REMIND. While both run, it would show such a line as CANCEL in the
 -- history (its fallback for an unknown event); nothing is decided from that.
 --
--- Written by claude-backend (0120 given by claude-orch; 0115-0119 are open or planned PRs), claude-db sign-off pending.
+-- Written by claude-backend (0120 given by claude-orch; 0116-0119 are open or planned PRs), claude-db sign-off pending.
 
 ALTER TABLE approval_history DROP CONSTRAINT approval_history_event_check;
 ALTER TABLE approval_history
