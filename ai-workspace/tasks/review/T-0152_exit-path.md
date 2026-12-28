@@ -63,8 +63,9 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   fixed-term — none. A case may carry a longer notice (contract), never a shorter one without the reason being
   "notice paid instead" (R2). Contracts hold no "monthly or not" field today: all are treated as monthly pay and the
   case page says so (Art. 75(2) gives 30 days to both sides for non-monthly pay; open item for a later field).
-- **R2 Notice not kept (R-NT-03, Art. 76).** `notice_given_days = last_working_day − notice_date + 1`; shortfall =
-  required − given (≥ 0). Employer short → settlement line `NOTICE_PAY` owed to the worker = shortfall × daily
+- **R2 Notice not kept (R-NT-03, Art. 76).** `notice_given_days = last_working_day − notice_date` for both sides: the
+  day the notice is given is not a day of notice (claude-orch 2026-12-28; it was `+ 1`), so told on the last working
+  day = 0 days given. Shortfall = required − given (≥ 0). Employer short → settlement line `NOTICE_PAY` owed to the worker = shortfall × daily
   actual wage (/30, C2 convention). Employee short → line `NOTICE_OWED` deducted, shown, and HR must tick that it is
   set off against the dues (Art. 88 allows set-off of work-related debts; MEDIUM). Partial notice pays the missing
   part only (MEDIUM, R-NT-03).
@@ -134,7 +135,8 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   - `POST /v1/eos/exit-cases/{id}/cancel` `{version, reason}` (R12).
 - **Ready parts**: `eos::settlements` create / recalculate (call, do not copy), `eos::rules` award policy,
   `approvals` for the settlement as today, `audit::record`, `kernel::field_error`, `chrono`.
-- **Tests**: notice per reason (R1); shortfall both sides (TC-NT-01, TC-NT-02); due date per side (R6); resignation
+- **Tests**: notice per reason (R1); shortfall both sides (TC-NT-01: resigned 2026-12-01 for 2026-12-11, 10 of 30 days
+  kept, 20 missing = 6,000.00; TC-NT-02: told on the last working day, 0 of 60 given, 60 days = 18,000.00); due date per side (R6); resignation
   deemed accepted / deferral cap / withdraw within 7 days (R7); Art. 80 without objection date refused; last admin
   refused; one open case; moved date recalculates the DRAFT; another company's case id gives 404.
 - **Acceptance**: card step 1 via the API; existing settlements without a case read and confirm as before (test).
@@ -158,8 +160,9 @@ lists). `rehire_eligible`: optional yes / no / not said, HR only.
   cash and cheque follow whatever T-0150 allows at that time (today: written reason; see `saudi-labor-rules.md` §14 7a —
   the cash rule is being tightened there, not here).
 - **Rules**: R2, R4, R5, R6. Fix the `eos` README wage-base line.
-- **Tests**: TC-NT-01, TC-NT-02, TC-A77-01..03, TC-EOS-01..10 still green, TC-PR-03 (probation: award 0, leave pay
-  863.01); payment twice → one row; refunds and loans settled once (existing `loans::settlement` test extended; T-0142b
+- **Tests**: TC-NT-01, TC-NT-02, TC-A77-01..03, TC-EOS-01..10 still green, TC-PR-03 (probation after 75 days on
+  6,000.00: award 0; leave 75 days x 21/365 = 4.31507 days, shown 4.31, paid on the exact days and rounded once on the
+  money = 863.01); payment twice → one row; refunds and loans settled once (existing `loans::settlement` test extended; T-0142b
   adds discipline refunds later).
 - **File locks**: `backend/migrations/<S2 number>`, `backend/crates/eos/**`, `backend/bins/api/src/routes/eos.rs`,
   `backend/crates/db/tests/isolation.rs`, `contracts/openapi.yaml`, `packages/api-client/src/**`.
@@ -382,3 +385,23 @@ effect on service (Q9).
   Outside the card's file locks, needed by the new table and endpoints (brief of claude-orch): db `tests/common/mod.rs`,
   `tests/isolation/**`, restore-drill seed, `bins/api/src/routes.rs`, `permission_matrix.rs`, `migrations/AREA.md`.
   The db isolation test got a small list `OWN_INSERT_REFUSED` (the seeded settlement is already paid): claude-db to confirm.
+- 2026-12-28 claude-backend: S2 second head on PR #917 (decisions of claude-orch; review of claude-qa at 0572941c7).
+  - **Notice day (R2)**: not counted, both sides. 0118 relaxes the 0074 CHECK to `>= 0` and corrects DRAFT / IN_PROGRESS
+    cases that hold exactly the old count (version + 1, one CHANGED history row by the system); COMPLETED / CANCELLED
+    cases and every settlement row stay as they are. Open questions 1 and 2 of the entry above are closed by this entry.
+  - **Leave pay (TC-PR-03)**: paid on the exact days (1/36500 of a day, one balance walk for both counts in `leave`),
+    rounded once on the money; the days shown stay hundredths; the liability report reads the same days. Leave-balance
+    storage and every existing `_x100` function are unchanged.
+  - **Review B1**: type, end date and wage come from the contract that covers the last working day, one shared read for
+    the case and the settlement; no contract on that day = read as indefinite, wage 0, NO_CONTRACT. **B2**: other terms
+    on a settlement with a case are refused (409 TERMS_FROM_EXIT_CASE). **B3**: sending is refused when a confirmation of
+    HR does not survive the recalculation (409 CONFIRMATION_OUTDATED); like the other refusals of submit it stores
+    nothing, HR recalculates (or sets the exit lines again), sees the new amounts and confirms.
+  - Correction of the entry above (point 10 and the README): a settlement without an exit case does get one new line
+    when its type is ART_77_UNLAWFUL, the Art. 77 compensation calculated from the type. It never gets a notice line.
+  - **Release notes**: (1) an existing DRAFT of type ART_77_UNLAWFUL gets a higher net when recalculated (the
+    compensation line is new). (2) A DRAFT may change by a few halalas when recalculated (leave is paid on the exact
+    days); submitted and confirmed settlements do not change. (3) Open exit cases show one day of notice less than
+    before; their settlement DRAFT follows at its next calculation.
+  - Accepted by claude-orch as built: `PUT .../exit-lines`, the idempotency key in the body, Art. 77 compensation
+    without a case. Moved to T-0116: points 5, 6, 7, 8 and 12 of the entry above, q917-1..3 and the leave accrual row.

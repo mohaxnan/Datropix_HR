@@ -1179,7 +1179,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             " INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
              notice_required_days, notice_given_days, internal_reason) \
-             SELECT e.tenant_id, e.id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, \
+             SELECT e.tenant_id, e.id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 30, \
              left(p.marker, 200) FROM e, p"
         ),
     },
@@ -1189,7 +1189,7 @@ pub const TENANT_TABLES: &[TenantTable] = &[
             employee_cte!(),
             ", c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
                  last_working_day, notice_required_days, notice_given_days) \
-                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30 FROM e \
                  RETURNING tenant_id, id) \
              INSERT INTO exit_case_events (tenant_id, case_id, kind, changes) \
              SELECT c.tenant_id, c.id, 'CREATED', jsonb_build_object('note', p.marker) FROM c, p"
@@ -3395,7 +3395,7 @@ pub const FK_PROBES: &[FkProbe] = &[
         target: FkTarget::Employee,
         statement: "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
                     last_working_day, notice_required_days, notice_given_days) \
-                    VALUES ($2, $1::uuid, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31)",
+                    VALUES ($2, $1::uuid, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30)",
     },
     FkProbe {
         constraint: "public.exit_cases.exit_cases_takeover_fk",
@@ -3412,7 +3412,7 @@ pub const FK_PROBES: &[FkProbe] = &[
                     SELECT $2, 'probe_' || left(md5(random()::text), 10), 'أ', 'ب', 'P', 'B', 'SAU', 'MALE', DATE '2026-01-01', l.id FROM l RETURNING id) \
                     INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
                     notice_required_days, notice_given_days, created_by_membership_id) \
-                    SELECT $2, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $1::uuid FROM e",
+                    SELECT $2, e.id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30, $1::uuid FROM e",
     },
     FkProbe {
         constraint: "public.exit_case_events.exit_case_events_case_fk",

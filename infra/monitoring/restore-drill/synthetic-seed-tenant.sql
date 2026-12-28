@@ -501,7 +501,7 @@ FROM eos_settlements AS s WHERE s.tenant_id = :'tenant'::uuid;
 -- T-0152 (migration 0074): an exit case of each employee and its history row.
 INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day,
                         notice_required_days, notice_given_days, internal_reason)
-SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, 'Synthetic reason'
+SELECT tenant_id, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 30, 'Synthetic reason'
 FROM employees WHERE tenant_id = :'tenant'::uuid;
 INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
 SELECT tenant_id, id, 'CREATED', '{"status": {"from": null, "to": "DRAFT"}}'

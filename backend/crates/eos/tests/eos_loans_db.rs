@@ -597,11 +597,22 @@ async fn loans_payroll_and_end_of_service_end_to_end() {
     assert_eq!(draft.award_amount.halalas(), 0);
     assert_eq!(draft.award_fraction, "0/1");
     assert!(draft.leave_days_x100 > 0);
-    // Leave encashment at basic + housing + other (10 000 SAR) / 30 per day.
+    // Leave encashment at basic + housing + other (10 000 SAR) / 30 per day, on the exact days of the balance
+    // (1/36500 of a day) and rounded once (T-0152 S2); the days shown are those days floored to a hundredth.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let days = leave::payroll::annual_days(&mut tx, w.junior, date(2026, 12, 31))
+        .await
+        .unwrap()
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert_eq!(draft.leave_days_x100, days.x100);
+    assert_eq!(days.exact.div_euclid(365), days.x100);
     assert_eq!(
         draft.leave_encashment.halalas(),
-        eos::rules::mul_div(1_000_000, i128::from(draft.leave_days_x100), 3_000)
+        eos::rules::mul_div(1_000_000, i128::from(days.exact), 36_500 * 30)
     );
+    let by_shown_days = eos::rules::mul_div(1_000_000, i128::from(days.x100), 3_000);
+    assert!((by_shown_days..by_shown_days + 3_334).contains(&draft.leave_encashment.halalas()));
     assert_eq!(draft.loan_deduction.halalas(), 500_000);
     assert_eq!(
         draft.net_amount.halalas(),

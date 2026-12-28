@@ -64,4 +64,19 @@ Data comes only through `people::payroll` (contract), `leave::payroll::annual_av
   nobody records his own (400 OWN_SETTLEMENT); nothing to pay when the net is not above zero (409 NOTHING_TO_PAY).
   The reference, the reason and the note are never logged or audited. A CONFIRMED settlement cannot be cancelled,
   nor its exit case, so a paid one cannot either.
+- A settlement without an exit case never gets a notice line; of type ART_77_UNLAWFUL it does get the compensation
+  line, calculated from the type.
+- One contract decides an exit: the one that covers the last working day (`exit_lines::contract_on`, the contract the
+  wage of that day comes from), for the notice days of the case and for the notice money and the compensation of the
+  settlement. A contract that starts later decides nothing; no contract on that day = read as indefinite, wage 0,
+  warning NO_CONTRACT.
+- The day a notice is given is not a day of notice: `notice_given_days = last_working_day − notice_date`, both sides.
+- The last working day and the reason of a settlement that belongs to a case change on the case (which moves the
+  settlement): other terms on `recalculate` are refused (409 TERMS_FROM_EXIT_CASE).
+- `submit` recalculates first. When that takes back something HR confirmed (the amount changed since), nothing is sent
+  and nothing is stored (409 CONFIRMATION_OUTDATED): HR recalculates, sees the new amounts and confirms again.
+- Leave is paid on the exact days: `leave::payroll::annual_days` gives the balance in hundredths (shown, the quantity
+  of the line) and in 1/36500 of a day (paid: `leave_wage × exact / (36500 × leave days per month)`, rounded once).
+  `calculation.leave_days_exact` keeps the days paid; rows without it were paid on the hundredths. The liability report
+  reads the same days.
 - The legal rules behind these lines stay flagged for verification; the open questions are in the card.

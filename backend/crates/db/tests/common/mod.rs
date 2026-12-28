@@ -814,7 +814,7 @@ pub const TENANT_TABLES: [TenantTable; 150] = [
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id) \
                  INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
                  notice_required_days, notice_given_days, created_by_membership_id) \
-                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 FROM e",
+                 SELECT tenant_id, id, 'EMPLOYER', 'CLOSURE', DATE '2026-12-01', DATE '2026-12-31', 0, 30, $3 FROM e",
     },
     TenantTable {
         name: "exit_case_events",
@@ -824,7 +824,7 @@ pub const TENANT_TABLES: [TenantTable; 150] = [
                  DATE '2020-01-01', id FROM legal_entities LIMIT 1 RETURNING tenant_id, id), \
                  c AS (INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, \
                  last_working_day, notice_required_days, notice_given_days) \
-                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31 FROM e \
+                 SELECT tenant_id, id, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30 FROM e \
                  RETURNING tenant_id, id) \
                  INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
                  SELECT tenant_id, id, 'CREATED', $3 FROM c",
@@ -1595,7 +1595,7 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
         // T-0152: an exit case of each employee, with its history row.
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, created_by_membership_id) \
-         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 31, $3 \
+         SELECT $1, id, 'NONE', 'FIXED_TERM_END', DATE '2026-12-01', DATE '2026-12-31', 0, 30, $3 \
          FROM employees WHERE tenant_id = $1",
         "INSERT INTO exit_case_events (tenant_id, case_id, kind, actor_membership_id) \
          SELECT $1, id, 'CREATED', $3 FROM exit_cases WHERE tenant_id = $1",

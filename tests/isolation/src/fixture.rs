@@ -863,7 +863,7 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     tenant.exit_case = sqlx::query_scalar(
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days) \
-         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 31) RETURNING id",
+         VALUES ($1, $2, 'NONE', 'RETIREMENT', DATE '2026-12-01', DATE '2026-12-31', 0, 30) RETURNING id",
     )
     .bind(id)
     .bind(tenant.employee)

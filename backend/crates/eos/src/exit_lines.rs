@@ -254,6 +254,19 @@ pub(crate) fn notice_money(
 }
 
 /// The exit case `case_id` of this company as the settlement reads it; `None` when there is none.
+/// The contract that decides an exit: the one that covers the last working day, which is also the one the wage
+/// of that day comes from. The ONE read for the notice days of the exit case and for the notice money and the
+/// Art. 77 compensation of the settlement, so the two cannot follow different contracts (a renewal that starts
+/// after the last day decides nothing). `None` = no contract covers the day: read as indefinite, and the wage is
+/// then 0 with the NO_CONTRACT warning, so no exit money follows from it.
+pub(crate) async fn contract_on(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+    last_working_day: NaiveDate,
+) -> Result<Option<people::payroll::ContractTerms>, AppError> {
+    people::payroll::contract_terms_on(tx, employee_id, last_working_day).await
+}
+
 pub(crate) async fn facts_of(
     tx: &mut TenantTx,
     case_id: Uuid,
@@ -316,7 +329,7 @@ mod tests {
                 legal_reason: reason,
                 initiated_by: by,
                 notice_date: date(2026, 11, 1),
-                last_working_day: date(2026, 11, 1) + chrono::Duration::days(i64::from(given) - 1),
+                last_working_day: date(2026, 11, 1) + chrono::Duration::days(i64::from(given)),
                 notice_days: None,
                 resignation_submitted_on: reason.is_resignation().then(|| date(2026, 11, 1)),
                 deferred_until: None,
@@ -360,22 +373,21 @@ mod tests {
     /// 60 days = 18,000.00. The worker owes nothing.
     #[test]
     fn tc_nt_02_the_employer_pays_the_missing_notice() {
-        // The 60 days of the test case.
         assert_eq!(notice_amount(900_000, 60), 1_800_000);
-        // On a case, R2 counts `last_working_day − notice_date + 1` days as given, so a worker
-        // told on his last day has ONE day of notice: 59 days are paid (17,700.00). The card's
-        // formula and the test case differ by that day (reported to claude-orch, not decided here).
+        // Told on his last day: the day of the notice is not a day of notice (R2), so no day was
+        // given and all 60 are paid.
         let case = facts(
             ExitLegalReason::EmployerWithNotice,
             ExitInitiatedBy::Employer,
             60,
-            1,
+            0,
         );
+        assert_eq!(case.terms.last_working_day, case.terms.notice_date);
         let last = case.terms.last_working_day;
         let money = notice_money(&case, false, 900_000, last);
         assert_eq!(money.exit.notice_owed_by, Some(ExitNoticeSide::Employer));
-        assert_eq!(money.exit.notice_shortfall_days, 59);
-        assert_eq!(money.notice_pay, 1_770_000);
+        assert_eq!(money.exit.notice_shortfall_days, 60);
+        assert_eq!(money.notice_pay, 1_800_000);
         assert_eq!(money.exit.notice_owed_calculated.halalas(), 0);
         // R6: the employer ended it: one week.
         assert_eq!(
@@ -435,7 +447,7 @@ mod tests {
             ),
             (ExitLegalReason::DeathOrIncapacity, ExitInitiatedBy::None),
         ] {
-            let money = notice_money(&facts(reason, by, 0, 1), false, 900_000, last);
+            let money = notice_money(&facts(reason, by, 0, 0), false, 900_000, last);
             assert_eq!(
                 (
                     money.exit.notice_owed_calculated.halalas(),

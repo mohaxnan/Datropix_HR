@@ -21,7 +21,7 @@ use eos::exit_rules::{ExitInitiatedBy, ExitLegalReason, ExitNoticeSide};
 use eos::rules::{EosLine, EosLineKind, TerminationType};
 use eos::settlement_payments::{self, SettlementPaymentInput};
 use eos::settlements::{
-    self, Settlement, SettlementExitLinesInput, SettlementInput, SettlementStatus,
+    self, RecalculateInput, Settlement, SettlementExitLinesInput, SettlementInput, SettlementStatus,
 };
 use kernel::{AppError, CivilDate, ErrorCode, FakeClock, Money, TenantContext};
 use loans::loans::PayoutMethod;
@@ -298,7 +298,7 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
         ExitLegalReason::Resignation,
         ExitInitiatedBy::Employee,
         day(2026, 12, 1),
-        day(2026, 12, 10),
+        day(2026, 12, 11),
     );
     resign.resignation_submitted_on = Some(day(2026, 12, 1));
     let (case_id, draft) = confirmed_case(&w, &resign).await;
@@ -323,7 +323,7 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
     assert_eq!(draft.compensation.halalas(), 0);
     assert!(warned(&draft, "NOTICE_OWED_NOT_DEDUCTED"));
     assert!(line(&draft, "NOTICE_OWED").is_none());
-    assert_eq!(draft.due_by, Some(day(2026, 12, 24)));
+    assert_eq!(draft.due_by, Some(day(2026, 12, 25)));
     assert!(net_adds_up(&w, draft.id).await);
 
     // Nothing else can be said on this settlement.
@@ -399,7 +399,7 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
         case_id,
         &ExitCasePatch {
             version: 2,
-            last_working_day: Some(day(2026, 12, 15)),
+            last_working_day: Some(day(2026, 12, 16)),
             ..ExitCasePatch::default()
         },
     )
@@ -413,7 +413,7 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
     assert_eq!(moved.notice_owed.halalas(), 0);
     assert!(!moved.notice_owed_confirmed);
     assert!(warned(&moved, "NOTICE_OWED_NOT_DEDUCTED"));
-    assert_eq!(moved.due_by, Some(day(2026, 12, 29)));
+    assert_eq!(moved.due_by, Some(day(2026, 12, 30)));
 
     // The database refuses a deduction nobody confirmed, and both notice sides at once.
     assert_eq!(
@@ -441,7 +441,7 @@ async fn the_workers_notice_debt_is_deducted_only_after_hr_confirms_it() {
 }
 
 /// The employer ends an indefinite contract without a valid reason and tells the worker on his last
-/// day: the notice pay (59 of 60 days by the case's count) and the Art. 77 compensation both
+/// day: the notice pay (all 60 days: the day of the notice is not a day of notice) and the Art. 77 compensation both
 /// appear, with the warning; the settlement cannot be sent until HR confirms that both are due. The
 /// amount the contract fixes replaces the law's. R6: the employer ended it — one week.
 #[tokio::test]
@@ -465,16 +465,16 @@ async fn notice_pay_and_compensation_need_hr_confirmation_together() {
     assert_eq!(exit.notice_owed_by, Some(ExitNoticeSide::Employer));
     assert_eq!(
         (exit.notice_required_days, exit.notice_shortfall_days),
-        (60, 59)
+        (60, 60)
     );
-    // 9,000.00 / 30 × 59 days.
-    assert_eq!(draft.notice_pay.halalas(), 1_770_000);
+    // 9,000.00 / 30 × 60 days (TC-NT-02).
+    assert_eq!(draft.notice_pay.halalas(), 1_800_000);
     assert_eq!(exit.notice_owed_calculated.halalas(), 0);
     let pay = line(&draft, "NOTICE_PAY").expect("the notice pay line");
     assert_eq!(pay.kind, EosLineKind::Earning);
     assert_eq!(
         (pay.amount, pay.quantity, pay.wage_base),
-        (1_770_000, Some(59), Some(WAGE))
+        (1_800_000, Some(60), Some(WAGE))
     );
     // 15 days' wage per year of service, the same arithmetic as TC-A77-01.
     let service_days = (NaiveDate::from_ymd_opt(2026, 12, 10).unwrap()
@@ -501,7 +501,7 @@ async fn notice_pay_and_compensation_need_hr_confirmation_together() {
     assert!(net_adds_up(&w, draft.id).await);
     assert_eq!(
         draft.net_amount.halalas(),
-        draft.award_amount.halalas() + draft.leave_encashment.halalas() + 1_770_000 + by_law.amount
+        draft.award_amount.halalas() + draft.leave_encashment.halalas() + 1_800_000 + by_law.amount
     );
 
     // Not sent while nobody confirmed that both are due.
@@ -1046,4 +1046,757 @@ async fn nobody_records_his_own_payment() {
     assert_eq!(payment.recorded_by_membership_id, w.owner.membership_id);
     // He reads his own settlement's payment state like any reader with the right.
     assert_eq!(payments_of(&w, his.id).await, 1);
+}
+
+/// Migration 0118 (3): the day a notice is given stops counting. An open case stored with the old
+/// count (`last − notice + 1`) gets the new one, its version raised and one history row by the
+/// system; a closed case, and a count that was never the old one, stay as they are. Forced RLS is
+/// back on both tables, and a notice on the last working day (0 days) is storable.
+#[tokio::test]
+async fn the_migration_stops_counting_the_day_of_the_notice_on_open_cases() {
+    let db = TestDb::create_empty().await;
+    // Everything before 0118.
+    db::migrations::MIGRATOR
+        .run_to(117, db.migrator())
+        .await
+        .unwrap();
+    let tenant = tenant_with_roles(db.migrator(), db.app_user(), &REGISTRY).await;
+    let t = *tenant.tenant_id.as_uuid();
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let entity: Uuid = sqlx::query_scalar(
+        "INSERT INTO legal_entities (tenant_id, name_ar, name_en) VALUES ($1, 'منشأة تجريبية', 'Synthetic Co') \
+         RETURNING id",
+    )
+    .bind(t)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    // (code, notice date, last day, stored count, how the case ends up before the migration)
+    let rows = [
+        ("M1", "2026-12-01", "2026-12-10", 10, "DRAFT"),
+        ("M2", "2026-12-10", "2026-12-10", 1, "IN_PROGRESS"),
+        ("M3", "2026-12-01", "2026-12-10", 10, "CANCELLED"),
+        ("M4", "2026-12-01", "2026-12-10", 10, "COMPLETED"),
+        // Never the old count (a hand-made row): not guessed at.
+        ("M5", "2026-12-01", "2026-12-10", 5, "DRAFT"),
+    ];
+    let mut cases = Vec::new();
+    for (code, notice, last, given, end) in rows {
+        let employee: Uuid = sqlx::query_scalar(
+            "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+             family_name_en, nationality, gender, hire_date, legal_entity_id) \
+             VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2020-01-01', $3) RETURNING id",
+        )
+        .bind(t)
+        .bind(code)
+        .bind(entity)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        let case: Uuid = sqlx::query_scalar(
+            "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
+             notice_required_days, notice_given_days) \
+             VALUES ($1, $2, 'EMPLOYER', 'EMPLOYER_WITH_NOTICE', $3::date, $4::date, 60, $5) RETURNING id",
+        )
+        .bind(t)
+        .bind(employee)
+        .bind(notice)
+        .bind(last)
+        .bind(given)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        let steps: &[&str] = match end {
+            "IN_PROGRESS" => &["IN_PROGRESS"],
+            "COMPLETED" => &["IN_PROGRESS", "COMPLETED"],
+            "CANCELLED" => &["CANCELLED"],
+            _ => &[],
+        };
+        for status in steps {
+            sqlx::query(
+                "UPDATE exit_cases SET status = $2, version = version + 1, \
+                 confirmed_at = CASE WHEN $2 = 'IN_PROGRESS' THEN now() ELSE confirmed_at END, \
+                 cancelled_at = CASE WHEN $2 = 'CANCELLED' THEN now() END, \
+                 cancel_reason = CASE WHEN $2 = 'CANCELLED' THEN 'DECIDED_OTHERWISE' END WHERE id = $1",
+            )
+            .bind(case)
+            .bind(status)
+            .execute(&mut *tx)
+            .await
+            .unwrap();
+        }
+        cases.push(case);
+    }
+    tx.commit().await.unwrap();
+    // Told on the last day could not be stored as 0 before.
+    let zero = "UPDATE exit_cases SET notice_given_days = 0, version = version + 1 WHERE id = $1";
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    assert!(
+        sqlx::query(zero)
+            .bind(cases[4])
+            .execute(&mut *tx)
+            .await
+            .is_err()
+    );
+    tx.rollback().await.unwrap();
+
+    db::migrations::MIGRATOR.run(db.migrator()).await.unwrap();
+
+    let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+    let mut seen = Vec::new();
+    for case in &cases {
+        let (given, version, events): (i32, i32, i64) = sqlx::query_as(
+            "SELECT c.notice_given_days, c.version, (SELECT count(*) FROM exit_case_events e WHERE e.case_id = c.id \
+               AND e.kind = 'CHANGED' AND e.actor_membership_id IS NULL) FROM exit_cases c WHERE c.id = $1",
+        )
+        .bind(case)
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+        seen.push((given, version, events));
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (9, 2, 1),  // DRAFT: corrected
+            (0, 3, 1),  // IN_PROGRESS, told on the last day: corrected to 0
+            (10, 2, 0), // CANCELLED: as it was closed
+            (10, 3, 0), // COMPLETED: as it was closed
+            (5, 1, 0),  // not the old count: untouched
+        ]
+    );
+    let change: serde_json::Value = sqlx::query_scalar(
+        "SELECT changes FROM exit_case_events WHERE case_id = $1 AND kind = 'CHANGED'",
+    )
+    .bind(cases[0])
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    assert_eq!(
+        change,
+        serde_json::json!({"notice_given_days": {"from": 10, "to": 9}})
+    );
+    // 0 days is storable now; a negative count never is.
+    sqlx::query(zero)
+        .bind(cases[4])
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+    assert!(
+        sqlx::query(
+            "UPDATE exit_cases SET notice_given_days = -1, version = version + 1 WHERE id = $1"
+        )
+        .bind(cases[4])
+        .execute(&mut *tx)
+        .await
+        .is_err()
+    );
+    tx.rollback().await.unwrap();
+    // The two tables are under forced RLS again.
+    let forced: Vec<bool> = sqlx::query_scalar(
+        "SELECT relrowsecurity AND relforcerowsecurity FROM pg_class \
+         WHERE oid IN ('public.exit_cases'::regclass, 'public.exit_case_events'::regclass)",
+    )
+    .fetch_all(db.migrator())
+    .await
+    .unwrap();
+    assert_eq!(forced, vec![true, true]);
+    db.drop_database().await;
+}
+
+/// An employee with his own hire date and one contract (`contract_type` from `contract_from`, a
+/// FIXED one to 2027-12-31) paying `basic` + `housing` + `other` halalas.
+async fn employee_with(
+    w: &World,
+    code: &str,
+    hire: NaiveDate,
+    (contract_type, contract_from): (&str, NaiveDate),
+    (basic, housing, other): (i64, i64, i64),
+) -> Uuid {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let t = *w.tenant.tenant_id.as_uuid();
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
+         family_name_en, nationality, gender, hire_date, legal_entity_id) \
+         VALUES ($1, $2, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', $3, $4) RETURNING id",
+    )
+    .bind(t)
+    .bind(code)
+    .bind(hire)
+    .bind(w.entity)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, end_date, weekly_hours, \
+         basic_salary, housing_allowance, other_allowances) VALUES ($1, $2, $3, $4, \
+         CASE WHEN $3 = 'FIXED' THEN DATE '2027-12-31' END, 40, $5, $6, $7)",
+    )
+    .bind(t)
+    .bind(id)
+    .bind(contract_type)
+    .bind(contract_from)
+    .bind(basic)
+    .bind(housing)
+    .bind(other)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    id
+}
+
+fn date(y: i32, m: u32, d: u32) -> NaiveDate {
+    NaiveDate::from_ymd_opt(y, m, d).unwrap()
+}
+
+/// Review of #917, B1: the contract that covers the last working day decides, for the case and for
+/// the settlement. A fixed term to 2027-12-31 with an indefinite renewal from 2028-01-01 already
+/// recorded, ended without a valid reason on 2026-12-10, is still a fixed term on that day: no
+/// notice, and Art. 77(2) pays the rest of the term. 2026-12-11 … 2027-12-31 = 12 months and 21
+/// days = 381 days × 9,000.00 / 30 = 114,300.00.
+#[tokio::test]
+async fn a_renewal_that_starts_later_does_not_decide_the_exit() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S301", "FIXED").await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO contracts (tenant_id, employee_id, contract_type, start_date, weekly_hours, basic_salary, \
+         housing_allowance, other_allowances) \
+         VALUES ($1, $2, 'INDEFINITE', DATE '2028-01-01', 40, 600000, 200000, 100000)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(worker)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let (case_id, draft) = confirmed_case(
+        &w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerNoValidReason,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 10),
+        ),
+    )
+    .await;
+    // The case: a fixed term has no notice.
+    let case = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
+    assert_eq!(case.notice_required_days, 0);
+    // The settlement: the same contract.
+    let exit = draft.exit.unwrap();
+    assert_eq!((exit.notice_owed_by, exit.notice_required_days), (None, 0));
+    assert_eq!(exit.wage_base.halalas(), WAGE);
+    assert_eq!(draft.notice_pay.halalas(), 0);
+    assert!(line(&draft, "NOTICE_PAY").is_none());
+    assert_eq!(draft.compensation.halalas(), 11_430_000);
+    let compensation = line(&draft, "ART_77_COMPENSATION").unwrap();
+    assert_eq!(
+        (compensation.quantity, compensation.rate.as_deref()),
+        (Some(381), Some("REMAINING_TERM"))
+    );
+    assert!(net_adds_up(&w, draft.id).await);
+}
+
+/// B1, the other side: no contract covers the last working day (the only one starts later). The
+/// wage of that day is 0 with the NO_CONTRACT warning, as before; the type follows the same rule:
+/// nothing is read from the later contract, the exit is read as indefinite (60 days of notice owed
+/// by the employer), and no exit money follows from a wage of 0.
+#[tokio::test]
+async fn no_contract_on_the_last_day_reads_as_indefinite_and_pays_no_exit_money() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee_with(
+        &w,
+        "S302",
+        date(2020, 1, 1),
+        ("FIXED", date(2027, 1, 1)),
+        (600_000, 200_000, 100_000),
+    )
+    .await;
+    let (case_id, draft) = confirmed_case(
+        &w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerNoValidReason,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 10),
+        ),
+    )
+    .await;
+    let case = eos::exit_cases::get(&w.eos, &hr, case_id).await.unwrap();
+    assert_eq!(case.notice_required_days, 60);
+    assert!(case.warnings.iter().any(|w| w == "NO_CONTRACT"));
+    let exit = draft.exit.unwrap();
+    assert_eq!(
+        (
+            exit.notice_owed_by,
+            exit.notice_required_days,
+            exit.notice_shortfall_days
+        ),
+        (Some(ExitNoticeSide::Employer), 60, 60)
+    );
+    assert_eq!(exit.wage_base.halalas(), 0);
+    assert!(warned(&draft, "NO_CONTRACT"));
+    assert_eq!(
+        (draft.notice_pay.halalas(), draft.compensation.halalas()),
+        (0, 0)
+    );
+    assert!(line(&draft, "ART_77_COMPENSATION").is_none());
+    assert!(net_adds_up(&w, draft.id).await);
+}
+
+/// Review of #917, B2: the last working day and the reason of a settlement that belongs to an exit
+/// case change on the case. The employer gives notice on 2026-12-10 for 2026-12-19: 9 days given
+/// (the day of the notice is not counted), 51 of the 60 missing, 51 × 9,000.00 / 30 = 15,300.00.
+/// Other terms on the settlement alone are refused (they would keep this notice pay on another
+/// exit); a recalculation without terms, or with the same terms, stays; the case moves both.
+#[tokio::test]
+async fn the_terms_of_a_settlement_with_a_case_change_on_the_case() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S303", "INDEFINITE").await;
+    let (case_id, draft) = confirmed_case(
+        &w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerWithNotice,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 19),
+        ),
+    )
+    .await;
+    let exit = draft.exit.unwrap();
+    assert_eq!(
+        (
+            exit.notice_required_days,
+            exit.notice_given_days,
+            exit.notice_shortfall_days
+        ),
+        (60, 9, 51)
+    );
+    assert_eq!(draft.notice_pay.halalas(), 1_530_000);
+
+    let error = settlements::recalculate(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &RecalculateInput {
+            termination_type: None,
+            last_working_day: Some(day(2027, 2, 28)),
+        },
+    )
+    .await
+    .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "last_working_day",
+        "TERMS_FROM_EXIT_CASE",
+    );
+    let error = settlements::recalculate(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &RecalculateInput {
+            termination_type: Some(TerminationType::Resignation),
+            last_working_day: None,
+        },
+    )
+    .await
+    .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "termination_type",
+        "TERMS_FROM_EXIT_CASE",
+    );
+    // Nothing moved.
+    let stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(
+        (
+            stored.termination_type,
+            stored.last_working_day,
+            stored.notice_pay.halalas()
+        ),
+        (draft.termination_type, day(2026, 12, 19), 1_530_000)
+    );
+    // No terms, or the terms it has: a plain recalculation.
+    for same in [
+        RecalculateInput::default(),
+        RecalculateInput {
+            termination_type: Some(draft.termination_type),
+            last_working_day: Some(day(2026, 12, 19)),
+        },
+    ] {
+        let again = settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &same)
+            .await
+            .unwrap();
+        assert_eq!(again.notice_pay.halalas(), 1_530_000);
+        assert_eq!(again.net_amount, draft.net_amount);
+    }
+    // The case moves its settlement (R13): 2026-12-10 … 2027-02-28 is 80 days of notice, more than
+    // the 60 required, so no notice pay is left.
+    eos::exit_cases::update(
+        &w.eos,
+        &hr,
+        &meta(),
+        case_id,
+        &ExitCasePatch {
+            version: 2,
+            last_working_day: Some(day(2027, 2, 28)),
+            ..ExitCasePatch::default()
+        },
+    )
+    .await
+    .unwrap();
+    let moved = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(moved.last_working_day, day(2027, 2, 28));
+    let exit = moved.exit.unwrap();
+    assert_eq!(
+        (exit.notice_given_days, exit.notice_shortfall_days),
+        (80, 0)
+    );
+    assert_eq!(moved.notice_pay.halalas(), 0);
+    assert!(line(&moved, "NOTICE_PAY").is_none());
+    assert!(net_adds_up(&w, draft.id).await);
+
+    // A settlement without a case keeps its own terms.
+    let other = employee(&w, "S304", "INDEFINITE").await;
+    let plain = settlements::create(
+        &w.eos,
+        &hr,
+        &meta(),
+        &SettlementInput {
+            employee_id: other,
+            termination_type: TerminationType::ContractEnd,
+            last_working_day: day(2026, 12, 10),
+            note: None,
+        },
+    )
+    .await
+    .unwrap();
+    let changed = settlements::recalculate(
+        &w.eos,
+        &hr,
+        &meta(),
+        plain.id,
+        &RecalculateInput {
+            termination_type: Some(TerminationType::Resignation),
+            last_working_day: Some(day(2026, 12, 9)),
+        },
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed.termination_type, TerminationType::Resignation);
+}
+
+async fn raise_other_allowance(w: &World, employee: Uuid, by: i64) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let rows = sqlx::query(
+        "UPDATE contracts SET other_allowances = other_allowances + $2 WHERE employee_id = $1",
+    )
+    .bind(employee)
+    .bind(by)
+    .execute(&mut *tx)
+    .await
+    .unwrap()
+    .rows_affected();
+    assert_eq!(rows, 1);
+    tx.commit().await.unwrap();
+}
+
+/// Review of #917, B3: what HR confirmed holds for the amounts HR saw, also while sending. A worker
+/// on 9,000.00 resigns on 2026-12-01 for 2026-12-11: 10 of 30 days kept, 20 owed = 20 × 9,000.00 /
+/// 30 = 6,000.00, confirmed by HR. Then an allowance rises by 300.00: the wage is 9,300.00 and the
+/// debt 20 × 9,300.00 / 30 = 6,200.00. Sending is refused and stores nothing; HR recalculates,
+/// sees 6,200.00 not deducted, confirms it, and then it is sent with the deduction.
+#[tokio::test]
+async fn a_confirmation_that_no_longer_holds_stops_the_sending() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S305", "INDEFINITE").await;
+    let mut resign = case_input(
+        worker,
+        ExitLegalReason::Resignation,
+        ExitInitiatedBy::Employee,
+        day(2026, 12, 1),
+        day(2026, 12, 11),
+    );
+    resign.resignation_submitted_on = Some(day(2026, 12, 1));
+    let (_, draft) = confirmed_case(&w, &resign).await;
+    let confirmed = settlements::resolve_exit_lines_of(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &said(true, false, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(confirmed.notice_owed.halalas(), 600_000);
+
+    raise_other_allowance(&w, worker, 30_000).await;
+    let error = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "exit_lines",
+        "CONFIRMATION_OUTDATED",
+    );
+    // Not sent, and the row is as it was (a refusal stores nothing).
+    let stored = settlements::get(&w.eos, &hr, draft.id).await.unwrap();
+    assert_eq!(stored.status, SettlementStatus::Draft);
+    assert_eq!(stored.notice_owed.halalas(), 600_000);
+    assert_eq!(stored.net_amount, confirmed.net_amount);
+    // Asking again changes nothing.
+    let error = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    assert_eq!(codes(&error), one("exit_lines", "CONFIRMATION_OUTDATED"));
+
+    // HR recalculates and sees the amounts of today: 6,200.00 owed, not deducted.
+    let fresh = settlements::recalculate(&w.eos, &hr, &meta(), draft.id, &Default::default())
+        .await
+        .unwrap();
+    assert_eq!(
+        fresh.exit.unwrap().notice_owed_calculated.halalas(),
+        620_000
+    );
+    assert_eq!(fresh.notice_owed.halalas(), 0);
+    assert!(!fresh.notice_owed_confirmed);
+    assert!(warned(&fresh, "NOTICE_OWED_NOT_DEDUCTED"));
+    // HR confirms the new amount; now it is sent, with the deduction.
+    let again = settlements::resolve_exit_lines_of(
+        &w.eos,
+        &hr,
+        &meta(),
+        draft.id,
+        &said(true, false, None),
+    )
+    .await
+    .unwrap();
+    assert_eq!(again.notice_owed.halalas(), 620_000);
+    assert_eq!(
+        again.net_amount.halalas(),
+        fresh.net_amount.halalas() - 620_000
+    );
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, SettlementStatus::PendingApproval);
+    assert_eq!(sent.notice_owed.halalas(), 620_000);
+    assert_eq!(sent.net_amount, again.net_amount);
+    assert!(net_adds_up(&w, draft.id).await);
+}
+
+/// B3 for the other confirmation: notice pay and compensation confirmed together, then the wage
+/// moves. Told on the last day: 60 × 9,000.00 / 30 = 18,000.00, after the rise 60 × 9,300.00 / 30 =
+/// 18,600.00. Sending is refused until HR confirms the new amounts.
+#[tokio::test]
+async fn a_confirmation_of_both_lines_does_not_outlive_its_amounts() {
+    let w = world().await;
+    let hr = caller(&w.hr);
+    let worker = employee(&w, "S306", "INDEFINITE").await;
+    let (_, draft) = confirmed_case(
+        &w,
+        &case_input(
+            worker,
+            ExitLegalReason::EmployerNoValidReason,
+            ExitInitiatedBy::Employer,
+            day(2026, 12, 10),
+            day(2026, 12, 10),
+        ),
+    )
+    .await;
+    assert_eq!(draft.notice_pay.halalas(), 1_800_000);
+    let both = said(false, true, None);
+    let confirmed = settlements::resolve_exit_lines_of(&w.eos, &hr, &meta(), draft.id, &both)
+        .await
+        .unwrap();
+    assert!(confirmed.notice_and_compensation_confirmed);
+    raise_other_allowance(&w, worker, 30_000).await;
+    let error = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap_err();
+    refused(
+        &error,
+        ErrorCode::Conflict,
+        "exit_lines",
+        "CONFIRMATION_OUTDATED",
+    );
+    let again = settlements::resolve_exit_lines_of(&w.eos, &hr, &meta(), draft.id, &both)
+        .await
+        .unwrap();
+    assert_eq!(again.notice_pay.halalas(), 1_860_000);
+    assert!(again.notice_and_compensation_confirmed);
+    let sent = settlements::submit(&w.eos, &hr, &meta(), draft.id)
+        .await
+        .unwrap();
+    assert_eq!(sent.status, SettlementStatus::PendingApproval);
+    assert_eq!(sent.notice_pay.halalas(), 1_860_000);
+}
+
+async fn settle(w: &World, employee_id: Uuid, termination_type: TerminationType) -> Settlement {
+    settlements::create(
+        &w.eos,
+        &caller(&w.hr),
+        &meta(),
+        &SettlementInput {
+            employee_id,
+            termination_type,
+            last_working_day: day(2026, 12, 10),
+            note: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+async fn annual_balance(w: &World, employee: Uuid, adjustment_x100: i64, used_x100: i64) {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    leave::ensure_setup(&mut tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO leave_balances (tenant_id, employee_id, leave_type_code, adjustment_x100, used_x100) \
+         VALUES ($1, $2, 'annual', $3, $4)",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(employee)
+    .bind(adjustment_x100)
+    .bind(used_x100)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+}
+
+/// The leave encashment is paid on the exact days and rounded once, on the money (T-0152 S2), from
+/// the real balances of four synthetic people on 2026-12-10, and the liability report pays the
+/// same halalas. One unit below is 1/36500 of a day (a day of service at 21 days a year earns 2,100).
+///
+/// - TC-PR-03, hired 2026-09-26, wage 6,000.00, ended in probation after 75 days: 75 × 21 / 365 =
+///   4.31507 days (157,500 units); shown 4.31; 6,000.00 / 30 × 4.31507 = 863.01 (4.31 would pay
+///   862.00).
+/// - Adjustment and taken days, hired 2026-03-01, wage 9,000.00: 284 days × 2,100 = 596,400 units;
+///   + 2.50 days adjusted − 7.00 days taken = − 4.50 × 36,500 = − 164,250; 432,150 units = 11.8397
+///   days, shown 11.83 (16.33 − 4.50); 900,000 × 432,150 / (36,500 × 30) = 355,191.78 → 3,551.92
+///   (11.83 would pay 3,549.00).
+/// - A carry-over cap, hired 2020-01-01, wage 9,000.00: the service year that ended on 2026-01-01
+///   left the cap of 30 days; since then 343 days at 30 a year = 343 × 3,000 = 1,029,000 units;
+///   30 × 36,500 + 1,029,000 = 2,124,000 units = 58.1918 days, shown 58.19;
+///   900,000 × 2,124,000 / 1,095,000 = 1,745,753.42 → 17,457.53 (58.19 would pay 17,457.00).
+/// - A negative balance, hired 2026-03-01 with 35.00 days taken: 16.33 − 35.00 is below 0 and pays 0.
+#[tokio::test]
+async fn leave_is_paid_on_the_exact_days_and_the_liability_report_agrees() {
+    let w = world().await;
+    let probation = employee_with(
+        &w,
+        "S401",
+        date(2026, 9, 26),
+        ("INDEFINITE", date(2026, 9, 26)),
+        (600_000, 0, 0),
+    )
+    .await;
+    let nine = (600_000, 200_000, 100_000);
+    let adjusted = employee_with(
+        &w,
+        "S402",
+        date(2026, 3, 1),
+        ("INDEFINITE", date(2026, 3, 1)),
+        nine,
+    )
+    .await;
+    annual_balance(&w, adjusted, 250, 700).await;
+    let capped = employee(&w, "S403", "INDEFINITE").await;
+    let negative = employee_with(
+        &w,
+        "S404",
+        date(2026, 3, 1),
+        ("INDEFINITE", date(2026, 3, 1)),
+        nine,
+    )
+    .await;
+    annual_balance(&w, negative, 0, 3_500).await;
+
+    // The liability report first (it reads employed people; a settlement changes nothing of that).
+    let as_of = date(2026, 12, 10);
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let roster = people::reporting::roster(
+        &mut tx,
+        &people::insights::EmployeeScope::All,
+        &people::reporting::RosterFilter {
+            from: as_of,
+            to: as_of,
+            legal_entity_id: None,
+            org_unit_id: None,
+        },
+    )
+    .await
+    .unwrap();
+    let report = eos::reporting::liabilities(&mut tx, &roster, as_of)
+        .await
+        .unwrap();
+    let mut days = Vec::new();
+    for id in [probation, adjusted, capped, negative] {
+        days.push(
+            leave::payroll::annual_days(&mut tx, id, as_of)
+                .await
+                .unwrap()
+                .unwrap(),
+        );
+    }
+    tx.commit().await.unwrap();
+    let exact: Vec<i64> = days.iter().map(|d| d.exact).collect();
+    assert_eq!(exact, [157_500, 432_150, 2_124_000, 596_400 - 3_500 * 365]);
+    let shown: Vec<i64> = days.iter().map(|d| d.x100).collect();
+    assert_eq!(shown, [431, 1_183, 5_819, 1_633 - 3_500]);
+
+    let expected = [
+        (probation, TerminationType::Probation, 431, 86_301),
+        (adjusted, TerminationType::ContractEnd, 1_183, 355_192),
+        (capped, TerminationType::ContractEnd, 5_819, 1_745_753),
+        (negative, TerminationType::ContractEnd, 0, 0),
+    ];
+    for (employee_id, termination, days_x100, encashment) in expected {
+        let settlement = settle(&w, employee_id, termination).await;
+        assert_eq!(settlement.leave_days_x100, days_x100);
+        assert_eq!(settlement.leave_encashment.halalas(), encashment);
+        let leave = line(&settlement, "LEAVE_ENCASHMENT");
+        assert_eq!(
+            leave.map(|l| (l.amount, l.quantity)),
+            (encashment > 0).then_some((encashment, Some(days_x100)))
+        );
+        let liability = report
+            .items
+            .iter()
+            .find(|item| item.employee_id == employee_id)
+            .unwrap();
+        assert_eq!(liability.leave_days_x100, days_x100);
+        assert_eq!(liability.leave_encashment, encashment);
+        // A recalculation pays the same.
+        let again = settlements::recalculate(
+            &w.eos,
+            &caller(&w.hr),
+            &meta(),
+            settlement.id,
+            &Default::default(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(again.leave_encashment.halalas(), encashment);
+        if termination == TerminationType::Probation {
+            // TC-PR-03 as a whole: no award in probation, 863.01.
+            assert_eq!(again.award_amount.halalas(), 0);
+            assert_eq!(again.net_amount.halalas(), 86_301);
+        }
+    }
 }

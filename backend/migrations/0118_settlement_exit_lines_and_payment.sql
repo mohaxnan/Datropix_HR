@@ -1,4 +1,5 @@
--- 0118 — T-0152 slice 2: the final settlement carries the notice and Art. 77 lines, and its one payment is recorded.
+-- 0118 — T-0152 slice 2: the final settlement carries the notice and Art. 77 lines, its one payment is recorded, and
+-- the day a notice is given stops counting as a day of notice.
 --
 -- (1) eos_settlements     three money lines (halalas, 0 on every existing row, so no existing net changes):
 --                         `notice_pay` (Art. 76, owed to the worker), `notice_owed` (Art. 76, the worker's debt, deducted)
@@ -12,8 +13,27 @@
 --                         system sends nothing. One per settlement, for its whole net, never changed, never deleted. The
 --                         method, reference and reason follow the salary payments of 0056.
 --
--- Expand only: works with the code of the release before it (it never names the new columns; they default to 0 / false).
--- No row is written or changed.
+-- (3) exit_cases          the day a notice is given is no longer a day of notice: `notice_given_days` =
+--                         `last_working_day - notice_date` (it was that + 1, at least 1). The 0074 CHECK
+--                         `notice_given_days >= 1` is found by its definition and replaced by `>= 0` (told on the last
+--                         working day = 0 days given). Rows: every case that is not finished (DRAFT, IN_PROGRESS) and
+--                         holds exactly the old count gets the new one, its version raised by one (the 0074 trigger
+--                         stays as it is and demands it) and one history row (CHANGED, actor = the system). COMPLETED
+--                         and CANCELLED cases keep what they were closed with (the trigger refuses any change of them).
+--                         No settlement row is written: a DRAFT reads the corrected case at its next calculation
+--                         (always before it is sent); a settlement past DRAFT is frozen and stays as it was confirmed.
+--                         Both tables are under NO FORCE for these statements only (the 0033 pattern; FORCE RLS would
+--                         hide every row from the migrator) and FORCE is restored in the same transaction.
+--
+-- Expand only for (1) and (2): the code of the release before it never names the new columns (they default to 0 /
+-- false) and no settlement row is written or changed. One thing that code can no longer do while both run: recalculate
+-- a DRAFT that already carries an exit line written by the new code. Its UPDATE sets a net without the new lines, the
+-- net CHECK refuses it (23514) and the request fails with a server error; nothing is stored and no amount is lost. The
+-- new code recalculates that DRAFT as usual.
+-- (3) with the release before it, for the short time both run: that code still stores the old count (+ 1, never 0),
+-- which the relaxed CHECK accepts; a case it creates or changes after this migration keeps the old count until the new
+-- code changes that case again (every change recalculates it). A client that read a corrected case before the
+-- migration sends the old version and gets 409 STALE_VERSION once, then reads it again.
 --
 -- Written by claude-backend (card T-0152 slice 2; 0118 given by claude-orch, 0114 to 0117 belong to other cards),
 -- claude-db sign-off pending.
@@ -189,3 +209,46 @@ GRANT SELECT ON eos_settlement_payments TO app_user, app_worker;
 GRANT INSERT (tenant_id, settlement_id, amount, paid_on, method, reference, method_reason, payee_note, idempotency_key,
               recorded_by_membership_id)
     ON eos_settlement_payments TO app_user, app_worker;
+
+-- (3) ---------------------------------------------------------------------------------------------------------------
+
+-- 0074's inline CHECK `notice_given_days >= 1`: found by its definition, not by the generated name.
+DO $do$
+DECLARE
+    found text;
+BEGIN
+    SELECT conname INTO STRICT found FROM pg_constraint
+     WHERE conrelid = 'public.exit_cases'::regclass AND contype = 'c'
+       AND pg_get_constraintdef(oid) LIKE '%notice_given_days >= 1%';
+    EXECUTE format('ALTER TABLE public.exit_cases DROP CONSTRAINT %I', found);
+END
+$do$;
+ALTER TABLE exit_cases
+    ADD CONSTRAINT exit_cases_notice_given_days_check CHECK (notice_given_days >= 0);
+
+ALTER TABLE exit_cases NO FORCE ROW LEVEL SECURITY;
+ALTER TABLE exit_case_events NO FORCE ROW LEVEL SECURITY;
+
+DO $do$
+DECLARE
+    fixed bigint;
+BEGIN
+    WITH corrected AS (
+        UPDATE exit_cases
+           SET notice_given_days = last_working_day - notice_date, version = version + 1
+         WHERE status IN ('DRAFT', 'IN_PROGRESS')
+           AND notice_given_days = last_working_day - notice_date + 1
+        RETURNING tenant_id, id, notice_given_days
+    )
+    INSERT INTO exit_case_events (tenant_id, case_id, kind, changes)
+    SELECT tenant_id, id, 'CHANGED',
+           jsonb_build_object('notice_given_days',
+                              jsonb_build_object('from', notice_given_days + 1, 'to', notice_given_days))
+      FROM corrected;
+    GET DIAGNOSTICS fixed = ROW_COUNT;
+    RAISE NOTICE '0118: open exit cases whose notice days no longer count the day of the notice: %', fixed;
+END
+$do$;
+
+ALTER TABLE exit_case_events FORCE ROW LEVEL SECURITY;
+ALTER TABLE exit_cases FORCE ROW LEVEL SECURITY;

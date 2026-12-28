@@ -57,6 +57,13 @@ pub const NOTICE_OWED_NOT_DEDUCTED: &str = "NOTICE_OWED_NOT_DEDUCTED";
 /// Both the Art. 76 notice pay and the Art. 77 compensation are on the settlement: it is sent only
 /// after HR confirmed that (T-0152, Q18).
 pub const NOTICE_AND_COMPENSATION_BOTH: &str = "NOTICE_AND_COMPENSATION_BOTH";
+/// 409 on recalculate: the last working day and the reason of a settlement that belongs to an exit case are
+/// changed on the case (which moves the settlement), never on the settlement alone: its notice money comes from
+/// the case.
+pub const TERMS_FROM_EXIT_CASE: &str = "TERMS_FROM_EXIT_CASE";
+/// 409 on submit: something HR confirmed on the exit lines no longer holds for the amounts of today. Nothing is
+/// sent; HR recalculates, sees the new amounts and confirms again.
+pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
 
 macro_rules! settlement_columns {
     () => {
@@ -119,6 +126,11 @@ struct Calculation {
     fraction: (i64, i64),
     leave_wage: i64,
     leave_days_x100: i64,
+    /// The days the encashment was paid on, in 1/36500 of a day: `leave_wage × this / (36500 × the rules' leave
+    /// days per month)`, rounded once, is the leave line (T-0152 S2). Absent in rows calculated before: those
+    /// were paid on `leave_days_x100`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    leave_days_exact: Option<i64>,
     loans_in_payroll: i64,
     rules_effective_from: NaiveDate,
     service: ServicePeriod,
@@ -192,7 +204,7 @@ pub struct Settlement {
     /// The fraction applied ("1/1", "1/3", "0/1", …).
     pub award_fraction: String,
     pub award_amount: Money,
-    /// Unused annual leave on the last working day, hundredths of a day.
+    /// Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
     pub leave_days_x100: i64,
     pub leave_encashment: Money,
     /// Outstanding loans deducted by this settlement.
@@ -577,7 +589,8 @@ async fn compute(
             ContractWage::default()
         }
     };
-    let leave = leave::payroll::annual_available_x100(tx, employee_id, last_day).await?;
+    // Both counts of the same balance: hundredths to show, exact days to pay (T-0152 S2).
+    let leave = leave::payroll::annual_days(tx, employee_id, last_day).await?;
     if leave.is_none() {
         warnings.push("NO_ANNUAL_LEAVE_TYPE");
     }
@@ -596,7 +609,8 @@ async fn compute(
             service_days,
             termination,
             wage,
-            leave_available_x100: leave.unwrap_or(0),
+            leave_available_x100: leave.map_or(0, |days| days.x100),
+            leave_available_exact: leave.map(|days| days.exact),
             loan_outstanding: owed.free,
         },
     );
@@ -624,17 +638,14 @@ async fn compute(
         None => None,
     };
     let unlawful = termination == TerminationType::Art77Unlawful;
+    // The contract that covers the last working day (the one the wage above comes from), never a later one.
     let contract = if case.is_some() || unlawful {
-        people::overview::facts(tx, employee_id)
-            .await?
-            .and_then(|overview| overview.contract)
+        exit_lines::contract_on(tx, employee_id, last_day).await?
     } else {
         None
     };
     // `Some(end)` = a fixed term (no notice, R-NT-05; Art. 77(2) pays the rest of it).
-    let fixed_term = contract
-        .filter(|c| c.contract_type == people::contracts::ContractType::Fixed)
-        .map(|c| c.end_date.map(|end| end.as_naive()));
+    let fixed_term = contract.filter(|c| c.fixed_term).map(|c| c.end_date);
     let exit_wage = wage.of(&exit_lines::EXIT_WAGE_COMPONENTS);
     let notice = case
         .as_ref()
@@ -736,7 +747,8 @@ async fn compute(
             full_award: result.full_award,
             fraction: result.fraction,
             leave_wage: result.leave_wage,
-            leave_days_x100: leave.unwrap_or(0).max(0),
+            leave_days_x100: leave.map_or(0, |days| days.x100).max(0),
+            leave_days_exact: leave.map(|days| days.exact.max(0)),
             loans_in_payroll: owed.in_payroll,
             rules_effective_from: rules_from,
             service: service_period(facts.hire_date, last_day),
@@ -942,16 +954,24 @@ pub async fn recalculate(
         .await?;
     caller.require(&mut tx, SETTLEMENT_MANAGE).await?;
     let before = lock_draft(&mut tx, id).await?;
-    let after = recalculate_in(
-        &mut tx,
-        &before,
-        input.termination_type.unwrap_or(before.termination_type),
-        input
-            .last_working_day
-            .unwrap_or(before.last_working_day)
-            .as_naive(),
-    )
-    .await?;
+    let termination = input.termination_type.unwrap_or(before.termination_type);
+    let last_day = input.last_working_day.unwrap_or(before.last_working_day);
+    if before.exit_case_id.is_some() {
+        // The notice days are the case's: other terms here would leave its notice money on a different exit.
+        for (field, changed) in [
+            ("last_working_day", last_day != before.last_working_day),
+            ("termination_type", termination != before.termination_type),
+        ] {
+            if changed {
+                return Err(conflict(
+                    "This settlement belongs to an exit case: change the last working day or the reason on the case.",
+                    field,
+                    TERMS_FROM_EXIT_CASE,
+                ));
+            }
+        }
+    }
+    let after = recalculate_in(&mut tx, &before, termination, last_day.as_naive()).await?;
     audit::record(
         &mut tx,
         &Actor::from_principal(&caller.principal),
@@ -1179,6 +1199,18 @@ pub async fn submit(
             "The employee has un-returned custody: charge each item to the settlement or record an override reason.",
             "custody",
             CUSTODY_OUTSTANDING,
+        ));
+    }
+    // What HR confirmed holds for the amounts HR saw. When the recalculation above took a confirmation back,
+    // nothing is sent (and, as for every refusal here, nothing of the recalculation is stored): HR recalculates
+    // or sets the exit lines again, sees the amounts of today and confirms them.
+    if (before.notice_owed_confirmed && !fresh.notice_owed_confirmed)
+        || (before.notice_and_compensation_confirmed && !fresh.notice_and_compensation_confirmed)
+    {
+        return Err(conflict(
+            "The amounts changed since they were confirmed: recalculate the settlement and confirm its exit lines again.",
+            "exit_lines",
+            CONFIRMATION_OUTDATED,
         ));
     }
     if exit_lines::NOTICE_AND_COMPENSATION_NEED_HR_CONFIRMATION

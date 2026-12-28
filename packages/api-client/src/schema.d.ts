@@ -12703,7 +12703,7 @@ export interface components {
             hire_date: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied).
+             * @description Unused annual leave, hundredths of a day (the balance's `available`, carry-over cap applied). The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
             leave_encashment: components["schemas"]["Money"] | null;
@@ -12954,7 +12954,7 @@ export interface components {
             notice_days: number | null;
             /**
              * Format: int32
-             * @description `last_working_day − notice_date + 1`.
+             * @description `last_working_day − notice_date`: the day the notice is given is not a day of notice (0 = told on the last working day).
              */
             notice_given_days: number;
             /** @description Who owed the notice; null = no notice under this reason or contract. */
@@ -21383,7 +21383,7 @@ export interface components {
             last_working_day: components["schemas"]["CivilDate"];
             /**
              * Format: int64
-             * @description Unused annual leave on the last working day, hundredths of a day.
+             * @description Unused annual leave on the last working day, hundredths of a day, as the balance shows it. The leave encashment is paid on these days before they are cut to a hundredth (the leave line can be a few halalas above days x rate) and rounded once, on the money.
              */
             leave_days_x100: number;
             leave_encashment: components["schemas"]["Money"];
@@ -29466,7 +29466,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The DRAFT recalculated with today's data (and new terms when given). */
+            /** @description The DRAFT recalculated with today's data (and new terms when given). A settlement that belongs to an exit case takes its last working day and its reason from the case: other terms here are refused with 409 `last_working_day` / `termination_type` TERMS_FROM_EXIT_CASE (change the case; it moves the settlement); no terms, or the same terms, recalculate. 409 NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -29497,7 +29497,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). */
+            /** @description The settlement, recalculated and PENDING_APPROVAL (a person confirms it in the approvals inbox). Nothing is sent and nothing of the recalculation is stored when it is refused: 409 `custody` CUSTODY_OUTSTANDING; `exit_lines` CONFIRMATION_OUTDATED (an amount HR confirmed on the exit lines changed since: recalculate, read the new amounts, confirm the exit lines again); `exit_lines` NOTICE_AND_COMPENSATION_BOTH (both lines, not confirmed); NOT_DRAFT. */
             200: {
                 headers: {
                     [name: string]: unknown;

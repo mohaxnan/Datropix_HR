@@ -192,6 +192,10 @@ async fn batched_balances_equal_the_per_employee_balance() {
             let available = leave::payroll::annual_available_for(&mut tx, &ids_with_unknown, as_of)
                 .await
                 .unwrap();
+            // T-0152 S2: the exact days a settlement pays, from the same rows.
+            let exact_days = leave::payroll::annual_days_for(&mut tx, &ids_with_unknown, as_of)
+                .await
+                .unwrap();
             let mut single = Vec::new();
             for id in &ids_with_unknown {
                 single.push(
@@ -236,6 +240,48 @@ async fn batched_balances_equal_the_per_employee_balance() {
                 );
             }
             assert_eq!(available.get(ids_with_unknown.last().unwrap()), Some(&None));
+            // The exact days beside the hundredths: the hundredths are the ones everybody else reads, and the
+            // exact days floored to a hundredth are the same number. Only after a carry-over cap cut the balance
+            // may the floor be one hundredth lower: the hundredths lapse a floored amount (the accrual of the
+            // year, floored at both ends), the exact days lapse everything above the cap, so the fraction of a
+            // hundredth that the floor kept past the cut is not kept there.
+            let mut one_lower = 0;
+            for (index, id) in ids.iter().enumerate() {
+                let days = exact_days.get(id).copied().flatten().unwrap();
+                assert_eq!(Some(days.x100), single[index], "employee {index}");
+                let floored = days
+                    .exact
+                    .div_euclid(leave::payroll::EXACT_UNITS_PER_DAY / 100);
+                let forfeited = batched
+                    .get(id)
+                    .and_then(|items| {
+                        items
+                            .iter()
+                            .find(|b| b.leave_type_code == leave::payroll::ANNUAL_TYPE_CODE)
+                    })
+                    .map_or(0, |b| b.forfeited_x100);
+                if forfeited == 0 {
+                    assert_eq!(floored, days.x100, "employee {index}, as of {as_of}");
+                } else {
+                    assert!(
+                        floored == days.x100 || floored == days.x100 - 1,
+                        "employee {index}, as of {as_of}: {floored} beside {}",
+                        days.x100
+                    );
+                    one_lower += usize::from(floored != days.x100);
+                }
+            }
+            assert!(one_lower < EMPLOYEES);
+            assert_eq!(
+                exact_days.get(ids_with_unknown.last().unwrap()),
+                Some(&None)
+            );
+            let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+            let alone = leave::payroll::annual_days(&mut tx, ids[0], as_of)
+                .await
+                .unwrap();
+            tx.commit().await.unwrap();
+            assert_eq!(alone, exact_days.get(&ids[0]).copied().flatten());
         }
     }
 }

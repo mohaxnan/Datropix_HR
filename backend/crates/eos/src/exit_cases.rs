@@ -223,7 +223,8 @@ pub struct ExitCase {
     /// Art. 75: 30 days from the employee, 60 from the employer (indefinite contract, read as
     /// monthly pay), none on a fixed term or without notice; or the longer `notice_days`.
     pub notice_required_days: i32,
-    /// `last_working_day − notice_date + 1`.
+    /// `last_working_day − notice_date` (the day the notice is given is not counted; 0 = told on
+    /// the last working day).
     pub notice_given_days: i32,
     /// `notice_required_days − notice_given_days`, at least 0 (Art. 76: paid by whoever owed it).
     pub notice_shortfall_days: i32,
@@ -581,14 +582,15 @@ async fn refuse_self(
 async fn person_of(
     tx: &mut TenantTx,
     employee_id: Uuid,
+    last_working_day: NaiveDate,
 ) -> Result<Option<(ExitPerson, Option<Uuid>)>, AppError> {
     let Some(facts) = people::directory::employee_facts(tx, employee_id).await? else {
         return Ok(None);
     };
-    let contract = people::overview::facts(tx, employee_id)
+    // The same contract the settlement reads: the one that covers the last working day.
+    let fixed_term = crate::exit_lines::contract_on(tx, employee_id, last_working_day)
         .await?
-        .and_then(|overview| overview.contract);
-    let fixed_term = contract.map(|c| c.contract_type == people::contracts::ContractType::Fixed);
+        .map(|contract| contract.fixed_term);
     Ok(Some((
         ExitPerson {
             hire_date: facts.hire_date,
@@ -609,7 +611,7 @@ async fn view(
     private_for: Option<Uuid>,
     events: Vec<ExitCaseEvent>,
 ) -> Result<ExitCase, AppError> {
-    let (person, membership) = person_of(tx, stored.employee_id)
+    let (person, membership) = person_of(tx, stored.employee_id, stored.terms.last_working_day)
         .await?
         .ok_or_else(AppError::internal)?;
     let with_private = private_for.is_some_and(|reader| membership != Some(reader));
@@ -705,7 +707,7 @@ async fn check(
     today: NaiveDate,
     confirming: bool,
 ) -> Result<(ExitPerson, Option<Uuid>), AppError> {
-    let (person, membership) = person_of(tx, employee_id)
+    let (person, membership) = person_of(tx, employee_id, terms.last_working_day)
         .await?
         .ok_or_else(|| invalid("employee_id", "NOT_FOUND"))?;
     let mut problems = exit_rules::problems(terms, &person, today);

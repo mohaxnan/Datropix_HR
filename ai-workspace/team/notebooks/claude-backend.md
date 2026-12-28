@@ -1892,3 +1892,17 @@
   - New response fields: optional in the contract (`schema(required = false)` / `skip_serializing_if`) keeps the web
     typecheck green without touching web mocks.
   - Never add a hook bypass to `git commit` (auto mode refuses it, rightly); plain `git commit` works here.
+- 2026-12-28 T-0152 S2, second head (review + two rule changes): lessons.
+  - A fact that decides money must be read "on the day": `people::overview::facts` gives the contract with the latest
+    start date, also a future one. For pay use the contract that covers the day (`people::payroll::contract_terms_on`,
+    the same predicate as `employees_for_period`), and one shared read for every place that needs it.
+  - A value owned by another record (the terms of a settlement owned by its exit case) is refused on the child's own
+    endpoint; the parent's path keeps a `pub(crate)` entry that skips the refusal.
+  - `submit` recalculates: compare what a person confirmed before and after, and refuse when a confirmation was taken
+    back. Every refusal of submit rolls the recalculation back; the client recalculates to see the new amounts.
+  - Days that become money: keep the days exact (integer unit, here 1/36500 of a day) and round once on the money.
+    One walk with a unit parameter (`leave::law::DayUnit`), never a second implementation; the floored difference of
+    two floors can be one hundredth above the floor of the difference (after a carry-over cut).
+  - A data fix in a migration on a FORCE RLS table: NO FORCE, fix, FORCE again in the same transaction; keep triggers
+    intact (bump `version` as they demand) and write the history row the application would write.
+  - Prove a review fix: undo the fix (copy the file aside), run the new test, see it fail, restore the file.
