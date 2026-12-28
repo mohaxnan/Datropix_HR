@@ -24,7 +24,12 @@
     "FORCE_MAJEURE": "Force majeure",
     "RETIREMENT": "Retirement",
     "DEATH": "Death",
-    "ART_80_DISMISSAL": "Dismissal under Article 80"
+    "ART_80_DISMISSAL": "Dismissal under Article 80",
+    "RESIGNATION_ART_87": "Resignation under Article 87",
+    "ART_77_UNLAWFUL": "Termination without a valid reason (Article 77)",
+    "PROBATION": "Ended in the probation period",
+    "MUTUAL_AGREEMENT": "Mutual agreement",
+    "CLOSURE": "Closure of the business or activity"
   },
   "typeHint": {
     "EMPLOYER_TERMINATION": "Full award: half a month's wage per year for the first five years, a full month per year after (Article 84).",
@@ -87,7 +92,10 @@
     "owes": "The employee still owes",
     "custody": "Deduction for unreturned custody",
     "custodyWaived": "Unreturned custody waived ({{n}})",
-    "custodyWaivedValue": "No deduction"
+    "custodyWaivedValue": "No deduction",
+    "noticePay": "Notice pay (Article 76)",
+    "compensation": "Compensation for termination without a valid reason (Article 77)",
+    "noticeOwed": "Deduction for missing notice (Article 76)"
   },
   "col": {
     "tier": "Period",
@@ -102,7 +110,7 @@
   },
   "warning": {
     "NO_CONTRACT": "This employee has no contract, so the wage counted as zero. Add the contract, then recalculate.",
-    "NET_NEGATIVE": "Open loans are larger than the dues. Agree with the employee how to pay the rest.",
+    "NET_NEGATIVE": "The deductions are larger than the dues. Agree with the employee how to pay the rest.",
     "LOANS_IN_PAYROLL": "Some loan installments are in a calculated payroll run; that run deducts them, not this settlement.",
     "RULES_NEED_VERIFICATION": "The end-of-service rules are the defaults and were not reviewed yet. Check them before approving.",
     "NO_ANNUAL_LEAVE_TYPE": "There is no annual leave type, so no leave balance was paid out.",
@@ -111,7 +119,9 @@
     "ATTENDANCE_DIFFERENCES_OPEN": "Attendance differences of this employee are in no payroll run, and not in this net amount. Check them in the list of open differences before sending.",
     "CUSTODY_CHANGED": "The unreturned custody changed after the settlement was sent, so it is back to draft. Review the custody section, then send it again.",
     "LOANS_CHANGED": "The loans changed after the settlement was sent, so it is back to draft. Review the calculation, then send it again.",
-    "openDifferencesLink": "Show his open differences"
+    "openDifferencesLink": "Show his open differences",
+    "NOTICE_OWED_NOT_DEDUCTED": "The employee owes an amount for notice that is not deducted from this net. It is deducted only when HR confirms it.",
+    "NOTICE_AND_COMPENSATION_BOTH": "The settlement has both the notice pay and the Article 77 compensation. It cannot be sent for approval until HR confirms that both are due."
   },
   "custody": {
     "title": "Unreturned custody",
@@ -209,7 +219,8 @@
     "submit": "Recalculate",
     "error": {
       "fromExitCase": "This settlement belongs to an exit case: change the last working day or the reason on the exit case, not on the settlement."
-    }
+    },
+    "exitHint": "The settlement is recalculated with today's data. The last working day and the reason come from the exit case and can be changed only there."
   },
   "doc": {
     "title": "Final settlement and end-of-service dues",
@@ -228,5 +239,50 @@
     },
     "signature": "Signature and date",
     "footer": "Dues calculated under the Saudi Labour Law (Articles 84, 85 and 87) with the rules in force from {{date}}. Amounts in Saudi riyals."
+  },
+  "exitLines": {
+    "title": "Exit amounts",
+    "hint": "Amounts the system calculated from the exit case and the reason for leaving. Confirm what needs confirming, then save: the net is recalculated.",
+    "readOnlyHint": "The amounts as calculated in the settlement. Only someone who manages settlements can change them, and only in a draft.",
+    "none": "This settlement has no notice pay and no compensation, and the employee owes nothing for the notice.",
+    "owed": "Owed by the employee for notice (Article 76)",
+    "pay": "Notice pay to the employee (Article 76)",
+    "compensation": "Compensation for termination without a valid reason (Article 77)",
+    "noticeReason": "Notice of {{required}} days, {{given}} given, {{missing}} missing. A day is 1/30 of the monthly wage:",
+    "released": "The employee left before the end of the notice with written consent, so the missing days are not owed.",
+    "basis": {
+      "CONTRACT_AMOUNT": "The amount fixed in the contract, as typed here.",
+      "15_DAYS_PER_YEAR": "15 days of wage for each year of service, over {{n}} days of service. Monthly wage:",
+      "REMAINING_TERM": "The wage for the rest of the contract, {{n}} days. Monthly wage:",
+      "MINIMUM_2_MONTHS": "The minimum, two months of wage. Monthly wage:"
+    },
+    "deducted": "Deducted from the dues",
+    "notDeducted": "Not deducted from the dues",
+    "added": "Added to the dues",
+    "owedWarning": "The employee owes an amount for notice that is not deducted from this net. It is deducted only when HR confirms it.",
+    "bothWarning": "The settlement has both the notice pay and the Article 77 compensation. It cannot be sent for approval until HR confirms that both are due.",
+    "bothConfirmed": "HR confirmed that both the notice pay and the compensation are due.",
+    "deduct": "I confirm deducting the notice amount from what the employee is due",
+    "deductHint": "Leave it unticked if you do not want the deduction: the warning stays, and the settlement can still be sent.",
+    "both": "I confirm that both the notice pay and the Article 77 compensation are due",
+    "bothHint": "Leave it unticked if one of them is not due: the settlement cannot be sent. Correct the reason or the notice on the exit case.",
+    "contract": "Compensation fixed in the contract (SAR)",
+    "contractHint": "Type it only if the contract fixes an amount. Left empty, the compensation is calculated by law.",
+    "recalculateFirst": "The amounts changed after they were confirmed. Recalculate first, then confirm the new amounts here.",
+    "save": "Save confirmation",
+    "saving": "Saving…",
+    "saved": "What you confirmed was saved and the settlement recalculated.",
+    "savedChanged": "The confirmation was saved, but the amounts changed while saving because the employee's data changed. Check the new amounts before sending.",
+    "notDraft": "Nothing was saved: the settlement is no longer a draft. This is how it stands now.",
+    "unsaved": "The settlement was not sent: the exit amounts have a change that is not saved. Save it, then send.",
+    "bothRefused": "The settlement was not sent: it has both the notice pay and the Article 77 compensation. Confirm that both are due and save, then send it. If you do not see both amounts, recalculate first.",
+    "goTo": "Go to the exit amounts",
+    "error": {
+      "amount": "Type an amount above zero with at most 2 decimals.",
+      "outOfRange": "The amount is outside the allowed range.",
+      "notForType": "A contract amount applies only to a termination without a valid reason (Article 77).",
+      "nothingOwed": "By today's data the employee owes nothing for notice. Recalculate, then check the amounts.",
+      "notBoth": "By today's data the settlement does not have both amounts. Recalculate, then check the amounts."
+    }
   }
 }

@@ -31,7 +31,7 @@ switched it on.
 ### S1b — safety slice: before any company may switch the resignation kind on
 Decided by claude-orch on 2026-12-28 after the reviews of PR #876 (details: rows s876-*, d876-*, q876-* of T-0116). Until
 this slice is on main the kind `resignation` stays OFF for every company.
-**Server built in two PRs (2026-12-28): part A #938 (`task/T-0257-s1b-a`), part B (`task/T-0257-s1b-b`, stacked on it, no
+**Server built in two PRs (2026-12-28): part A #938 (merged), part B (`task/T-0257-s1b-b`, no
 migration).** Open: the screens (below), T-0276, and the check that no company has the type enabled from before the hold.
 
 **The hold (s938-1).** The server refuses to switch `resignation` on, when its type is created and when it is updated: 409 `enabled`

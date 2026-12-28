@@ -157,6 +157,21 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <Row label={t('breakdown.leave', { days: formatDaysX100(s.leave_days_x100) })}>
             <Money halalas={s.leave_encashment} />
           </Row>
+          {s.notice_pay ? (
+            <Row label={t('breakdown.noticePay')}>
+              <Money halalas={s.notice_pay} />
+            </Row>
+          ) : null}
+          {s.compensation ? (
+            <Row label={t('breakdown.compensation')}>
+              <Money halalas={s.compensation} />
+            </Row>
+          ) : null}
+          {s.notice_owed ? (
+            <Row label={t('breakdown.noticeOwed')}>
+              <Money halalas={s.notice_owed} negative />
+            </Row>
+          ) : null}
           <Row label={t('breakdown.loans')}>
             {s.loan_deduction > 0 ? <Money halalas={s.loan_deduction} negative /> : t('breakdown.noLoans')}
           </Row>
@@ -199,7 +214,10 @@ export function EosBreakdown({ settlement, hireDate, print = false }: { settleme
           <ul className="list-disc ps-5">
             {s.warnings.map((warning) => (
               <li key={warning}>
-                {t(`warning.${warning}`, { defaultValue: warning })}
+                {/* The server keeps this warning after HR confirmed both amounts: then it blocks nothing any more. */}
+                {warning === 'NOTICE_AND_COMPENSATION_BOTH' && s.notice_and_compensation_confirmed
+                  ? t('exitLines.bothConfirmed')
+                  : t(`warning.${warning}`, { defaultValue: warning })}
                 {/* The changed days themselves are in payroll's list, for whoever may read payroll (T-0231). */}
                 {warning === 'ATTENDANCE_DIFFERENCES_OPEN' && can(PERMISSION.payrollRunRead) ? (
                   <>

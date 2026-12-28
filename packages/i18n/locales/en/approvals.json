@@ -1222,7 +1222,12 @@
         "FORCE_MAJEURE": "Force majeure",
         "RETIREMENT": "Retirement",
         "DEATH": "Death",
-        "ART_80_DISMISSAL": "Dismissal under Article 80"
+        "ART_80_DISMISSAL": "Dismissal under Article 80",
+        "RESIGNATION_ART_87": "Resignation under Article 87",
+        "ART_77_UNLAWFUL": "Termination without a valid reason (Article 77)",
+        "PROBATION": "Ended in the probation period",
+        "MUTUAL_AGREEMENT": "Mutual agreement",
+        "CLOSURE": "Closure of the business or activity"
       },
       "settleEffect": {
         "FULL": "Pays all that is left outside calculated payroll runs",
