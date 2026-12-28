@@ -32,6 +32,12 @@ const KNOWN_CODES = [
   'OUT_OF_REACH',
 ] as const;
 
+/**
+ * "Somebody acted first, or the version sent is old", as `knownFailureKey` names it. The server answers 409
+ * `CONFLICT` and puts the reason in the details (`tasks::conflict`, field `task`), never in the top-level code.
+ */
+export const STALE_KEY = 'err.STATE_CHANGED';
+
 /** The sentence for a known refusal (`err.*`), else null (the generic save-failure message is shown). */
 export function knownFailureKey(failure: ApiFailure | null): string | null {
   if (!failure) return null;
@@ -79,11 +85,14 @@ export function ReasonDialog({
   action,
   onClose,
   onDone,
+  onStale,
 }: {
   task: Pick<Task, 'id' | 'version'>;
   action: ReasonAction;
   onClose: () => void;
   onDone: (task: Task) => void;
+  /** The task changed meanwhile: the owner reloads it; the dialog stays open with what was typed. */
+  onStale?: () => void;
 }) {
   const { t } = useTasksTranslation();
   const client = useApiClient();
@@ -106,6 +115,7 @@ export function ReasonDialog({
     setSaving(false);
     if (!outcome.ok) {
       setFailure(outcome.failure);
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onStale?.();
       return false;
     }
     onDone(outcome.data);
@@ -141,10 +151,12 @@ export function ReassignDialog({
   task,
   onClose,
   onDone,
+  onStale,
 }: {
   task: Pick<Task, 'id' | 'version' | 'pool_role'>;
   onClose: () => void;
   onDone: (task: Task) => void;
+  onStale?: () => void;
 }) {
   const { t } = useTasksTranslation();
   const client = useApiClient();
@@ -177,6 +189,7 @@ export function ReassignDialog({
     setSaving(false);
     if (!outcome.ok) {
       setFailure(outcome.failure);
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onStale?.();
       return false;
     }
     onDone(outcome.data);
@@ -301,7 +314,17 @@ export function AssigneeChoice({
 }
 
 /** «تعديل» (manual task, creator): title, details, due, priority — If-Match `version` (409 STATE_CHANGED). */
-export function EditTaskDialog({ task, onClose, onDone }: { task: Task; onClose: () => void; onDone: (task: Task) => void }) {
+export function EditTaskDialog({
+  task,
+  onClose,
+  onDone,
+  onStale,
+}: {
+  task: Task;
+  onClose: () => void;
+  onDone: (task: Task) => void;
+  onStale?: () => void;
+}) {
   const { t } = useTasksTranslation();
   const client = useApiClient();
   const today = useTodayCivilDate();
@@ -339,6 +362,7 @@ export function EditTaskDialog({ task, onClose, onDone }: { task: Task; onClose:
     setSaving(false);
     if (!outcome.ok) {
       setFailure(outcome.failure);
+      if (knownFailureKey(outcome.failure) === STALE_KEY) onStale?.();
       return false;
     }
     onDone(outcome.data);

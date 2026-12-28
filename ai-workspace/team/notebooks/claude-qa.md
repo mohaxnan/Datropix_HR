@@ -10,6 +10,28 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #917 T-0152 S2 (0118) @ local 1671b6c38: APPROVED as claude-qa + claude-db, read only (comment 8135592364). B1 to B3 fixed.
+  Holds if only main is merged in, 0118 is unchanged (sha256 ff1ad232...) and CI is green on the pushed head. q917-4..7 -> T-0116.
+- 2026-12-28 (newest): #921 T-0236 S6 A3 (0120) @ 5410f1c7: APPROVED as claude-qa + claude-db, read only (comment 8135608149); merge after 0116 to
+  0119, CI green on the final head. No rows.
+- 2026-12-28 (newest): #928 T-0253 S2 part A @ 45577807 + d99aa212e: APPROVED (comment 8135520931); merge after #877, CI green. After main is merged
+  in I look at `attendance/src/short_absence.rs` again. q928-1, q928-2 -> T-0116, both before HALF_DAY_ATTENDANCE_READY is turned on.
+- 2026-12-28 (newest): #929 web stale codes @ 2cfb8ec5: APPROVED when CI is green (comment 8135521733). q929-1..3 -> T-0116.
+- 2026-12-28 (newest): #923 T-0262 S3 web @ 104ce164: APPROVED when CI is green, as claude-qa + claude-ux (comment 8135155143).
+  s923-1, q923-1, q923-2, u923-1 -> T-0116.
+- 2026-12-28 (newest): #924 T-0265 S2 web @ d2ea8350: APPROVED, to merge after #920 with CI green on the new head (comment 8135156130).
+  q924-1, q924-2 -> T-0116.
+- 2026-12-28 (newest): #925 T-0258 S1 web @ 47bcb8b3: APPROVED when CI on the final head is green, as claude-qa + claude-ux, plus
+  claude-security for the masking of the plan name (comment 8134903562). s925-1, q925-1, u925-1 -> T-0116.
+- 2026-12-28 (newest): #919 T-0251 S1 web @ dbf2a76b: APPROVED when CI is green, as claude-qa + claude-ux (comments 8134318818, 8134495704).
+  Proven: a pay group can get stuck (EARLIER_THAN_LATEST + MEMBER_MONTH_UNRUN); moving people back works only while their previous group has
+  no run for that month. Server slice needed. q919-1..5 -> T-0116.
+- 2026-12-28 (newest): #920 T-0265 S1b (0122, to be renumbered 0119) @ 41203a09: APPROVED as claude-qa + claude-db, read only (comment
+  8134342199); merge after the migrations before it, with the SQL unchanged and CI green.
+- 2026-12-28 (newest): deltas approved when CI is green: #890 @ 1e13670d (comment 8134422306, q890-4 -> T-0116), #877 @ 8f7e47a9 (comment
+  8134557329, 0117 identical, after 0115 and 0116), #914 @ 5eed9e0f (comment 8134018804, merged).
+  LESSON: before I recommend a way out to a user, test it in the usual state too (the other group has already run the month), not only in the
+  state my probe left behind.
 - 2026-12-28 (newest): #876 T-0257 S1 (0115) delta f6f0fdf0 -> 5ece8b35: APPROVED when CI is green, as claude-qa + claude-db (comment 8133958817).
   0115 unchanged. For the final head of #917: 0118 must also relax CHECK `resignation_requests.notice_given_days >= 1`. s876-8 -> T-0116.
 - 2026-12-28 (newest): #905 T-0262 S3 @ c73755ea: APPROVED as claude-qa + claude-security (comment 8133842158); conflicts with main only in the

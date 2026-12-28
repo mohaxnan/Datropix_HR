@@ -22,7 +22,8 @@
 --                    payroll run that was returned and sent again (T-0185: the older request stays as history);
 --   NO_RECORD        no record of the module belongs to this request.
 -- Not compared, because the record does not keep them: a loan's installment_share_bp, its band (T-0233b) and warnings
--- (the values of the request day), the legal entity names of a payroll run, and the answers to extra form fields (f1, f2 …).
+-- (the values of the request day), the legal entity names of a payroll run, the legal entity names and the number of
+-- people of an attendance sheet review, and the answers to extra form fields (f1, f2 …).
 -- A payroll request sent before T-0185 has no gross_total / deduction_total: both are listed for it.
 -- A loan request sent before T-0194 has no first_month: that alone is not listed; a wrong month is.
 -- A loan change keeps what its approver was shown in its own record (`payload.facts`, T-0193; older ones have none).
@@ -86,11 +87,28 @@ WITH record AS (
            jsonb_strip_nulls(jsonb_build_object('platform', platform, 'label', label))
     FROM time_devices
     WHERE approval_request_id IS NOT NULL
+    UNION ALL
+    -- A monthly sheet sent for review (T-0244 S6): the record is the sheet, the request is kept by the version it
+    -- reviewed. A sheet that was returned and confirmed again has one request per version.
+    SELECT 'attendance_review', v.sheet_id, v.review_request_id,
+           jsonb_build_object('month', to_char(s.month, 'YYYY-MM'))
+    FROM time_sheet_versions v
+    JOIN time_sheets s ON s.tenant_id = v.tenant_id AND s.id = v.sheet_id
+    WHERE v.review_request_id IS NOT NULL
+    UNION ALL
+    -- The employee's own resignation request (T-0257 S1). Its reason stays on the record: it is never a fact.
+    SELECT 'resignation', id, approval_request_id,
+           jsonb_build_object('last_working_day', last_working_day,
+                              'notice_required_days', notice_required_days, 'notice_given_days', notice_given_days,
+                              'notice_shortfall_days', notice_shortfall_days)
+    FROM resignation_requests
 ),
 not_compared (type_code, fact_key) AS (
     VALUES ('loan', 'installment_share_bp'), ('loan', 'installment_share_band'), ('loan', 'warnings'),
            ('payroll_run', 'legal_entity_name_ar'), ('payroll_run', 'legal_entity_name_en'),
-           ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total')
+           ('payroll_run', 'above_half_count'), ('payroll_run', 'above_half_total'),
+           ('attendance_review', 'legal_entity_name_ar'), ('attendance_review', 'legal_entity_name_en'),
+           ('attendance_review', 'employee_count')
 ),
 builtin_request AS (
     SELECT r.id, r.entity_ref, r.facts, r.status, r.submitted_at, t.code AS type_code

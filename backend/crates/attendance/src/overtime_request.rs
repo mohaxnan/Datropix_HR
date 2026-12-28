@@ -40,6 +40,7 @@ use crate::book::{load_book, unit_chains};
 use crate::compute::{DayPlan, DayStatus, OpenMode, OvertimeMode, OvertimeRule, PlanKind};
 use crate::corrections::{decode_cursor, resolve_employee};
 use crate::policies::{OvertimeConditions, OvertimeLimits};
+use crate::roster_requests::{OpenRequest, RosterRequestKind};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetOvertimeRequest, fact_changed};
 use crate::short_absence::MAX_DAYS_AHEAD;
 use crate::{
@@ -52,6 +53,8 @@ pub const APPROVAL_TYPE_CODE: &str = "overtime_request";
 pub const SUBMITTED: Action = Action::new("time.overtime_request.submit");
 pub const DECIDED: Action = Action::new("time.overtime_request.decide");
 pub const WITHDRAWN: Action = Action::new("time.overtime_request.withdraw");
+/// A waiting request was closed because the shift of its day was removed in the roster (T-0262 S3).
+pub const CLOSED: Action = Action::new("time.overtime_request.close");
 const ENTITY_TYPE: &str = "time_overtime_request";
 const MAX_REASON: usize = 500;
 /// The minutes of a day.
@@ -1048,6 +1051,72 @@ pub(crate) async fn decide(
     let change = (Some(before), json!({ "status": status }));
     let meta = RequestMeta::default();
     record(tx, &Actor::System, &meta, DECIDED, id, change).await?;
+    Ok(true)
+}
+
+/// The waiting and approved overtime requests from `from` on (until `to`), of `employees` or of everybody: what a roster
+/// change may leave without its shift ([`crate::roster_requests`], T-0262 S3).
+pub(crate) async fn open_between(
+    tx: &mut TenantTx,
+    employees: Option<&[Uuid]>,
+    from: NaiveDate,
+    to: Option<NaiveDate>,
+) -> Result<Vec<OpenRequest>, AppError> {
+    type OpenRow = (Uuid, Uuid, NaiveDate, String, Option<Uuid>, Option<Uuid>);
+    let rows: Vec<OpenRow> = sqlx::query_as(
+        "SELECT id, employee_id, work_date, status, approval_request_id, requested_by_membership_id \
+         FROM time_overtime_requests WHERE tenant_id = $1 AND ($2::uuid[] IS NULL OR employee_id = ANY($2)) \
+           AND work_date >= $3 AND ($4::date IS NULL OR work_date <= $4) AND status IN ('PENDING', 'APPROVED')",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employees)
+    .bind(from)
+    .bind(to)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read open overtime requests of roster days"))?;
+    Ok(rows
+        .into_iter()
+        .map(
+            |(id, employee_id, work_date, status, approval_request_id, requested_by)| OpenRequest {
+                id,
+                kind: RosterRequestKind::Overtime,
+                employee_id,
+                work_date,
+                pending: status == "PENDING",
+                approval_request_id,
+                requested_by,
+            },
+        )
+        .collect())
+}
+
+/// Closes a waiting request whose shift was removed in the roster: CANCELLED, audited with `reason` and who
+/// changed the roster. Its approval request was cancelled by the caller. False: it no longer waited.
+pub(crate) async fn close_removed(
+    tx: &mut TenantTx,
+    (actor, meta): (&Actor, &RequestMeta),
+    request: &OpenRequest,
+    reason: &'static str,
+) -> Result<bool, AppError> {
+    let moved: Option<Uuid> = sqlx::query_scalar(
+        "UPDATE time_overtime_requests SET status = 'CANCELLED', decided_at = now() \
+         WHERE tenant_id = $1 AND id = $2 AND status = 'PENDING' RETURNING id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(request.id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(query_failed("close overtime requests of a removed shift"))?;
+    if moved.is_none() {
+        return Ok(false);
+    }
+    let before = json!({ "status": "PENDING" });
+    let after = json!({
+        "status": "CANCELLED", "reason": reason, "employee_id": request.employee_id,
+        "work_date": request.work_date,
+    });
+    record(tx, actor, meta, CLOSED, request.id, (Some(before), after)).await?;
     Ok(true)
 }
 

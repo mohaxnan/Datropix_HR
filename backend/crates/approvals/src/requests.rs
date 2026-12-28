@@ -34,9 +34,19 @@ const ENTITY_TYPE: &str = "approval_request";
 const MAX_COMMENT: usize = 2000;
 
 /// Built-in types whose module corrects its own record after a return and sends it as a NEW request
-/// (T-0185, payroll run): the returned request stays as history and is never resubmitted, so an old
-/// approval never waits next to a changed record.
-const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run"];
+/// (T-0185, payroll run; T-0244 S6, the review of a monthly attendance sheet): the returned request stays as
+/// history and is never resubmitted, so an old approval never waits next to a changed record.
+const SENT_AGAIN_AS_NEW: &[&str] = &["payroll_run", "attendance_review"];
+
+/// Built-in types whose request is about a month of a legal entity (a payroll run, a monthly attendance sheet),
+/// not about a person: its subject is only the person who sent it (T-0191). Such a request names the month and
+/// the legal entity in its facts.
+const ABOUT_A_MONTH: &[&str] = &["payroll_run", "attendance_review"];
+
+/// See [`ABOUT_A_MONTH`].
+pub fn about_a_month(request_type_code: &str) -> bool {
+    ABOUT_A_MONTH.contains(&request_type_code)
+}
 
 /// Is a RETURNED request of this type closed for good (see [`SENT_AGAIN_AS_NEW`])?
 pub(crate) fn return_is_final(request_type_code: &str) -> bool {
@@ -630,10 +640,14 @@ async fn select(
 ) -> Result<(Uuid, i32, Vec<StepSpec>), AppError> {
     let chains = chains_of(tx, request_type.id).await?;
     let candidates: Vec<_> = chains.iter().map(candidate).collect();
-    let employee = engine
-        .org
-        .facts(tx, subject_ref, saudi_date(engine.now()))
-        .await?;
+    let employee = crate::fact_catalog::employee_facts(
+        engine,
+        tx,
+        subject_ref,
+        saudi_date(engine.now()),
+        candidates.iter().filter_map(|one| one.condition.as_ref()),
+    )
+    .await?;
     let facts = crate::condition::selection_facts(facts, on_behalf);
     let chosen = crate::chain::select_chain(&candidates, &facts, &employee).ok_or_else(|| {
         AppError::validation(vec![field_error("request_type_code", "NO_MATCHING_CHAIN")])
@@ -973,6 +987,111 @@ pub async fn cancel(
     }
     tx.commit().await?;
     Ok(view)
+}
+
+/// The owning module takes the request of its own record back for its requester, inside the module's
+/// transaction (T-0257: an employee withdraws his resignation until it is finally approved). Unlike
+/// [`cancel`] the type's `requester_can_cancel` setting is not asked: the module has decided that this
+/// requester may always withdraw. Only the requester himself (anyone else: 404); 409 when the request
+/// is no longer IN_APPROVAL or RETURNED. History, the `request.cancelled` event and the audit row are
+/// those of a cancel.
+pub async fn withdraw_in(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    caller: &Caller<'_>,
+    meta: &RequestMeta,
+    id: Uuid,
+) -> Result<(), AppError> {
+    let me = caller.principal.membership_id;
+    let request = engine::load(tx, id, true)
+        .await?
+        .filter(|request| request.requester == me)
+        .ok_or_else(AppError::not_found)?;
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Err(conflict("This request can no longer be cancelled."));
+    }
+    engine::insert_history(
+        tx,
+        history(
+            id,
+            request.round,
+            request.current_step,
+            HistoryEvent::Cancel,
+            Some(me),
+            None,
+        ),
+    )
+    .await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    record(
+        tx,
+        caller,
+        meta,
+        REQUEST_CANCELLED_ACTION,
+        id,
+        json!({"round": request.round}),
+    )
+    .await
+}
+
+/// The module that owns the record of a request ends it while it waits (IN_APPROVAL or RETURNED), inside its
+/// own transaction: the record it was asked for is gone or no longer stands (attendance: the shift of the day
+/// was removed, T-0262 S3). The caller's right is the module's own (the change that removed the record); no
+/// cancel guard is asked. `module` must be the module of the request. The CANCEL history row carries `reason`
+/// (a lowercase code) and `actor`; the usual `request.cancelled` event follows. Audited. False: the request no
+/// longer waits, nothing was changed.
+pub async fn cancel_by_module(
+    engine: &Approvals,
+    tx: &mut TenantTx,
+    (actor, meta): (&Actor, &RequestMeta),
+    module: &str,
+    id: Uuid,
+    reason: &'static str,
+) -> Result<bool, AppError> {
+    let request = engine::load(tx, id, true)
+        .await?
+        .ok_or_else(AppError::not_found)?;
+    if request.module.as_deref() != Some(module) {
+        return Err(AppError::internal());
+    }
+    if !matches!(
+        request.status,
+        RequestStatus::InApproval | RequestStatus::Returned
+    ) {
+        return Ok(false);
+    }
+    let by = match actor {
+        Actor::User { membership_id, .. } => *membership_id,
+        Actor::System | Actor::Platform => None,
+    };
+    let mut row = history(
+        id,
+        request.round,
+        request.current_step,
+        HistoryEvent::Cancel,
+        by,
+        None,
+    );
+    row.reason = Some(reason);
+    engine::insert_history(tx, row).await?;
+    engine::finish(tx, &request, RequestStatus::Cancelled, engine.now()).await?;
+    audit::record(
+        tx,
+        actor,
+        meta,
+        AuditEvent {
+            action: REQUEST_CANCELLED_ACTION,
+            entity_type: ENTITY_TYPE,
+            entity_id: Some(id),
+            before: None,
+            after: Some(json!({"round": request.round, "reason": reason, "by_module": module})),
+        },
+    )
+    .await?;
+    Ok(true)
 }
 
 /// The requester resubmits a RETURNED request: a new round, the chain selected again for the
@@ -1517,12 +1636,13 @@ pub async fn open_about(
          FROM approval_requests r JOIN approval_request_types t \
            ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND r.subject_ref = ANY($2) \
-           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> 'payroll_run' \
+           AND r.status IN ('IN_APPROVAL', 'RETURNED') AND t.code <> ALL($4) \
          ORDER BY r.submitted_at, r.id LIMIT $3",
     )
     .bind(tx.tenant().tenant_id.as_uuid())
     .bind(refs)
     .bind(limit)
+    .bind(ABOUT_A_MONTH)
     .fetch_all(&mut **tx)
     .await
     .map_err(query_failed("list open requests about a person"))?;

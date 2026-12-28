@@ -73,7 +73,7 @@ pub(crate) async fn subject_of(
     tx: &mut TenantTx,
     request: &RequestRow,
 ) -> Result<NoticeSubject, AppError> {
-    if request.type_code != "payroll_run" {
+    if !crate::requests::about_a_month(&request.type_code) {
         return Ok(NoticeSubject {
             employee_id: employee_of(request),
             ..NoticeSubject::default()

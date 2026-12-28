@@ -115,6 +115,24 @@ employee, date, plan)` answers for one day: `whole` (a leave day), or `half` + `
   the punch: `time_punches` has no UPDATE grant. Two take-backs at once: the one that deletes no row answers 404 and writes no audit entry.
 - Not here: the screen (web slice of T-0255), automatic overtime per pattern (S2), several shifts or a location per weekday (S3).
 
+## Requests on a removed shift (`roster_requests`, T-0262 slice 3, no migration)
+
+A roster change that removes or replaces the published shift of a day (publish of a rest day or of another pattern, unpublish,
+and the direct `/v1/time/shift-assignments` create and delete) ends the requests that WAIT on that employee and day, in the same
+transaction: the approval request is cancelled by the module (`approvals::requests::cancel_by_module`, CANCEL history row with
+the reason `shift_removed`), the overtime request or short absence becomes CANCELLED (audit `time.overtime_request.close` /
+`time.short_absence.close`, reason SHIFT_REMOVED, the actor is who changed the roster), and the requester and the employee get
+`REQUEST_CLOSED_SHIFT_REMOVED` (kind of request and day only). The request tables keep a reason only on WITHDRAWN rows, so the
+reason of a closed one lives on the approval history, in the audit and in the notice.
+
+An APPROVED one is never changed: publish, unpublish and the publish preview list it in `affected_requests` (PENDING = closed /
+would be closed, APPROVED = left for HR; only employees the caller's `time.attendance.read` covers; `closed_requests` counts
+all). The direct assignment routes have no list in their answer: theirs is in their audit entry.
+
+"Removed or replaced" = the day had a work plan from the published schedule and now has another pattern or another plan. The
+same pattern and plan again, and a day that had no work plan, are left alone. Not covered: an edit of a pattern's own times
+(`patterns`, `shifts::update`), which applies from tomorrow.
+
 ## Punch places (`punch_location`, T-0242 slice 1, migration 0072)
 - Fourth policy kind PUNCH_LOCATION in the same engine: `PunchLocationRules` {mode SCHEDULE / ANY_COMPANY_LOCATION / ANYWHERE /
   BLOCKED / LOCATION_GROUP, channels MOBILE / WEB, location_group_id}. The default row (and a company without rows) is BLOCKED and marked `is_default` (exactly one per company: marking another clears it; the default is neither

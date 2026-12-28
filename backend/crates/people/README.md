@@ -142,7 +142,31 @@ contract block in `contracts/openapi.yaml`).
 - Nothing is decided or renewed by the system. Rights: list `people.employee.read`; opinion, decision and end terms
   `people.employee.write`, never on one's own record. Reason and note are never logged or audited.
 
+## Many employee files from one Excel file (T-0151 S1, no migration)
+`file_update` (`/v1/people/employees/file-update/export | check | commit | rejected`): HR exports the employees of the
+list (same filters, `lacking_only` = only files that lack a value in a chosen column), fills the file and sends it back.
+- One set of rules: a row is saved by the writers of the single-employee endpoints (`contact`, `employees`, `home`,
+  `emergency`, `payroll_details`, their `_in` variants on the open transaction), each row in a savepoint. The check runs
+  the same writes and rolls them back, so the preview is what a commit does. A commit is one transaction and one audit
+  row for the file (columns, counts, ids), beside each employee's own audit rows.
+- Empty cell = keep; a cell with exactly `-` clears; a masked number left as exported keeps the stored one.
+- Columns (`columns.rs`, 21): work e-mail / phone / extension, mobile, personal e-mail, the national address, the first
+  emergency contact, IBAN, the way of paying and its numbers. A column is exported only with its read right and saved
+  only with the write right of its endpoint (NOT_ALLOWED per row otherwise). Account numbers are always masked in the
+  file and in the preview; a change of where the salary goes is marked `sensitive`.
+- Each row carries a stamp (keyed MAC over the values its export covered, `current.rs`). A row that asks for a change
+  while those values are no longer the stored ones is OUTDATED; a row that asks for what is stored is UNCHANGED.
+  The employees of the filled rows are locked (by id order) before their values are read, so a save made on the
+  screen while a file is saved is never written over (review of PR #890, B1).
+- An employee number that is unknown or outside the caller's reach gives the same code (NOT_FOUND); twice in the file
+  is REPEATED_IN_FILE. The file gate, size and row limits are those of the roster file (`files::workbook`, 1000 rows).
+- No value of a file reaches a log, an error text or an audit row. People writes no payroll table: a run keeps the
+  figures it calculated (test with a LOCKED run).
+
 ## Tests
+`tests/file_update_db.rs` (T-0151 S1): export to commit and the rejected file, empty = keep and the clear mark, a row
+changed after its export, rights per column and reach per row, another company, the way of paying beside a LOCKED run,
+all or nothing, the lacking switch and the list filters. API: `bins/api/tests/file_update_api.rs`.
 `tests/groups_db.rs` (T-0172): rules with why, joiner and move, exclusion wins, static list, another company's ids and groups,
 stale version, the request-type audience by group, delete refused while used, a reader with a limited reach.
 T-0240 in the same file: extra managers checked and read back, UNDER_EMPLOYEE at every level and with a circle in old data,

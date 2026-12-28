@@ -866,6 +866,17 @@ async fn seed_tenant(pool: &PgPool, label: &str) -> Tenant {
     .fetch_one(&mut *tx)
     .await
     .expect("exit case");
+    // T-0257: a waiting resignation request of the tenant's employee (the FK probes change it).
+    sqlx::query(
+        "INSERT INTO resignation_requests (tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+         notice_required_days, notice_given_days, notice_shortfall_days) \
+         VALUES ($1, $2, DATE '2026-12-01', DATE '2026-12-31', 'PERSONAL', 30, 31, 0)",
+    )
+    .bind(id)
+    .bind(tenant.employee)
+    .execute(&mut *tx)
+    .await
+    .expect("resignation request");
     // T-0242 S4: the employee's objection to the seed violation.
     tenant.objection = sqlx::query_scalar(
         "INSERT INTO discipline_objections (tenant_id, violation_id, employee_id, filed_by_membership_id, text, \

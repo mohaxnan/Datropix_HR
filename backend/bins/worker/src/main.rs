@@ -170,10 +170,15 @@ fn registry(
     // Attendance (T-0120): every approvals decision is applied to its correction (idempotent job); on a
     // confirmed day it becomes a difference, judged with leave and holidays (T-0149).
     let calendar: Arc<dyn attendance::AbsenceCalendar> = Arc::new(leave::calendar::LeaveCalendar);
+    // A decision about a monthly sheet sent for review (T-0244 S6) confirms it or opens it again; the pay run of
+    // the month says whether it may still be opened.
     registry.register_job(
         attendance::decision::DECISION_JOB,
-        attendance::decision::DecisionHandler {
-            calendar: calendar.clone(),
+        attendance::sheet::ReviewDecisionHandler {
+            decisions: attendance::decision::DecisionHandler {
+                calendar: calendar.clone(),
+            },
+            payroll_locks: Arc::new(payroll::time_locks::LockedMonths),
         },
         JobOptions::default(),
     )?;
@@ -267,6 +272,13 @@ fn registry(
     registry.register_job(
         discipline::decision::DECISION_JOB,
         discipline::decision::DecisionHandler,
+        JobOptions::default(),
+    )?;
+    // Resignation requests (T-0257): approved → one exit case is opened and tied to the request;
+    // rejected / cancelled → closed.
+    registry.register_job(
+        eos::resignation_decision::DECISION_JOB,
+        eos::resignation_decision::DecisionHandler,
         JobOptions::default(),
     )?;
     // Every request kind's decisions go to its module's job, in the order of the kinds. A kind whose
@@ -392,7 +404,7 @@ mod tests {
     /// its `BuiltinType` stores, and the decision job its handler is registered under.
     #[tokio::test]
     async fn every_kind_is_the_one_its_module_wires() {
-        let wired_kinds: [(BuiltinType, JobKind); 12] = [
+        let wired_kinds: [(BuiltinType, JobKind); 14] = [
             (leave::approval_type(), leave::decision::DECISION_JOB),
             (
                 attendance::approval_type(),
@@ -410,6 +422,10 @@ mod tests {
                 attendance::devices::binding_type(),
                 attendance::decision::DECISION_JOB,
             ),
+            (
+                attendance::sheet::review_type(),
+                attendance::decision::DECISION_JOB,
+            ),
             (payroll::approval_type(), payroll::decision::DECISION_JOB),
             (loans::approval_type(), loans::decision::DECISION_JOB),
             (loans::change_approval_type(), loans::decision::DECISION_JOB),
@@ -419,6 +435,10 @@ mod tests {
             (
                 discipline::approval_type(),
                 discipline::decision::DECISION_JOB,
+            ),
+            (
+                eos::resignations::resignation_type(),
+                eos::resignation_decision::DECISION_JOB,
             ),
         ];
         assert_eq!(wired_kinds.len(), approvals::kinds::REQUEST_KINDS.len());
@@ -475,6 +495,7 @@ mod tests {
             custody::decision::DECISION_JOB,
             letters::decision::DECISION_JOB,
             discipline::decision::DECISION_JOB,
+            eos::resignation_decision::DECISION_JOB,
             tasks::engine::APPLY_JOB,
         ];
         for event in [
@@ -485,9 +506,13 @@ mod tests {
             let expected: Vec<&JobKind> = decided.iter().collect();
             assert_eq!(registry.subscribers(&event), expected, "{}", event.as_str());
         }
+        // Attendance opens a returned sheet review again (T-0244 S6); payroll reopens a returned run.
         assert_eq!(
             registry.subscribers(&approvals::REQUEST_RETURNED),
-            [&payroll::decision::DECISION_JOB]
+            [
+                &attendance::decision::DECISION_JOB,
+                &payroll::decision::DECISION_JOB
+            ]
         );
     }
 }

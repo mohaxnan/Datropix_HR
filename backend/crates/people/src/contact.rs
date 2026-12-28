@@ -59,6 +59,20 @@ pub async fn update(
     input: &EmployeeContactInput,
 ) -> Result<EmployeeContact, AppError> {
     let mut tx = ctx.begin(EMPLOYEE_WRITE).await?;
+    let after = update_in(&mut tx, ctx, meta, employee_id, input).await?;
+    tx.commit().await?;
+    Ok(after)
+}
+
+/// [`update`] in the caller's transaction, after his check of `people.employee.write` (T-0151: many files from
+/// one Excel file).
+pub(crate) async fn update_in(
+    tx: &mut TenantTx,
+    ctx: &Ctx<'_>,
+    meta: &RequestMeta,
+    employee_id: Uuid,
+    input: &EmployeeContactInput,
+) -> Result<EmployeeContact, AppError> {
     let mut check = Check::default();
     let after = EmployeeContact {
         work_email: check.opt_format("work_email", &input.work_email, email_form, is_email),
@@ -74,8 +88,8 @@ pub async fn update(
         check.fail("work_phone", "REQUIRED");
     }
     check.finish()?;
-    lock(&mut tx, employee_id).await?;
-    let before = find(&mut tx, employee_id).await?;
+    lock(tx, employee_id).await?;
+    let before = find(tx, employee_id).await?;
     let fields = changed(&[
         ("work_email", before.work_email != after.work_email),
         ("work_phone", before.work_phone != after.work_phone),
@@ -94,14 +108,14 @@ pub async fn update(
         .bind(&after.work_email)
         .bind(&after.work_phone)
         .bind(&after.work_phone_extension)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(write_failed(
             "update employee contact",
             &[("work_email", "work_email")],
         ))?;
         audit::record(
-            &mut tx,
+            tx,
             &Actor::from_principal(&ctx.caller.principal),
             meta,
             AuditEvent {
@@ -114,11 +128,14 @@ pub async fn update(
         )
         .await?;
     }
-    tx.commit().await?;
     Ok(after)
 }
 
-async fn find(tx: &mut TenantTx, employee_id: Uuid) -> Result<EmployeeContact, AppError> {
+/// The stored contact data; 404 unless the employee is one of the company's.
+pub(crate) async fn find(
+    tx: &mut TenantTx,
+    employee_id: Uuid,
+) -> Result<EmployeeContact, AppError> {
     let row = sqlx::query(
         "SELECT work_email, work_phone, work_phone_extension FROM employees \
          WHERE tenant_id = $1 AND id = $2",

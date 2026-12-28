@@ -67,6 +67,7 @@ pub mod retention;
 pub mod roster;
 pub mod roster_check;
 pub mod roster_import;
+pub mod roster_requests;
 pub mod roster_view;
 pub mod rules;
 pub mod self_punch;
@@ -586,8 +587,8 @@ impl Attendance {
 
 /// Seeds the company's attendance setup the first time it is used: a default shift (08:00–17:00,
 /// 15 minutes grace, the company's working days) when the company has no shift at all, and the
-/// approvals types `attendance_correction`, `short_absence`, `overtime_request` and `time.device_binding` with their
-/// default chains.
+/// approvals types `attendance_correction`, `short_absence`, `overtime_request`, `time.device_binding` and
+/// `attendance_review` with their default chains.
 /// Runs in the caller's transaction; concurrent first uses are safe (unique keys + ON CONFLICT).
 pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     let tenant = *tx.tenant().tenant_id.as_uuid();
@@ -621,7 +622,8 @@ pub async fn ensure_setup(tx: &mut TenantTx) -> Result<(), AppError> {
     approvals::config::ensure_builtin_type(tx, &approval_type()).await?;
     approvals::config::ensure_builtin_type(tx, &short_absence::approval_type()).await?;
     approvals::config::ensure_builtin_type(tx, &overtime_request::approval_type()).await?;
-    approvals::config::ensure_builtin_type(tx, &devices::binding_type()).await
+    approvals::config::ensure_builtin_type(tx, &devices::binding_type()).await?;
+    approvals::config::ensure_builtin_type(tx, &sheet::review_type()).await
 }
 
 /// The employee (404 when unknown) and the access target to scope a check on him.

@@ -1,6 +1,7 @@
 import type { ApiFailure } from '@/lib/apiResult';
 import type { RosterGroupBy } from './scheduleApi';
 import type {
+  RosterAffectedRequest,
   RosterConflict,
   RosterConflictCode,
   RosterDayCount,
@@ -86,6 +87,22 @@ export function refusedConflicts(failure: ApiFailure): RefusedConflict[] {
     if (!match) return [];
     return [{ employeeId: detail.field, code: match[1] as RosterConflictCode, date: `${match[2]}-${match[3]}-${match[4]}` }];
   });
+}
+
+// --- requests on a removed or replaced shift (T-0262 S3) ------------------------------------------------
+
+/** The requests a publish closes (they wait) and the ones it leaves (approved), each by day then person. */
+export function splitAffected(requests: readonly RosterAffectedRequest[] | undefined): { closing: RosterAffectedRequest[]; approved: RosterAffectedRequest[] } {
+  const ordered = [...(requests ?? [])].sort((a, b) => a.work_date.localeCompare(b.work_date) || a.employee_id.localeCompare(b.employee_id));
+  return { closing: ordered.filter((request) => request.status === 'PENDING'), approved: ordered.filter((request) => request.status === 'APPROVED') };
+}
+
+/**
+ * What a publish or an unpublish did to requests, as counts. `closed_requests` counts every closed one, also those of
+ * employees whose attendance the reader may not see (they are not in the list).
+ */
+export function requestsOutcome(result: { closed_requests?: number; affected_requests?: RosterAffectedRequest[] }): { closed: number; approvedLeft: number } {
+  return { closed: result.closed_requests ?? 0, approvedLeft: splitAffected(result.affected_requests).approved.length };
 }
 
 // --- the audited exception ---------------------------------------------------------------------------

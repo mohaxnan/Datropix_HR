@@ -3,6 +3,7 @@ import { shiftMonth } from '@/modules/leave/leaveModel';
 import type { CheckPerson, CheckReason, MonthCheck, MonthState, MonthStep } from '@/modules/payroll/monthModel';
 import type { PayrollRun, Payslip } from '@/modules/payroll/payrollTypes';
 import type { OpenDifference, OpenDifferenceSum } from '@/modules/payroll/waiting/waitingModel';
+import { unrunMonthsOf } from './payGroupsMock';
 import { type PayrollDb, calculate, contractOf, paidIn } from './payrollHandlers';
 import type { PeopleDb } from './peopleData';
 
@@ -96,6 +97,7 @@ function check(db: PayrollDb, entity: string, month: string): MonthCheck {
     items,
     open_differences: waiting,
     open_differences_sum: sumOf(waiting),
+    unrun_pay_group_months: unrunMonthsOf(db, entity, month),
   };
 }
 
@@ -174,7 +176,15 @@ function state(db: PayrollDb, entity: string, month: string): MonthState {
       waits_for_you: people.length > 0 && db.month?.waitsForYou === true,
     };
   });
-  return { legal_entity_id: entity, month, month_over: db.today > calculated.period_end, run, next_step: next, steps: answer };
+  return {
+    legal_entity_id: entity,
+    month,
+    month_over: db.today > calculated.period_end,
+    run,
+    next_step: next,
+    steps: answer,
+    unrun_pay_group_months: unrunMonthsOf(db, entity, month),
+  };
 }
 
 export function createPayrollMonthHandlers(db: PayrollDb): RequestHandler[] {

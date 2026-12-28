@@ -75,6 +75,10 @@ pub struct SheetChange {
     /// The last confirmed version.
     pub version_no: i32,
     pub at: Timestamp,
+    /// The approval request the confirmation was sent to (setting `time.sheet_review_by_chain`, T-0244 S6): pay
+    /// reads the sheet as confirmed only once it is approved. Absent when no chain reviews the sheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub review_request_id: Option<Uuid>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

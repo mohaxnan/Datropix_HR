@@ -77,6 +77,10 @@ the law value shown.
   (one `PayrollRun` test literal), `backend/crates/db/tests/common/mod.rs`, `tests/isolation/src/registry.rs`,
   `infra/monitoring/restore-drill/synthetic-seed-tenant.sql`, `backend/bins/api/tests/permission_matrix.rs`
 
+- S1 web (added by claude-web 2026-12-28): `web/src/app/App.tsx`, `web/src/app/routePermissions.ts` (the route),
+  `web/src/modules/settings/settingsSections.ts` and `packages/i18n/locales/*/admin.json` (the settings link),
+  `web/src/mocks/calcSettingsMock.ts`, `payGroupsMock.ts`, `payrollHandlers.ts`, `payrollMonthHandlers.ts`, `web/AREA.md`
+
 ## Acceptance criteria
 - [ ] With default settings every existing payroll test is green without change.
 - [ ] S1: the same joiner on the 16th is paid correctly under each allowed day basis (28, 30 and 31-day months tested).
@@ -98,6 +102,18 @@ the law value shown.
 - Acceptance criteria touched by S1 server (the boxes stay open until the screen exists, QUALITY A.9): default settings change
   no existing test; joiner on the 16th per basis (unit tests); a change while a month is open does not alter it (DB test); a
   value per pay group reaches that group's run only (DB test); RLS and isolation test for the new table.
+
+- S1 web (claude-web, 2026-12-28, PR of branch `task/T-0251-s1-web`, branch `task/T-0251-s1-web`): lint 0, typecheck 0, web unit tests 219 files / 3444 tests (vitest --maxWorkers=2, on the branch with main merged), i18n 32 tests, build exit 0 with entry 94.2 kB (budget 101) and start-up 450.6 kB (budget 495), e2e `specs/narrow-screens.spec.ts` 70 passed (mock mode, no Rust build).
+  New tests: `web/src/modules/payroll/calcSettings/calcSettings.test.tsx` (18: where the page is found, company read and
+  save, only the offered values shown, a reader, no right to read, the two server refusals, group inherited / own / way
+  back, unknown group, the run note shown and absent, Arabic and English), `calcSettingsModel.test.ts` (6),
+  `web/src/modules/payroll/payGroups/unrunMonths.test.tsx` (11: the mock's rule, the month page with the groups shown,
+  absent, left out by the server, for a reader, in English; the MEMBER_MONTH_UNRUN sentence and its button, ar and en).
+  Looked at in a browser at 390 px in mock mode (company page, group page, pay groups, month page, payroll settings
+  card): no sideways scroll. Not run: no cargo command (machine rule); the e2e specs other than narrow-screens.
+- Acceptance criteria touched by S1 web: "A value per pay group overrides the company default for that group's run only"
+  and "the group page marks inherited values" now have their screen (for the calculation basis part; the responsible
+  people and the members of the Addition are not built). Boxes stay for the reviewer.
 
 ## Log
 - 2026-12-24 claude-research (for claude-orch): card created from the capture read of 2026-12-24 (proposed card N-02). Nothing built or run.
@@ -144,3 +160,27 @@ the law value shown.
   tests 235/235 + file tests 10/10 + lib 181/181, leave 128, tasks 59, eos 79, reports 72, permission matrix 9,
   isolation suite 38, contract ci and web typecheck: all green. Scope unchanged: only the built-in values are offered
   until the law check; proration covers the part month only.
+- 2026-12-28 claude-web: S1 web, PR of branch `task/T-0251-s1-web` (draft). `/payroll/calculation-settings` = the company, `?group=<id>` = one pay
+  group (read `payroll.run.read`, change `payroll.component.manage`): the day basis and the pay of a part month, the value
+  in force, for a group "own" or "as the company" with the way back (a save sends both settings, null = not stated). Only
+  the values the answer lists as offered are choices; with one offered value (today) the page says what holds and has no
+  form. Says when a change applies. Found from the payroll settings card (link `pay_calculation`) and from each row of the
+  pay groups screen. Run page: a note only when the run kept other values than its group's settings say now. The extra
+  item of the same server PR: the new-run dialog says 409 MEMBER_MONTH_UNRUN with the month and a button that chooses it.
+  Mocks answer like the server (`calcSettingsMock.ts`). Decisions and gaps, for claude-orch:
+  (1) While one value is offered a group cannot pin "its own" value on the screen (the route would take it): nothing to
+  choose is said instead. A group that already has its own value gets "follow the company".
+  (2) The run note costs one read of the group's settings per run page; it shows nothing when they agree or the read fails.
+  (3) Server: a group whose latest run is later than its oldest month never run can create neither that month
+  (EARLIER_THAN_LATEST) nor a later one (MEMBER_MONTH_UNRUN). The screen names the month and offers it; the server then
+  refuses with the month-order sentence. Existing data only (the server log above says it is not repaired): needs a
+  decision.
+  (4) `tests/e2e/specs/narrow-screens.spec.ts` (claude-qa) does not list `/payroll/pay-groups` and
+  `/payroll/calculation-settings`.
+  Not built (out of this slice): responsible people, members, wage basis rules, new values.
+- 2026-12-28 claude-backend (small addition to #919, decided by claude-orch): the month page and the new-run dialog read
+  the group's runs and offer no button for the oldest month never run when a live run of a later month exists. The
+  sentence says why and names both ways out: delete the later run if it was never sent for approval, else put the
+  people back in their previous group from that same month (tested on the server by claude-qa). When the runs cannot be
+  read, no button is offered. Gap (3) is decided: the next small payroll slice makes `place` refuse a month before the
+  new group's latest run (q919-4); creating the older month stays refused. q919-1 comes before a second value is offered.

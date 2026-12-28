@@ -16,7 +16,8 @@ export interface MockRun {
   event_code: string;
   source_ref: string;
   created_at: string;
-  request: MockRequest;
+  /** Null for a run that is not about a request (an exit case, T-0258): its steps are decided when it starts. */
+  request: MockRequest | null;
   lines: Line[];
   decided: Map<number, { outcome: Step['outcome']; task: Task | null; at: string }>;
 }
@@ -61,7 +62,7 @@ function decide(run: MockRun, rules: TaskRulesDb, tasks: TasksDb, after: number 
     const before = after === null ? null : (run.decided.get(after)?.task ?? null);
     const values = (path: string) => {
       const [root, key] = path.split('.') as [string, string];
-      const from = root === 'result' ? before?.result : root === 'request' ? run.request.facts : null;
+      const from = root === 'result' ? before?.result : root === 'request' ? run.request?.facts : null;
       return (from as Record<string, unknown> | null | undefined)?.[key];
     };
     const at = new Date().toISOString();
@@ -71,9 +72,9 @@ function decide(run: MockRun, rules: TaskRulesDb, tasks: TasksDb, after: number 
     }
     const template = rules.templates.find((item) => item.id === line.template_id);
     const task = addOpenedTask(tasks, {
-      title: (line.title ?? template?.title_pattern ?? '').replaceAll('{employee}', run.request.subject?.full_name_ar ?? '').trim(),
-      requestId: run.request.id,
-      subject: run.request.subject ?? null,
+      title: (line.title ?? template?.title_pattern ?? '').replaceAll('{employee}', run.request?.subject?.full_name_ar ?? '').trim(),
+      requestId: run.request?.id ?? run.source_ref,
+      subject: run.request?.subject ?? null,
       byRole: line.assignee.kind === 'ROLE',
       dueDays: line.due.days,
       rule: run.rule,

@@ -24,6 +24,7 @@ export type RosterPublishPreview = Schemas['RosterPublishPreview'];
 export type RosterPublishWarning = Schemas['RosterPublishWarning'];
 export type RosterConflict = Schemas['RosterConflict'];
 export type RosterConflictCode = Schemas['RosterConflictCode'];
+export type RosterAffectedRequest = Schemas['RosterAffectedRequest'];
 export type RosterDayCount = Schemas['RosterDayCount'];
 export type RosterGroup = Schemas['RosterGroup'];
 export type ShiftAssignmentKind = Schemas['ShiftAssignmentKind'];

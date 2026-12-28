@@ -218,6 +218,15 @@ const DEVICES_ELSEWHERE: [(&str, &str); 5] = [
     ),
 ];
 
+/// T-0257 S1: the caller's OWN resignation request and its withdrawal (they need a linked employee file and the kind
+/// switched on with a chain: the matrix's injected principal has no file), and HR's read of one request (needs one).
+/// Every role and refusal is tested in crates/eos tests/resignations_db.rs.
+const RESIGNATION_ELSEWHERE: [(&str, &str); 3] = [
+    ("POST", "/v1/me/resignation-requests"),
+    ("POST", "/v1/me/resignation-requests/{request_id}/withdraw"),
+    ("GET", "/v1/eos/resignation-requests/{request_id}"),
+];
+
 /// T-0142: operations on an objection, which needs an APPROVED violation of a LINKED employee who
 /// objected (the matrix fixture has none). Permission, scope, self-decision and recorder refusals
 /// are tested in crates/discipline tests/employee_side_db.rs.
@@ -360,6 +369,14 @@ const MONTH_ORDER_ELSEWHERE: [(&str, &str); 4] = [
 const ROSTER_FILE_OWNED: [(&str, &str); 2] = [
     ("POST", "/v1/time/roster/import"),
     ("POST", "/v1/time/roster/import/rejected"),
+];
+
+/// T-0151 S1: the three calls that carry an employee file-update Excel file (raw bytes, not JSON): every
+/// default role, another company and a member without a role are in tests/file_update_api.rs.
+const FILE_UPDATE_OWNED: [(&str, &str); 3] = [
+    ("POST", "/v1/people/employees/file-update/check"),
+    ("POST", "/v1/people/employees/file-update/commit"),
+    ("POST", "/v1/people/employees/file-update/rejected"),
 ];
 
 /// T-0210: one half-entered person, deleted by finishing and by discarding, so no second role could get a
@@ -3274,6 +3291,29 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             Some(json!({"version": 1, "reason": "DECIDED_OTHERWISE"})),
             ADMINS,
         ),
+        // T-0257 S1: resignation requests. The caller's own list needs `approvals.request.submit` (every role; no
+        // employee file: an empty list); HR's list and the company's switch need `eos.exit.read` (owner, hr_admin).
+        case(
+            "GET",
+            "/v1/me/resignation-requests",
+            "/v1/me/resignation-requests".into(),
+            None,
+            EVERYONE,
+        ),
+        case(
+            "GET",
+            "/v1/eos/resignation-settings",
+            "/v1/eos/resignation-settings".into(),
+            None,
+            ADMINS,
+        ),
+        case(
+            "GET",
+            "/v1/eos/resignation-requests",
+            "/v1/eos/resignation-requests?status=PENDING".into(),
+            None,
+            ADMINS,
+        ),
     ]
 }
 
@@ -4279,6 +4319,13 @@ fn people_cases(fixture: &Fixture) -> Vec<Case> {
             "GET",
             "/v1/people/employees/xlsx",
             "/v1/people/employees/xlsx?nationality=SAU&columns=NAME_AR,CONTRACT_END".into(),
+            None,
+        ),
+        case(
+            "GET",
+            "/v1/people/employees/file-update/export",
+            "/v1/people/employees/file-update/export?columns=WORK_EMAIL,MOBILE&lacking_only=true"
+                .into(),
             None,
         ),
         case(
@@ -6367,10 +6414,12 @@ fn the_matrix_lists_every_documented_operation() {
         .chain(ENTRY_FILE_OWNED.iter())
         .chain(MONTH_ORDER_ELSEWHERE.iter())
         .chain(ROSTER_FILE_OWNED.iter())
+        .chain(FILE_UPDATE_OWNED.iter())
         .chain(DRAFT_OWNED.iter())
         .chain(VIEW_OWNED.iter())
         .chain(PUNCH_POSITION_KEPT.iter())
         .chain(DEVICES_ELSEWHERE.iter())
+        .chain(RESIGNATION_ELSEWHERE.iter())
         .chain(INVITES_ELSEWHERE.iter())
         .chain(PREHIRE_ELSEWHERE.iter())
         .copied()
@@ -6630,6 +6679,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 letters::approval_type(),
                 custody::approval_type(),
                 attendance::devices::binding_type(),
+                attendance::sheet::review_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -6688,6 +6738,71 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "time.device_binding",
         device_record,
         json!({"platform": "ANDROID", "label": "Synthetic phone"}),
+    )
+    .await;
+    // T-0244 S6: a monthly sheet sent for review, and the version that keeps the request.
+    let sheet_record = Uuid::now_v7();
+    let sheet_request = send(
+        "attendance_review",
+        sheet_record,
+        json!({"month": "2031-03", "legal_entity_name_ar": "منشأة الفحص", "legal_entity_name_en": "Check entity",
+            "employee_count": 1}),
+    )
+    .await;
+    // T-0257 S1: a resignation request. Its type starts switched off and without a chain: the company (here the
+    // owner) switches it on and gives it one, then the request goes like any other.
+    let resignation_record = Uuid::now_v7();
+    {
+        let mut tx = db.app_user().begin_tenant(&tenant).await.unwrap();
+        eos::resignations::ensure_type(&mut tx).await.unwrap();
+        let switch = approvals::config::switch_of(&mut tx, "resignation")
+            .await
+            .unwrap()
+            .unwrap();
+        tx.commit().await.unwrap();
+        assert!(!switch.takes_requests());
+        let builtin = eos::resignations::resignation_type();
+        approvals::config::update_type(
+            &engine,
+            &as_owner,
+            &audit::RequestMeta::default(),
+            switch.id,
+            &approvals::config::RequestTypeUpdate {
+                name_ar: builtin.name_ar.to_owned(),
+                name_en: builtin.name_en.to_owned(),
+                enabled: true,
+                submit_mode: approvals::config::SubmitMode::OwnSelf,
+                category: None,
+                description_ar: None,
+                description_en: None,
+                submit_limit: None,
+                requester_can_cancel: None,
+                reference_prefix: None,
+            },
+        )
+        .await
+        .unwrap();
+        approvals::config::create_chain(
+            &engine,
+            &as_owner,
+            &audit::RequestMeta::default(),
+            switch.id,
+            &approvals::config::ChainInput {
+                name: "Synthetic chain".to_owned(),
+                priority: 0,
+                condition: None,
+                steps: eos::approval_type().default_steps,
+                active: true,
+            },
+        )
+        .await
+        .unwrap();
+    }
+    let resignation_request = send(
+        "resignation",
+        resignation_record,
+        json!({"last_working_day": "2027-01-31", "notice_required_days": 30,
+            "notice_given_days": 21, "notice_shortfall_days": 9}),
     )
     .await;
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
@@ -6770,12 +6885,54 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .await
     .unwrap();
     sqlx::query(
+        "INSERT INTO resignation_requests (id, tenant_id, employee_id, requested_on, last_working_day, reason_code, \
+           notice_required_days, notice_given_days, notice_shortfall_days, approval_request_id) \
+         VALUES ($1, $2, $3, DATE '2027-01-11', DATE '2027-01-31', 'PERSONAL', 30, 21, 9, $4)",
+    )
+    .bind(resignation_record)
+    .bind(t)
+    .bind(fixture.employee_id)
+    .bind(resignation_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
         "UPDATE eos_settlements SET status = 'PENDING_APPROVAL', approval_request_id = $3, submitted_at = now() \
          WHERE tenant_id = $1 AND id = $2",
     )
     .bind(t)
     .bind(fixture.eos.draft)
     .bind(eos_request)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO time_sheets (id, tenant_id, legal_entity_id, month) VALUES ($1, $2, $3, DATE '2031-03-01')",
+    )
+    .bind(sheet_record)
+    .bind(t)
+    .bind(fixture.legal_entity_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let sheet_version: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+           confirmed_by_membership_id, review_request_id) \
+         VALUES ($1, $2, 1, DATE '2031-03-31', '{}', $3, $4) RETURNING id",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(owner.membership_id)
+    .bind(sheet_request)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = $3, review_pending = true WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(sheet_version)
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -6836,6 +6993,9 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
         ("time.device_binding", json!({"platform": "IOS"})),
+        ("attendance_review", json!({"month": "2020-01"})),
+        // The reason of a resignation is never a fact: one that appears is reported.
+        ("resignation", json!({"reason_code": "OTHER"})),
     ];
     let mut expected = BTreeMap::new();
     let mut tx = db::testing::owner_tenant_tx(db.migrator(), &tenant)
