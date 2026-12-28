@@ -9,6 +9,7 @@ import {
   type LucideIcon,
   TriangleAlertIcon,
 } from 'lucide-react';
+import { Riyal } from '@/components/common/Riyal';
 import { Badge, usePick } from '@/modules/approvals/approvalsUi';
 import { formatSar } from '@/modules/payroll/payrollModel';
 import { penaltyText } from './disciplineModel';
@@ -22,11 +23,12 @@ export const moneyClasses = 'px-3 py-2.5 text-end align-top tabular-nums whitesp
 /** An amount in SAR from halalas (left-to-right inside Arabic); `unit` adds "ر.س" / "SAR". */
 export function Money({ halalas, unit = false }: { halalas: number; unit?: boolean }) {
   const { t } = useDisciplineTranslation();
+  const amount = formatSar(halalas);
+  if (unit) return <Riyal amount={amount} unit={t('common.sar')} />;
   return (
-    <span className="whitespace-nowrap tabular-nums">
-      <bdi dir="ltr">{formatSar(halalas)}</bdi>
-      {unit ? <> {t('common.sar')}</> : null}
-    </span>
+    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+      {amount}
+    </bdi>
   );
 }
 

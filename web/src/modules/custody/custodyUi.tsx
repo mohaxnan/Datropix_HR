@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
+import { Riyal } from '@/components/common/Riyal';
 import { SaveFailureMessage } from '@/components/states';
 import { Button } from '@/components/ui/button';
 import { InlineMessage } from '@/components/ui/field';
@@ -42,11 +43,12 @@ export const moneyClasses = 'px-3 py-2.5 text-end align-top tabular-nums whitesp
 /** An amount in SAR from halalas (left-to-right inside Arabic); `unit` adds "ر.س" / "SAR". */
 export function Money({ halalas, unit = false }: { halalas: number; unit?: boolean }) {
   const { t } = useCustodyTranslation();
+  const amount = formatSar(halalas);
+  if (unit) return <Riyal amount={amount} unit={t('common.sar')} />;
   return (
-    <span className="whitespace-nowrap tabular-nums">
-      <bdi dir="ltr">{formatSar(halalas)}</bdi>
-      {unit ? <> {t('common.sar')}</> : null}
-    </span>
+    <bdi dir="ltr" className="whitespace-nowrap tabular-nums">
+      {amount}
+    </bdi>
   );
 }
 

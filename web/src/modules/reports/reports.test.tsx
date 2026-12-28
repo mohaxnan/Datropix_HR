@@ -146,7 +146,7 @@ describe('/reports catalog', () => {
   it('is in the main menu', async () => {
     open('/reports');
     const nav = await screen.findAllByRole('navigation', { name: 'القائمة الرئيسية' });
-    expect(within(nav[0]!).getByRole('link', { name: 'التقارير' })).toHaveAttribute('aria-current', 'page');
+    expect(within(nav[0]!).getByRole('link', { name: 'مركز التحليلات' })).toHaveAttribute('aria-current', 'page');
   });
 });
 

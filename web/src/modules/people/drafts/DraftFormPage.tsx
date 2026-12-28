@@ -13,7 +13,7 @@ import { cn } from '@/lib/utils';
 import { PrehirePanel } from '@/modules/prehire/PrehirePanel';
 import { PREHIRE_PATHS } from '@/modules/prehire/paths';
 import type { Progress } from '@/modules/prehire/prehireModel';
-import { useMoney } from '../ContractDialog';
+import { ContractMoney } from '../ContractDialog';
 import { contractTotal } from '../contractForm';
 import {
   FormSection,
@@ -480,7 +480,6 @@ function Steps({
 
 function ContractStep({ form, values, onSwitch }: { form: PersonForm; values: DraftValues; onSwitch: (on: boolean) => void }) {
   const { t } = usePeopleTranslation();
-  const money = useMoney();
   const on = values.with_contract === 'yes';
   const total = contractTotal(contractOf(values));
   return (
@@ -511,7 +510,7 @@ function ContractStep({ form, values, onSwitch }: { form: PersonForm; values: Dr
             <TextField form={form} field="contract.housing_allowance" required inputMode="decimal" />
             <TextField form={form} field="contract.other_allowances" required inputMode="decimal" />
             <p className="text-sm sm:col-span-2" aria-live="polite">
-              {t('contractForm.total')}: <strong>{total === null ? '—' : money(total)}</strong>
+              {t('contractForm.total')}: <strong>{total === null ? '—' : <ContractMoney halalas={total} />}</strong>
             </p>
           </FormSection>
         </>
