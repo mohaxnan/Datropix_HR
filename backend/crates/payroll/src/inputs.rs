@@ -579,6 +579,16 @@ mod tests {
         );
     }
 
+    /// T-0253 S2: half a day more or less is a change of the leave or of the attendance.
+    #[test]
+    fn half_a_day_is_a_change_too() {
+        // One absent day before; now one and a half: the whole days are the same, the hundredths are not.
+        assert_eq!(why(|m| m.set_days_x100(150, 0)), ["ATTENDANCE_CHANGED"]);
+        assert_eq!(why(|m| m.set_days_x100(100, 50)), ["LEAVE_CHANGED"]);
+        // Two halves that make the same whole day are no change.
+        assert!(why(|m| m.set_days_x100(100, 0)).is_empty());
+    }
+
     /// T-0223: what can move the pay of the run counts, and everything nobody listed.
     #[test]
     fn only_a_change_that_may_move_the_pay_counts() {

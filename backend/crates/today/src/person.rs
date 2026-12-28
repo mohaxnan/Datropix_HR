@@ -604,10 +604,16 @@ mod tests {
         use PresenceStatus::{AtWork, OnLeave};
         assert_eq!(leave_or_attendance(true, true, Some(AtWork)), Some(AtWork));
         // A whole day of leave, or no right to attendance: leave tells.
-        assert_eq!(leave_or_attendance(true, false, Some(AtWork)), Some(OnLeave));
+        assert_eq!(
+            leave_or_attendance(true, false, Some(AtWork)),
+            Some(OnLeave)
+        );
         assert_eq!(leave_or_attendance(true, true, None), Some(OnLeave));
         // No leave today: attendance, or nothing.
-        assert_eq!(leave_or_attendance(false, false, Some(AtWork)), Some(AtWork));
+        assert_eq!(
+            leave_or_attendance(false, false, Some(AtWork)),
+            Some(AtWork)
+        );
         assert_eq!(leave_or_attendance(false, false, None), None);
     }
 }

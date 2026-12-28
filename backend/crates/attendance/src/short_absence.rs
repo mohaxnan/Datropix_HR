@@ -1487,6 +1487,28 @@ mod tests {
     }
 
     #[test]
+    fn the_hours_of_a_half_day_leave_are_not_hours_he_can_be_excused_from() {
+        let at = |hour: u32| DateTime::from_timestamp(i64::from(hour) * 3600, 0).unwrap();
+        let span = |from: u32, to: u32| Away {
+            from: at(from),
+            to: at(to),
+        };
+        // No half-day leave: the period as it is.
+        assert_eq!(without(span(8, 16), None), vec![span(8, 16)]);
+        // First half 08-12 on leave: 12-16 is left; second half: 08-12.
+        assert_eq!(without(span(8, 16), Some(span(8, 12))), vec![span(12, 16)]);
+        assert_eq!(without(span(8, 16), Some(span(12, 16))), vec![span(8, 12)]);
+        // A split day 09-13 / 17-21 with the second half (17-21) on leave: the morning stays, the evening goes.
+        assert_eq!(without(span(9, 13), Some(span(17, 21))), vec![span(9, 13)]);
+        assert!(without(span(17, 21), Some(span(17, 21))).is_empty());
+        // A leave in the middle of a period leaves both ends.
+        assert_eq!(
+            without(span(8, 16), Some(span(10, 12))),
+            vec![span(8, 10), span(12, 16)]
+        );
+    }
+
+    #[test]
     fn the_hours_on_the_schedule_say_the_kind() {
         let at = |hour: u32| DateTime::from_timestamp(i64::from(hour) * 3600, 0).unwrap();
         let span = |from: u32, to: u32| Away {

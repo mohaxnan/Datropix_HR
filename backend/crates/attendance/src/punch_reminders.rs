@@ -386,7 +386,10 @@ pub async fn send_due(
         }
         // A leave day gets no reminder. On a half-day leave only the moments of the half he works count.
         let leave = day_leave(&leaves, one.employee, one.date, Some(&one.plan));
-        let half = leave.half.filter(|half| half.judged).map(|half| half.half.part);
+        let half = leave
+            .half
+            .filter(|half| half.judged)
+            .map(|half| half.half.part);
         if leave.whole || !one.is_for(half) {
             continue;
         }
@@ -721,6 +724,113 @@ mod tests {
             end_moment(&plan, day(), next(6, 5), &came(23, 0), &[], &[], &[]),
             next(7, 5)
         );
+    }
+
+    /// The hours of one half of the 08:00-17:00 day: 08:00-12:30 and 12:30-17:00.
+    fn half(part: LeaveDayPart) -> Away {
+        hours_of(&plan(), day(), part).unwrap()
+    }
+
+    #[test]
+    fn a_first_half_on_leave_moves_the_start_reminders_to_the_end_of_the_leave() {
+        // He is expected at 12:30: 10 minutes before = 12:20; the grace ends at 12:45, 5 before = 12:40.
+        // The end of the day is his own: 16:55 and 17:05.
+        assert_eq!(
+            moments_beside(
+                &plan(),
+                day(),
+                &all(10, 5, 5, 5),
+                Some(half(LeaveDayPart::FirstHalf))
+            ),
+            vec![
+                (PunchReminder::BeforeStart, at(12, 20)),
+                (PunchReminder::BeforeLate, at(12, 40)),
+                (PunchReminder::BeforeEnd, at(16, 55)),
+                (PunchReminder::AfterEnd, at(17, 5)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_second_half_on_leave_moves_the_end_reminders_to_the_start_of_the_leave() {
+        // He works until 12:30: 12:25 and 12:35. The morning is his own.
+        assert_eq!(
+            moments_beside(
+                &plan(),
+                day(),
+                &all(10, 5, 5, 5),
+                Some(half(LeaveDayPart::SecondHalf))
+            ),
+            vec![
+                (PunchReminder::BeforeStart, at(7, 50)),
+                (PunchReminder::BeforeLate, at(8, 10)),
+                (PunchReminder::BeforeEnd, at(12, 25)),
+                (PunchReminder::AfterEnd, at(12, 35)),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_flexible_start_does_not_begin_again_after_a_first_half_on_leave() {
+        // 07:00-15:00, start may move to 09:00; the first half 07:00-11:00 is leave. He is expected at 11:00,
+        // later than the latest flexible start, so the grace is counted from 11:00: 11:15 - 5 = 11:10.
+        let plan = flexible(7, 15);
+        let leave = hours_of(&plan, day(), LeaveDayPart::FirstHalf).unwrap();
+        let found = moments_beside(&plan, day(), &all(10, 5, 5, 5), Some(leave));
+        assert_eq!(found[0], (PunchReminder::BeforeStart, at(10, 50)));
+        assert_eq!(found[1], (PunchReminder::BeforeLate, at(11, 10)));
+        // In at 11:00 beside that leave: nothing is owed at the end.
+        assert_eq!(
+            end_moment(&plan, day(), at(15, 5), &came(11, 0), &[], &[], &[leave]),
+            at(15, 5)
+        );
+    }
+
+    #[test]
+    fn a_second_half_on_leave_ends_a_flexible_day_later_by_the_late_start() {
+        // 07:00-15:00 flexible, the second half 11:00-15:00 is leave: the earliest end is 11:00. In at 08:30 he
+        // owes 90 minutes, so "after end" (11:05) comes at 12:35.
+        let plan = flexible(7, 15);
+        let leave = hours_of(&plan, day(), LeaveDayPart::SecondHalf).unwrap();
+        let found = moments_beside(&plan, day(), &all(10, 5, 5, 5), Some(leave));
+        assert_eq!(found[3], (PunchReminder::AfterEnd, at(11, 5)));
+        assert_eq!(
+            end_moment(&plan, day(), at(11, 5), &came(8, 30), &[], &[], &[leave]),
+            at(12, 35)
+        );
+    }
+
+    #[test]
+    fn each_moment_belongs_to_the_day_without_leave_or_to_the_half_that_moves_it() {
+        use LeaveDayPart::{FirstHalf, SecondHalf};
+        let due = |reminder, beside| Due {
+            employee: Uuid::nil(),
+            member: Uuid::nil(),
+            date: day(),
+            reminder,
+            window: (at(0, 0), at(23, 59)),
+            moving: None,
+            plan: plan(),
+            beside,
+        };
+        // No leave: only the plain moments.
+        assert!(due(PunchReminder::BeforeStart, None).is_for(None));
+        assert!(!due(PunchReminder::BeforeStart, Some(FirstHalf)).is_for(None));
+        assert!(!due(PunchReminder::AfterEnd, Some(SecondHalf)).is_for(None));
+        // First half on leave: the start reminders are the moved ones, the end reminders the plain ones. The
+        // plain 07:50 must not reach him in his leave.
+        assert!(!due(PunchReminder::BeforeStart, None).is_for(Some(FirstHalf)));
+        assert!(!due(PunchReminder::BeforeLate, None).is_for(Some(FirstHalf)));
+        assert!(due(PunchReminder::BeforeStart, Some(FirstHalf)).is_for(Some(FirstHalf)));
+        assert!(due(PunchReminder::BeforeLate, Some(FirstHalf)).is_for(Some(FirstHalf)));
+        assert!(due(PunchReminder::BeforeEnd, None).is_for(Some(FirstHalf)));
+        assert!(!due(PunchReminder::BeforeStart, Some(SecondHalf)).is_for(Some(FirstHalf)));
+        // Second half on leave: the other way round. The plain 17:05 must not reach him in his leave.
+        assert!(due(PunchReminder::BeforeStart, None).is_for(Some(SecondHalf)));
+        assert!(!due(PunchReminder::BeforeEnd, None).is_for(Some(SecondHalf)));
+        assert!(!due(PunchReminder::AfterEnd, None).is_for(Some(SecondHalf)));
+        assert!(due(PunchReminder::AfterEnd, Some(SecondHalf)).is_for(Some(SecondHalf)));
+        assert!(!due(PunchReminder::AfterEnd, Some(FirstHalf)).is_for(Some(SecondHalf)));
     }
 
     #[test]

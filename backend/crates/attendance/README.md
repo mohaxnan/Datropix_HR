@@ -16,6 +16,7 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
 | `short_absence` | hours away inside a work day: ask, look ahead, take back (below) |
 | `overtime_request` | overtime asked for before or after the work (below) |
 | `outside` | punches outside every punch window: listed for HR, used for a day only after HR accepts them (below) |
+| `half_leave` | a half-day leave on a judged day: `day_leave` is the one question every reader of approved leave asks (below) |
 | `sheet` | the monthly sheet (below) |
 
 ## The judged day
@@ -24,6 +25,28 @@ monthly attendance sheet with its daily issues board. Migrations 0019, 0033, 003
   from the Sunday before the first day and drops those days. A week that began before the range counts only if all seven days were
   his and on such a pattern. A week with a missing punch is not judged.
 - `time.late_rounding_minutes` rounds the late minutes of a day down; `ComputedDay::exact_late_minutes` keeps the exact ones.
+
+## Half-day leave (`half_leave`, T-0253 S2 part A, no migration)
+`LeaveSpan.half` (part + the stored window in minutes from the midnight of the date) comes through the port. `half_leave::day_leave(leaves,
+employee, date, plan)` answers for one day: `whole` (a leave day), or `half` + `away` (the hours of the leave half).
+- **Judged**: the stored window must be exactly a half of the day's present plan (`DayPlan::halves()`: fixed times, one period cut at
+  its midpoint or two periods; the same function `leave::half_day::window_of` stores with). Then `compute_day` gets the hours as
+  `DayFacts::leave_half` and judges the other half only: no late, early leave, short hours or absence for the leave half; the leave half
+  takes its share of the scheduled minutes and of the unpaid break; overtime after a target counts against the target of the half; a
+  flexible start does not begin again after a first half on leave. It is kept apart from a short absence (`DayFacts::away`):
+  `excused_minutes` are only what short absences cover beyond the leave half.
+- **Not judged** (`HalfLeaveDay::judged` false): the window is no half of the plan any more (the shift changed after the approval), or the
+  day is an open pattern, a rest day, three periods or without a plan. The day stays a whole leave day: nobody is late or absent by hours
+  he was told were leave. The leave still costs its half day.
+- Two halves on one date, or a whole-day request beside a half = a whole leave day. A holiday wins over both.
+- No punch on the worked half: status ABSENT, and `half_leave::absent_x100` = 50 (payroll charges half a day).
+- Readers: `report::compute` / `compute_judged` / `employee_days` (the day carries `half_day_leave` on the wire), `now` (inside the leave
+  half and not at work = on leave), `punch_reminders` (the moments of the worked half only), `outside` (the punch windows move as for an
+  absence), `short_absence` (only the worked half can be excused), `overtime_request` (allowed on a judged half), `roster` conflict check
+  (warns only for a whole leave day). Roster cells and their counters still show the day as leave.
+- **The monthly sheet is part B**: `report::compute_days` (the sheet's reader) still takes a half-day leave as a whole leave day, because
+  `time_sheet_days` stores no half yet (migration 0123). `tenancy::settings::HALF_DAY_ATTENDANCE_READY` stays false until then, so no
+  company can switch half days on.
 
 ## Short absences (`short_absence`, T-0207, migration 0051)
 - A request of hours on ONE work day (type `short_absence`, default path: the direct manager). Rights: the two of corrections; taking an

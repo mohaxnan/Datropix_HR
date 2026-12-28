@@ -659,6 +659,80 @@ async fn a_first_half_takes_the_morning_of_the_shift_and_half_a_day_of_the_balan
     w.db.drop_database().await;
 }
 
+/// T-0253 S2: the calendar port gives attendance an approved half with the hours the request stored, and a whole
+/// day without any.
+#[tokio::test]
+async fn the_calendar_port_gives_attendance_the_half_and_its_hours() {
+    use attendance::AbsenceCalendar;
+    use attendance::half_leave::{LeaveDayPart, LeaveHalf};
+
+    let w = half_day_world().await;
+    let first = submit(&w, &w.staff, &half(None, monday(), DayPart::FirstHalf)).await;
+    // Waiting for approval: not yet an approved leave of the day.
+    let read = |w: &World| {
+        let (db, tenant, staff) = (w.db.app_user().clone(), w.tenant, w.staff_employee);
+        async move {
+            let mut tx = db.begin_tenant(&tenant).await.unwrap();
+            let spans = leave::calendar::LeaveCalendar
+                .approved_leave(&mut tx, &[staff], date(12, 1).as_naive(), date(12, 31).as_naive())
+                .await
+                .unwrap();
+            tx.rollback().await.unwrap();
+            spans
+        }
+    };
+    assert!(read(&w).await.is_empty());
+    approve(&w, &first).await;
+    let whole = submit(&w, &w.staff, &annual(None, date(12, 23), date(12, 24))).await;
+    approve(&w, &whole).await;
+
+    let spans = read(&w).await;
+    assert_eq!(spans.len(), 2);
+    // 08:00-12:00 of the 08:00-16:00 shift, in minutes from the midnight of the date.
+    assert_eq!((spans[0].start, spans[0].end), (monday().as_naive(), monday().as_naive()));
+    assert_eq!(
+        spans[0].half,
+        Some(LeaveHalf {
+            part: LeaveDayPart::FirstHalf,
+            start_minute: 480,
+            end_minute: 720,
+        })
+    );
+    assert_eq!(spans[0].leave_type_code, "annual");
+    assert_eq!(spans[1].start, date(12, 23).as_naive());
+    assert_eq!(spans[1].half, None);
+
+    // The other half approved too: two spans of the same date, the first half first.
+    let second = submit(&w, &w.staff, &half(None, monday(), DayPart::SecondHalf)).await;
+    approve(&w, &second).await;
+    let spans = read(&w).await;
+    let parts: Vec<_> = spans
+        .iter()
+        .filter(|span| span.start == monday().as_naive())
+        .map(|span| span.half.map(|half| (half.part, half.start_minute, half.end_minute)))
+        .collect();
+    assert_eq!(
+        parts,
+        [
+            Some((LeaveDayPart::FirstHalf, 480, 720)),
+            Some((LeaveDayPart::SecondHalf, 720, 960))
+        ]
+    );
+    // A paid annual half is no unpaid leave.
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let unpaid = leave::payroll::unpaid_days_x100(
+        &mut tx,
+        &[w.staff_employee],
+        date(12, 1).as_naive(),
+        date(12, 31).as_naive(),
+    )
+    .await
+    .unwrap();
+    tx.rollback().await.unwrap();
+    assert!(unpaid.is_empty());
+    w.db.drop_database().await;
+}
+
 #[tokio::test]
 async fn a_half_day_on_a_day_of_whole_day_leave_is_refused() {
     let w = half_day_world().await;

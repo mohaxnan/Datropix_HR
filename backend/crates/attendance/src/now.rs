@@ -13,9 +13,7 @@ use serde::Serialize;
 use uuid::Uuid;
 
 use crate::book::{load_book, unit_chains};
-use crate::compute::{
-    Away, DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day,
-};
+use crate::compute::{Away, DayFacts, DayResult, DayStatus, Punch, PunchDirection, compute_day};
 use crate::half_leave::day_leave;
 use crate::outside::AcceptedPunches;
 use crate::punches::punches_between;

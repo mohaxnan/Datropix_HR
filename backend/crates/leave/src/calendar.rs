@@ -23,7 +23,11 @@ use crate::{ensure_setup, query_failed};
 
 /// The stored half of a request as attendance reads it. A row with a part and without its window (none is written
 /// so; migration 0112 checks them together) is read as whole days: attendance then judges nothing of the day.
-fn half_of(part: Option<&str>, start_minute: Option<i32>, end_minute: Option<i32>) -> Option<LeaveHalf> {
+fn half_of(
+    part: Option<&str>,
+    start_minute: Option<i32>,
+    end_minute: Option<i32>,
+) -> Option<LeaveHalf> {
     Some(LeaveHalf {
         part: DayPart::from_db(part?)?.for_attendance(),
         start_minute: start_minute?,

@@ -1170,6 +1170,38 @@ mod tests {
     use crate::runs::RunStatus;
     use kernel::Timestamp;
 
+    /// T-0253 S2: the facts of a payslip stored before half days read as they were, and are sent as they were.
+    #[test]
+    fn facts_stored_before_half_days_keep_reading() {
+        let stored = serde_json::json!({
+            "absent_days": 2, "late_minutes": 15, "unpaid_leave_days": 3, "overtime_minutes": 0,
+            "attendance_computed_to": "2026-11-30"
+        });
+        let facts: PayslipFacts = serde_json::from_value(stored).unwrap();
+        assert_eq!((facts.absent_days, facts.unpaid_leave_days), (2, 3));
+        assert_eq!(facts.days_x100, None);
+        assert!(
+            serde_json::to_value(&facts)
+                .unwrap()
+                .get("days_x100")
+                .is_none()
+        );
+
+        // With a half the exact figures travel beside the whole days.
+        let half = PayslipFacts {
+            absent_days: 0,
+            unpaid_leave_days: 1,
+            days_x100: crate::calc::DaysX100::when_not_whole(50, 150),
+            ..facts
+        };
+        let sent = serde_json::to_value(&half).unwrap();
+        assert_eq!(
+            sent["days_x100"],
+            serde_json::json!({ "absent": 50, "unpaid_leave": 150 })
+        );
+        assert_eq!(serde_json::from_value::<PayslipFacts>(sent).unwrap(), half);
+    }
+
     fn run() -> PayrollRun {
         let start = NaiveDate::from_ymd_opt(2026, 11, 1).unwrap();
         PayrollRun {

@@ -325,6 +325,45 @@ mod tests {
         );
     }
 
+    /// T-0253 S2: half a day keeps its half in the reasons and in the total.
+    #[test]
+    fn half_a_day_not_paid_is_told_in_hundredths() {
+        // Unpaid leave 1.5 days and the absent half of a leave day: 1 300 000 x 150 / 3000 = 65 000 and
+        // 1 300 000 x 50 / 3000 = 21 667.
+        let mut input = month(31);
+        input.set_days_x100(50, 150);
+        let days = of(&input, Some(&employment(1, 31)));
+        assert_eq!(
+            reasons(&days),
+            [
+                (UnpaidReason::Absence, 0, Some(21_667)),
+                (UnpaidReason::UnpaidLeave, 1, Some(65_000)),
+            ]
+        );
+        assert_eq!(days.unpaid[0].days_x100, Some(50));
+        assert_eq!(days.unpaid[1].days_x100, Some(150));
+        // 0.5 + 1.5 = two days not paid: whole again, so no hundredths on the total.
+        assert_eq!((days.days_not_paid, days.days_not_paid_x100), (2, None));
+        assert_eq!(days.days_paid, 29);
+
+        // Half a day alone: 0 whole days not paid, 50 hundredths; the day counts as paid.
+        let mut input = month(31);
+        input.set_days_x100(0, 50);
+        let days = of(&input, Some(&employment(1, 31)));
+        assert_eq!((days.days_not_paid, days.days_not_paid_x100), (0, Some(50)));
+        assert_eq!(days.days_paid, 31);
+        let sent = serde_json::to_value(&days).unwrap();
+        assert_eq!(sent["days_not_paid_x100"], 50);
+        assert_eq!(sent["unpaid"][0]["days_x100"], 50);
+
+        // Whole days are sent exactly as before: no new field.
+        let mut input = month(31);
+        input.unpaid_leave_days = 2;
+        let sent = serde_json::to_value(of(&input, Some(&employment(1, 31)))).unwrap();
+        assert!(sent.get("days_not_paid_x100").is_none());
+        assert!(sent["unpaid"][0].get("days_x100").is_none());
+    }
+
     #[test]
     fn joining_and_leaving_share_what_the_part_month_costs() {
         let lost = 1_300_000 - calculate(&month(10)).gross;

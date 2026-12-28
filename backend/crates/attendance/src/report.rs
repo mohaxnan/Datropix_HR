@@ -182,11 +182,16 @@ pub async fn employee_days(
     let mut totals = AttendanceTotals::default();
     let days = days
         .into_iter()
-        .map(|JudgedDay { mut day, half_leave }| {
-            totals.add(&day.result);
-            day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
-            day.into_wire(half_leave)
-        })
+        .map(
+            |JudgedDay {
+                 mut day,
+                 half_leave,
+             }| {
+                totals.add(&day.result);
+                day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
+                day.into_wire(half_leave)
+            },
+        )
         .collect();
     Ok(EmployeeAttendance {
         employee_id,
@@ -444,7 +449,10 @@ pub async fn compute(
     to: NaiveDate,
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let judged = compute_judged(module, tx, employees, from, to).await?;
-    Ok(judged.into_iter().map(|(id, days)| (id, plain(days))).collect())
+    Ok(judged
+        .into_iter()
+        .map(|(id, days)| (id, plain(days)))
+        .collect())
 }
 
 /// [`compute`] with the half-day leave of each day (T-0253 S2): what payroll needs to count an absence beside a
@@ -458,7 +466,16 @@ pub async fn compute_judged(
 ) -> Result<HashMap<Uuid, Vec<JudgedDay>>, AppError> {
     let now = Some(module.now());
     let calendar = module.calendar.as_ref();
-    compute_days_inner(calendar, tx, employees, (from, to), now, None, Halves::Judged).await
+    compute_days_inner(
+        calendar,
+        tx,
+        employees,
+        (from, to),
+        now,
+        None,
+        Halves::Judged,
+    )
+    .await
 }
 
 fn plain(days: Vec<JudgedDay>) -> Vec<ComputedDay> {
@@ -481,7 +498,10 @@ pub(crate) async fn compute_days(
 ) -> Result<HashMap<Uuid, Vec<ComputedDay>>, AppError> {
     let whole = Halves::WholeDay;
     let days = compute_days_inner(calendar, tx, employees, (from, to), now, None, whole).await?;
-    Ok(days.into_iter().map(|(id, days)| (id, plain(days))).collect())
+    Ok(days
+        .into_iter()
+        .map(|(id, days)| (id, plain(days)))
+        .collect())
 }
 
 /// [`compute`] as if one more short absence were approved: `also_away` = (employee, work day, hours); None = the
@@ -497,7 +517,10 @@ pub(crate) async fn compute_days_as_if(
     let judged = Halves::Judged;
     let days =
         compute_days_inner(calendar, tx, employees, (from, to), now, also_away, judged).await?;
-    Ok(days.into_iter().map(|(id, days)| (id, plain(days))).collect())
+    Ok(days
+        .into_iter()
+        .map(|(id, days)| (id, plain(days)))
+        .collect())
 }
 
 async fn compute_days_inner(

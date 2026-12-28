@@ -326,6 +326,13 @@ mod judged_days {
         PunchDirection, ShiftRule, compute_day, saudi,
     };
 
+    /// (the half on leave, the punches as `h:m`, the numbers of the judged day).
+    type Case = (
+        LeaveDayPart,
+        &'static [(u32, u32)],
+        (DayStatus, i64, i64, i64, i64),
+    );
+
     const FIRST: LeaveDayPart = LeaveDayPart::FirstHalf;
     const SECOND: LeaveDayPart = LeaveDayPart::SecondHalf;
 
@@ -345,7 +352,7 @@ mod judged_days {
 
     fn punches(times: &[(u32, u32)]) -> Vec<Punch> {
         let direction = |index: usize| {
-            if index % 2 == 0 {
+            if index.is_multiple_of(2) {
                 PunchDirection::In
             } else {
                 PunchDirection::Out
@@ -363,8 +370,13 @@ mod judged_days {
 
     /// One period, 15 minutes of grace counted from the period start, overtime after the end from 30 minutes.
     fn shift(start: u32, end: u32) -> DayPlan {
-        ShiftRule::single(time(start, 0), time(end % 24, 0), 15, vec![1, 2, 3, 4, 5, 6, 7])
-            .plan(date(), false)
+        ShiftRule::single(
+            time(start, 0),
+            time(end % 24, 0),
+            15,
+            vec![1, 2, 3, 4, 5, 6, 7],
+        )
+        .plan(date(), false)
     }
 
     fn period(start: u32, end: u32, unpaid_break_minutes: i64) -> PeriodRule {
@@ -462,7 +474,7 @@ mod judged_days {
     fn one_period_is_judged_on_the_other_half_only() {
         let plan = shift(8, 16);
         // (the half on leave, punches, what is expected)
-        let cases: &[(LeaveDayPart, &[(u32, u32)], (DayStatus, i64, i64, i64, i64))] = &[
+        let cases: &[Case] = &[
             // The card's line: a first half on 08:00-16:00 covers 08:00-12:00 and a punch at 12:00 is not late.
             (FIRST, &[(12, 0), (16, 0)], (Present, 0, 0, 0, 240)),
             // Within the grace after the leave half, then beyond it: late from the end of the leave, in full.
@@ -501,7 +513,11 @@ mod judged_days {
             assert_eq!((result.status, absent), (Absent, 50), "{part:?}");
             // Nothing else is counted on top of the absence.
             assert_eq!(
-                (result.late_minutes, result.short_minutes, result.excused_minutes),
+                (
+                    result.late_minutes,
+                    result.short_minutes,
+                    result.excused_minutes
+                ),
                 (0, 0, 0)
             );
         }
@@ -518,7 +534,7 @@ mod judged_days {
     #[test]
     fn a_split_day_has_its_two_periods_as_halves() {
         let plan = with_periods(vec![period(8, 12, 0), period(16, 20, 0)]);
-        let cases: &[(LeaveDayPart, &[(u32, u32)], (DayStatus, i64, i64, i64, i64))] = &[
+        let cases: &[Case] = &[
             // The morning period on leave: the evening one is the day. Nothing is short for the morning.
             (FIRST, &[(16, 0), (20, 0)], (Present, 0, 0, 0, 240)),
             (FIRST, &[(16, 20), (19, 30)], (Present, 20, 30, 0, 190)),
@@ -544,7 +560,7 @@ mod judged_days {
     fn a_night_shift_is_judged_across_midnight() {
         // 22:00 to 06:00: the halves are 22:00-02:00 and 02:00-06:00 of the next day (26:00 and 30:00 here).
         let plan = shift(22, 30);
-        let cases: &[(LeaveDayPart, &[(u32, u32)], (DayStatus, i64, i64, i64, i64))] = &[
+        let cases: &[Case] = &[
             (SECOND, &[(22, 0), (26, 0)], (Present, 0, 0, 0, 240)),
             (SECOND, &[(22, 0), (25, 30)], (Present, 0, 30, 0, 210)),
             (FIRST, &[(26, 0), (30, 0)], (Present, 0, 0, 0, 240)),
@@ -562,7 +578,7 @@ mod judged_days {
         // 08:00-16:00, the start may move by 60 minutes and the end moves with it.
         let mut plan = shift(8, 16);
         plan.tolerance.flexible_start_minutes = 60;
-        let cases: &[(LeaveDayPart, &[(u32, u32)], (DayStatus, i64, i64, i64, i64))] = &[
+        let cases: &[Case] = &[
             // In at 08:40: he owes 40 minutes, so his morning ends at 12:40 and the leave half is 12:40-16:40.
             (SECOND, &[(8, 40), (12, 40)], (Present, 0, 0, 0, 240)),
             (SECOND, &[(8, 40), (12, 0)], (Present, 0, 40, 0, 200)),
@@ -810,6 +826,9 @@ mod judged_days {
         let (plain, _) = plain.judged();
         assert_eq!((plain.check_in, plain.missing_punch), (None, true));
         let (judged, _) = Day::of(&plan, FIRST, &[(12, 0), (16, 0)]).judged();
-        assert_eq!((judged.check_in, judged.missing_punch), (Some(at(12, 0)), false));
+        assert_eq!(
+            (judged.check_in, judged.missing_punch),
+            (Some(at(12, 0)), false)
+        );
     }
 }
