@@ -153,8 +153,8 @@ test.describe('no page is wider than a phone', () => {
       await page.locator('header').first().getByRole('button').first().click();
       const drawer = page.getByRole('dialog');
       const last = drawer.getByRole('link').last();
-      // Longer than the window: without a scroll box the end is out of reach.
-      await expect(last).not.toBeInViewport();
+      // Longer than a low window: without a scroll box the end is out of reach. On a phone held upright all of it may fit.
+      if (height < 600) await expect(last).not.toBeInViewport();
       await drawer.getByRole('link').first().hover();
       await page.mouse.wheel(0, 5_000);
       await expect(last).toBeInViewport({ ratio: 1 });
