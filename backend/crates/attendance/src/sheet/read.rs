@@ -351,6 +351,7 @@ pub(super) async fn header(
         facts_key: None,
         pay_run_state,
         differences,
+        review_request_id: scope.stored.and_then(|stored| stored.review),
     })
 }
 

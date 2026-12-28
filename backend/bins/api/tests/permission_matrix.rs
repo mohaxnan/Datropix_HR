@@ -6639,6 +6639,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
                 letters::approval_type(),
                 custody::approval_type(),
                 attendance::devices::binding_type(),
+                attendance::sheet::review_type(),
             ] {
                 approvals::config::ensure_builtin_type(&mut tx, &builtin)
                     .await
@@ -6697,6 +6698,15 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         "time.device_binding",
         device_record,
         json!({"platform": "ANDROID", "label": "Synthetic phone"}),
+    )
+    .await;
+    // T-0244 S6: a monthly sheet sent for review, and the version that keeps the request.
+    let sheet_record = Uuid::now_v7();
+    let sheet_request = send(
+        "attendance_review",
+        sheet_record,
+        json!({"month": "2031-03", "legal_entity_name_ar": "منشأة الفحص", "legal_entity_name_en": "Check entity",
+            "employee_count": 1}),
     )
     .await;
     // T-0257 S1: a resignation request. Its type starts switched off and without a chain: the company (here the
@@ -6856,6 +6866,36 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
     .execute(&mut *tx)
     .await
     .unwrap();
+    sqlx::query(
+        "INSERT INTO time_sheets (id, tenant_id, legal_entity_id, month) VALUES ($1, $2, $3, DATE '2031-03-01')",
+    )
+    .bind(sheet_record)
+    .bind(t)
+    .bind(fixture.legal_entity_id)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    let sheet_version: Uuid = sqlx::query_scalar(
+        "INSERT INTO time_sheet_versions (tenant_id, sheet_id, version_no, closed_through, policy, \
+           confirmed_by_membership_id, review_request_id) \
+         VALUES ($1, $2, 1, DATE '2031-03-31', '{}', $3, $4) RETURNING id",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(owner.membership_id)
+    .bind(sheet_request)
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE time_sheets SET current_version_id = $3, review_pending = true WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(t)
+    .bind(sheet_record)
+    .bind(sheet_version)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
     let requests: BTreeMap<String, Uuid> = sqlx::query_as::<_, (String, Uuid)>(
         "SELECT t.code, r.id FROM approval_requests r JOIN approval_request_types t ON t.id = r.request_type_id \
          WHERE r.tenant_id = $1 AND t.module IS NOT NULL",
@@ -6913,6 +6953,7 @@ async fn the_builtin_request_fact_check_lists_only_what_differs() {
         ("short_absence", json!({"to_time": "16:00"})),
         ("overtime_request", json!({"minutes": 600})),
         ("time.device_binding", json!({"platform": "IOS"})),
+        ("attendance_review", json!({"month": "2020-01"})),
         // The reason of a resignation is never a fact: one that appears is reported.
         ("resignation", json!({"reason_code": "OTHER"})),
     ];

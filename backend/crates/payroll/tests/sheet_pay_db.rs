@@ -2223,6 +2223,362 @@ async fn the_database_changes_an_added_difference_in_two_ways_only() {
     w.db.drop_database().await;
 }
 
+// --- T-0244 S6: the sheet reviewed by the company's approval chain -------------------------------------
+
+const REVIEW_REQUESTS: &str = "SELECT count(*) FROM approval_requests r \
+     JOIN approval_request_types t ON t.tenant_id = r.tenant_id AND t.id = r.request_type_id \
+     WHERE r.tenant_id = $1 AND t.code = 'attendance_review'";
+
+/// The company sends its monthly sheets through its approval chain.
+async fn review_by_chain(w: &World) {
+    let change = tenancy::settings::SettingChange {
+        key: tenancy::settings::SHEET_REVIEW_BY_CHAIN.into(),
+        value: Some(serde_json::json!(true)),
+    };
+    tenancy::settings::update_settings(w.db.app_user(), &caller(&w.owner), &meta(), &[change])
+        .await
+        .unwrap();
+}
+
+/// The request the sheet of November waits for; None when it does not wait.
+async fn review_of(w: &World) -> Option<Uuid> {
+    sheet::sheet(&w.time, &caller(&w.owner), w.entity, MONTH)
+        .await
+        .unwrap()
+        .review_request_id
+}
+
+async fn review_requests(w: &World) -> i64 {
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    let count = sqlx::query_scalar(REVIEW_REQUESTS)
+        .bind(w.tenant.tenant_id.as_uuid())
+        .fetch_one(&mut *tx)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    count
+}
+
+/// The answer of `who` at the step the request waits at.
+async fn answer(w: &World, who: &Principal, request: Uuid, decision: Decision) {
+    let engine = &w.time.approvals;
+    let seen = approvals::requests::get(engine, &caller(&w.owner), request)
+        .await
+        .unwrap();
+    let input = approvals::requests::DecisionInput {
+        decision,
+        activation: seen.request.activation,
+        comment: (decision != Decision::Approve).then(|| REASON.to_owned()),
+    };
+    approvals::requests::decide(engine, &caller(who), &meta(), request, &input)
+        .await
+        .unwrap();
+}
+
+/// The attendance decision job as the worker wires it (the real pay runs say whether a sheet may still be
+/// opened), until the queue is empty.
+async fn decisions_applied(w: &World) {
+    let mut registry = jobs::Registry::new();
+    let job = || attendance::decision::DECISION_JOB;
+    let handler = sheet::ReviewDecisionHandler {
+        decisions: attendance::decision::DecisionHandler {
+            calendar: Arc::new(leave::calendar::LeaveCalendar),
+        },
+        payroll_locks: Arc::new(LockedMonths),
+    };
+    registry
+        .register_job(job(), handler, jobs::JobOptions::default())
+        .unwrap();
+    for event in [
+        approvals::REQUEST_APPROVED,
+        approvals::REQUEST_REJECTED,
+        approvals::REQUEST_CANCELLED,
+        approvals::REQUEST_RETURNED,
+    ] {
+        registry
+            .subscribe(event, job(), jobs::Retry::UpTo(3))
+            .unwrap();
+    }
+    let config = jobs::WorkerConfig::new("sheet-review-pay-test");
+    let worker = jobs::Worker::new(w.db.app_worker().clone(), registry, config).unwrap();
+    for _ in 0..20 {
+        if worker.run_once().await.unwrap() == 0 {
+            return;
+        }
+    }
+    panic!("the queue did not drain");
+}
+
+/// Sending `run` is refused because the sheet of its month is not confirmed, also right after a new
+/// calculation, which stays a trial.
+async fn stays_a_trial(w: &World, run: Uuid, why: &str) {
+    calculate(w, run).await;
+    assert_eq!(block(w, run).await.state, RunAttendanceState::Open, "{why}");
+    let trial = payslip(w, run, w.absent).await;
+    assert!(warns(&trial, "ATTENDANCE_NOT_CONFIRMED"), "{why}");
+    let error = send(w, run).await.unwrap_err();
+    assert_eq!(
+        refusal(&error),
+        [("run", "ATTENDANCE_NOT_CONFIRMED")],
+        "{why}"
+    );
+    let stored = payroll::runs::get(&w.module, &caller(&w.hr), run)
+        .await
+        .unwrap();
+    assert_eq!(stored.status, RunStatus::Calculated, "{why}");
+}
+
+/// T-0244 S6 acceptance: with the setting on, a sheet that waits for its chain is not confirmed for pay. The
+/// run is a trial and is not sent; a returned review leaves the sheet open; only the approval lets the run
+/// through, and only after it was calculated from the approved sheet.
+#[tokio::test]
+async fn a_run_is_not_sent_before_the_chain_approved_the_sheet() {
+    let w = world().await;
+    review_by_chain(&w).await;
+    let run = run_of(&w, MONTH).await;
+    stays_a_trial(&w, run, "open sheet").await;
+
+    // Confirmed by HR's click, but the chain has not answered: the numbers hold, pay waits.
+    confirm(&w).await;
+    let first = review_of(&w).await.expect("sent for review");
+    // A run calculated before the confirmation is not sent either, without a new calculation.
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+    stays_a_trial(&w, run, "in review").await;
+    // The trial already shows the days the reviewers read: one absent day of 200.00.
+    let trial = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&trial, "ABSENCE"), Some((Some(1), 20_000)));
+
+    // Returned for changes: the sheet is open again and the run stays a trial.
+    answer(&w, &w.hr, first, Decision::Return).await;
+    decisions_applied(&w).await;
+    let read = sheet::sheet(&w.time, &caller(&w.owner), w.entity, MONTH)
+        .await
+        .unwrap();
+    assert_eq!(read.status, sheet::SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    stays_a_trial(&w, run, "returned").await;
+
+    // Confirmed again = a new request; the chain approves it.
+    confirm(&w).await;
+    let second = review_of(&w).await.expect("sent for review again");
+    assert_ne!(second, first);
+    stays_a_trial(&w, run, "in review again").await;
+    answer(&w, &w.hr, second, Decision::Approve).await;
+    decisions_applied(&w).await;
+    assert_eq!(review_of(&w).await, None);
+
+    // The run was calculated as a trial: it is calculated from the approved sheet before it is sent.
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Changed);
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    calculate(&w, run).await;
+    let shown = block(&w, run).await;
+    assert_eq!(shown.state, RunAttendanceState::Used);
+    assert_eq!(shown.sheets[0].version_no, Some(2));
+    let absent = payslip(&w, run, w.absent).await;
+    assert!(!warns(&absent, "ATTENDANCE_NOT_CONFIRMED"));
+    assert_eq!(line(&absent, "ABSENCE"), Some((Some(1), 20_000)));
+    let extra = payslip(&w, run, w.extra).await;
+    assert_eq!(line(&extra, "OVERTIME"), Some((Some(120), 7_083)));
+    let sent = send(&w, run).await.unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    assert_eq!(review_requests(&w).await, 2);
+    w.db.drop_database().await;
+}
+
+/// The setting is off unless the company turns it on: one confirmation, no request, and the run is sent after
+/// its calculation, as before T-0244 S6.
+#[tokio::test]
+async fn without_the_review_setting_one_confirmation_lets_the_run_through() {
+    let w = world().await;
+    let run = run_of(&w, MONTH).await;
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_NOT_CONFIRMED")]);
+
+    confirm(&w).await;
+    assert_eq!(review_of(&w).await, None);
+    assert_eq!(review_requests(&w).await, 0);
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Changed);
+    calculate(&w, run).await;
+    let shown = block(&w, run).await;
+    assert_eq!(shown.state, RunAttendanceState::Used);
+    assert_eq!(shown.sheets[0].version_no, Some(1));
+    let sent = send(&w, run).await.unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}
+
+/// The chain is the company's own: with two steps the sheet is confirmed for pay only after the second one.
+#[tokio::test]
+async fn a_two_step_chain_lets_the_run_through_after_its_last_step_only() {
+    let w = world().await;
+    review_by_chain(&w).await;
+    // The company's chain: its HR administrators, then one person it named.
+    let second_reviewer = member_with_role(
+        w.db.migrator(),
+        w.db.app_user(),
+        w.tenant,
+        DefaultRole::Manager,
+    )
+    .await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    approvals::config::ensure_builtin_type(&mut tx, &sheet::review_type())
+        .await
+        .unwrap();
+    let type_id: Uuid = sqlx::query_scalar(
+        "SELECT id FROM approval_request_types WHERE tenant_id = $1 AND code = 'attendance_review'",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let step = |actor, role: Option<&str>, member| approvals::chain::StepSpec {
+        actor,
+        membership_id: member,
+        role_code: role.map(str::to_owned),
+        manager_level: None,
+        sla_days: 2,
+        on_timeout: approvals::chain::OnTimeout::Escalate,
+        if_no_actor: None,
+        reassign_to_membership_id: None,
+    };
+    let chain = approvals::config::ChainInput {
+        name: "HR, then a second reviewer".into(),
+        priority: 10,
+        condition: None,
+        steps: vec![
+            step(approvals::chain::StepActor::Role, Some("hr_admin"), None),
+            step(
+                approvals::chain::StepActor::Person,
+                None,
+                Some(second_reviewer.membership_id),
+            ),
+        ],
+        active: true,
+    };
+    approvals::config::create_chain(
+        &w.time.approvals,
+        &caller(&w.owner),
+        &meta(),
+        type_id,
+        &chain,
+    )
+    .await
+    .unwrap();
+
+    let run = run_of(&w, MONTH).await;
+    confirm(&w).await;
+    let request = review_of(&w).await.expect("sent for review");
+    stays_a_trial(&w, run, "no step answered").await;
+
+    answer(&w, &w.hr, request, Decision::Approve).await;
+    decisions_applied(&w).await;
+    assert_eq!(review_of(&w).await, Some(request));
+    stays_a_trial(&w, run, "first step only").await;
+
+    answer(&w, &second_reviewer, request, Decision::Approve).await;
+    decisions_applied(&w).await;
+    assert_eq!(review_of(&w).await, None);
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    calculate(&w, run).await;
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Used);
+    let sent = send(&w, run).await.unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}
+
+/// PR #879 review, blocking point: the person who sent the sheet cannot get it past the pay gate alone. A late
+/// day of a sheet in review is not settled (409 IN_REVIEW), so nothing of it is added to a salary; after he
+/// takes his request back the sheet is open and the run stays a trial. Confirmed and approved again, the day
+/// is in the sheet itself and is paid once: no absence, and no difference in any salary.
+#[tokio::test]
+async fn a_cancelled_review_never_lets_the_run_through_whatever_was_tried_meanwhile() {
+    let w = world().await;
+    review_by_chain(&w).await;
+    let run = run_of(&w, MONTH).await;
+    confirm(&w).await;
+    let request = review_of(&w).await.expect("sent for review");
+
+    // He was there on Sun 8 after all: a difference against the version under review.
+    let (difference, facts_key) = he_was_there(&w).await;
+    for action in [
+        SheetDifferenceAction::Add,
+        SheetDifferenceAction::SettleOutside,
+    ] {
+        let input = SheetDifferenceInput {
+            action,
+            accepted_minutes: None,
+            reason: (action != SheetDifferenceAction::Add).then(|| REASON.to_owned()),
+            facts_key: facts_key.clone(),
+            salary_month: None,
+        };
+        let error =
+            sheet::decide_difference(&w.time, &caller(&w.owner), &meta(), difference, &input)
+                .await
+                .unwrap_err();
+        assert_eq!(refusal(&error), [("difference_id", "IN_REVIEW")]);
+    }
+
+    // The sender takes the request back before anybody looked.
+    let cancel = approvals::requests::CancelInput { comment: None };
+    approvals::requests::cancel(
+        &w.time.approvals,
+        &caller(&w.owner),
+        &meta(),
+        request,
+        &cancel,
+    )
+    .await
+    .unwrap();
+    decisions_applied(&w).await;
+    let read = sheet::sheet(&w.time, &caller(&w.owner), w.entity, MONTH)
+        .await
+        .unwrap();
+    assert_eq!(read.status, sheet::SheetStatus::Open);
+    assert_eq!(read.review_request_id, None);
+    stays_a_trial(&w, run, "cancelled by the sender").await;
+
+    // Confirmed again and approved by the chain: the day is in the sheet.
+    confirm(&w).await;
+    let second = review_of(&w).await.expect("sent for review again");
+    stays_a_trial(&w, run, "in review again").await;
+    answer(&w, &w.hr, second, Decision::Approve).await;
+    decisions_applied(&w).await;
+    let error = send(&w, run).await.unwrap_err();
+    assert_eq!(refusal(&error), [("run", "ATTENDANCE_CHANGED")]);
+    calculate(&w, run).await;
+    assert_eq!(block(&w, run).await.state, RunAttendanceState::Used);
+    let absent = payslip(&w, run, w.absent).await;
+    assert_eq!(line(&absent, "ABSENCE"), None);
+    assert_eq!(line(&absent, DIFFERENCE), None);
+    assert!(!warns(&absent, "ATTENDANCE_NOT_CONFIRMED"));
+    // Nothing of November was added to a salary or waits.
+    for status in [
+        SheetDifferenceStatus::Added,
+        SheetDifferenceStatus::SettledOutside,
+        SheetDifferenceStatus::Pending,
+    ] {
+        let filter = DifferenceFilter {
+            legal_entity_id: w.entity,
+            status,
+            month: None,
+            added_to_month: None,
+        };
+        let page = PageRequest::new(None, None).unwrap();
+        let found = sheet::differences(&w.time, &caller(&w.owner), &filter, &page)
+            .await
+            .unwrap()
+            .items;
+        assert!(found.is_empty(), "{status:?}: {found:?}");
+    }
+    let sent = send(&w, run).await.unwrap();
+    assert_eq!(sent.status, RunStatus::Reviewed);
+    w.db.drop_database().await;
+}
+
 /// q852-4 (T-0250): whether the month HR added a difference to has passed is judged by the pay group that held the
 /// employee in THAT month. He is in the default group in December and moves to the branch group from January. The
 /// branch group skips its (empty) December, the default group has not run December yet: the branch group's January

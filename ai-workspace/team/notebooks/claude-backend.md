@@ -1948,6 +1948,10 @@
   throwaway Postgres 17 in the scratchpad (`initdb` + `pg_ctl -o "-p <port>"`) and set `TEST_DATABASE_ADMIN_URL`; stop it
   after. Rule from #881: a PR that adds a REQUEST kind adds its row to `fact_catalog::BUILTIN_FACTS` (not needed for a
   notification kind).
+- 2026-12-28 T-0116 o-tt-1 (branch `task/T-0116-tenant-tables-count`): db `TENANT_TABLES` and tenancy `SETTINGS` are slices
+  now (`&[T]`), no length to count after a merge; old notes above that say "count the rows" no longer apply to these two.
+  Iterate with `.iter()` (no array `.map`). Enum `ALL` arrays (`NotificationKind::ALL` etc.) are still counted.
+  Disk fell from 33 to 25 GB with db + tenancy + settingshub test builds: api tests were left to CI.
 - 2026-12-28 T-0257 S1 last head (PR #876): in this codebase "fact a module sends" and "fact a condition may ask"
   are ONE list (`kinds::condition_facts` = `fact_catalog::BUILTIN_FACTS` = what the api fact-check test allows on a
   stored request). A value that must not choose a path (here: why he resigns) therefore cannot be an approval fact at
@@ -1975,3 +1979,39 @@
   screen saves made meanwhile. Lock the employee rows FIRST (one statement, `ORDER BY id FOR UPDATE`), read after the
   lock, and prove it with a test that holds an open write on a second connection until `pg_stat_activity` shows the
   wait. Check the new test fails with the lock line switched off before trusting it.
+- 2026-12-27 T-0244 S6 (branch `task/T-0244-s6-attendance`, migration 0116, WIP pushed before the machine move):
+  the card's S6 is the sheet REVIEW CHAIN as pay gate, not minute pricing (pricing already exists in payroll). Design that
+  kept payroll untouched: a sheet in review keeps `current_version_id` (days frozen) + `time_sheets.review_pending`; the
+  pay-facing readers in `attendance/src/sheet/pay.rs` hide it. A new request kind touches MANY lists: `approvals/kinds.rs`,
+  `money.rs` OLD list, `request_names.rs` OLD list, `approvals/tests/approvals_db.rs` builtin_facts, `bins/api/ops/
+  builtin_request_facts.sql` + `permission_matrix.rs`, `money_types.rs`, worker `wired_kinds`, and the fact names must have
+  words in `reports/request_print.rs` (reuse payroll_run's names). Kinds of one module share ONE DecisionJob (incl.
+  `on_returned`). New FK = new FkProbe in `tests/isolation/src/registry.rs`. `SETTINGS` array length is typed (76 now).
+  Edit helper: python with exact-count replace; `rustfmt --edition 2024 --config skip_children=true <file>` is a cheap
+  syntax + format check without cargo. Next: read CI of the PR, fix compile errors first (nothing was compiled locally).
+
+- 2026-12-28 T-0244 S6 first compile (branch `task/T-0244-s6-attendance`): only 2 compile errors after a slice written
+  blind: the typed `SETTINGS` length (a merge of main adds settings: count again after EVERY merge) and `alerts::notify`
+  returns `Result<u64>`. Lessons: `cargo nextest -p payroll` alone does not compile `entry_files_db` (it needs
+  `files/test-util`, which only the workspace build unifies): use `--test <name>` per binary. A `-E` filter with
+  `--workspace` still builds every test binary (about 26 GB). After a failed python merge helper, `git add -A && commit`
+  behind a `;` committed conflict markers: chain with `&&` only, and grep `^<<<<<<<` anchored (the notebook holds the
+  literal marker text inline). Payroll tests can drive a sheet review end to end with `sheet::ReviewDecisionHandler` +
+  `LockedMonths` and a `jobs::Worker` on `app_worker`.
+- 2026-12-28 lesson (T-0244 S6, isolation job): (1) a new column on a table whose INSERT columns are granted to
+  `app_user` AND `app_worker` gets the same two roles, even when only the api writes it: the FK probe (`sql7`) inserts as
+  `app_worker`. (2) `tests/static_scan.rs` wants the query text AT the sqlx call to be a literal, `concat!` or an UPPER_CASE
+  constant: `query_as(if x { A } else { B })` fails; call `query_as` in each branch. Both are found only by the isolation
+  suite (`cargo test --manifest-path tests/isolation/Cargo.toml`), never by the crate tests: run it before the first push.
+- 2026-12-28 lesson (T-0244 S6, review of #879): a new "waiting" state of a record must be checked by EVERY writer that
+  treats the record as final, not only by the readers of the gate: here `decide_difference` settled a day of a sheet in
+  review, and the fallback "cannot open -> keep as confirmed" turned that into a confirmation without approval. Rule
+  kept: only an approval confirms; any other end either opens the record or holds it WITH its mark. For "a person must
+  approve" on a kind that is not money use `RequestKindDescriptor.needs_person` (`approvals::money::needs_person`),
+  never `money: true` (it makes the whole module money).
+- 2026-12-28 lesson (T-0244 S6, final merge): after merging a PR that adds a request kind, three counted places break
+  only at compile time of OTHER crates: the kind literal needs every descriptor field (`needs_person`), the worker's
+  `wired_kinds` array length, and `BUILTIN_FACTS` (fact_catalog.rs, since #881) must equal `condition_facts`. When git
+  splits a conflict inside a function call or a test, the common tail belongs to ONE side only: add the missing
+  `)\n.await;` / `drop_database(); }` for the other by hand and read the seam. Stop your own background cargo run before
+  merging into the tree it compiles.
