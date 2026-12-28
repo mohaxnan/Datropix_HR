@@ -76,6 +76,10 @@ macro_rules! due_installments {
     };
 }
 
+const DUE: &str = due_installments!();
+/// The same, held until the transaction ends.
+const HOLD_DUE: &str = concat!(due_installments!(), " FOR UPDATE OF i");
+
 /// Splits one employee's due installments (oldest first: (id, line code, amount)) between this
 /// run and later runs within `budget` (pure, T-0125). Installments are never split, and the order
 /// is kept: once one does not fit, it and every later one wait.
@@ -127,11 +131,11 @@ pub async fn hold_for_run(
     release_run(tx, run_id).await?;
     let employees: Vec<Uuid> = budgets.keys().copied().collect();
     let read = if trial {
-        due_installments!()
+        sqlx::query_as(DUE)
     } else {
-        concat!(due_installments!(), " FOR UPDATE OF i")
+        sqlx::query_as(HOLD_DUE)
     };
-    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = sqlx::query_as(read)
+    let rows: Vec<(Uuid, Uuid, Uuid, String, i64)> = read
         .bind(tenant)
         .bind(month_start)
         .bind(&employees)
