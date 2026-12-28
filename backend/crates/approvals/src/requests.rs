@@ -2309,6 +2309,9 @@ mod tests {
             // Nobody in the role could decide: there is no approver to name.
             (me, None, Some("in_place"), ActedAs::InPlace),
             (me, other, Some("handed_over"), ActedAs::InPlace),
+            // Cancelled by the module of its record (`cancel_by_module`): for a person, or by itself.
+            (me, None, Some("shift_removed"), ActedAs::Own),
+            (None, None, Some("shift_removed"), ActedAs::System),
             (None, None, Some("auto_approved"), ActedAs::System),
             (None, None, Some("timeout"), ActedAs::System),
             (None, None, None, ActedAs::System),
