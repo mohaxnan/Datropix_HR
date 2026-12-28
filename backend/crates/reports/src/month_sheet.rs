@@ -678,6 +678,7 @@ mod tests {
                 facts_key: None,
                 pay_run_state: SheetPayRunState::None,
                 differences: SheetDifferenceCounts::default(),
+                review_request_id: None,
             },
             people: (1..=people)
                 .map(|n| SheetEmployee {

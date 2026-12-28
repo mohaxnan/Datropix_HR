@@ -7513,7 +7513,9 @@ export interface paths {
          *     `half_day_allowed` is true takes a request for the first or second half of one work day; T-0253. Until
          *     attendance and payroll read the half, true is refused: 400 `changes[i].value` HALF_DAY_NEEDS_S2) ·
          *     `payroll.missing_punch_deduction` `UNSET` | `NONE` · `payroll.attendance_difference_recovery`
-         *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_close_day` `MONTH_END`
+         *     `ONE_BY_ONE` | `OFF` · `time.sheet_open_exceptions` `WARN` | `STOP` · `time.sheet_review_by_chain` `false`
+         *     (default) | `true` (confirming a monthly sheet sends it to the company's approval chain; pay reads it as
+         *     confirmed once the chain approved, T-0244 S6) · `time.sheet_close_day` `MONTH_END`
          *     | `"20"`–`"28"` (text) · `approvals.remind_before_days` 0–14 (default 1; 0 = off) · `time.late_rounding_minutes` 0 | 5 | 10 | 15 ·
          *     `time.short_absence_month_minutes` 0–6000 (0 = no limit, default) · `time.short_absence_over_limit` `WARN` (default) | `STOP` · `time.overtime_time_off_valid_days` 1–365 (default 90, T-0237) · `security.session_idle_minutes` 5–60 (default 30) ·
          *     `security.session_absolute_minutes` 60–1440 (default 720) · `security.mfa_policy` `ADMINS` |
@@ -7683,6 +7685,62 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/outside-punches": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The punches outside every punch window (T-0255), oldest first.
+         * @description `time.attendance.read`: covering the employee of the filter (404 unknown, 403 out of reach), or, without one,
+         *     the employees its scopes cover who were employed in the range. A punch is outside when no day of the employee
+         *     has it in a window: between two days (OUTSIDE_DAY), or after the check-in window closed and before the check-out
+         *     window opens (BETWEEN_WINDOWS). It is kept, and used for a day only after it is accepted. The flag is read from
+         *     the schedule, never stored: a wider window clears it. The windows are read as the day is judged: an approved
+         *     short absence moves them with it, and the window of a day off never hides a punch between the windows of a
+         *     work day. An ACCEPTED punch stays listed (with `reason` null once a window has it) until it is taken back.
+         *     400 `to` BEFORE_FROM / RANGE_TOO_LONG (more than 31 days); `cursor` INVALID_VALUE.
+         */
+        get: operations["listOutsidePunches"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/time/outside-punches/{punch_id}/acceptance": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Accept a punch that is outside every window, for one work day.
+         * @description `time.punch.manage` covering the punch's employee. From then on that day is computed with the punch; the punch
+         *     itself is never changed. In a confirmed month the day becomes a difference (cause PUNCH), as a punch entered by
+         *     hand does. Audited.
+         *     404 unknown punch; 409 `punch_id` ALREADY_ACCEPTED / INSIDE_WINDOW (a day has it in a window: nothing to
+         *     accept); 400 `work_date` NOT_A_DAY_OF_THE_PUNCH (not one of `accept_for`).
+         */
+        post: operations["acceptOutsidePunch"];
+        /**
+         * Take the acceptance of an outside punch back.
+         * @description `time.punch.manage` covering the punch's employee. The punch waits again and its day is computed without it; in
+         *     a confirmed month that is a difference. Audited. 404 for an unknown punch or one that is not accepted.
+         */
+        delete: operations["unacceptOutsidePunch"];
         options?: never;
         head?: never;
         patch?: never;
@@ -8320,7 +8378,8 @@ export interface paths {
          *     that pay run is locked. IGNORE and SETTLE_OUTSIDE need a reason. It is
          *     final: a later change of the same day makes a new difference. 404 for an unknown id and for a person outside the
          *     caller's reach. 409 `difference_id` ALREADY_DECIDED, or SHEET_REOPENED when the sheet of the day is no longer confirmed
-         *     by the same version; 409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
+         *     by the same version, or IN_REVIEW while that sheet waits for its approval chain (settle it after the approval);
+         *     409 `facts_key` DAY_CHANGED; with ADD also 409 `action` NO_OPEN_SHEET (no later month has an open sheet whose pay run was not sent),
          *     NOT_ON_SHEET (he is not employed there in that month), RECOVERY_OFF (it goes against the employee and the company does
          *     not recover differences) or PAYROLL_BUSY, and 409 `salary_month` MONTH_NOT_OPEN (that month cannot take it any more);
          *     400 `salary_month` INVALID_FORMAT, or NOT_ALLOWED without ADD; 400 `accepted_minutes` REQUIRED / INVALID_VALUE; 400 `reason` REQUIRED /
@@ -8475,6 +8534,14 @@ export interface paths {
          *     ones and ask again); 409 ITEMS_OPEN with field `differences` (differences of earlier months wait) or `items` (a row that
          *     must be decided is open, or any row while `time.sheet_open_exceptions` is STOP). `without_effect` confirms a month
          *     without any punch with no effect on pay and needs a reason. Audited without the reason. It changes no pay by itself.
+         *
+         *     With the setting `time.sheet_review_by_chain` on, the same call also sends the sheet for review (built-in request
+         *     kind `attendance_review`, the company's own chain) and answers with `review_request_id`. The version holds its
+         *     numbers and nobody changes a day meanwhile, but a pay run does not read the sheet as confirmed (its calculation is
+         *     a trial and sending answers 409 `run` ATTENDANCE_NOT_CONFIRMED) until the request is approved; the employees are
+         *     told then. A request that is returned, rejected or cancelled opens the sheet again (history `REOPENED` with the
+         *     reason `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`); it is never sent again: correct the sheet and
+         *     confirm it, which sends a new request.
          */
         post: operations["confirmTimeSheet"];
         delete?: never;
@@ -8697,7 +8764,9 @@ export interface paths {
          *     NOT_CONFIRMED; 409 `month` PAYROLL_SENT when the pay run of the month was sent for approval, approved or locked; 409
          *     `differences` DIFFERENCE_SETTLED when a difference of this sheet was already added to a later salary or settled outside
          *     payroll (the same money would count twice); 409 `month` PAYROLL_BUSY while the pay run is being processed (try again).
-         *     Audited without the reason.
+         *     409 `month` IN_REVIEW while the sheet waits for its approval chain (`review_request_id`): cancelling that request
+         *     opens the sheet. A sheet whose request was decided without an approval while the pay run was sent keeps
+         *     `review_request_id` and is opened here once the run is back. Audited without the reason.
          */
         post: operations["reopenTimeSheet"];
         delete?: never;
@@ -17044,6 +17113,46 @@ export interface components {
             outstanding: components["schemas"]["Money"];
             stage: components["schemas"]["LoanStage"];
         };
+        /** @description A punch outside every punch window (T-0255). Kept; used for a day only after it is accepted. */
+        OutsidePunch: {
+            /** @description The days it can be accepted for: its local date for the employee, and the day before (a night shift, a late check-out). */
+            accept_for: components["schemas"]["CivilDate"][];
+            accepted_at: null | components["schemas"]["Timestamp"];
+            /** Format: uuid */
+            accepted_by_membership_id: string | null;
+            direction: components["schemas"]["PunchDirection"];
+            /** Format: uuid */
+            employee_id: string;
+            /** Format: uuid */
+            punch_id: string;
+            punched_at: components["schemas"]["Timestamp"];
+            /** @description Null only on an ACCEPTED punch that a window has by now (the pattern or the roster changed after it was accepted): it still counts for `work_date` until the acceptance is taken back. */
+            reason: null | components["schemas"]["OutsidePunchReason"];
+            source: components["schemas"]["PunchSource"];
+            state: components["schemas"]["OutsidePunchState"];
+            /** @description The day it is shown on: the day it was accepted for, else the day whose windows it is between, else its local date for the employee. */
+            work_date: components["schemas"]["CivilDate"];
+        };
+        /** @description Accept an outside punch for a work day. */
+        OutsidePunchAcceptInput: {
+            /** @description One of `accept_for`; omit = the day the punch is shown on. */
+            work_date?: components["schemas"]["CivilDate"];
+        };
+        /** @description A page of outside punches. */
+        OutsidePunchPage: {
+            items: components["schemas"]["OutsidePunch"][];
+            page: components["schemas"]["PageInfo"];
+        };
+        /**
+         * @description Why a punch is outside every window. OUTSIDE_DAY = in no day's punch window (between two days); BETWEEN_WINDOWS = in the day's window, after the check-in window closed and before the check-out window opens.
+         * @enum {string}
+         */
+        OutsidePunchReason: "OUTSIDE_DAY" | "BETWEEN_WINDOWS";
+        /**
+         * @description OPEN = waiting for HR, used for no day; ACCEPTED = used for `work_date`.
+         * @enum {string}
+         */
+        OutsidePunchState: "OPEN" | "ACCEPTED";
         /**
          * @description How the amount of an OVERTIME line was calculated (T-0218). All money in halalas:
          *     `hourly_wage = monthly_wage / month_days / day hours`, `hourly_basic` the same from the basic wage,
@@ -22064,6 +22173,11 @@ export interface components {
         /** @description The sheet after it was confirmed or reopened. */
         SheetChange: {
             at: components["schemas"]["Timestamp"];
+            /**
+             * Format: uuid
+             * @description The approval request the confirmation was sent to (setting `time.sheet_review_by_chain`, T-0244 S6): pay reads the sheet as confirmed only once it is approved. Absent when no chain reviews the sheet.
+             */
+            review_request_id?: string | null;
             status: components["schemas"]["SheetStatus"];
             /**
              * Format: int32
@@ -22380,7 +22494,7 @@ export interface components {
             /** @description The last day that version judged. */
             closed_through: components["schemas"]["CivilDate"] | null;
             kind: components["schemas"]["SheetEventKind"];
-            /** @description Why it was reopened, or confirmed without effect. */
+            /** @description Why it was reopened, or confirmed without effect. When the approval chain opened it (T-0244 S6): the code `REVIEW_RETURNED`, `REVIEW_REJECTED` or `REVIEW_CANCELLED`, and `actor` is who had sent the sheet. */
             reason: string | null;
             /**
              * Format: int32
@@ -24135,6 +24249,11 @@ export interface components {
             policy: components["schemas"]["SheetPolicy"];
             /** @description Open again after a confirmation. */
             reopened: boolean;
+            /**
+             * Format: uuid
+             * @description The approval request this confirmed sheet still waits for (setting `time.sheet_review_by_chain`, T-0244 S6). While it is there the numbers do not change, but a pay run does not read the sheet as confirmed. Absent once the chain approved, and on a sheet confirmed without a chain.
+             */
+            review_request_id?: string | null;
             status: components["schemas"]["SheetStatus"];
             /** @description Days on which more than half of the scheduled people have no punch. */
             suspicious_days: components["schemas"]["SheetSuspiciousDay"][];
@@ -24702,6 +24821,11 @@ export interface components {
              * @description Minutes after the last period end until which a check-out belongs to the day.
              */
             check_out_closes_after: number;
+            /**
+             * Format: int32
+             * @description Minutes before a period end from which a punch can be its check-out; null = no limit. With it and `check_in_closes_after`, a punch between the two windows is kept and flagged for HR, and is not used for the day until HR accepts it (T-0255). Always sent.
+             */
+            check_out_opens_before?: number | null;
             /** @description Generated by the server. */
             code: string;
             /**
@@ -24716,6 +24840,11 @@ export interface components {
             daily_cap_minutes: number;
             /** Format: int32 */
             early_leave_grace_minutes: number;
+            /**
+             * Format: int32
+             * @description FIXED with one period a day: the minutes the start may move later (0 = fixed start). The period start is the earliest start and start + this the latest; the end moves by the minutes the check-in came after the start, so the required hours stay the same. Late is counted after the latest start (T-0255). Always sent.
+             */
+            flexible_start_minutes?: number;
             has_ramadan_times: boolean;
             /** Format: uuid */
             id: string;
@@ -24777,6 +24906,11 @@ export interface components {
             check_out_closes_after?: number | null;
             /**
              * Format: int32
+             * @description FIXED only, 0–720; omit = no limit (T-0255). 400 OUT_OF_RANGE / OPEN_PATTERN.
+             */
+            check_out_opens_before?: number;
+            /**
+             * Format: int32
              * @description 1–8; default the next unused.
              */
             color?: number | null;
@@ -24790,6 +24924,11 @@ export interface components {
              * @description 0–240, default 0.
              */
             early_leave_grace_minutes?: number | null;
+            /**
+             * Format: int32
+             * @description FIXED with one period on every work day (Ramadan times too), 0–360; default 0 = fixed start (T-0255). 400 OUT_OF_RANGE / ONE_PERIOD_ONLY / OPEN_PATTERN.
+             */
+            flexible_start_minutes?: number;
             /** @description Make it the company default from `apply_from` (create - from tomorrow). */
             is_default?: boolean | null;
             kind: components["schemas"]["PatternKind"];
@@ -43897,6 +44036,112 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["EffectivePunchPolicy"];
                 };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    listOutsidePunches: {
+        parameters: {
+            query: {
+                /** @description `page.next_cursor` of the previous page; omit for the first page. */
+                cursor?: string;
+                /** @description One employee (scope-checked). Omit: everybody your `time.attendance.read` covers. */
+                employee_id?: string;
+                /** @description First day the punches are shown on (`YYYY-MM-DD`). */
+                from: string;
+                /** @description Page size, 1–200 (default 50). */
+                limit?: number;
+                /** @description Omit: both. */
+                state?: "OPEN" | "ACCEPTED";
+                /** @description Last day, inclusive; at most 30 days after `from`. */
+                to: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of outside punches. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsidePunchPage"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    acceptOutsidePunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                punch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OutsidePunchAcceptInput"];
+            };
+        };
+        responses: {
+            /** @description The punch, ACCEPTED for its work day. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OutsidePunch"];
+                };
+            };
+            /** @description Any error, in the standard error format. */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
+        };
+    };
+    unacceptOutsidePunch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                punch_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Taken back. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Any error, in the standard error format. */
             default: {

@@ -203,6 +203,10 @@ pub const SHORT_HOURS_DEDUCTION: &str = "payroll.short_hours_deduction";
 pub const MISSING_PUNCH_DEDUCTION: &str = "payroll.missing_punch_deduction";
 /// Open exceptions when the sheet is confirmed: `WARN` (default) or `STOP`.
 pub const SHEET_OPEN_EXCEPTIONS: &str = "time.sheet_open_exceptions";
+/// The monthly sheet is confirmed through the company's approval chain (T-0244 S6): confirming sends it for
+/// review, and pay reads it as confirmed only once the chain approved. `false` (default) = one confirmation,
+/// as before.
+pub const SHEET_REVIEW_BY_CHAIN: &str = "time.sheet_review_by_chain";
 /// Late minutes of a day are rounded DOWN to this step (T-0157); 0 (default) = not rounded.
 pub const LATE_ROUNDING_MINUTES: &str = "time.late_rounding_minutes";
 pub const LATE_ROUNDING_STEPS: [i64; 4] = [0, 5, 10, 15];
@@ -698,6 +702,13 @@ pub const SETTINGS: &[SettingDef] = &[
         value_type: ValueType::String,
         default: || json!("WARN"),
         check: |v| one_of(v, &["WARN", "STOP"]),
+    },
+    SettingDef {
+        key: SHEET_REVIEW_BY_CHAIN,
+        group: SettingGroup::Attendance,
+        value_type: ValueType::Boolean,
+        default: || json!(false),
+        check: boolean,
     },
     SettingDef {
         key: LATE_ROUNDING_MINUTES,
@@ -1518,6 +1529,12 @@ pub async fn privacy_contacts(tx: &mut TenantTx) -> Result<PrivacyContacts, AppE
         contact: text(PRIVACY_CONTACT),
         dpo_contact: text(PRIVACY_DPO_CONTACT),
     })
+}
+
+/// See [`SHEET_REVIEW_BY_CHAIN`].
+pub async fn sheet_review_by_chain(tx: &mut TenantTx) -> Result<bool, AppError> {
+    let stored = load_stored(tx).await?;
+    Ok(effective(&stored, SHEET_REVIEW_BY_CHAIN).as_bool() == Some(true))
 }
 
 /// See [`SICK_PAPER_LESS_CHOSEN`].
@@ -3246,6 +3263,10 @@ mod tests {
             );
         }
         assert!(def(SELF_PUNCH_ENABLED).check(&json!("yes")).is_err());
+        // T-0244 S6: off unless the company turns it on, and not a pay rule.
+        assert_eq!(def(SHEET_REVIEW_BY_CHAIN).default_value(), json!(false));
+        assert!(def(SHEET_REVIEW_BY_CHAIN).check(&json!("ON")).is_err());
+        assert!(!PAY_AFFECTING_KEYS.contains(&SHEET_REVIEW_BY_CHAIN));
     }
 
     #[test]
