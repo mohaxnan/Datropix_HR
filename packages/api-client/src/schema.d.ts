@@ -10060,7 +10060,7 @@ export interface components {
             /** @description A form field: its label. Null for the fixed facts, which the screen words. */
             label_ar: string | null;
             label_en: string | null;
-            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids), `is_set`, `is_not_set` and no other. */
+            /** @description The operators a leaf on this fact may use, as its `op` writes them: `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, `in`, `not_in`, `is_set`, `is_not_set`; a REFERENCE_LIST fact takes `has_any`, `has_none` (with a list of ids) and, except `employee.group_ids`, `is_set`, `is_not_set` (list not empty / empty). `employee.group_ids` is asked about named groups only: whether an employee is in no group at all cannot be asked. */
             operators: string[];
             /** @description The choices of a CODE fact with a fixed list (empty otherwise). */
             options: components["schemas"]["FactOption"][];

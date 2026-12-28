@@ -142,6 +142,9 @@ const MEMBERSHIP: &[FactOperator] = &[
     FactOperator::IsSet,
     FactOperator::IsNotSet,
 ];
+/// A list the engine fills only for the ids a condition names: nothing can be said about the
+/// whole list, so presence is not offered.
+const NAMED_ONLY: &[FactOperator] = &[FactOperator::HasAny, FactOperator::HasNone];
 const EQUALITY: &[FactOperator] = &[
     FactOperator::Eq,
     FactOperator::Ne,
@@ -234,6 +237,20 @@ pub struct FactDef {
     pub reference: Option<FactReference>,
     /// The codes of a CODE fact whose list is fixed in the code (empty: see `reference`).
     pub options: &'static [&'static str],
+}
+
+impl FactDef {
+    /// The operators a leaf on this fact may use: those of its type, except `employee.group_ids`,
+    /// which is asked only about named groups (`has_any` / `has_none`). The engine reads the
+    /// membership of the groups the candidate paths name and of no other ([`employee_facts`]), so
+    /// "is in no group at all" has no true answer: it would hold for everybody.
+    pub fn operators(&self) -> &'static [FactOperator] {
+        if self.key == GROUP_IDS && self.value_type == FactValueType::ReferenceList {
+            NAMED_ONLY
+        } else {
+            self.value_type.operators()
+        }
+    }
 }
 
 const fn fact(key: &'static str, value_type: FactValueType) -> FactDef {
@@ -622,7 +639,11 @@ impl ConditionFact {
             source,
             key: def.key.to_owned(),
             value_type: def.value_type,
-            operators: wire(def.value_type),
+            operators: def
+                .operators()
+                .iter()
+                .map(|operator| operator.wire().to_owned())
+                .collect(),
             reference: def.reference,
             options: def
                 .options
@@ -743,11 +764,7 @@ fn leaf_problems(leaf: &Leaf, path: &str, known: &[FactDef], found: &mut Vec<Fie
         found.push(field_error(format!("{path}.field"), "UNKNOWN_FACT"));
         return;
     };
-    if !def
-        .value_type
-        .operators()
-        .contains(&FactOperator::of(leaf.op))
-    {
+    if !def.operators().contains(&FactOperator::of(leaf.op)) {
         found.push(field_error(format!("{path}.op"), "NOT_FOR_THIS_FACT"));
         return;
     }
@@ -1076,6 +1093,18 @@ mod tests {
             ),
             (
                 leaf("employee.group_ids", "eq", json!(group)),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            // Review B1 of #914: the engine knows only the groups a path names, so "in no group at
+            // all" / "in some group" cannot be asked (it would hold for everybody / nobody).
+            (
+                json!({"field": "employee.group_ids", "op": "is_set"}),
+                "condition.op",
+                "NOT_FOR_THIS_FACT",
+            ),
+            (
+                json!({"field": "employee.group_ids", "op": "is_not_set"}),
                 "condition.op",
                 "NOT_FOR_THIS_FACT",
             ),

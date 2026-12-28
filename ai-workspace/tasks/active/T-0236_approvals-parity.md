@@ -149,8 +149,9 @@ Why: the reference routes a path by "is in group X", "works in unit X or below i
 one-valued facts cannot say that.
 - Three list facts on every type, value type REFERENCE_LIST: `employee.group_ids` (reference EMPLOYEE_GROUP),
   `employee.org_unit_ids` (his unit, then each unit above it; ORG_UNIT), `employee.manager_ids_above` (his direct manager,
-  then each manager above, nearest first; EMPLOYEE). Operators `has_any` / `has_none` with a list of ids, plus `is_set` /
-  `is_not_set` (list not empty / empty). Any other operator on a list fact, or a list operator on a one-valued fact or a
+  then each manager above, nearest first; EMPLOYEE). Operators `has_any` / `has_none` with a list of ids; the two org lists also
+  `is_set` / `is_not_set` (list not empty / empty). `group_ids` takes only `has_any` / `has_none` (review B1 of #914: the
+  engine reads the groups a path names, so "in no group" would hold for everybody). Any other operator on a list fact, or a list operator on a one-valued fact or a
   form field: `condition….op` NOT_FOR_THIS_FACT.
 - Group membership is answered by the groups' own resolver (`OrgDirectory::group_members`) on the day the path is chosen,
   only for the groups the candidate paths name (`fact_catalog::employee_facts`): same answer as the audience of a type.
@@ -165,7 +166,7 @@ one-valued facts cannot say that.
   T-0209 slice 2); strict membership of CODE values → T-0116 rows q881-2 / q881-3 (written by the review of #881).
 
 ### For claude-web (slice 6 A2b)
-Condition builder: a fact with `value_type` REFERENCE_LIST offers "any of" (`has_any`) / "none of" (`has_none`) with a
+Condition builder: a fact with `value_type` REFERENCE_LIST offers the fact's own `operators` ("any of" `has_any` / "none of" `has_none`; no presence for groups) with a
 multi-select by `reference`: EMPLOYEE_GROUP → the groups list (`GET /v1/people/groups`), ORG_UNIT → the unit tree (say
 "this unit or below"), EMPLOYEE → employee search (say "reports to, at any level"). Value = list of ids. Map
 `condition` GROUP_NOT_FOUND to the dialog. Group "where used": add the i18n label of APPROVAL_PATH_CONDITION (link to the
@@ -331,3 +332,6 @@ my notebook, my daily report.
   `manager_ids_above`, `has_any` / `has_none`, group check on save, group use APPROVAL_PATH_CONDITION) on
   `task/T-0236-s6-a2b`; no migration. Lock extended: people `groups/{resolve,uses}.rs` + `tests/groups_db.rs`; one issue file for claude-devops
   by orch's answer (the T-0116 row asked for is already there: q881-2 / q881-3 from the review of #881). Card stays ACTIVE.
+- 2026-12-28 claude-backend: review of #914 at cab09acc (claude-qa + claude-security): B1 fixed: `employee.group_ids`
+  takes only `has_any` / `has_none` (catalogue, save check, README, AREA, contract; refusal tests in `fact_catalog` and
+  `designer_db`). Rows q914-1..3 added to T-0116. Main merged (T-0116 conflict, both sides kept).

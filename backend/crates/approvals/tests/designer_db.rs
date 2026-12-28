@@ -2175,6 +2175,31 @@ async fn a_path_condition_asks_for_groups_units_above_and_the_line_above() {
         codes(&error),
         [("condition.op".to_owned(), "NOT_FOR_THIS_FACT".to_owned())]
     );
+    // Groups are asked by name only (review B1 of #914): the engine reads the membership of the
+    // groups a path names, so "in no group at all" would hold for everybody. Refused on save.
+    for presence in ["is_set", "is_not_set"] {
+        let error = save(&w, json!({"field": "employee.group_ids", "op": presence})).await;
+        assert_eq!(
+            codes(&error),
+            [("condition.op".to_owned(), "NOT_FOR_THIS_FACT".to_owned())]
+        );
+    }
+    // The two org lists are whole, so presence is a fair question there.
+    approvals::config::create_chain(
+        &w.engine(),
+        &w.caller(w.hr),
+        &RequestMeta::default(),
+        leave.id,
+        &ChainInput {
+            name: "has a manager".into(),
+            priority: 98,
+            condition: Some(json!({"field": "employee.manager_ids_above", "op": "is_set"})),
+            steps: vec![role_step("hr_admin", 0, OnTimeout::Escalate)],
+            active: false,
+        },
+    )
+    .await
+    .unwrap();
 
     // The use of a group: the type whose path names it in a group leaf, once; an id that only
     // stands in another leaf is no use.
