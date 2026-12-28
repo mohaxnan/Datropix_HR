@@ -1,6 +1,7 @@
 import { type ApiClient, createApiClient } from '@datropix/api-client';
 import { getResponse, http, HttpResponse, type RequestHandler } from 'msw';
 import {
+  cancelByModuleMock,
   MOCK_COLLEAGUE,
   MOCK_ME,
   createApprovalsDb,
@@ -183,6 +184,15 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
   // Leave years (T-0252 S3): one written year end on the first employee's file, as the daily job writes it.
   const balanceYears = createBalanceYearDb({ employees: people.employees });
   if (people.employees[0]) balanceYears.lines.set(people.employees[0].id, [yearEndLine('2026-03-01', 34, 'CARRY_UP_TO', 30)]);
+  // Publishing the roster ends the attendance mock's waiting requests on days that lose their shift (T-0262 S3).
+  const schedule = createScheduleDb({ people });
+  schedule.requests = {
+    rows: () => [
+      ...time.overtime.rows.map((row) => ({ kind: 'OVERTIME' as const, row })),
+      ...time.short.rows.map((row) => ({ kind: 'SHORT_ABSENCE' as const, row })),
+    ],
+    cancelApproval: (id) => cancelByModuleMock(approvals, id),
+  };
   const handlers: RequestHandler[] = [
     http.get('*/health', () => HttpResponse.json({ status: 'OK', version: 'mock' })),
     http.get('*/v1/auth/session', () =>
@@ -216,7 +226,7 @@ export function createDemoApiClient(baseUrl: string): ApiClient {
     // Annual entitlements per company and per employee (T-0252 S1).
     ...createEntitlementHandlers(createEntitlementDb({ employees: people.employees })),
     ...createBalanceYearHandlers(balanceYears),
-    ...createScheduleHandlers(createScheduleDb({ people })),
+    ...createScheduleHandlers(schedule),
     // Fences, location groups and own location policies (T-0242 S1).
     ...createPunchPlacesHandlers({ db: createPunchPlacesDb(), job: people.job, policies: time.policies, employees: () => people.employees }),
     ...createTimeHandlers(time),
