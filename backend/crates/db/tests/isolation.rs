@@ -17,8 +17,12 @@ const FK_VIOLATION: &str = "23503";
 /// Tables whose own-tenant positive control cannot write a second row: the seeded parent has its one
 /// child already and one statement cannot make another parent ready. The row passes RLS and then meets
 /// the named key; the same row for tenant B is still refused by RLS (42501) first.
-/// `eos_settlement_payments` (0118): one payment per settlement, only for a CONFIRMED settlement.
-const OWN_INSERT_REFUSED: &[(&str, &str)] = &[("eos_settlement_payments", "23505")];
+/// `eos_settlement_payments` (0118): one first payment per settlement, only for a CONFIRMED settlement.
+/// `eos_settlement_payment_reversals` (0123): the seeded payment is reversed once.
+const OWN_INSERT_REFUSED: &[(&str, &str)] = &[
+    ("eos_settlement_payments", "23505"),
+    ("eos_settlement_payment_reversals", "23505"),
+];
 
 async fn count_rows(conn: &mut PgConnection, table: &str) -> (i64, i64) {
     // Audited: table names come from the constant TENANT_TABLES list, never from input.

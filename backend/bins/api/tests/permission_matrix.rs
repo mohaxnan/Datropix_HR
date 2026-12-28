@@ -827,6 +827,8 @@ struct EosIds {
     to_cancel: Uuid,
     /// T-0152 S2: a CONFIRMED settlement (net above zero) of an employee of its own: its payment.
     to_pay: Uuid,
+    /// T-0152: another one, and its payment: the reversal.
+    to_reverse: (Uuid, Uuid),
     /// An employee without a settlement (create).
     free_employee: Uuid,
     /// T-0152: an employee without an exit case (create).
@@ -3019,6 +3021,7 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
         draft,
         to_cancel,
         to_pay,
+        to_reverse,
         free_employee,
         exit_free_employee,
         exit_case,
@@ -3247,6 +3250,17 @@ fn eos_loans_cases(fixture: &Fixture) -> Vec<Case> {
             format!("/v1/eos/settlements/{to_pay}/payment"),
             Some(json!({
                 "paid_on": today, "method": "BANK_TRANSFER", "reference": "TRX-1",
+                "idempotency_key": Uuid::now_v7()
+            })),
+            ADMINS,
+        ),
+        // The same key for everybody: the first one allowed reverses, the next one gets the same answer.
+        case(
+            "POST",
+            "/v1/eos/settlements/{settlement_id}/payment/reversal",
+            format!("/v1/eos/settlements/{}/payment/reversal", to_reverse.0),
+            Some(json!({
+                "payment_id": to_reverse.1, "reason": "Synthetic reason",
                 "idempotency_key": Uuid::now_v7()
             })),
             ADMINS,
@@ -3682,12 +3696,14 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         .unwrap();
         drafts.push(draft.id);
     }
-    // T-0152 S2: a settlement of an employee of its own (EOS06), confirmed the way the approval decision
-    // leaves it, with a net to pay.
-    let to_pay: Uuid = sqlx::query_scalar(
+    // T-0152 S2: two settlements, each of an employee of its own (EOS06, EOS07), confirmed the way the approval
+    // decision leaves them, with a net to pay. The second is paid: its payment is the one to reverse.
+    let mut confirmed = Vec::new();
+    for code in ["EOS06", "EOS07"] {
+        let settlement: Uuid = sqlx::query_scalar(
         "WITH e AS (INSERT INTO employees (tenant_id, employee_code, first_name_ar, family_name_ar, first_name_en, \
            family_name_en, nationality, gender, hire_date, legal_entity_id) \
-         VALUES ($1, 'EOS06', 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
+         VALUES ($1, $3, 'موظف', 'تجريبي', 'Synthetic', 'Employee', 'SAU', 'MALE', DATE '2022-01-01', $2) \
          RETURNING id) \
          INSERT INTO eos_settlements (tenant_id, employee_id, termination_type, last_working_day, service_days, \
            wage_base, award_amount, leave_encashment, loan_deduction, net_amount, calculation) \
@@ -3698,19 +3714,33 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
     )
     .bind(t)
     .bind(entity)
+    .bind(code)
     .fetch_one(&mut *tx)
     .await
     .unwrap();
-    for status in ["PENDING_APPROVAL", "CONFIRMED"] {
-        sqlx::query("UPDATE eos_settlements SET status = $2, confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN now() END \
+        for status in ["PENDING_APPROVAL", "CONFIRMED"] {
+            sqlx::query("UPDATE eos_settlements SET status = $2, confirmed_at = CASE WHEN $2 = 'CONFIRMED' THEN now() END \
              WHERE id = $1",
         )
-            .bind(to_pay)
+            .bind(settlement)
             .bind(status)
             .execute(&mut *tx)
             .await
             .unwrap();
+        }
+        confirmed.push(settlement);
     }
+    let paid: Uuid = sqlx::query_scalar(
+        "INSERT INTO eos_settlement_payments (tenant_id, settlement_id, amount, paid_on, method, reference, \
+         recorded_by_membership_id) \
+         SELECT s.tenant_id, s.id, s.net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-0', \
+           (SELECT m.id FROM user_memberships m WHERE m.tenant_id = s.tenant_id ORDER BY m.id LIMIT 1) \
+         FROM eos_settlements s WHERE s.id = $1 RETURNING id",
+    )
+    .bind(confirmed[1])
+    .fetch_one(&mut *tx)
+    .await
+    .unwrap();
     // T-0152: two DRAFT exit cases (EOS04 to confirm, EOS05 to cancel); EOS03 has none.
     let mut cases = Vec::new();
     for who in [employees[3], employees[4]] {
@@ -3734,7 +3764,8 @@ async fn eos_ids(db: &TestDb, tenant: TenantContext, entity: Uuid, employee_id: 
         loan_to_cancel: awaiting[1],
         draft: drafts[0],
         to_cancel: drafts[1],
-        to_pay,
+        to_pay: confirmed[0],
+        to_reverse: (confirmed[1], paid),
         free_employee: employees[1],
         exit_free_employee: employees[2],
         exit_case: cases[0],
@@ -6554,6 +6585,7 @@ fn the_matrix_lists_every_documented_operation() {
             draft: Uuid::nil(),
             to_cancel: Uuid::nil(),
             to_pay: Uuid::nil(),
+            to_reverse: (Uuid::nil(), Uuid::nil()),
             free_employee: Uuid::nil(),
             exit_free_employee: Uuid::nil(),
             exit_case: Uuid::nil(),

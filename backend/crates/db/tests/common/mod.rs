@@ -828,6 +828,14 @@ pub const TENANT_TABLES: &[TenantTable] = &[
                  SELECT $1, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-' || left($2::text, 8), $3 \
                  FROM eos_settlements LIMIT 1",
     },
+    // T-0152 (0123): that payment is reversed already, and a payment is reversed once (as above).
+    TenantTable {
+        name: "eos_settlement_payment_reversals",
+        insert: "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, \
+                 idempotency_key, reversed_by_membership_id) \
+                 SELECT $1, settlement_id, id, 'Synthetic reason ' || left($2::text, 8), gen_random_uuid(), $3 \
+                 FROM eos_settlement_payments LIMIT 1",
+    },
     // T-0152 (0074): an exit case of its own employee (one open case per employee), and a history row of one.
     TenantTable {
         name: "exit_cases",
@@ -1667,6 +1675,10 @@ pub async fn insert_platform_rows(pool: &PgPool, tenant: Uuid, user: Uuid, membe
          recorded_by_membership_id) \
          SELECT tenant_id, id, net_amount, DATE '2026-12-31', 'BANK_TRANSFER', 'TRX-1', $3 \
          FROM eos_settlements WHERE tenant_id = $1",
+        // T-0152 (0123): that payment reversed.
+        "INSERT INTO eos_settlement_payment_reversals (tenant_id, settlement_id, payment_id, reason, idempotency_key, \
+         reversed_by_membership_id) SELECT tenant_id, settlement_id, id, 'Synthetic reason', gen_random_uuid(), $3 \
+         FROM eos_settlement_payments WHERE tenant_id = $1",
         // T-0152: an exit case of each employee, with its history row.
         "INSERT INTO exit_cases (tenant_id, employee_id, initiated_by, legal_reason, notice_date, last_working_day, \
          notice_required_days, notice_given_days, created_by_membership_id) \

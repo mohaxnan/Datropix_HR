@@ -284,7 +284,42 @@ in PR #917.
   NOTHING_OWED, `confirm_notice_and_compensation` NOT_BOTH_LINES; 409 NOT_DRAFT.
 - **Needed before** a customer uses settlements for exits with a notice debt or Art. 77 (T-0116 o917-8).
 
-### Next slice: reversal of a wrong settlement payment (not before 2 January 2027, 08:00 Riyadh)
+### Reversal of a wrong settlement payment: server BUILT (2026-12-28, branch `task/T-0152-payment-reversal`, migration 0123)
+**What it does.** `POST /v1/eos/settlements/{id}/payment/reversal` `{payment_id, reason, idempotency_key}`, right
+`eos.settlement.manage`, never on one's own settlement. The payment row and the reversal both stay; the settlement stays
+CONFIRMED and is unpaid; the right payment is recorded with the existing endpoint.
+
+**Answers to the open questions below.** 1: a separate insert-only table. 2: neither a status column nor a counting
+trigger: the new payment names the reversal it replaces, and a unique key over (settlement, reversal) with NULLs equal
+lets in one payment per reversal. 3: the right that records a payment; the person who recorded it may reverse it. 4: a
+reversal does not reopen the settlement, and money that comes back is out of scope. 5: free-text reason only, no reason
+code; the audit has the ids, amount, date and method. 6: the key of a reversed payment answers KEY_REUSED.
+
+**Who else reads "paid".** Only the settlement (read, list, document). Exit case status, reports, exports, loans and
+custody do not read the payment: loans and custody are settled when the settlement is confirmed. So a reversal has no
+money effect to undo elsewhere, and no refusal for that was needed. A later reader (leaver sheet S5, a task event) must
+count only `payment`, never `payment_reversals`.
+
+**Also in this slice.** q917-6: warning `NOTICE_CONFIRMATION_TAKEN_BACK`; it stays until the next `PUT …/exit-lines`, and
+`submit` answers 409 `exit_lines` CONFIRMATION_OUTDATED while a debt is left. q917-2: warning `PAID_BEFORE_LAST_DAY`.
+q917-10: optional seen amounts on `PUT …/exit-lines`.
+
+**What claude-web needs.**
+- Reverse a payment: a button on a paid settlement for `eos.settlement.manage`, a dialog with a required reason (10 to
+  300 characters) that says no money moves, `payment_id` = `payment.id`, one key per opened form. Codes: 400 `reason`
+  REQUIRED / LENGTH, `settlement_id` OWN_SETTLEMENT, `payment_id` NOT_FOUND; 409 `payment_id` ALREADY_REVERSED,
+  `idempotency_key` KEY_REUSED. On the last three read the settlement again.
+- Show `payment_reversals` (oldest first) as history with the old payment, reason, who and when. "Paid" = `payment` only.
+- Texts (ar, en) for the warnings NOTICE_CONFIRMATION_TAKEN_BACK and PAID_BEFORE_LAST_DAY. Until then the settlement page
+  shows the bare code.
+- The first warning also needs a way to answer when nothing is owed any more: the exit-lines form is hidden then, and
+  only a save with `deduct_notice_owed: false` clears it. It does not stop sending in that case.
+- Send `seen_notice_owed` (= `exit.notice_owed_calculated`, 0 without one), `seen_notice_pay`, `seen_compensation`; on 409
+  AMOUNTS_CHANGED offer the recalculation. Only after the server is live: the release before refuses unknown fields.
+
+The handoff this slice was built from follows, kept as written.
+
+### Handoff: reversal of a wrong settlement payment
 A handoff for whoever builds it without having seen slice S2. Nothing of it is built; no code for it is in PR #917.
 
 - **Why.** A recorded settlement payment can never be corrected today (T-0116 q917-1): a wrong date, method or
@@ -519,3 +554,6 @@ effect on service (Q9).
   - Evidence: typecheck, lint, build; vitest eos + exitPlans + mocks + app 98 passed, i18n 32 passed; 8 of the 9 new tests
     fail on the page of main; seen in Chromium against the mocks (ar, en), the eos routes of narrow-screens 5 passed. No axe
     test exists in the repo.
+- 2026-12-28 claude-backend: reversal of a payment record, q917-6, q917-2, q917-10 (branch `task/T-0152-payment-reversal`,
+  stacked on PR #939, migration 0123). Section "Reversal of a wrong settlement payment" has what was decided and what
+  claude-web needs. Evidence: @@EVIDENCE@@

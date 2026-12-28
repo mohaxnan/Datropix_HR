@@ -29,7 +29,7 @@ use crate::rules::{
     ContractWage, EosInput, EosLine, EosLineKind, EosRules, QuantityUnit, TerminationType,
     calculate as calculate_award,
 };
-use crate::settlement_payments::{self, SettlementPayment};
+use crate::settlement_payments::{self, SettlementPayment, SettlementPaymentReversal};
 use crate::{
     APPROVAL_TYPE_CODE, Eos, RULE_MANAGE, SETTLEMENT_MANAGE, SETTLEMENT_READ, conflict,
     ensure_setup, field_error, invalid, query_failed,
@@ -54,6 +54,9 @@ pub const CUSTODY_WAIVED: &str = "CUSTODY_WAIVED";
 /// The worker owes for the notice he did not keep and HR has not confirmed the set-off: it is shown
 /// (`exit.notice_owed_calculated`) and NOT deducted (T-0152, Q-E1).
 pub const NOTICE_OWED_NOT_DEDUCTED: &str = "NOTICE_OWED_NOT_DEDUCTED";
+/// A recalculation or a change of the exit case took back the deduction HR had confirmed (its amount
+/// changed). Stays until HR says again, on the exit lines, whether to deduct (T-0116 q917-6).
+pub const NOTICE_CONFIRMATION_TAKEN_BACK: &str = "NOTICE_CONFIRMATION_TAKEN_BACK";
 /// Both the Art. 76 notice pay and the Art. 77 compensation are on the settlement: it is sent only
 /// after HR confirmed that (T-0152, Q18).
 pub const NOTICE_AND_COMPENSATION_BOTH: &str = "NOTICE_AND_COMPENSATION_BOTH";
@@ -62,7 +65,8 @@ pub const NOTICE_AND_COMPENSATION_BOTH: &str = "NOTICE_AND_COMPENSATION_BOTH";
 /// the case.
 pub const TERMS_FROM_EXIT_CASE: &str = "TERMS_FROM_EXIT_CASE";
 /// 409 on submit: something HR confirmed on the exit lines no longer holds for the amounts of today. Nothing is
-/// sent; HR recalculates, sees the new amounts and confirms again.
+/// sent; HR recalculates, sees the new amounts and confirms again. The same while a notice deduction that was
+/// taken back earlier waits for HR's answer ([`NOTICE_CONFIRMATION_TAKEN_BACK`]).
 pub const CONFIRMATION_OUTDATED: &str = "CONFIRMATION_OUTDATED";
 
 macro_rules! settlement_columns {
@@ -259,9 +263,14 @@ pub struct Settlement {
     /// deadline depends on who ended it, and only the case records that.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub due_by: Option<CivilDate>,
-    /// The recorded payment (`POST …/payment`); absent while it is not paid.
+    /// The recorded payment (`POST …/payment`); absent while it is not paid, also after the payment
+    /// was reversed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub payment: Option<SettlementPayment>,
+    /// Payment records that were wrong and were taken back (`POST …/payment/reversal`), oldest first.
+    /// None of them counts as paid. Always sent since migration 0123.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub payment_reversals: Vec<SettlementPaymentReversal>,
     /// award + leave encashment + notice pay + compensation − loan deduction − custody deduction −
     /// notice owed (may be negative: the employee owes the rest; see `loan_uncovered`).
     pub net_amount: Money,
@@ -275,7 +284,10 @@ pub struct Settlement {
     /// CUSTODY_OUTSTANDING (blocks sending), CUSTODY_WAIVED, LOANS_CHANGED, CUSTODY_CHANGED,
     /// ATTENDANCE_DIFFERENCES_OPEN (changed attendance days that no run has: `GET /v1/payroll/open-differences`;
     /// they are not in `net_amount`), NOTICE_OWED_NOT_DEDUCTED (the worker's notice debt waits for HR's
-    /// confirmation), NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it).
+    /// confirmation), NOTICE_CONFIRMATION_TAKEN_BACK (HR had confirmed that deduction and its amount
+    /// changed: blocks sending while a debt is left, until HR deducts it or not on the exit lines),
+    /// NOTICE_AND_COMPENSATION_BOTH (blocks sending until HR confirmed it), PAID_BEFORE_LAST_DAY (the
+    /// recorded payment is dated before the last working day).
     pub warnings: Vec<String>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub approval_request_id: Option<Uuid>,
@@ -297,7 +309,7 @@ pub struct SettlementPage {
 }
 
 /// What HR says about the exit lines of a draft settlement. Replaces what was said before.
-#[derive(Debug, Clone, Copy, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[serde(deny_unknown_fields)]
 pub struct SettlementExitLinesInput {
@@ -310,6 +322,15 @@ pub struct SettlementExitLinesInput {
     /// The compensation the contract fixes (Art. 77), halalas 1 – 100 000 000 000 (OUT_OF_RANGE);
     /// null or absent = the law's amount is calculated. Type ART_77_UNLAWFUL only (NOT_FOR_TYPE).
     pub contract_compensation: Option<Money>,
+    /// The worker's notice debt HR saw (`exit.notice_owed_calculated`, 0 without one). With it, 409
+    /// `seen_notice_owed` AMOUNTS_CHANGED when it is not the amount of today; nothing is stored.
+    /// Absent = not checked (as the two below).
+    pub seen_notice_owed: Option<Money>,
+    /// The `notice_pay` HR saw: 409 `seen_notice_pay` AMOUNTS_CHANGED.
+    pub seen_notice_pay: Option<Money>,
+    /// The `compensation` HR saw, before the amount this request types: 409 `seen_compensation`
+    /// AMOUNTS_CHANGED.
+    pub seen_compensation: Option<Money>,
 }
 
 /// What HR said about the exit lines, as a calculation reads it.
@@ -318,6 +339,9 @@ struct ExitSaid {
     deduct_notice_owed: bool,
     notice_and_compensation: bool,
     contract_compensation: Option<i64>,
+    /// The deduction was taken back before and HR has not answered since. The stored warning is what
+    /// remembers it.
+    notice_taken_back: bool,
     /// The amounts the confirmations were given for. `Some` on a recalculation: a confirmation
     /// holds only while its amounts are the same. `None`: HR confirms what is calculated now.
     confirmed_for: Option<ConfirmedFor>,
@@ -336,6 +360,10 @@ fn said_on(settlement: &Settlement) -> ExitSaid {
         deduct_notice_owed: settlement.notice_owed_confirmed,
         notice_and_compensation: settlement.notice_and_compensation_confirmed,
         contract_compensation: settlement.contract_compensation.map(Money::halalas),
+        notice_taken_back: settlement
+            .warnings
+            .iter()
+            .any(|w| w == NOTICE_CONFIRMATION_TAKEN_BACK),
         confirmed_for: Some(ConfirmedFor {
             notice_owed_calculated: settlement
                 .exit
@@ -672,6 +700,10 @@ async fn compute(
         && said
             .confirmed_for
             .is_none_or(|c| c.notice_owed_calculated == owed_calculated);
+    // Said again on every calculation until HR answers; `confirmed_for: None` is that answer.
+    let notice_confirmation_taken_back = said.confirmed_for.is_some()
+        && !notice_owed_confirmed
+        && (said.deduct_notice_owed || said.notice_taken_back);
     let both_lines = notice_pay > 0 && compensation > 0;
     let notice_and_compensation_confirmed = said.notice_and_compensation
         && both_lines
@@ -716,6 +748,9 @@ async fn compute(
     }
     if owed_calculated > 0 && !notice_owed_confirmed {
         warnings.push(NOTICE_OWED_NOT_DEDUCTED);
+    }
+    if notice_confirmation_taken_back {
+        warnings.push(NOTICE_CONFIRMATION_TAKEN_BACK);
     }
     if both_lines {
         warnings.push(NOTICE_AND_COMPENSATION_BOTH);
@@ -1204,7 +1239,17 @@ pub async fn submit(
     // What HR confirmed holds for the amounts HR saw. When the recalculation above took a confirmation back,
     // nothing is sent (and, as for every refusal here, nothing of the recalculation is stored): HR recalculates
     // or sets the exit lines again, sees the amounts of today and confirms them.
-    if (before.notice_owed_confirmed && !fresh.notice_owed_confirmed)
+    // The same while a deduction taken back earlier waits for HR's answer. Without a debt there is
+    // nothing left to answer.
+    let waits = fresh
+        .warnings
+        .iter()
+        .any(|w| w == NOTICE_CONFIRMATION_TAKEN_BACK)
+        && fresh
+            .exit
+            .is_some_and(|exit| exit.notice_owed_calculated.halalas() > 0);
+    if waits
+        || (before.notice_owed_confirmed && !fresh.notice_owed_confirmed)
         || (before.notice_and_compensation_confirmed && !fresh.notice_and_compensation_confirmed)
     {
         return Err(conflict(
@@ -1418,7 +1463,38 @@ pub async fn resolve_custody_of(
 
 // --- exit lines (T-0152 S2) ---------------------------------------------------------------------
 
-/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT; 400 `contract_compensation`
+/// 409 on the exit lines: an amount HR saw is not the amount of today (T-0116 q917-10).
+pub const AMOUNTS_CHANGED: &str = "AMOUNTS_CHANGED";
+
+/// The seen amounts of `input` that are not current. The amounts of today are those of `after`; the
+/// compensation follows what this very request types, so it is also held to the stored one.
+fn amounts_changed(
+    input: &SettlementExitLinesInput,
+    before: &Settlement,
+    after: &Settlement,
+) -> Vec<&'static str> {
+    let owed = after
+        .exit
+        .map_or(Money::from_halalas(0), |e| e.notice_owed_calculated);
+    let retyped = before.contract_compensation != after.contract_compensation;
+    let differs = |seen: Option<Money>, now: Money| seen.is_some_and(|seen| seen != now);
+    let mut changed = Vec::new();
+    if differs(input.seen_notice_owed, owed) {
+        changed.push("seen_notice_owed");
+    }
+    if differs(input.seen_notice_pay, after.notice_pay) {
+        changed.push("seen_notice_pay");
+    }
+    if differs(input.seen_compensation, before.compensation)
+        || (!retyped && differs(input.seen_compensation, after.compensation))
+    {
+        changed.push("seen_compensation");
+    }
+    changed
+}
+
+/// Needs `eos.settlement.manage`. 404 unknown; 409 NOT_DRAFT, `seen_…` AMOUNTS_CHANGED (nothing is
+/// stored); 400 `contract_compensation`
 /// OUT_OF_RANGE / NOT_FOR_TYPE, `deduct_notice_owed` NOTHING_OWED, `confirm_notice_and_compensation`
 /// NOT_BOTH_LINES. Replaces what HR said about the exit lines, then recalculates: the confirmations
 /// are given for the amounts of this answer. Audited (amounts and the two confirmations).
@@ -1454,10 +1530,23 @@ pub async fn resolve_exit_lines_of(
             deduct_notice_owed: input.deduct_notice_owed,
             notice_and_compensation: input.confirm_notice_and_compensation,
             contract_compensation: typed,
+            notice_taken_back: false,
             confirmed_for: None,
         },
     )
     .await?;
+    let changed = amounts_changed(input, &before, &after);
+    if !changed.is_empty() {
+        let mut error = conflict(
+            "The amounts changed since they were read: recalculate the settlement and check them again.",
+            changed[0],
+            AMOUNTS_CHANGED,
+        );
+        for field in &changed[1..] {
+            error.details.push(field_error(*field, AMOUNTS_CHANGED));
+        }
+        return Err(error);
+    }
     let mut problems = Vec::new();
     if input.deduct_notice_owed && !after.notice_owed_confirmed {
         problems.push(field_error("deduct_notice_owed", "NOTHING_OWED"));
@@ -1709,6 +1798,7 @@ fn to_settlement(row: &sqlx::postgres::PgRow) -> Result<Settlement, sqlx::Error>
         exit: calculation.exit,
         due_by: calculation.exit.map(|exit| exit.due_by),
         payment: None,
+        payment_reversals: Vec::new(),
         net_amount,
         exit_case_id: row.try_get("exit_case_id")?,
         lines: calculation.lines,
