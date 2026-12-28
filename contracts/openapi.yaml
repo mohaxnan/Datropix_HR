@@ -11056,7 +11056,9 @@ paths:
       operationId: previewRosterPublish
       description: Needs `time.roster.publish`. The drafts a publish of this range and filter would make
         effective, the labour-law warnings of the resulting schedule (never blocking), and the conflicts
-        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`.
+        across days of the affected employees (T-0262 S1) - a legal one sets `blocked`. `affected_requests`
+        (T-0262 S3) lists the overtime requests and short absences that stand on a day whose published shift
+        the publish would remove or replace - PENDING ones would be closed, APPROVED ones stay. Nothing is changed.
       requestBody:
         content:
           application/json:
@@ -11088,6 +11090,12 @@ paths:
         of the preview (T-0262 S1) refuses the publish with 409 naming the article, one detail per conflict
         (field = employee id, code `{CODE}_{yyyymmdd}`), unless `accept_legal_conflicts` is true with a
         `legal_exception_reason` (audited with the conflicts).
+        T-0262 S3 - a day that had a work plan from the published schedule and gets another pattern or plan (a
+        rest day, no schedule, other hours, another pattern) loses its shift. In the same transaction every
+        overtime request and short absence of that employee and day that WAITS is closed - its approval request
+        is cancelled with the history reason `shift_removed`, the request becomes CANCELLED, both are audited,
+        and the requester and the employee are told (REQUEST_CLOSED_SHIFT_REMOVED). An APPROVED one is never
+        changed - it is listed in `affected_requests` for HR to decide (take it back, or leave it).
       requestBody:
         content:
           application/json:
@@ -11112,7 +11120,9 @@ paths:
       tags: [time]
       operationId: unpublishRoster
       description: Needs `time.roster.publish`. Returns published changes that start after today to draft (409
-        PAST_DATE for one that already started). Audited.
+        PAST_DATE for one that already started). Audited. A day that falls back to another pattern or plan loses
+        its shift - its waiting overtime requests and short absences are closed and the approved ones listed, as
+        in the publish (T-0262 S3).
       requestBody:
         content:
           application/json:
@@ -35800,6 +35810,44 @@ components:
         blocked:
           type: boolean
           description: A legal conflict is listed - publish is refused unless an exception is recorded.
+        affected_requests:
+          type: array
+          description: The overtime requests and short absences on a day whose published shift this publish removes
+            or replaces (T-0262 S3) - PENDING ones will be closed, APPROVED ones stay for HR. Only employees whose
+            attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
+    RosterRequestKind:
+      type: string
+      description: "OVERTIME: an overtime request (`/v1/time/overtime-requests/{id}`). SHORT_ABSENCE: a short absence
+        (`/v1/time/short-absences/{id}`)."
+      enum: [OVERTIME, SHORT_ABSENCE]
+    RosterRequestStatus:
+      type: string
+      description: "Where the request stood before the roster change. PENDING: it waited - the change closes it (in an
+        answer: it was closed). APPROVED: never changed by the roster, HR decides."
+      enum: [PENDING, APPROVED]
+    RosterAffectedRequest:
+      type: object
+      description: One request on a day whose published shift a roster change removes or replaces (T-0262 S3).
+      required: [request_id, kind, status, employee_id, work_date, approval_request_id]
+      properties:
+        request_id:
+          type: string
+          format: uuid
+        kind:
+          $ref: "#/components/schemas/RosterRequestKind"
+        status:
+          $ref: "#/components/schemas/RosterRequestStatus"
+        employee_id:
+          type: string
+          format: uuid
+        work_date:
+          $ref: "#/components/schemas/CivilDate"
+        approval_request_id:
+          type: [string, "null"]
+          format: uuid
+          description: Its approval request (history at `/v1/approvals/requests/{id}`).
     RosterConflictCode:
       type: string
       description: WEEKLY_HOURS_OVER_LEGAL is legal (Labor Law Art. 98, 48 h a week, 36 h in a Ramadan week with
@@ -35847,6 +35895,17 @@ components:
         notified:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterUnpublishInput:
       type: object
       required: [assignment_ids]
@@ -35864,6 +35923,17 @@ components:
         unpublished:
           type: integer
           format: int64
+        closed_requests:
+          type: integer
+          format: int64
+          description: Waiting requests closed because the shift of their day was removed or replaced (T-0262 S3) -
+            all of them, also those outside the list.
+        affected_requests:
+          type: array
+          description: The requests on those days - PENDING = closed by this action, APPROVED = left as it is, for HR
+            to decide. Only employees whose attendance the caller may read (`time.attendance.read`).
+          items:
+            $ref: "#/components/schemas/RosterAffectedRequest"
     RosterImportRowStatus:
       type: string
       description: "DRAFTED: the row is a draft change now. REJECTED: nothing was written for it, `problems` says why."
@@ -36601,7 +36671,10 @@ components:
         stands on it), CUSTODY_CHARGED (to the employee; his time to object starts when he opens the case),
         CUSTODY_CHARGE_OBJECTED (to who may answer it), CUSTODY_CHARGE_DECIDED (to the employee, `decision` =
         ACCEPTED / REDUCED / REJECTED / WAIVED). Attendance (T-0207, to the employee): SHORT_ABSENCE_WITHDRAWN (HR took back an
-        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request). Salary payment (T-0150, `period` = the salary
+        approved short absence of his, `due_date` = its day), OVERTIME_REQUEST_WITHDRAWN (the same of an overtime request),
+        REQUEST_CLOSED_SHIFT_REMOVED (T-0262 S3, to the requester and the employee: a request that waited was closed because the
+        shift of its day was removed or replaced in the roster; `request_type_code` = overtime_request / short_absence,
+        `due_date` = its day). Salary payment (T-0150, `period` = the salary
         month): SALARY_PAID (to the employee: recorded as paid, did it arrive?), SALARY_RECEIPT_REMINDER (daily
         scan, once, to the employee who has not answered), SALARY_NOT_RECEIVED (to HR: an employee says that
         nothing arrived), SALARY_SHEET_RECORDED (to the employee: HR recorded that he signed for it; he can say
@@ -36669,6 +36742,7 @@ components:
         - CUSTODY_REQUEST_CLOSED
         - SHORT_ABSENCE_WITHDRAWN
         - OVERTIME_REQUEST_WITHDRAWN
+        - REQUEST_CLOSED_SHIFT_REMOVED
         - SALARY_PAID
         - SALARY_RECEIPT_REMINDER
         - SALARY_NOT_RECEIVED
