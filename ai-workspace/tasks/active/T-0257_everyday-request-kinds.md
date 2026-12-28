@@ -37,6 +37,8 @@ this slice is on main the kind `resignation` stays OFF for every company. Not st
 - **A person always decides** (s876-4): the system never approves a resignation, neither by an automatic step nor when a step
   times out; a timed-out step escalates. The switch exists since PR #879 (`RequestKindDescriptor.needs_person`, checked by
   `approvals::money::needs_person`); it is `false` for `resignation` until this slice.
+  **Condition from the review (claude-qa):** `needs_person` must be `true` for `resignation`, with a test, before the kind is
+  enabled for any company.
 - **Acceptance** (d876-1): the final approval records the employer's acceptance with its date. No automatic acceptance after
   a number of days (q876-1) until claude-research has answered T-0276; show the open days to HR and to the approver.
 - **Cancelling the case** (d876-2): cancelling the exit case of an approved resignation is refused
