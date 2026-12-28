@@ -364,7 +364,8 @@ async fn chain_selection_by_priority_condition_and_fallback() {
     let w = World::new().await;
     let big = json!({"field": "request.principal", "op": "gte", "value": 1_000_000});
     let contract = json!({"field": "employee.contract_type", "op": "eq", "value": "INDEFINITE"});
-    w.request_type(
+    w.request_type_of(
+        Some("loans"),
         "loan",
         vec![
             (0, None, vec![role_step("hr_admin")]),
@@ -395,7 +396,8 @@ async fn chain_selection_by_priority_condition_and_fallback() {
     assert_ne!(small.chain_id, big.chain_id);
 
     // No fallback and no match → 422, nothing written.
-    w.request_type(
+    w.request_type_of(
+        Some("letters"),
         "letter",
         vec![(
             5,
@@ -1923,23 +1925,17 @@ async fn a_path_can_ask_whether_the_request_was_filed_on_behalf() {
     );
 }
 
-/// s879-1: the review of the monthly attendance sheet is the pay gate, so a person approves it although it is
-/// not money. A path that lets the system or the clock approve is refused when saved; one stored around the
-/// rule waits for a person; paths of people, in one step or two, work as for every type.
-#[tokio::test]
-async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock() {
-    let w = World::new().await;
+/// A kind a person must approve although it is not money. A path that lets the system or the clock approve
+/// is refused when saved; one stored around the rule (or before it) waits for a person; paths of people, in
+/// one step or two, work as for every type.
+async fn a_person_must_approve(w: &World, module: &str, code: &str) {
     // The company's own path of two people is saved with the type.
     let two_steps = vec![
         role_step("hr_admin"),
         person_step(w.manager2.membership_id, 2, OnTimeout::Escalate),
     ];
     let review = w
-        .request_type_of(
-            Some("time"),
-            "attendance_review",
-            vec![(0, None, two_steps)],
-        )
+        .request_type_of(Some(module), code, vec![(0, None, two_steps)])
         .await;
     let chain = |name: &str, priority, steps| ChainInput {
         name: name.into(),
@@ -1977,10 +1973,7 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
         assert_eq!(error.details[0].code, "NOT_ALLOWED_FOR_MONEY", "{field}");
     }
     // Both people of the company's path decide; the first alone approves nothing.
-    let by_people = w
-        .submit(w.employee, "attendance_review", json!({}))
-        .await
-        .unwrap();
+    let by_people = w.submit(w.employee, code, json!({})).await.unwrap();
     assert_eq!(by_people.assignee_role_code.as_deref(), Some("hr_admin"));
     let after_first = w
         .decide(w.hr, by_people.id, Decision::Approve, by_people.activation)
@@ -2006,10 +1999,7 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
         json!([{"actor": "AUTO_APPROVE", "sla_days": 0, "on_timeout": "ESCALATE"}]),
     )
     .await;
-    let held = w
-        .submit(w.employee, "attendance_review", json!({}))
-        .await
-        .unwrap();
+    let held = w.submit(w.employee, code, json!({})).await.unwrap();
     assert_eq!(held.status, RequestStatus::InApproval);
     assert_eq!(held.assignee_role_code.as_deref(), Some("hr_admin"));
     assert_eq!(
@@ -2018,27 +2008,35 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
     );
     assert_eq!(w.outbox("request.approved").await.len(), 1);
 
-    // Stored around the rule, the last step skips after two days: the clock escalates, it never approves.
-    w.store_steps(
-        review,
-        json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": "AUTO_SKIP"}]),
-    )
-    .await;
-    let waiting = w
-        .submit(w.employee, "attendance_review", json!({}))
-        .await
-        .unwrap();
-    w.clock.advance(TimeDelta::days(2));
-    assert_eq!(
-        w.timeout(waiting.id, waiting.activation).await,
-        TimeoutOutcome::Escalated
-    );
-    let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
-        .await
-        .unwrap()
-        .request;
-    assert_eq!(after.status, RequestStatus::InApproval);
-    assert_eq!(w.outbox("request.approved").await.len(), 1);
+    // Stored around the rule, the clock approves or skips the last step after two days: it escalates to a
+    // person, it never approves.
+    for on_timeout in ["AUTO_APPROVE", "AUTO_SKIP"] {
+        w.store_steps(
+            review,
+            json!([{"actor": "DIRECT_MANAGER", "manager_level": 1, "sla_days": 2, "on_timeout": on_timeout}]),
+        )
+        .await;
+        let waiting = w.submit(w.employee, code, json!({})).await.unwrap();
+        w.clock.advance(TimeDelta::days(2));
+        assert_eq!(
+            w.timeout(waiting.id, waiting.activation).await,
+            TimeoutOutcome::Escalated,
+            "{on_timeout}"
+        );
+        let after = approvals::requests::get(&w.engine(), &w.caller(w.hr), waiting.id)
+            .await
+            .unwrap()
+            .request;
+        assert_eq!(after.status, RequestStatus::InApproval, "{on_timeout}");
+        assert_eq!(w.outbox("request.approved").await.len(), 1);
+    }
+}
+
+/// s879-1: the review of the monthly attendance sheet is the pay gate.
+#[tokio::test]
+async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock() {
+    let w = World::new().await;
+    a_person_must_approve(&w, "time", "attendance_review").await;
 
     // Another kind of the same module is not held to the rule: the system may approve it.
     let correction = w
@@ -2049,10 +2047,60 @@ async fn a_kind_that_needs_a_person_is_never_approved_by_the_system_or_the_clock
         &w.caller(w.hr),
         &RequestMeta::default(),
         correction,
-        &chain("automatic", 0, vec![system_step(StepActor::AutoApprove)]),
+        &ChainInput {
+            name: "automatic".into(),
+            priority: 0,
+            condition: None,
+            steps: vec![system_step(StepActor::AutoApprove)],
+            active: true,
+        },
     )
     .await
     .unwrap();
+}
+
+/// s876-4: a resignation is decided by a person, whatever the company's path says.
+#[tokio::test]
+async fn a_resignation_is_never_approved_by_the_system_or_the_clock() {
+    let w = World::new().await;
+    a_person_must_approve(&w, "exit", "resignation").await;
+}
+
+/// s876-3: a company's own type cannot take the code of a built-in kind, with no module or another one:
+/// nothing is written. The owning module's code with its module, and any other code, are free.
+#[tokio::test]
+async fn a_company_type_cannot_take_a_builtin_code() {
+    let w = World::new().await;
+    for code in approvals::kinds::codes() {
+        for module in [None, Some("company_x")] {
+            let error = approvals::config::create_type(
+                &w.engine(),
+                &w.caller(w.hr),
+                &RequestMeta::default(),
+                &RequestTypeInput {
+                    code: Some((*code).into()),
+                    name_ar: "طلب تجريبي".into(),
+                    name_en: "Synthetic request".into(),
+                    module: module.map(Into::into),
+                    ..RequestTypeInput::default()
+                },
+            )
+            .await
+            .unwrap_err();
+            assert_eq!(error.code, ErrorCode::ValidationFailed, "{code}");
+            assert_eq!(error.details.len(), 1, "{code}");
+            assert_eq!(error.details[0].field, "code", "{code}");
+            assert_eq!(error.details[0].code, "NOT_ALLOWED", "{code}");
+        }
+    }
+    let types = approvals::config::list_types(&w.engine(), &w.caller(w.hr))
+        .await
+        .unwrap();
+    assert!(types.items.is_empty());
+    w.request_type_of(None, "resignation.other", Vec::new())
+        .await;
+    w.request_type_of(Some("exit"), "resignation", Vec::new())
+        .await;
 }
 
 /// Refuses every cancel of the type `kept`, as a module's rule would.

@@ -429,6 +429,59 @@ async fn the_kind_is_off_until_the_company_switches_it_on_and_gives_it_a_chain()
     w.db.drop_database().await;
 }
 
+/// s876-2: an employee who is no longer active sends nothing, although his login still works.
+#[tokio::test]
+async fn an_inactive_employee_cannot_send_a_resignation() {
+    let w = world().await;
+    switch_on(&w).await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "UPDATE employees SET status = 'INACTIVE', end_date = DATE '2026-12-10' WHERE tenant_id = $1 AND id = $2",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .bind(w.staff_employee)
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    let refused = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap_err();
+    assert_eq!(refused.code, ErrorCode::ValidationFailed);
+    assert_eq!(codes(&refused), one("employee_id", "INACTIVE"));
+    assert_eq!(count(&w, REQUESTS).await, 0);
+    // An active one of the same company does.
+    ask(&w, &w.other, day(2026, 12, 31)).await.unwrap();
+    w.db.drop_database().await;
+}
+
+/// s876-3: a company that made its own type with the code before that was refused: no request is taken,
+/// instead of one that waits for good.
+#[tokio::test]
+async fn a_company_type_with_the_code_takes_no_resignation() {
+    let w = world().await;
+    let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
+    sqlx::query(
+        "INSERT INTO approval_request_types (tenant_id, code, name_ar, name_en) \
+         VALUES ($1, 'resignation', 'طلب الشركة', 'Company request')",
+    )
+    .bind(w.tenant.tenant_id.as_uuid())
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+    tx.commit().await.unwrap();
+    switch_on(&w).await;
+    let settings = resignations::settings(&w.eos, &caller(&w.hr))
+        .await
+        .unwrap();
+    assert!(settings.enabled && settings.active_chains == 1);
+    assert!(!settings.available);
+    let mine = resignations::mine(&w.eos, &caller(&w.staff)).await.unwrap();
+    assert!(!mine.available);
+    let refused = ask(&w, &w.staff, day(2026, 12, 31)).await.unwrap_err();
+    assert_eq!(codes(&refused), one("request_type_code", "NOT_AVAILABLE"));
+    assert_eq!(count(&w, REQUESTS).await, 0);
+    w.db.drop_database().await;
+}
+
 /// The whole path: the notice figures are stored and reach the approver, the note reaches nobody but
 /// him and HR, the final approval opens ONE exit case tied to the request both ways, and a decision
 /// delivered again opens no second one.

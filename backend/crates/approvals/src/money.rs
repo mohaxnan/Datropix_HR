@@ -11,7 +11,7 @@
 //!   the request stays pending with a person and an audit row records it ([`crate::timeout`]).
 //!
 //! The same rules hold for a kind that is not money but whose descriptor says `needs_person` (s879-1: the
-//! review of the monthly attendance sheet, the pay gate): [`needs_person`]. The field error code stays
+//! review of the monthly attendance sheet, the pay gate; s876-4: a resignation): [`needs_person`]. The field error code stays
 //! NOT_ALLOWED_FOR_MONEY for them, the one code the clients know for "the system may not approve here".
 //!
 //! Every built-in type must have a descriptor: [`crate::config::ensure_builtin_type`] refuses one
@@ -328,6 +328,11 @@ mod tests {
         assert!(!is_money_type("attendance_review", Some("time")));
         assert!(needs_person("attendance_review", Some("time")));
         assert!(needs_person("attendance_review", None));
+        // s876-4: a resignation too, and its module stays free.
+        assert!(!is_money_type("resignation", Some("exit")));
+        assert!(needs_person("resignation", Some("exit")));
+        assert!(needs_person("resignation", None));
+        assert!(!needs_person("company_x", Some("exit")));
         // By its code only: the other kinds of its module, and a company type that names the module, stay free.
         for code in [
             "attendance_correction",

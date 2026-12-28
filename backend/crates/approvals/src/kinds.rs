@@ -377,11 +377,12 @@ pub const REQUEST_KINDS: &[RequestKindDescriptor] = &[
     // `exit`, not `eos`: a resignation moves no money, the settlement that follows is its own kind.
     // The company switches it on itself (`config::ensure_optional_builtin_type`). The reason he gives
     // is NOT a fact: a path chosen by it would tell the reason to people who may not read it.
+    // A person always decides it, never the system or the clock (s876-4).
     RequestKindDescriptor {
         code: "resignation",
         module: "exit",
         money: false,
-        needs_person: false,
+        needs_person: true,
         pay_facts: None,
         share_fact: None,
         condition_facts: &[
@@ -408,6 +409,12 @@ const LOAN_APPROVED: TaskEvent = TaskEvent {
 /// The descriptor of the built-in kind `code`.
 pub fn kind(code: &str) -> Option<&'static RequestKindDescriptor> {
     REQUEST_KINDS.iter().find(|kind| kind.code == code)
+}
+
+/// Does a type of `module` take the code of a built-in kind that is not its own (s876-3)? The decision
+/// job of the kind never hears such a type: its requests would wait for good.
+pub fn is_taken_builtin_code(code: &str, module: Option<&str>) -> bool {
+    kind(code).is_some_and(|kind| module != Some(kind.module))
 }
 
 /// Every built-in type code, in list order.
@@ -512,6 +519,19 @@ mod tests {
             modules.dedup();
             assert_eq!(modules.len(), 1, "{}", job.job);
         }
+    }
+
+    /// s876-3: only the owning module of a built-in kind uses its code; any other code is free.
+    #[test]
+    fn a_builtin_code_belongs_to_its_module() {
+        for kind in REQUEST_KINDS {
+            assert!(!is_taken_builtin_code(kind.code, Some(kind.module)));
+            for module in [None, Some("company_x")] {
+                assert!(is_taken_builtin_code(kind.code, module), "{}", kind.code);
+            }
+        }
+        assert!(!is_taken_builtin_code("resignation.other", None));
+        assert!(!is_taken_builtin_code("company_x", Some("exit")));
     }
 
     #[test]

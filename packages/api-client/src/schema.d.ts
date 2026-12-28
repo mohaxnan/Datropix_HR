@@ -20579,7 +20579,7 @@ export interface components {
         RequestTypeInput: {
             /** @description Default PEOPLE (or the template's). */
             category?: null | components["schemas"]["RequestCategory"];
-            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer. */
+            /** @description `^[a-z][a-z0-9_.]{0,62}$`, unique in the company, never changes. Omit in the designer. The code of a built-in type is refused (400 `code` NOT_ALLOWED) unless `module` is its owning module. */
             code?: string | null;
             /**
              * Format: uuid
@@ -34301,7 +34301,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note. */
+            /** @description The caller's own resignation request, PENDING: an approval request of type `resignation` that the company's chain decides. The notice required of him by his contract, the days he gives and the shortfall are stored and shown to the approver (information, never a refusal). Finally approved, one exit case is opened and tied to the request. Needs approvals.request.submit and an employee file (400 `employee_id` NOT_LINKED) of an active employee (400 `employee_id` INACTIVE). 400 `last_working_day` IN_THE_PAST / TOO_FAR_AHEAD, `reason_note` REQUIRED (with OTHER) / TOO_LONG; 409 `request_type_code` NOT_AVAILABLE (the kind is not switched on or has no chain), `status` REQUEST_OPEN, `employee_id` OPEN_CASE. Audited without the note. */
             201: {
                 headers: {
                     [name: string]: unknown;

@@ -460,8 +460,9 @@ pub async fn mine(module: &Eos, caller: &Caller<'_>) -> Result<MyResignationRequ
 }
 
 /// `POST /v1/me/resignation-requests`. Needs `approvals.request.submit` and an employee file of one's
-/// own (400 `employee_id` NOT_LINKED). 400 a bad day or note; 409 `request_type_code` NOT_AVAILABLE
-/// (the company has not switched the kind on, or gave it no chain), `status` REQUEST_OPEN (one waits
+/// own (400 `employee_id` NOT_LINKED), of an active employee (INACTIVE). 400 a bad day or note; 409
+/// `request_type_code` NOT_AVAILABLE (the company has not switched the kind on, gave it no chain, or
+/// made its own type with this code before that was refused), `status` REQUEST_OPEN (one waits
 /// already), `employee_id` OPEN_CASE (he has an open exit case). The approvals engine may still refuse
 /// (who may submit, no matching chain). Audited without the note.
 pub async fn create(
@@ -478,6 +479,13 @@ pub async fn create(
     let employee = own_employee(&mut tx, caller)
         .await?
         .ok_or_else(|| invalid("employee_id", "NOT_LINKED"))?;
+    // His login may still work after he left (s876-2): refused as leave, letters and loans refuse him.
+    let active = people::directory::employee_facts(&mut tx, employee)
+        .await?
+        .is_some_and(|facts| facts.active);
+    if !active {
+        return Err(invalid("employee_id", "INACTIVE"));
+    }
     let note = check_input(input, today)?;
     if !takes_requests(&mut tx).await? {
         return Err(not_available());

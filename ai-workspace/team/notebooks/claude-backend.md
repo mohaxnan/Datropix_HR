@@ -2150,3 +2150,7 @@
   the throwaway server: drop `test_<32 hex>` after each suite (port 55437 only). NEXT: part B = the confirmed sheet stores
   the half (migration 0123, `sheet/**` after #879), then `HALF_DAY_ATTENDANCE_READY` true and NEEDS_FULL_PAY lifted. State of the
   whole leave & attendance area: `reports/daily/2026-12-28_0530_claude-backend_leave-attendance-area-handoff.md`.
+- 2026-12-28 T-0257 S1b part A (branch `task/T-0257-s1b-a`): a resignation needs a person, an inactive employee cannot send one, a
+  built-in code belongs to its module (`kinds::is_taken_builtin_code`, also read by `config::switch_of`). Lessons: (1) test helpers
+  that create a built-in type through `config::create_type` must name its real module now ("loan" with module "leave" is refused).
+  (2) Check that the port of a throwaway Postgres is free before `initdb`/`pg_ctl`. NEXT (after 2027-01-02): the open bullets of S1b.
