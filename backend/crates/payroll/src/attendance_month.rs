@@ -199,6 +199,9 @@ pub(crate) struct Attended {
     pub absent_days: i64,
     /// The absence in hundredths of a day (T-0253 S2): 100 a day, 50 for the other half of a half-day leave.
     pub absent_x100: i64,
+    /// Days on which he was absent for the other half of an UNPAID half-day leave: payroll caps such a day at its
+    /// wage (`calc::DaysX100::same_day_halves`). Read live only; a confirmed sheet stores no half (part B).
+    pub unpaid_half_absent_days: i64,
     pub late_minutes: i64,
     pub early_leave_minutes: i64,
     pub short_minutes: i64,
@@ -447,6 +450,7 @@ async fn live(
         by_minute: settings.late_deduction_by_minute,
         allowance_minutes: i64::from(settings.late_allowance_minutes),
     };
+    let unpaid_types = leave::payroll::unpaid_type_codes(tx).await?;
     let mut out = HashMap::new();
     for (employee, days) in computed {
         let mut totals = AttendanceTotals::default();
@@ -462,8 +466,14 @@ async fn live(
             found.excused_minutes += result.excused_minutes;
             // T-0253 S2: an absence beside a half-day leave is the other half of the day. The leave half is
             // the leave module's (paid, or 50 of its unpaid days), so one day never costs more than a day.
-            found.absent_x100 +=
-                attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
+            let absent = attendance::half_leave::absent_x100(result, judged.half_leave.as_ref());
+            found.absent_x100 += absent;
+            let unpaid = |code: &String| unpaid_types.contains(code);
+            if absent == attendance::half_leave::HALF_DAY_X100
+                && day.leave_type_code.as_ref().is_some_and(unpaid)
+            {
+                found.unpaid_half_absent_days += 1;
+            }
         }
         found.absent_days = found.absent_x100 / DAY_X100;
         found.late_minutes = totals.late_minutes;

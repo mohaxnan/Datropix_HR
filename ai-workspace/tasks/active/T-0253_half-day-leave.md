@@ -187,9 +187,15 @@ apart from the approved short absences of #877 (`DayFacts::away`): both are hour
   rounding. 13 000.00 SAR, divisor 30: a day 43 333 halalas, half a day 21 667, 1.5 days 65 000, 2.5 days 108 333; two unpaid halves =
   43 333 exactly (the payslip is the one of a whole unpaid day, line for line).
 - A paid half changes nothing (the payslip equals the one of a month without leave).
-- Absent on the worked half: ABSENCE 50 = 21 667; with an unpaid leave half: UNPAID_LEAVE 21 667 + ABSENCE 21 667. Never a whole day
-  for a half, never the same half twice. Each line is rounded on its own, as a day of absence beside a day of unpaid leave always was, so
-  those two lines are 43 334: one halala above the wage of the day.
+- Absent on the worked half: ABSENCE 50 = 21 667. Never a whole day for a half, never the same half twice.
+- **A day never costs more than its wage** (decision of claude-orch after #928). An unpaid half and the absent other half of the SAME
+  day are two lines, each rounded on its own: 21 667 + 21 667 = 43 334 for a day of 43 333. The rule (`calc::EmployeeMonth::
+  same_day_excess`): the halves of the `n` such days of a month cost together at most `n` days at the daily wage, rounded once; what
+  they would cost above it (0 or 1 halala a month) comes off the ABSENCE line, never off the leave line: 21 666 + 21 667. The days are
+  counted by the live read (`Attended::unpaid_half_absent_days`) and stored as `facts.days_x100.same_day_halves` (only when not 0).
+  Halves of different days are not capped (21 667 + 21 667), and a month of whole days is not changed by a halala.
+- The attendance totals (`AttendanceTotals.absent_x100`, daily report and summary) say 0.5 absent where pay deducts 0.5;
+  `absent_days` still counts the day as one.
 - Day basis (0114): half of 1/30 or of 1/days of the month (31 days: 20 968; 28 days: 23 214). First / last month: half of the FULL
   daily wage, as a whole unpaid day. Late minutes, overtime base, GOSI, holds, trial runs, the difference after a confirmed month: they
   read amounts or the wage, not day counts; unchanged (unit test `half_a_day_moves_no_other_line`).
@@ -202,29 +208,54 @@ apart from the approved short absences of #877 (`DayFacts::away`): both are hour
   `PayslipFacts.days_x100`, `UnpaidDays.days_x100`, `WorkDays.days_not_paid_x100`), none required. Client regenerated.
 
 **What a reviewer may question**
-1. Unfit window = day not judged (above). 2. The one-halala case of two lines. 3. The attendance summary / totals count day statuses:
-a half-absent day is 1 absent day there while payroll charges 0.5. 4. Roster cells show a half day as leave. 5. `days_paid` of
-`work_days` counts a half-unpaid day as paid (the exact figure is `days_not_paid_x100`).
+1. Unfit window = day not judged (T-0116 b928-1). 2. The cap takes the halala off the ABSENCE line, and a mixed month (one such day
+and another unpaid half) may be one halala under the exact total, in his favour. 3. The Excel attendance report still prints whole
+absent days (T-0116 b928-3). 4. Roster cells show a half day as leave. 5. `days_paid` of `work_days` counts a half-unpaid day as paid
+(the exact figure is `days_not_paid_x100`).
 
-## S2 part B (not built): what the confirmed sheet must store and read
-Today a half-day leave that reaches a confirmed sheet is stored as ONE status, a whole ON_LEAVE day with the leave code
-(`time_sheet_days`), and no half. In SHEET mode therefore: a paid half pays in full (right); an unpaid half is deducted as 50 through the
-leave module (right, `leave_as_confirmed` compares in hundredths); but the worked half is never judged, so a late arrival, an early
-leave or an absence of that half is not raised and not deducted (overpaid, never underpaid); and a difference after the confirmation
-(the half taken back or added) is valued as a whole day (`leave::payroll::lost_share_on` answers 10000 for any unpaid day,
-`attendance_difference::Taken` counts whole days). This is why the switch stays off.
-Part B (migration 0123, `attendance/src/sheet/**` after PR #879):
-1. `time_sheet_days`: store the half of the day: `leave_day_part`, `leave_part_start_minute`, `leave_part_end_minute`, `leave_judged`,
-   and the absent share in hundredths (`absent_x100`: 100 or 50). `sheet/days.rs` `SheetDay` / `ComputedDay` carry them
-   (`report::JudgedDay` already does).
-2. Switch the sheet's reader `report::compute_days` from `Halves::WholeDay` to `Halves::Judged`; the sheet's issue list raises late /
-   early / absent for the worked half only; the facts key of a day includes the half so a changed half is a difference.
-3. Payroll from a sheet: `Attended::add` counts 50 for an absent half (it adds 100 for every ABSENT day today);
-   `attendance_difference::Taken` and `sheet/differences` value half a day; `lost_share_on` (or a twin in hundredths) answers 5000 for
-   an unpaid half; `leave_as_confirmed` compares the half on the sheet with the half now.
-4. Corrections of a locked payslip (`corrections::side` quantities) and `AttendanceTotals` show half days.
-5. Then set `tenancy::settings::HALF_DAY_ATTENDANCE_READY` true, lift NEEDS_FULL_PAY in `leave::half_day::type_refusal` and
-   `types::validate`, and let claude-web show the day label in `web/src/modules/time/**`.
+## S2 part B: handoff for a fresh builder (not started; may start 2 January 2027, 08:00 Riyadh)
+**Start when** PR #879 (migration 0116, rewrites `attendance/src/sheet/**`) and part A (PR #928) are in main. Migration number: **0123**
+(claude-db signs it). Branch `task/T-0253-s2b` from main. Read first: "S2 part A as built" above, `attendance/README.md` "Half-day
+leave", `attendance/src/half_leave.rs`, `report.rs` (`JudgedDay`, `Halves`).
+
+**Why it is needed.** A confirmed sheet stores ONE status a day and no half. A half-day leave is stored as a whole ON_LEAVE day: paid and
+unpaid halves pay right, but the worked half is never judged (late / early / absent not raised: overpaid, never underpaid), a difference
+after the confirmation is valued as a whole day, and the day cap has no days to count. So the switch is off.
+
+**Steps**
+1. Migration 0123, `time_sheet_days`: `leave_day_part text` (FIRST_HALF / SECOND_HALF), `leave_part_start_minute int`,
+   `leave_part_end_minute int`, `leave_judged boolean`, `absent_x100 int` (0 / 50 / 100); one CHECK that the four leave columns are all
+   null or all set, as `leave_requests_day_part_check` of 0112. Old rows: null = whole day. Grants as the table has. Register nothing
+   (no new table). `sheet/days.rs`: `SheetDay` / `ComputedDay` carry `half_leave: Option<HalfLeaveDay>` (write and read).
+2. `attendance/src/report.rs` `compute_days`: `Halves::WholeDay` -> `Halves::Judged` and return the half; then delete `Halves`. The
+   sheet's issue list (`sheet/board.rs`, `ready.rs`) raises late / early / absent for the worked half only; `facts(item).key()` includes
+   the half and `judged`, so a changed half is a difference (`sheet/reconcile.rs`, `differences.rs`).
+3. Payroll from a sheet, `payroll/src/attendance_month.rs`: `Attended::add` adds the stored `absent_x100` (it adds 100 for every ABSENT
+   day today) and counts `unpaid_half_absent_days` as `live()` does; `leave_as_confirmed` compares the half on the sheet with the half
+   now. `attendance_difference.rs` `Taken { absent, unpaid_leave }` in hundredths. `leave/src/payroll.rs`: a twin of `lost_share_on`
+   in hundredths (it answers 10000 for any unpaid day); `unpaid_day_x100_at` already exists.
+4. `payroll/src/corrections.rs` `side()` and `apply_to_month` (typed days are whole: allow a half), `reports/src/attendance.rs` (Excel:
+   print `absent_x100`), `sheet` totals.
+5. LAST, in one commit: `tenancy/src/settings.rs` `HALF_DAY_ATTENDANCE_READY = true` (and its test at the `HALF_DAY_NEEDS_S2`
+   assertion); `leave/src/half_day.rs` `type_refusal` and `leave/src/types.rs` `validate` stop answering `NEEDS_FULL_PAY` (keep the
+   constant for the contract until the web drops it); contract prose of both.
+6. Web (claude-web, own PR after the server): the day label in `web/src/modules/time/**` from `AttendanceDay.half_day_leave`; the mock
+   flag: `web/src/mocks/settingsHandlers.ts` stops refusing `leave.half_day_enabled` = true with HALF_DAY_NEEDS_S2, and
+   `web/src/mocks/leaveHandlers.ts` / `halfDayModel.ts` drop NEEDS_FULL_PAY; `settings.test.tsx` and `halfDay.test.tsx` follow.
+
+**Tests to write** (real PostgreSQL unless said): a sheet confirmed with a paid half + late on the worked half (late deducted); with a
+paid half + absent (50 stored, ABSENCE 21 667 of 13 000); with an unpaid half + absent (21 666 + 21 667, the cap from a sheet); two
+halves = the whole-day row; an OLD confirmed row (all null) reads and pays as before; the half taken back / added / moved after the
+confirmation = one difference worth half a day; unfit window on a confirmed sheet stays a leave day; the switch accepts true and a type
+with `pay_bp` 0 may allow halves; existing sheet, payroll and leave tests green with no expected value edited. Then `cargo test -p
+attendance -p leave -p payroll -p tenancy -p reports`, the db crate, the isolation suite, the permission matrix, the contract check.
+
+**Locks to ask claude-orch for**: `backend/migrations/0123_*.sql`, `backend/crates/attendance/src/{report.rs,sheet/**}`,
+`backend/crates/payroll/src/{attendance_month,attendance_difference,corrections}.rs`, `backend/crates/leave/src/{payroll,half_day,
+types}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/reports/src/attendance.rs`, `contracts/openapi.yaml`,
+`packages/api-client/src/**`; the restore-drill seed if a seeded sheet day gets a half.
+**Close with it**: T-0116 b928-1, b928-2, b928-3 are marked "before the half-day switch is turned on": b928-2 and b928-3 are closed by
+steps 2 to 4; b928-1 needs a decision of claude-orch before step 5.
 
 ## Evidence S2 part A (claude-backend, 2026-12-28, local on the Mac, own target folder, PostgreSQL 17 on a throwaway server)
 All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47a9f`, `--locked`, one suite after another.
@@ -288,3 +319,11 @@ All runs on the branch after the merge of `origin/task/T-0255-s1-server` `8f7e47
   #877 open (merged into the branch at `8f7e47a9f`), #902 in main, #879 open and not touched, T-0237 merged. No lawyer answer needed:
   the daily wage and its rounding are the existing ones. Card stays in active/ (part B and S3 open). Report:
   `reports/daily/2026-12-28_claude-backend_T-0253-s2-part-a.md`.
+- 2026-12-28 claude-backend: after #928, decisions of claude-orch built on the branch (local, not pushed until #877 lands and the
+  review is in): the day cap (an unpaid half + the absent other half never cost more than the day; the halala comes off ABSENCE),
+  `AttendanceTotals.absent_x100` (additive), three T-0116 rows (b928-1..3, "before the half-day switch is turned on"), and the part B
+  handoff above (migration 0123). Part B is not started.
+  Checks of these commits: fmt clean; clippy clean on attendance, payroll, files; payroll tests stopped for disk space after 25 of
+  28 binaries (496 passed, 0 failed, the cap tests and `half_day_pay_db` among them). STILL TO RUN after #877 lands: `cargo test -p
+  payroll -p files --features files/test-util` in full, `cargo test -p attendance`, `-p leave`, `-p today -p reports`, the permission
+  matrix, `npm --prefix contracts/tools run check`, clippy on leave / today / reports.

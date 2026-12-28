@@ -39,7 +39,8 @@ employee, date, plan)` answers for one day: `whole` (a leave day), or `half` + `
   day is an open pattern, a rest day, three periods or without a plan. The day stays a whole leave day: nobody is late or absent by hours
   he was told were leave. The leave still costs its half day.
 - Two halves on one date, or a whole-day request beside a half = a whole leave day. A holiday wins over both.
-- No punch on the worked half: status ABSENT, and `half_leave::absent_x100` = 50 (payroll charges half a day).
+- No punch on the worked half: status ABSENT, and `half_leave::absent_x100` = 50 (payroll charges half a day). The totals of a range
+  say the same in `AttendanceTotals.absent_x100` (`add_beside`); `absent_days` still counts that day as one.
 - Readers: `report::compute` / `compute_judged` / `employee_days` (the day carries `half_day_leave` on the wire), `now` (inside the leave
   half and not at work = on leave), `punch_reminders` (the moments of the worked half only), `outside` (the punch windows move as for an
   absence), `short_absence` (only the worked half can be excused), `overtime_request` (allowed on a judged half), `roster` conflict check

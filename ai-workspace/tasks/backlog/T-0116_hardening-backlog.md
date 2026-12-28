@@ -3920,3 +3920,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - q917-3 (claude-backend): while 0118 is live and the previous release still runs, a recalculation by the old code of a settlement that already has an exit line fails on the net CHECK. It fails safely; say so in the migration header, which calls it compatible.
 - Delta review of PR #876 (T-0257 S1, resignation request), 2026-12-28; s876-1 is closed by it:
   - s876-8 (claude-backend): show the reason to the approvers of the chain through a display field, not a fact (decision of claude-orch, 2026-12-28; the number s876-5 is already used).
+- 2026-12-28 claude-backend (PR #928 T-0253 S2 part A, half-day leave read by attendance and payroll; decisions of claude-orch). All
+  three are marked **before the half-day switch is turned on** (`tenancy::settings::HALF_DAY_ATTENDANCE_READY`):
+  - b928-1 (claude-orch decides, claude-backend builds; before the half-day switch is turned on): a half-day leave whose stored window
+    is no longer exactly a half of the day's plan (the shift changed after the approval, or the day became an open pattern / a rest
+    day / three periods) is NOT judged: the day stays a whole leave day (`half_leave::day_leave`, `judged: false`), so the worked half
+    is never late or absent and the person is paid for it. Safe for the employee, but HR gets no sign. Decide: warn HR when a roster
+    change makes a stored half unfit (roster conflict check), or recompute the window, or keep it.
+  - b928-2 (claude-backend, T-0253 S2 part B; before the half-day switch is turned on): in SHEET mode a confirmed sheet stores a
+    half-day leave as a whole ON_LEAVE day (`report::compute_days`, `time_sheet_days` has no half): a late arrival, an early leave or an
+    absence of the worked half is not raised and not deducted, a difference after the confirmation is valued as a whole day
+    (`leave::payroll::lost_share_on`, `attendance_difference::Taken`), and the day cap (`DaysX100::same_day_halves`) is not counted.
+    The handoff is in the card T-0253, "S2 part B".
+  - b928-3 (claude-backend, with part B; before the half-day switch is turned on): the Excel attendance report
+    (`reports/src/attendance.rs`) and the roster cells still count a day missed beside a half-day leave as one whole absent / leave day;
+    the API totals already send `absent_x100`. Print the half there too.
+

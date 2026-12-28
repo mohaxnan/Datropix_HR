@@ -1294,7 +1294,13 @@ pub struct AttendanceTotals {
     /// Scheduled work days (present + absent).
     pub scheduled_days: i64,
     pub present_days: i64,
+    /// Days with the status ABSENT. A day he missed beside a half-day leave is one of them: `absent_x100` counts
+    /// it as half a day.
     pub absent_days: i64,
+    /// The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a
+    /// half-day leave, as payroll deducts it. `absent_days` x 100 without such a day. Always sent.
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub absent_x100: i64,
     pub leave_days: i64,
     pub holiday_days: i64,
     pub weekend_days: i64,
@@ -1317,6 +1323,14 @@ pub struct AttendanceTotals {
 }
 
 impl AttendanceTotals {
+    /// [`Self::add`] for a day that may have a half-day leave: an absence beside a judged half counts 50
+    /// hundredths, the figure payroll deducts ([`crate::half_leave::absent_x100`]).
+    pub fn add_beside(&mut self, day: &DayResult, half: Option<&crate::half_leave::HalfLeaveDay>) {
+        let before = self.absent_x100;
+        self.add(day);
+        self.absent_x100 = before + crate::half_leave::absent_x100(day, half);
+    }
+
     pub fn add(&mut self, day: &DayResult) {
         match day.status {
             DayStatus::Present => {
@@ -1326,6 +1340,7 @@ impl AttendanceTotals {
             DayStatus::Absent => {
                 self.scheduled_days += 1;
                 self.absent_days += 1;
+                self.absent_x100 += crate::half_leave::WHOLE_DAY_X100;
             }
             DayStatus::OnLeave => self.leave_days += 1,
             DayStatus::Holiday => self.holiday_days += 1,

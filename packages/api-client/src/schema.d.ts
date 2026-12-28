@@ -9561,6 +9561,11 @@ export interface components {
         AttendanceTotals: {
             /** Format: int64 */
             absent_days: number;
+            /**
+             * Format: int64
+             * @description The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a half-day leave, as payroll deducts it. `absent_days` x 100 without such a day (`absent_days` counts that day as one). Always sent.
+             */
+            absent_x100?: number;
             /** Format: int64 */
             early_leave_days: number;
             /** Format: int64 */
@@ -11102,6 +11107,11 @@ export interface components {
              * @description Absent days: 100 for a work day without a punch, 50 for the other half of a half-day leave.
              */
             absent: number;
+            /**
+             * Format: int64
+             * @description Days on which one half was unpaid leave and he was absent for the other half (50 of `absent` and 50 of `unpaid_leave` each). Such days never cost more than their wage: the halala two roundings may add comes off the ABSENCE line. Not sent when 0.
+             */
+            same_day_halves?: number;
             /**
              * Format: int64
              * @description Unpaid leave days: 100 for a day, 50 for a half day.

@@ -187,7 +187,7 @@ pub async fn employee_days(
                  mut day,
                  half_leave,
              }| {
-                totals.add(&day.result);
+                totals.add_beside(&day.result, half_leave.as_ref());
                 day.leave_type_code = mask.shown_owned(employee_id, day.leave_type_code.as_deref());
                 day.into_wire(half_leave)
             },
@@ -251,14 +251,14 @@ pub async fn monthly_summary(
         selected.push(employee);
     }
     let last = to.min(yesterday(module));
-    let computed = compute(module, &mut tx, &selected, from, last).await?;
+    let computed = compute_judged(module, &mut tx, &selected, from, last).await?;
     tx.commit().await?;
     let items: Vec<AttendanceSummaryItem> = selected
         .iter()
         .map(|employee| {
             let mut totals = AttendanceTotals::default();
-            for day in computed.get(&employee.id).into_iter().flatten() {
-                totals.add(&day.result);
+            for judged in computed.get(&employee.id).into_iter().flatten() {
+                totals.add_beside(&judged.day.result, judged.half_leave.as_ref());
             }
             AttendanceSummaryItem {
                 employee_id: employee.id,

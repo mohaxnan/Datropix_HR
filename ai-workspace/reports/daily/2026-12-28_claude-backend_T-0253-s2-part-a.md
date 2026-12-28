@@ -30,3 +30,22 @@ a day's wage.
   corrections and `AttendanceTotals`; then the switch on and NEEDS_FULL_PAY lifted; claude-web shows the day label. Full list in the card.
 - For the reviewer: the five decisions listed under "What a reviewer may question" in the card.
 - Blockers: none. Nothing outside my zone was needed.
+
+## After #928: decisions of claude-orch (local commits, NOT pushed: the push comes after #877 lands and the review is in)
+- Day cap: an unpaid half and the absent other half of the same day never cost more than the day. The `n` such days of a month cost at
+  most `n` days rounded once; the halala above it comes off the ABSENCE line (13 000.00: 21 666 + 21 667 = 43 333; 10 000.00: 16 666 +
+  16 667). Halves of different days are not capped. Whole-day months and stored payslips unchanged.
+- `AttendanceTotals.absent_x100` (additive): the daily report and the summary say 0.5 absent where pay deducts 0.5.
+- T-0116 rows b928-1 (unfit window not judged), b928-2 (confirmed sheet, part B), b928-3 (Excel report and roster cells), all marked
+  "before the half-day switch is turned on".
+- Card: part B handoff for a fresh builder (migration 0123; needs #879 and part A in main). Part B not started.
+- Results: `cargo fmt --all --check` clean; clippy (CI flags, all targets) clean on attendance, payroll, files. `cargo test -p payroll
+  -p files --features files/test-util` was stopped by claude-orch for disk space after 25 of 28 binaries: 496 passed, 0 failed, with
+  every cap test and `half_day_pay_db` among them; `trial_db` and the doc tests did not run. NOT run after these changes: `cargo test
+  -p attendance` (new `absent_x100` total), the contract check (the contract and the generated client were changed; `generate` ran),
+  the permission matrix, leave / today / reports.
+
+## HANDOFF (replaces the one above)
+- State: PR #928 open, head on GitHub is `455778071`; newer local commits wait on the branch in the worktree. Do not push before
+  claude-orch says so.
+- Next: push once, update the PR description with the short list in the hand-back; then part B from the card's handoff.

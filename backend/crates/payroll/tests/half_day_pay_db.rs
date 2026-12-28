@@ -195,11 +195,16 @@ async fn employee(w: &World, code: &str, on_the_16th: Option<((u32, u32), (u32, 
 /// An approved leave of the seeded type `code` on Monday 16 November, as the leave module stores it: a whole day
 /// (`half` None) or one half with its hours.
 async fn leave_on_the_16th(w: &World, employee: Uuid, code: &str, half: Option<(&str, i32, i32)>) {
+    leave_on(w, employee, 16, code, half).await;
+}
+
+/// The same on another day of November.
+async fn leave_on(w: &World, employee: Uuid, day: u32, code: &str, half: Option<(&str, i32, i32)>) {
     let mut tx = w.db.app_user().begin_tenant(&w.tenant).await.unwrap();
     let inserted = sqlx::query(
         "INSERT INTO leave_requests (tenant_id, employee_id, leave_type_id, leave_type_code, start_date, end_date, \
          days, pay_breakdown, status, decided_at, day_part, part_start_minute, part_end_minute) \
-         SELECT $1, $2, id, code, DATE '2026-11-16', DATE '2026-11-16', 1, '[]', 'APPROVED', \
+         SELECT $1, $2, id, code, $7, $7, 1, '[]', 'APPROVED', \
                 TIMESTAMPTZ '2026-11-10 09:00:00+00', $4, $5, $6 \
          FROM leave_types WHERE tenant_id = $1 AND code = $3 ORDER BY effective_from DESC LIMIT 1",
     )
@@ -209,6 +214,7 @@ async fn leave_on_the_16th(w: &World, employee: Uuid, code: &str, half: Option<(
     .bind(half.map(|half| half.0))
     .bind(half.map(|half| half.1))
     .bind(half.map(|half| half.2))
+    .bind(nov(day))
     .execute(&mut *tx)
     .await
     .unwrap();
@@ -309,6 +315,11 @@ async fn a_pay_run_reads_half_day_leaves() {
     // An unpaid first half, and he did not come for the second.
     let both = employee(&w, "BOTH", None).await;
     leave_on_the_16th(&w, both, "unpaid", Some(FIRST)).await;
+    // Halves of two different days: a paid first half on the 16th he did not come for the rest of, and an unpaid
+    // second half on Tuesday the 17th, whose first half he worked (his punches of that day are 08:00-16:00).
+    let apart = employee(&w, "APART", None).await;
+    leave_on_the_16th(&w, apart, "annual", Some(FIRST)).await;
+    leave_on(&w, apart, 17, "unpaid", Some(SECOND)).await;
     // A paid second half; in 30 minutes late at 08:30, out at 12:00 (the start of the leave).
     let late = employee(&w, "LATE", Some(((8, 30), (12, 0)))).await;
     leave_on_the_16th(&w, late, "annual", Some(SECOND)).await;
@@ -423,7 +434,8 @@ async fn a_pay_run_reads_half_day_leaves() {
         slip.facts.days_x100,
         Some(DaysX100 {
             absent: 0,
-            unpaid_leave: 50
+            unpaid_leave: 50,
+            same_day_halves: 0,
         })
     );
     assert_eq!(slip.work_days.unpaid.len(), 1);
@@ -470,19 +482,53 @@ async fn a_pay_run_reads_half_day_leaves() {
         slip.facts.days_x100,
         Some(DaysX100 {
             absent: 50,
-            unpaid_leave: 0
+            unpaid_leave: 0,
+            same_day_halves: 0,
         })
     );
     assert_eq!(slip.facts.absent_days, 0);
 
-    // An unpaid half and absent for the other half: each half once, on its own line. 21 667 + 21 667.
+    // An unpaid half and absent for the other half of the SAME day: each half once, on its own line, and the day
+    // never costs more than its wage. 21 667 + 21 667 would be 43 334; the halala comes off the absence: 21 666.
     let slip = payslip_of(&w, run, both).await;
-    assert_eq!(days_line(&slip, "ABSENCE"), Some((HALF, Some(0), Some(50))));
+    assert_eq!(
+        days_line(&slip, "ABSENCE"),
+        Some((HALF - 1, Some(0), Some(50)))
+    );
     assert_eq!(
         days_line(&slip, "UNPAID_LEAVE"),
         Some((HALF, Some(0), Some(50)))
     );
-    assert_eq!(net(&slip), net(&full) - HALF - HALF);
+    assert_eq!(net(&slip), net(&full) - DAY);
+    // The same as the whole unpaid day of his colleague.
+    assert_eq!(net(&slip), net(&day_off));
+    assert_eq!(
+        slip.facts.days_x100,
+        Some(DaysX100 {
+            absent: 50,
+            unpaid_leave: 50,
+            same_day_halves: 1,
+        })
+    );
+    // Halves of two different days are no such day: each line as it rounds, 21 667 + 21 667.
+    let other = payslip_of(&w, run, apart).await;
+    assert_eq!(
+        days_line(&other, "ABSENCE"),
+        Some((HALF, Some(0), Some(50)))
+    );
+    assert_eq!(
+        days_line(&other, "UNPAID_LEAVE"),
+        Some((HALF, Some(0), Some(50)))
+    );
+    assert_eq!(net(&other), net(&full) - HALF - HALF);
+    assert_eq!(
+        other.facts.days_x100,
+        Some(DaysX100 {
+            absent: 50,
+            unpaid_leave: 50,
+            same_day_halves: 0,
+        })
+    );
     // Together one day not paid: whole again.
     assert_eq!(
         (

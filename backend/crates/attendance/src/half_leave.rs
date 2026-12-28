@@ -312,6 +312,19 @@ mod tests {
         assert_eq!(absent_x100(&absent, Some(&half(false))), 100);
         let present = DayResult::empty(DayStatus::Present);
         assert_eq!(absent_x100(&present, Some(&half(true))), 0);
+
+        // The totals of a range say the same: two days ABSENT, one of them beside a leave half = 1.5 days.
+        let mut totals = crate::compute::AttendanceTotals::default();
+        totals.add_beside(&absent, None);
+        totals.add_beside(&absent, Some(&half(true)));
+        totals.add_beside(&present, Some(&half(true)));
+        assert_eq!((totals.absent_days, totals.absent_x100), (2, 150));
+        assert_eq!(totals.scheduled_days, 3);
+        // Without a half the hundredths are the days.
+        let mut plain = crate::compute::AttendanceTotals::default();
+        plain.add(&absent);
+        plain.add(&absent);
+        assert_eq!((plain.absent_days, plain.absent_x100), (2, 200));
     }
 }
 

@@ -1929,8 +1929,11 @@ pub(crate) async fn months_of(
         let unpaid_leave_x100 = unpaid.get(&employee.id).copied().unwrap_or(0);
         let unpaid_leave_days = unpaid_leave_x100 / crate::calc::DAY_X100;
         // Kept only when a half-day leave made a figure not a whole number of days.
-        let days_x100 =
-            crate::calc::DaysX100::when_not_whole(attendance.absent_x100, unpaid_leave_x100);
+        let days_x100 = crate::calc::DaysX100::kept(
+            attendance.absent_x100,
+            unpaid_leave_x100,
+            attendance.unpaid_half_absent_days,
+        );
         let mut facts = PayslipFacts {
             absent_days: attendance.absent_days,
             late_minutes: attendance.late_minutes,

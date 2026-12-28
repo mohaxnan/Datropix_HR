@@ -32135,6 +32135,13 @@ components:
           type: "integer"
           format: "int64"
           description: "Overtime waiting for a decision (T-0149). Always sent."
+        absent_x100:
+          type: "integer"
+          format: "int64"
+          description: >-
+            The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a half-day
+            leave, as payroll deducts it. `absent_days` x 100 without such a day (`absent_days` counts that day as
+            one). Always sent.
     SheetStatus:
       type: string
       description: OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
@@ -39654,6 +39661,13 @@ components:
           type: integer
           format: int64
           description: "Unpaid leave days: 100 for a day, 50 for a half day."
+        same_day_halves:
+          type: integer
+          format: int64
+          description: >-
+            Days on which one half was unpaid leave and he was absent for the other half (50 of `absent` and 50 of
+            `unpaid_leave` each). Such days never cost more than their wage: the halala two roundings may add comes
+            off the ABSENCE line. Not sent when 0.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
