@@ -306,6 +306,22 @@ the body); sending the letter by email (T-0173 never attaches files); letters ab
     `icu_calendar`; fixed in the next commit, their result is on the PR checks.
   - Local DB runs used untracked placeholder files for 0114–0122; on CI the gapless test is red until those merge.
 - Screenshots / logs: none (server slice; the screens are S3 / S4).
+- S2 (PR #916, 2026-12-28). NOT built or run locally: free disk stayed under the 25 GB line and more than two Rust
+  builders were running, so CI is the only compile and test run of this slice (see the PR checks for the final head).
+  - Local, no Rust build: `cargo fmt --all`; `npm --prefix contracts/tools run check` → "lint clean … client up to date"
+    (against the contract itself; the server side of the check is the CI `contract` job);
+    `npm --workspace web run typecheck` → 5 errors, all in the web's letters files (issue
+    `reports/issues/2026-12-28_letters-s2-web-lines.md`).
+  - CI on head `7869bad8` (first compile): `supply-chain`, `node`, `restore-drill`, `web build`, guard jobs green;
+    `isolation`: 4 of 5 targets green including the new tables and FK probes (`sql7` …), red only on the static SQL scan
+    (two `sqlx::query(letter_select!(..))` calls; now UPPER_CASE constants); `contract`: red on 27 differences, all the S2
+    routes and schemas not yet in the yaml (now written; the yaml equals the server shape the job printed); `bench`: red
+    because the runner could not pull the Postgres image (`toomanyrequests: Data limit exceeded`), not this change.
+  - Tests written for the acceptance lines: `requests_by_kind_are_issued_with_version_number_and_rights` (version 1 /
+    edit / version 2 and the first letter unchanged; numbering consecutive with two workers; missing value at request and
+    at issue, issue again; rights by stored classes; kind off / self-service / audience; built-in kind rules; one audit
+    row per issue without values), unit tests in `answers`, `numbering`, `classes`, `letters`; permission matrix +4 cases;
+    isolation registry +2 tables +3 FK probes; restore-drill seed.
 
 ## Log
 - 2026-12-15 claude-research: card created with the core HR roadmap. Code read at cf7bbbde; nothing built or run.
