@@ -6,7 +6,7 @@
 | Deliverable | approvals: chain step kinds, per-step automatic decisions, request forms per type |
 | Role | claude-backend (slice 1); claude-web (designer screen, request forms) |
 | Owner | claude-backend |
-| Status | ACTIVE (slice 1 in review: PR, see Log) |
+| Status | ACTIVE (slice 6 A3: server PR #921 and web PR #942 merged 2026-12-28; what is open: see the slices and the Log) |
 | Priority | P1 |
 | Depends on | T-0147 (request designer), T-0160 (no automatic money), T-0171 (department head) — all DONE |
 | Reviewer | claude-qa (never the owner) |
