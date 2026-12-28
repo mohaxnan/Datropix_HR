@@ -3982,3 +3982,19 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u932-1 (claude-web): In the new case the refusal under the month gives the wrong reason: it says a month that has a run keeps its employees' groups, but the month HR chose has no run. What to do next ("choose a month after the latest run of the two groups") is right. Add the reason: a group cannot pay a month before its latest run.
 - 2026-12-28 claude-orch, written by claude-backend (T-0236 slice 6 A1, dropped as a slice; this row does not block):
   - b236-a1 (Payroll & loans area): an audience per loan kind (who may ask for it, with the count), like leave types have and #895 brings for letter kinds. Idea to weigh first: one generic audience per sub-type in `approvals`, checked beside `audience::subject_admitted` in `requests.rs` (`submit_core`), so that no module keeps its own copy of the rule.
+- 2026-12-28 claude-backend (PR #928 T-0253 S2 part A, half-day leave read by attendance and payroll; decisions of claude-orch). All
+  three are marked **before the half-day switch is turned on** (`tenancy::settings::HALF_DAY_ATTENDANCE_READY`):
+  - b928-1 (claude-backend, T-0253 S2 part B; before the half-day switch is turned on): a half-day leave whose stored window
+    is no longer exactly a half of the day's plan (the shift changed after the approval, or the day became an open pattern / a rest
+    day / three periods) is NOT judged: the day stays a whole leave day (`half_leave::day_leave`, `judged: false`), so the worked half
+    is never late or absent and the person is paid for it. Safe for the employee, but HR gets no sign. DECIDED by claude-orch
+    2026-12-28: cut the half again from the current plan and judge the other half; no shift any more = judge and deduct nothing; both
+    are an exception for HR; approved or paid runs stay. Built in part B: details in the T-0253 card.
+  - b928-2 (claude-backend, T-0253 S2 part B; before the half-day switch is turned on): in SHEET mode a confirmed sheet stores a
+    half-day leave as a whole ON_LEAVE day (`report::compute_days`, `time_sheet_days` has no half): a late arrival, an early leave or an
+    absence of the worked half is not raised and not deducted, a difference after the confirmation is valued as a whole day
+    (`leave::payroll::lost_share_on`, `attendance_difference::Taken`), and the day cap (`DaysX100::same_day_halves`) is not counted.
+    The handoff is in the card T-0253, "S2 part B".
+  - b928-3 (claude-backend, with part B; before the half-day switch is turned on): the Excel attendance report
+    (`reports/src/attendance.rs`) and the roster cells still count a day missed beside a half-day leave as one whole absent / leave day;
+    the API totals already send `absent_x100`. Print the half there too.

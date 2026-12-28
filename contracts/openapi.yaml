@@ -32647,7 +32647,7 @@ components:
           type:
             - "string"
             - "null"
-          description: "ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247)."
+          description: "ON_LEAVE, or a day with `half_day_leave`: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247)."
         missing_punch:
           type: "boolean"
           description: "PRESENT with only one of check-in / check-out."
@@ -32686,6 +32686,42 @@ components:
           type: [integer, "null"]
           format: int64
           description: "T-0207: how many of the late, early-leave and short minutes above an approved short absence covers; the monthly sheet does not count them. Always sent."
+        half_day_leave:
+          oneOf:
+            - type: "null"
+            - $ref: "#/components/schemas/AttendanceHalfLeave"
+          description: "T-0253 S2: the half of this day that is approved leave. Not sent on any other day."
+    AttendanceHalfLeave:
+      type: object
+      description: |-
+        The half of a day that is approved leave (T-0253 S2). With `judged` the status and the minutes of the day are
+        those of its other half only: nothing is late, early or short inside the leave half, and ABSENT means that he
+        did not come for the other half (half a day).
+      required: [ day_part, start_time, end_time, starts_next_day, ends_next_day, judged ]
+      properties:
+        day_part:
+          $ref: "#/components/schemas/LeaveDayPart"
+        start_time:
+          type: string
+          description: "`HH:MM`, local time of the shift, as stored on the leave request."
+        end_time:
+          type: string
+          description: "`HH:MM`."
+        starts_next_day:
+          type: boolean
+          description: The half starts on the day after this date (the second half of a night shift).
+        ends_next_day:
+          type: boolean
+          description: The half ends on the day after this date, midnight included.
+        judged:
+          type: boolean
+          description: |-
+            False: the schedule of the day changed after the leave was approved and the stored times are not a half
+            of it any more. The day is then not judged at all (status ON_LEAVE).
+    LeaveDayPart:
+      type: string
+      description: Which half of the work day is on leave, as attendance reads it (T-0253 S2; the values of `DayPart`).
+      enum: [ FIRST_HALF, SECOND_HALF ]
     AttendanceSummary:
       type: "object"
       description: "The monthly summary of the employees in the caller's scope."
@@ -32794,6 +32830,13 @@ components:
           type: "integer"
           format: "int64"
           description: "Overtime waiting for a decision (T-0149). Always sent."
+        absent_x100:
+          type: "integer"
+          format: "int64"
+          description: >-
+            The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a half-day
+            leave, as payroll deducts it. `absent_days` x 100 without such a day (`absent_days` counts that day as
+            one). Always sent.
     SheetStatus:
       type: string
       description: OPEN = days are computed live and may be decided; CONFIRMED = stored with a version.
@@ -39018,6 +39061,13 @@ components:
             - $ref: "#/components/schemas/CorrectedPayslip"
             - type: "null"
           description: "Only with CORRECTION_ADDED and CORRECTION_DEDUCTED: whose difference this is (T-0203). Not sent for any other line."
+        quantity_x100:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
+            50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
+            any other line.
         kind:
           $ref: "#/components/schemas/LineKind"
         name_ar:
@@ -39971,6 +40021,12 @@ components:
         days:
           type: integer
           format: int64
+        days_x100:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            T-0253 S2: the days in hundredths when they are not whole days (50 = half a day of unpaid leave, or the
+            other half of a half-day leave he did not come for); `days` is then rounded down. Not sent for whole days.
         reason:
           $ref: "#/components/schemas/UnpaidReason"
         unpaid_bp:
@@ -40013,6 +40069,13 @@ components:
           description: Days HR took off by hand.
         days_deducted_amount:
           $ref: "#/components/schemas/Money"
+        days_not_paid_x100:
+          type: [integer, "null"]
+          format: int64
+          description: |-
+            T-0253 S2: the days not paid in hundredths when a half-day leave made them not whole days (150 = a day and
+            a half); `days_not_paid` is then rounded down and `days_paid` counts the half-paid day as paid. Not sent
+            for whole days.
         days_in_month:
           type: integer
           format: int64
@@ -40493,6 +40556,28 @@ components:
         payment_method:
           $ref: "#/components/schemas/PaymentMethod"
           description: Never with a bank number.
+    DaysX100:
+      type: object
+      description: |-
+        The absence and the unpaid leave of a month in hundredths of a day (T-0253 S2): what the month is calculated
+        with when one of them is not a whole number of days, because of a half-day leave. 150 = a day and a half.
+      required: [ absent, unpaid_leave ]
+      properties:
+        absent:
+          type: integer
+          format: int64
+          description: "Absent days: 100 for a work day without a punch, 50 for the other half of a half-day leave."
+        unpaid_leave:
+          type: integer
+          format: int64
+          description: "Unpaid leave days: 100 for a day, 50 for a half day."
+        same_day_halves:
+          type: integer
+          format: int64
+          description: >-
+            Days on which one half was unpaid leave and he was absent for the other half (50 of `absent` and 50 of
+            `unpaid_leave` each). Such days never cost more than their wage: the halala two roundings may add comes
+            off the ABSENCE line. Not sent when 0.
     PayslipFacts:
       type: object
       description: What a payslip was calculated from.
@@ -40509,6 +40594,14 @@ components:
               description: |-
                 What is deducted of the wage due, beside half of it (Art. 93, T-0229). Not sent for payslips calculated
                 before.
+            - type: "null"
+        days_x100:
+          oneOf:
+            - $ref: "#/components/schemas/DaysX100"
+              description: |-
+                T-0253 S2: the absent days and the unpaid leave days in hundredths of a day, when a half-day leave made
+                one of them not a whole number of days (50 = half a day); `absent_days` and `unpaid_leave_days` are
+                then these figures rounded down. Not sent when both are whole days, and for payslips calculated before.
             - type: "null"
         absent_days:
           type: integer

@@ -38,11 +38,12 @@ use uuid::Uuid;
 use crate::book::{load_book, unit_chains};
 use crate::compute::{Away, DayStatus, OpenMode, PlanKind};
 use crate::corrections::{decode_cursor, resolve_employee};
+use crate::half_leave::day_leave;
 use crate::policies::{
     ExcuseAsk, ExcuseKind, ExcusePolicyProblem, ExcuseReasonKind, ExcuseRemaining, ExcuseUsage,
     excuse_remaining, excuse_verdict,
 };
-use crate::report::{ComputedDay, compute_days, compute_days_as_if};
+use crate::report::{ComputedDay, compute_days_as_if};
 use crate::roster_requests::{OpenRequest, RosterRequestKind};
 use crate::sheet::{FactDays, SheetDifferenceCause, SheetShortAbsence, fact_changed};
 use crate::zones::{LocationZones, may_be_on_work_date};
@@ -470,11 +471,8 @@ async fn schedule_of(
     let leaves = calendar
         .approved_leave(tx, &[employee.id], date, date)
         .await?;
-    let on_leave = leaves
-        .iter()
-        .any(|l| l.employee_id == employee.id && l.start <= date && date <= l.end);
     let book = load_book(tx).await?;
-    if on_leave || book.exempt(employee.id, date) {
+    if book.exempt(employee.id, date) {
         return Ok(None);
     }
     let units = unit_chains(tx, std::slice::from_ref(employee)).await?;
@@ -483,6 +481,11 @@ async fn schedule_of(
     let zones = LocationZones::of(tx, &[employee.id]).await?;
     let plan = book.plan(&resolved, date, book.ramadan(employee.id, date));
     let (plan, window) = zones.day(employee.id, plan, date);
+    // T-0253 S2: a leave day has nothing to be away from; on a half-day leave only the other half has.
+    let leave = day_leave(&leaves, employee.id, date, plan.as_ref());
+    if leave.whole {
+        return Ok(None);
+    }
     let Some(plan) = plan.filter(|plan| plan.work_day) else {
         return Ok(None);
     };
@@ -494,6 +497,7 @@ async fn schedule_of(
                     let (from, to) = period.bounds_at(date, plan.offset);
                     Away { from, to }
                 })
+                .flat_map(|span| without(span, leave.away))
                 .collect();
             let whole = spans.iter().map(|s| (s.to - s.from).num_minutes()).sum();
             Day { spans, whole }
@@ -511,6 +515,25 @@ async fn schedule_of(
             }
         }
     }))
+}
+
+/// `span` without the hours of a half-day leave: what is left before and after them.
+fn without(span: Away, leave: Option<Away>) -> Vec<Away> {
+    let Some(leave) = leave else {
+        return vec![span];
+    };
+    let before = Away {
+        from: span.from,
+        to: span.to.min(leave.from),
+    };
+    let after = Away {
+        from: span.from.max(leave.to),
+        to: span.to,
+    };
+    [before, after]
+        .into_iter()
+        .filter(|part| part.from < part.to)
+        .collect()
 }
 
 struct Checked {
@@ -711,7 +734,7 @@ async fn effect_of(
     let last = today.pred_opt().unwrap_or(today).min(month_end);
     let people = std::slice::from_ref(employee);
     let rules = tenancy::settings::sheet_policy(tx).await?;
-    let as_it_is = compute_days(calendar, tx, people, (month, last), Some(now)).await?;
+    let as_it_is = compute_days_as_if(calendar, tx, people, (month, last), Some(now), None).await?;
     let as_it_is = as_it_is.get(&employee.id).map_or(&[][..], Vec::as_slice);
     let of_day = |days: &[ComputedDay]| {
         days.iter()
@@ -1530,6 +1553,28 @@ mod tests {
             assert_eq!(ShortAbsenceStatus::from_db(status.db_value()), Some(status));
         }
         assert!(approvals::chain::validate_steps(&approval_type().default_steps).is_ok());
+    }
+
+    #[test]
+    fn the_hours_of_a_half_day_leave_are_not_hours_he_can_be_excused_from() {
+        let at = |hour: u32| DateTime::from_timestamp(i64::from(hour) * 3600, 0).unwrap();
+        let span = |from: u32, to: u32| Away {
+            from: at(from),
+            to: at(to),
+        };
+        // No half-day leave: the period as it is.
+        assert_eq!(without(span(8, 16), None), vec![span(8, 16)]);
+        // First half 08-12 on leave: 12-16 is left; second half: 08-12.
+        assert_eq!(without(span(8, 16), Some(span(8, 12))), vec![span(12, 16)]);
+        assert_eq!(without(span(8, 16), Some(span(12, 16))), vec![span(8, 12)]);
+        // A split day 09-13 / 17-21 with the second half (17-21) on leave: the morning stays, the evening goes.
+        assert_eq!(without(span(9, 13), Some(span(17, 21))), vec![span(9, 13)]);
+        assert!(without(span(17, 21), Some(span(17, 21))).is_empty());
+        // A leave in the middle of a period leaves both ends.
+        assert_eq!(
+            without(span(8, 16), Some(span(10, 12))),
+            vec![span(8, 10), span(12, 16)]
+        );
     }
 
     #[test]

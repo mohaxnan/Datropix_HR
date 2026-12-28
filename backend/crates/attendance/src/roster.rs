@@ -1719,14 +1719,17 @@ async fn check_conflicts(
                         book.plan(&resolved, date, ramadan)
                     })
                     .flatten();
+                let plan = zones.day(employee, plan, date).0;
+                // T-0253 S2: the other half of a half-day leave is his to work, so the day is no "work on a
+                // leave day". A half whose times the planned day no longer fits is one: the planner is told.
+                let on_leave =
+                    crate::half_leave::day_leave(&leaves, employee, date, plan.as_ref()).whole;
                 PlannedDay {
                     date,
-                    plan: zones.day(employee, plan, date).0,
+                    plan,
                     ramadan,
                     holiday: holidays.on(employee, date),
-                    on_leave: leaves
-                        .iter()
-                        .any(|l| l.employee_id == employee && l.start <= date && date <= l.end),
+                    on_leave,
                 }
             })
             .collect();

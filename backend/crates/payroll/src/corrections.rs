@@ -785,8 +785,13 @@ fn read_draft(
 fn apply_to_month(month: &mut EmployeeMonth, typed: &TypedLines) {
     for (code, value) in typed {
         match (code.as_str(), *value) {
-            (ABSENCE, Typed::Days(_, days)) => month.absent_days = days,
-            (UNPAID_LEAVE, Typed::Days(_, days)) => month.unpaid_leave_days = days,
+            // Whole days as HR typed them; the other figure keeps a half it may have (T-0253 S2).
+            (ABSENCE, Typed::Days(_, days)) => {
+                month.set_days_x100(days * calc::DAY_X100, month.unpaid_leave_x100());
+            }
+            (UNPAID_LEAVE, Typed::Days(_, days)) => {
+                month.set_days_x100(month.absent_x100(), days * calc::DAY_X100);
+            }
             (WORK_DAYS_ADDED, Typed::Days(_, days)) => month.days_added = days,
             (WORK_DAYS_DEDUCTED, Typed::Days(_, days)) => month.days_deducted = days,
             (_, Typed::Minutes(minutes)) => month.overtime_minutes = minutes,

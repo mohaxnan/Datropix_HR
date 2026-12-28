@@ -2,7 +2,9 @@
 //! architecture/module-boundaries.md): the UNPAID leave days of employees in a period, read in the
 //! caller's tenant transaction.
 //!
-//! [`unpaid_days`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp //! no sick tiers) that fall inside the period. [`sick_reduced_days`] gives the sick days paid below the
+//! [`unpaid_days_x100`] counts the calendar days of APPROVED requests whose type pays nothing (`pay_bp` 0,
+//! no sick tiers) that fall inside the period, in hundredths of a day: 100 a day, 50 for a half-day request
+//! (T-0253 S2). [`sick_reduced_days`] gives the sick days paid below the
 //! full wage (Art. 117 tiers, card T-0169). A type is read by exactly one of the two.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -17,15 +19,20 @@ use crate::query_failed;
 use crate::requests::LeaveStatus;
 use crate::tiers::{self, DaysOff, StoredLeave};
 
-/// Unpaid leave days per employee inside `from..=to` (employees without any are missing).
-pub async fn unpaid_days(
+/// Unpaid leave days per employee inside `from..=to`, in HUNDREDTHS of a day (employees without any are
+/// missing). A request of whole days counts 100 for each of its calendar days inside the period, as it always
+/// did. A half-day request is one date and counts what it takes from a balance (`days_x100`, 50): two unpaid
+/// halves of one date are one whole day, and no reader has to round.
+pub async fn unpaid_days_x100(
     tx: &mut TenantTx,
     employees: &[Uuid],
     from: NaiveDate,
     to: NaiveDate,
 ) -> Result<HashMap<Uuid, i64>, AppError> {
     let rows: Vec<(Uuid, i64)> = sqlx::query_as(
-        "SELECT r.employee_id, SUM(LEAST(r.end_date, $4) - GREATEST(r.start_date, $3) + 1)::bigint \
+        "SELECT r.employee_id, SUM(CASE WHEN r.day_part IS NULL \
+             THEN (LEAST(r.end_date, $4) - GREATEST(r.start_date, $3) + 1) * 100 \
+             ELSE r.days_x100 END)::bigint \
          FROM leave_requests r JOIN leave_types t ON t.tenant_id = r.tenant_id AND t.id = r.leave_type_id \
          WHERE r.tenant_id = $1 AND r.employee_id = ANY($2) AND r.status = 'APPROVED' \
            AND r.start_date <= $4 AND r.end_date >= $3 AND t.pay_bp = 0 AND t.pay_tiers IS NULL \
@@ -41,7 +48,45 @@ pub async fn unpaid_days(
     Ok(rows.into_iter().collect())
 }
 
-/// The codes of the leave types that pay nothing, as [`unpaid_days`] counts them (T-0149).
+/// Hundredths of the day `date` that an unpaid leave of type `code` took as the leaves were in force at `at`: 100
+/// for a request of whole days, 50 for each half-day request (two halves = 100). A leave that was taken back
+/// since still counts there, as in [`lost_share_on`]. 100 when no request covers the date: a day of a confirmed
+/// sheet keeps the whole day it was confirmed with.
+pub async fn unpaid_day_x100_at(
+    tx: &mut TenantTx,
+    employee: Uuid,
+    date: NaiveDate,
+    code: &str,
+    at: DateTime<Utc>,
+) -> Result<i64, AppError> {
+    const WHOLE: i64 = 100;
+    type Row = (i64, DateTime<Utc>, Option<DateTime<Utc>>);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT (CASE WHEN r.day_part IS NULL THEN 100 ELSE r.days_x100 END)::bigint, r.decided_at, r.cancelled_at \
+         FROM leave_requests r \
+         WHERE r.tenant_id = $1 AND r.employee_id = $2 AND r.leave_type_code = $3 \
+           AND (r.status = 'APPROVED' OR r.cancelled_at IS NOT NULL) AND r.decided_at IS NOT NULL \
+           AND r.start_date <= $4 AND r.end_date >= $4 \
+         ORDER BY r.decided_at, r.id",
+    )
+    .bind(tx.tenant().tenant_id.as_uuid())
+    .bind(employee)
+    .bind(code)
+    .bind(date)
+    .fetch_all(&mut **tx)
+    .await
+    .map_err(query_failed("read the unpaid leave behind a day"))?;
+    let in_force = |row: &&Row| row.1 <= at && row.2.is_none_or(|back| back > at);
+    let then: i64 = rows.iter().filter(in_force).map(|row| row.0).sum();
+    Ok(match (then, rows.last()) {
+        (0, None) => WHOLE,
+        // Decided while the sheet was being confirmed: the last one that was.
+        (0, Some(last)) => last.0.min(WHOLE),
+        (then, _) => then.min(WHOLE),
+    })
+}
+
+/// The codes of the leave types that pay nothing, as [`unpaid_days_x100`] counts them (T-0149).
 pub async fn unpaid_type_codes(tx: &mut TenantTx) -> Result<HashSet<String>, AppError> {
     let codes: Vec<String> = sqlx::query_scalar(
         "SELECT code FROM (SELECT DISTINCT ON (code) code, pay_bp, pay_tiers FROM leave_types \
@@ -162,7 +207,8 @@ type OnceApproved = (
 /// The share of the daily wage (basis points) that `date` loses as a day of a leave of type `code`, with the
 /// leaves as they were in force at `at`; None = now (q525-1). A leave that was taken back since still counts
 /// there: a confirmed attendance sheet keeps its day until the difference is settled. The day itself is no
-/// holiday, whatever was entered later. 10000 for an unpaid type ([`unpaid_days`]), 0 for one paid in full.
+/// holiday, whatever was entered later. 10000 for an unpaid type ([`unpaid_days_x100`]), 0 for one paid in full.
+/// A half-day request is not told apart here (the confirmed sheet stores no half yet, T-0253 part B).
 pub async fn lost_share_on(
     tx: &mut TenantTx,
     employee: Uuid,

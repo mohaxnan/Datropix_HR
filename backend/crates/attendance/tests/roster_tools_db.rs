@@ -95,6 +95,7 @@ fn leave_on(employee: Uuid, day: u32) -> LeaveSpan {
         start: ymd(day),
         end: ymd(day),
         leave_type_code: "annual".into(),
+        half: None,
     }
 }
 

@@ -9678,12 +9678,14 @@ export interface components {
             excused_minutes?: number | null;
             /** @description T-0144: exempt from punching on this day (status NOT_SCHEDULED, never judged). */
             exempt?: boolean | null;
+            /** @description T-0253 S2: the half of this day that is approved leave. Not sent on any other day. */
+            half_day_leave?: null | components["schemas"]["AttendanceHalfLeave"];
             /**
              * Format: int64
              * @description Minutes after the shift start, counted in full once beyond the grace.
              */
             late_minutes: number;
-            /** @description ON_LEAVE: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
+            /** @description ON_LEAVE, or a day with `half_day_leave`: the leave type; `private` when the reader may not see the type (T-0178 R8, T-0247). */
             leave_type_code: string | null;
             /** @description PRESENT with only one of check-in / check-out. */
             missing_punch: boolean;
@@ -9715,6 +9717,27 @@ export interface components {
             unapproved_overtime_minutes?: number | null;
             /** Format: int64 */
             worked_minutes: number;
+        };
+        /**
+         * @description The half of a day that is approved leave (T-0253 S2). With `judged` the status and the minutes of the day are
+         *     those of its other half only: nothing is late, early or short inside the leave half, and ABSENT means that he
+         *     did not come for the other half (half a day).
+         */
+        AttendanceHalfLeave: {
+            day_part: components["schemas"]["LeaveDayPart"];
+            /** @description `HH:MM`. */
+            end_time: string;
+            /** @description The half ends on the day after this date, midnight included. */
+            ends_next_day: boolean;
+            /**
+             * @description False: the schedule of the day changed after the leave was approved and the stored times are not a half
+             *     of it any more. The day is then not judged at all (status ON_LEAVE).
+             */
+            judged: boolean;
+            /** @description `HH:MM`, local time of the shift, as stored on the leave request. */
+            start_time: string;
+            /** @description The half starts on the day after this date (the second half of a night shift). */
+            starts_next_day: boolean;
         };
         /** @description The wages of a full month and the length of the day, as the calculation used them. */
         AttendanceRates: {
@@ -9779,6 +9802,11 @@ export interface components {
         AttendanceTotals: {
             /** Format: int64 */
             absent_days: number;
+            /**
+             * Format: int64
+             * @description The absence in hundredths of a day (T-0253 S2): 100 for an absent day, 50 for the other half of a half-day leave, as payroll deducts it. `absent_days` x 100 without such a day (`absent_days` counts that day as one). Always sent.
+             */
+            absent_x100?: number;
             /** Format: int64 */
             early_leave_days: number;
             /** Format: int64 */
@@ -11310,6 +11338,27 @@ export interface components {
         };
         /** @enum {string} */
         DayStatus: "PRESENT" | "ABSENT" | "ON_LEAVE" | "WEEKEND" | "HOLIDAY" | "NOT_SCHEDULED" | "NOT_EMPLOYED";
+        /**
+         * @description The absence and the unpaid leave of a month in hundredths of a day (T-0253 S2): what the month is calculated
+         *     with when one of them is not a whole number of days, because of a half-day leave. 150 = a day and a half.
+         */
+        DaysX100: {
+            /**
+             * Format: int64
+             * @description Absent days: 100 for a work day without a punch, 50 for the other half of a half-day leave.
+             */
+            absent: number;
+            /**
+             * Format: int64
+             * @description Days on which one half was unpaid leave and he was absent for the other half (50 of `absent` and 50 of `unpaid_leave` each). Such days never cost more than their wage: the halala two roundings may add comes off the ABSENCE line. Not sent when 0.
+             */
+            same_day_halves?: number;
+            /**
+             * Format: int64
+             * @description Unpaid leave days: 100 for a day, 50 for a half day.
+             */
+            unpaid_leave: number;
+        };
         /** @description Body of deactivate. */
         DeactivateInput: {
             /** @description Last working day (not before the hire date). */
@@ -14848,6 +14897,11 @@ export interface components {
          * @enum {string}
          */
         LeaveCancellationRefusal: "PAYROLL_LOCKED";
+        /**
+         * @description Which half of the work day is on leave, as attendance reads it (T-0253 S2; the values of `DayPart`).
+         * @enum {string}
+         */
+        LeaveDayPart: "FIRST_HALF" | "SECOND_HALF";
         /** @description One entitlement of the company's list. */
         LeaveEntitlement: {
             /** @description false = no longer offered: not assigned any more, and a recalculation moves its holders to the default. */
@@ -17915,6 +17969,13 @@ export interface components {
              */
             quantity: number | null;
             /**
+             * Format: int64
+             * @description Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
+             *     50 = half a day, 150 = a day and a half; `quantity` is then rounded down. Not sent for whole days and for
+             *     any other line.
+             */
+            quantity_x100?: number | null;
+            /**
              * Format: int32
              * @description The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
              *     daily wage deducted (2500 = the day is paid at 75 %).
@@ -18939,6 +19000,7 @@ export interface components {
              *     legal caps (T-0125): they carry to the next run. Empty for payslips calculated before.
              */
             carried_forward?: components["schemas"]["CarriedLine"][];
+            days_x100?: components["schemas"]["DaysX100"] | null;
             deduction_limit?: components["schemas"]["PayslipDeductionLimit"] | null;
             /**
              * Format: int64
@@ -24621,6 +24683,12 @@ export interface components {
             amount: components["schemas"]["Money"] | null;
             /** Format: int64 */
             days: number;
+            /**
+             * Format: int64
+             * @description T-0253 S2: the days in hundredths when they are not whole days (50 = half a day of unpaid leave, or the
+             *     other half of a half-day leave he did not come for); `days` is then rounded down. Not sent for whole days.
+             */
+            days_x100?: number | null;
             reason: components["schemas"]["UnpaidReason"];
             /**
              * Format: int32
@@ -24919,6 +24987,13 @@ export interface components {
              * @description Days of `unpaid` that are not paid at all.
              */
             days_not_paid: number;
+            /**
+             * Format: int64
+             * @description T-0253 S2: the days not paid in hundredths when a half-day leave made them not whole days (150 = a day and
+             *     a half); `days_not_paid` is then rounded down and `days_paid` counts the half-paid day as paid. Not sent
+             *     for whole days.
+             */
+            days_not_paid_x100?: number | null;
             /**
              * Format: int64
              * @description Days paid, the manual differences included. A sick day paid in part counts as paid. More than

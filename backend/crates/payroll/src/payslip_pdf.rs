@@ -241,15 +241,29 @@ pub(crate) const SYSTEM_LABELS: &[(&str, &str, &str)] = &[
     ("TRANSPORT", "بدل النقل", "Transport allowance"),
 ];
 
+/// Hundredths of a day as days: 50 = `0.5`, 150 = `1.5`, 125 = `1.25`, 200 = `2`.
+pub(crate) fn days_text(days_x100: i64) -> String {
+    let (whole, part) = (days_x100 / 100, days_x100 % 100);
+    match part {
+        0 => whole.to_string(),
+        part if part % 10 == 0 => format!("{whole}.{}", part / 10),
+        part => format!("{whole}.{part:02}"),
+    }
+}
+
 fn detail(line: &PayLine, language: PayslipLanguage) -> String {
     let ar = language == PayslipLanguage::Ar;
     let rate = line
         .rate_bp
         .map(|bp| format!("{}.{:02}%", bp / 100, bp % 100));
     if let (Some(quantity), Some(unit)) = (line.quantity, line.unit) {
+        // A line with half a day says so: 0.5, 1.5 (T-0253 S2).
+        let days = line
+            .quantity_x100
+            .map_or_else(|| quantity.to_string(), days_text);
         let counted = match (unit, ar) {
-            (LineUnit::Days, true) => format!("{quantity} يوم"),
-            (LineUnit::Days, false) => format!("{quantity} days"),
+            (LineUnit::Days, true) => format!("{days} يوم"),
+            (LineUnit::Days, false) => format!("{days} days"),
             (LineUnit::Minutes, true) => format!("{quantity} دقيقة"),
             (LineUnit::Minutes, false) => format!("{quantity} min"),
         };
@@ -877,6 +891,7 @@ mod tests {
             kind,
             amount,
             quantity: None,
+            quantity_x100: None,
             unit: None,
             rate_bp: None,
             name_ar: None,
@@ -884,6 +899,22 @@ mod tests {
             overtime: None,
             correction: None,
         }
+    }
+
+    /// T-0253 S2: a line with half a day says so in both languages; a whole day reads as before.
+    #[test]
+    fn half_a_day_is_written_as_a_decimal() {
+        assert_eq!(days_text(50), "0.5");
+        assert_eq!(days_text(150), "1.5");
+        assert_eq!(days_text(125), "1.25");
+        assert_eq!(days_text(105), "1.05");
+        assert_eq!(days_text(200), "2");
+        let mut leave = line("UNPAID_LEAVE", LineKind::Deduction, 65_000);
+        (leave.quantity, leave.unit) = (Some(1), Some(LineUnit::Days));
+        assert!(detail(&leave, PayslipLanguage::En).contains("1 days"));
+        leave.quantity_x100 = Some(150);
+        assert!(detail(&leave, PayslipLanguage::En).contains("1.5 days"));
+        assert!(detail(&leave, PayslipLanguage::Ar).contains("1.5 يوم"));
     }
 
     fn run(status: RunStatus) -> PayrollRun {
@@ -959,6 +990,7 @@ mod tests {
                 absent_days: 0,
                 late_minutes: 0,
                 unpaid_leave_days: 0,
+                days_x100: None,
                 early_leave_minutes: 0,
                 short_minutes: 0,
                 missing_punch_days: 0,

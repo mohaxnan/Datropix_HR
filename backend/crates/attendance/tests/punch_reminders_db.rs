@@ -8,6 +8,7 @@ use access::testing::member;
 use access::{DataScope, Principal};
 use attendance::LeaveSpan;
 use attendance::compute::{PunchDirection, local_instant};
+use attendance::half_leave::{LeaveDayPart, LeaveHalf};
 use attendance::policies::TimePolicyKind;
 use attendance::policies::manage::{self, TimePolicyInput};
 use attendance::punch_location::{PunchChannel, PunchLocationMode, PunchLocationRules};
@@ -306,6 +307,7 @@ async fn no_reminder_on_leave_a_holiday_a_rest_day_or_without_self_check_in() {
         start: dec(14),
         end: dec(14),
         leave_type_code: "annual".into(),
+        half: None,
     });
     assert_eq!(run(&w, at(14, 7, 50)).await, 3);
     assert!(reminders(&w, &w.staff).await.is_empty());
@@ -536,5 +538,100 @@ async fn the_schedule_follows_the_settings() {
     minutes(&w, [0, 0, 0, 5]).await;
     changed(&[PUNCH_REMINDER_KEYS[3]]).await;
     assert_eq!(schedule().await.map(|(enabled, _)| enabled), Some(true));
+    w.db.drop_database().await;
+}
+
+/// A half-day leave of `who` on `day`; the default shift 08:00-17:00 halves at 12:30 (minute 750).
+fn half_leave(w: &World, who: Uuid, day: u32, part: LeaveDayPart) {
+    let (start_minute, end_minute) = match part {
+        LeaveDayPart::FirstHalf => (480, 750),
+        LeaveDayPart::SecondHalf => (750, 1020),
+    };
+    w.calendar.approved.lock().unwrap().push(LeaveSpan {
+        employee_id: who,
+        start: dec(day),
+        end: dec(day),
+        leave_type_code: "annual".into(),
+        half: Some(LeaveHalf {
+            part,
+            start_minute,
+            end_minute,
+        }),
+    });
+}
+
+#[tokio::test]
+async fn a_half_day_leave_is_reminded_for_the_half_he_works_only() {
+    // T-0253 S2: a half must not silence the whole day, and no reminder comes inside the leave half.
+    let w = world().await;
+    ready(&w).await;
+    // Monday: the staff member has the first half (08:00-12:30), the manager the second (12:30-17:00).
+    half_leave(&w, w.staff_employee, 14, LeaveDayPart::FirstHalf);
+    half_leave(&w, w.manager_employee, 14, LeaveDayPart::SecondHalf);
+
+    // 07:50 "before start": everybody but the one whose morning is leave.
+    assert_eq!(run(&w, at(14, 7, 50)).await, 3);
+    assert!(reminders(&w, &w.staff).await.is_empty());
+    assert_eq!(reminders(&w, &w.manager).await, ["2026-12-14.BEFORE_START"]);
+    // 08:10 "before late": the same three.
+    assert_eq!(run(&w, at(14, 8, 10)).await, 3);
+    assert!(reminders(&w, &w.staff).await.is_empty());
+
+    // The manager came at 08:00. 12:25 = 5 minutes before the end of the half he works: him alone.
+    manual_punch(&w, w.manager_employee, PunchDirection::In, at(14, 8, 0)).await;
+    // 12:20 = 10 minutes before the staff member is expected (12:30): him alone.
+    assert_eq!(run(&w, at(14, 12, 20)).await, 1);
+    assert_eq!(reminders(&w, &w.staff).await, ["2026-12-14.BEFORE_START"]);
+    assert_eq!(run(&w, at(14, 12, 25)).await, 1);
+    assert_eq!(run(&w, at(14, 12, 35)).await, 1);
+    assert_eq!(
+        reminders(&w, &w.manager).await,
+        [
+            "2026-12-14.BEFORE_START",
+            "2026-12-14.BEFORE_LATE",
+            "2026-12-14.BEFORE_END",
+            "2026-12-14.AFTER_END"
+        ]
+    );
+    // 12:40 = 5 minutes before his grace ends (12:45): the staff member, who has not checked in.
+    assert_eq!(run(&w, at(14, 12, 40)).await, 1);
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        ["2026-12-14.BEFORE_START", "2026-12-14.BEFORE_LATE"]
+    );
+
+    // He comes at 12:45. The end of the day: he is reminded as on any day; the manager, still checked in from
+    // the morning, is not reminded again inside his leave.
+    w.clock.set(at(14, 12, 45));
+    manual_punch(&w, w.staff_employee, PunchDirection::In, at(14, 12, 45)).await;
+    assert_eq!(run(&w, at(14, 16, 55)).await, 1);
+    assert_eq!(run(&w, at(14, 17, 5)).await, 1);
+    assert_eq!(
+        reminders(&w, &w.staff).await,
+        [
+            "2026-12-14.BEFORE_START",
+            "2026-12-14.BEFORE_LATE",
+            "2026-12-14.BEFORE_END",
+            "2026-12-14.AFTER_END"
+        ]
+    );
+    assert_eq!(reminders(&w, &w.manager).await.len(), 4);
+
+    // A stored window that no longer fits the day (the shift changed after approval): the day is not judged,
+    // so it stays a leave day and gets no reminder at all.
+    w.calendar.approved.lock().unwrap().push(LeaveSpan {
+        employee_id: w.staff_employee,
+        start: dec(15),
+        end: dec(15),
+        leave_type_code: "annual".into(),
+        half: Some(LeaveHalf {
+            part: LeaveDayPart::FirstHalf,
+            start_minute: 540,
+            end_minute: 780,
+        }),
+    });
+    assert_eq!(run(&w, at(15, 7, 50)).await, 3);
+    assert_eq!(run(&w, at(15, 12, 20)).await, 0);
+    assert_eq!(reminders(&w, &w.staff).await.len(), 4);
     w.db.drop_database().await;
 }

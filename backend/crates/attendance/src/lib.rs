@@ -52,6 +52,7 @@ pub mod csv_import;
 pub mod decision;
 pub mod demo;
 pub mod devices;
+pub mod half_leave;
 pub mod now;
 pub mod outside;
 pub mod overtime_request;
@@ -271,6 +272,8 @@ pub struct LeaveSpan {
     pub start: NaiveDate,
     pub end: NaiveDate,
     pub leave_type_code: String,
+    /// A half-day leave (T-0253 S2): which half of the one date, and its clock window. None = whole days.
+    pub half: Option<half_leave::LeaveHalf>,
 }
 
 /// A leave request that still waits for approval (inclusive civil dates). It excuses nothing: the

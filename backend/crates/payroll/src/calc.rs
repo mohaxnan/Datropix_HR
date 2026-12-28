@@ -9,6 +9,10 @@
 //! - both rules above are the built-in values of [`DayRules`] (T-0251 S1): the run carries what the company
 //!   chose when it was opened, the days of the month as the divisor of the daily wage and the daily wage
 //!   for a month worked in part. Overtime and the Art. 70 penalty cap keep 30 days whatever is chosen;
+//! - a half-day leave (T-0253 S2): unpaid leave and absence are counted in hundredths of a day when a month has
+//!   a half ([`DaysX100`]: 50 for an unpaid half, 50 for an absence of the other half of a leave day). The line is
+//!   the hundredths at the same daily wage, as ONE fraction with ONE rounding, so two halves are a whole day to the
+//!   halala; a month of whole days is calculated exactly as before;
 //! - sick days below full pay (Art. 117) lose the unpaid share of the same daily wage (T-0169);
 //! - the minute wage is the monthly wage / (30 × daily minutes), daily minutes = contract weekly
 //!   hours × 60 / work days per week; late minutes above the monthly allowance are deducted at it
@@ -118,6 +122,54 @@ impl DayRules {
     }
 }
 
+/// Hundredths of one day.
+pub const DAY_X100: i64 = 100;
+/// Hundredths of half a day.
+const HALF_X100: i64 = 50;
+
+/// The absence and the unpaid leave of a month in hundredths of a day (T-0253 S2): what the month is calculated
+/// with when one of them is not a whole number of days, because of a half-day leave. 150 = a day and a half.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct DaysX100 {
+    /// Absent days: 100 for a work day without a punch, 50 for the other half of a half-day leave.
+    pub absent: i64,
+    /// Unpaid leave days: 100 for a day, 50 for a half day.
+    pub unpaid_leave: i64,
+    /// Days on which one half was unpaid leave AND he was absent for the other half: 50 of `absent` and 50 of
+    /// `unpaid_leave` each. Those days never cost more than their wage ([`calculate`] takes the halala that two
+    /// roundings may add off the ABSENCE line). Not sent when 0.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    #[cfg_attr(feature = "openapi", schema(required = false))]
+    pub same_day_halves: i64,
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_zero(value: &i64) -> bool {
+    *value == 0
+}
+
+impl DaysX100 {
+    /// The figures to keep beside the whole days `absent / 100` and `unpaid_leave / 100`: None when both are
+    /// whole days, so a month without a half is stored and calculated exactly as before.
+    pub fn when_not_whole(absent: i64, unpaid_leave: i64) -> Option<Self> {
+        Self::kept(absent, unpaid_leave, 0)
+    }
+
+    /// [`Self::when_not_whole`] with the days on which an unpaid half met an absent half. Such a day is kept even
+    /// when the totals are whole days (two of them are 100 and 100): its cap needs it.
+    pub fn kept(absent: i64, unpaid_leave: i64, same_day_halves: i64) -> Option<Self> {
+        // No more such days than both figures have halves for.
+        let same_day_halves = same_day_halves.clamp(0, absent.min(unpaid_leave).max(0) / HALF_X100);
+        let whole = absent % DAY_X100 == 0 && unpaid_leave % DAY_X100 == 0;
+        (!whole || same_day_halves > 0).then_some(DaysX100 {
+            absent,
+            unpaid_leave,
+            same_day_halves,
+        })
+    }
+}
+
 /// Kind of a payslip line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -156,9 +208,14 @@ pub struct PayLine {
     pub kind: LineKind,
     /// Halalas, ≥ 0 (the kind gives the direction).
     pub amount: i64,
-    /// Days or minutes the amount is for, when it is counted.
+    /// Days or minutes the amount is for, when it is counted. Whole days: for an amount that is for a part of a
+    /// day too, `quantity_x100` has the exact figure and this one is rounded down.
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub quantity: Option<i64>,
+    /// Only with ABSENCE and UNPAID_LEAVE of a month with a half-day leave (T-0253 S2): the days in hundredths,
+    /// 50 = half a day, 150 = a day and a half. Not sent for whole days and for any other line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub quantity_x100: Option<i64>,
     #[cfg_attr(feature = "openapi", schema(required = true))]
     pub unit: Option<LineUnit>,
     /// The rate applied, in basis points: the GOSI rate, or for SICK_LEAVE_REDUCED the share of the
@@ -239,9 +296,15 @@ pub struct EmployeeMonth {
     pub recurring: Vec<(String, i64)>,
     pub weekly_hours: i64,
     pub work_days_per_week: i64,
+    /// Whole days; see `days_x100`.
     pub absent_days: i64,
     pub late_minutes: i64,
+    /// Whole days; see `days_x100`.
     pub unpaid_leave_days: i64,
+    /// T-0253 S2: the absence and the unpaid leave in hundredths, when a half-day leave made one of them not a
+    /// whole number of days; `absent_days` and `unpaid_leave_days` are then those figures rounded down. None =
+    /// whole days, as in the two fields.
+    pub days_x100: Option<DaysX100>,
     /// Sick days paid below the full wage (Art. 117), one entry per tier; never also in
     /// `absent_days` or `unpaid_leave_days`.
     pub sick_reduced: Vec<SickReduction>,
@@ -444,6 +507,7 @@ pub(crate) fn line(code: &str, kind: LineKind, amount: i64) -> PayLine {
         kind,
         amount,
         quantity: None,
+        quantity_x100: None,
         unit: None,
         rate_bp: None,
         name_ar: None,
@@ -491,6 +555,91 @@ fn counted(code: &str, kind: LineKind, amount: i64, quantity: i64, unit: LineUni
 }
 
 impl EmployeeMonth {
+    /// Absent days in hundredths: 100 a day, 50 for the other half of a half-day leave.
+    pub fn absent_x100(&self) -> i64 {
+        self.days_x100
+            .map_or(self.absent_days * DAY_X100, |days| days.absent)
+    }
+
+    /// Unpaid leave days in hundredths: 100 a day, 50 a half day.
+    pub fn unpaid_leave_x100(&self) -> i64 {
+        self.days_x100
+            .map_or(self.unpaid_leave_days * DAY_X100, |days| days.unpaid_leave)
+    }
+
+    /// Sets the absence and the unpaid leave from hundredths, the whole days and the exact figures in step.
+    pub fn set_days_x100(&mut self, absent: i64, unpaid_leave: i64) {
+        self.set_days(absent, unpaid_leave, self.same_day_halves());
+    }
+
+    /// [`Self::set_days_x100`] with the days on which an unpaid half met an absent half.
+    pub fn set_days(&mut self, absent: i64, unpaid_leave: i64, same_day_halves: i64) {
+        self.absent_days = absent / DAY_X100;
+        self.unpaid_leave_days = unpaid_leave / DAY_X100;
+        self.days_x100 = DaysX100::kept(absent, unpaid_leave, same_day_halves);
+    }
+
+    /// Days on which one half was unpaid leave and he was absent for the other half.
+    pub fn same_day_halves(&self) -> i64 {
+        self.days_x100.map_or(0, |days| days.same_day_halves)
+    }
+
+    /// The halalas that two roundings add to the days on which an unpaid half met an absent half (T-0253 S2): such
+    /// a day has half a day on the ABSENCE line and half a day on the UNPAID_LEAVE line, each rounded on its own,
+    /// and the two may be one halala more than the wage of the day (13 000.00 SAR: 21 667 + 21 667 = 43 334 for
+    /// a day of 43 333). THE RULE: the halves of those `n` days cost together at most `n` days at the daily wage,
+    /// rounded once; what they would cost above it (0 or 1 halala a month) comes off the ABSENCE line, never off
+    /// the leave line. Halves of different days are not such a day and are left as each line rounds them.
+    fn same_day_excess(&self) -> i64 {
+        let days = self.same_day_halves();
+        if days <= 0 {
+            return 0;
+        }
+        let (wage, divisor) = (i128::from(self.monthly_wage()), self.day_divisor());
+        let halves = mul_div(
+            wage,
+            i128::from(days * HALF_X100),
+            divisor * i128::from(DAY_X100),
+        );
+        let whole = mul_div(wage, i128::from(days), divisor);
+        (2 * halves - whole).max(0)
+    }
+
+    /// The line of `days_x100` hundredths of a day at the daily wage: whole days exactly as before T-0253, a
+    /// part of a day as one fraction of the same daily wage with one rounding.
+    fn unpaid_days_line(&self, code: &str, days_x100: i64) -> Option<PayLine> {
+        if days_x100 <= 0 {
+            return None;
+        }
+        let wage = i128::from(self.monthly_wage());
+        let whole_days = days_x100 / DAY_X100;
+        if days_x100 % DAY_X100 == 0 {
+            let amount = mul_div(wage, i128::from(whole_days), self.day_divisor());
+            return Some(counted(
+                code,
+                LineKind::Deduction,
+                amount,
+                whole_days,
+                LineUnit::Days,
+            ));
+        }
+        let amount = mul_div(
+            wage,
+            i128::from(days_x100),
+            self.day_divisor() * i128::from(DAY_X100),
+        );
+        Some(PayLine {
+            quantity_x100: Some(days_x100),
+            ..counted(
+                code,
+                LineKind::Deduction,
+                amount,
+                whole_days,
+                LineUnit::Days,
+            )
+        })
+    }
+
     /// The full monthly wage: every fixed component.
     pub fn monthly_wage(&self) -> i64 {
         self.basic
@@ -519,9 +668,10 @@ impl EmployeeMonth {
             .filter(|s| s.deducted_bp == WHOLE_DAY_BP)
             .map(|s| s.days)
             .sum();
-        let not_paid = self.absent_days + self.unpaid_leave_days + unpaid_sick;
+        // In hundredths: half a day of leave or absence counts as it is (T-0253 S2).
+        let not_paid = self.absent_x100() + self.unpaid_leave_x100() + unpaid_sick * DAY_X100;
         let repeat = self.days_deducted > 0 && not_paid > 0;
-        let over = not_paid + self.days_deducted > self.employed_days;
+        let over = not_paid + self.days_deducted * DAY_X100 > self.employed_days * DAY_X100;
         [
             repeat.then_some(DEDUCTED_DAYS_MAY_REPEAT),
             over.then_some(UNPAID_DAYS_OVER_EMPLOYMENT),
@@ -666,30 +816,16 @@ pub fn calculate(input: &EmployeeMonth) -> Calculated {
 
     // Deductions: absence, unpaid leave, sick days below full pay, late, one-off deductions, GOSI
     // employee share.
-    if input.absent_days > 0 {
-        let amount = mul_div(wage, i128::from(input.absent_days), input.day_divisor());
-        lines.push(counted(
-            "ABSENCE",
-            LineKind::Deduction,
-            amount,
-            input.absent_days,
-            LineUnit::Days,
-        ));
-    }
-    if input.unpaid_leave_days > 0 {
-        let amount = mul_div(
-            wage,
-            i128::from(input.unpaid_leave_days),
-            input.day_divisor(),
-        );
-        lines.push(counted(
-            "UNPAID_LEAVE",
-            LineKind::Deduction,
-            amount,
-            input.unpaid_leave_days,
-            LineUnit::Days,
-        ));
-    }
+    lines.extend(
+        input
+            .unpaid_days_line("ABSENCE", input.absent_x100())
+            .map(|absence| PayLine {
+                // A day never costs more than its wage: see `same_day_excess`.
+                amount: (absence.amount - input.same_day_excess()).max(0),
+                ..absence
+            }),
+    );
+    lines.extend(input.unpaid_days_line("UNPAID_LEAVE", input.unpaid_leave_x100()));
     for sick in &input.sick_reduced {
         if sick.days <= 0 || sick.deducted_bp <= 0 {
             continue;
@@ -811,6 +947,7 @@ mod tests {
             absent_days: 0,
             late_minutes: 0,
             unpaid_leave_days: 0,
+            days_x100: None,
             sick_reduced: vec![],
             overtime_minutes: 0,
             days_added: 0,
@@ -1344,6 +1481,366 @@ mod tests {
         // By hand alone, in a full month of 31 days.
         assert!(!warned(|m| m.days_deducted = 31).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
         assert!(warned(|m| m.days_deducted = 32).contains(&UNPAID_DAYS_OVER_EMPLOYMENT));
+    }
+
+    // ---- T-0253 S2: half a day of unpaid leave or absence, in hundredths of a day ----
+
+    /// The month with `absent` and `unpaid_leave` hundredths of a day, as the run sets them.
+    fn with_days_x100(mut input: EmployeeMonth, absent: i64, unpaid_leave: i64) -> EmployeeMonth {
+        input.set_days_x100(absent, unpaid_leave);
+        input
+    }
+
+    fn line_of<'a>(result: &'a Calculated, code: &str) -> &'a PayLine {
+        result.lines.iter().find(|l| l.code == code).unwrap()
+    }
+
+    #[test]
+    fn an_unpaid_half_day_costs_exactly_half_the_daily_wage() {
+        // Monthly wage 13 000.00 SAR = 1 300 000 halalas; a day = 1 300 000 / 30 = 43 333.33 halalas.
+        // Half a day = 1 300 000 x 50 / (30 x 100) = 21 666.67 -> 21 667 halalas (216.67 SAR), rounded once.
+        let input = with_days_x100(month(), 0, 50);
+        let result = calculate(&input);
+        assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(21_667));
+        assert_eq!(amount(&result, "ABSENCE"), None);
+        assert_eq!(result.net, 1_300_000 - 21_667);
+        // The line says half a day: 0 whole days and 50 hundredths.
+        let line = line_of(&result, "UNPAID_LEAVE");
+        assert_eq!((line.quantity, line.quantity_x100), (Some(0), Some(50)));
+        assert_eq!(line.unit, Some(LineUnit::Days));
+        // Pay never earned, as a whole day of unpaid leave is: outside the wage due of Art. 93.
+        assert_eq!(wage_due(&result), 1_300_000 - 21_667);
+        assert_eq!(manual_deductions(&input), 0);
+        // The whole days of the month are 0: readers of the old figures see no unpaid day.
+        assert_eq!((input.unpaid_leave_days, input.absent_days), (0, 0));
+    }
+
+    #[test]
+    fn a_paid_half_day_changes_nothing() {
+        // A paid half is no unpaid leave and, worked on the other half, no absence: 0 and 0 hundredths.
+        let input = with_days_x100(month(), 0, 0);
+        assert_eq!(input.days_x100, None);
+        assert_eq!(calculate(&input), calculate(&month()));
+    }
+
+    #[test]
+    fn two_unpaid_halves_are_one_whole_unpaid_day_to_the_halala() {
+        // Two halves of a month are added BEFORE the one rounding: 50 + 50 = 100 hundredths = 1 day.
+        // 1 300 000 / 30 = 43 333.33 -> 43 333, and not 21 667 + 21 667 = 43 334.
+        let halves = with_days_x100(month(), 0, 100);
+        let mut whole = month();
+        whole.unpaid_leave_days = 1;
+        // Not only the amount: the stored month and every line are those of a whole day.
+        assert_eq!(halves, whole);
+        assert_eq!(calculate(&halves), calculate(&whole));
+        assert_eq!(amount(&calculate(&halves), "UNPAID_LEAVE"), Some(43_333));
+        assert_eq!(
+            line_of(&calculate(&halves), "UNPAID_LEAVE").quantity_x100,
+            None
+        );
+
+        // The same with a wage whose half day rounds up: 10 000.00 SAR. A day = 33 333.33 -> 33 333; a half =
+        // 16 666.67 -> 16 667; two halves = one day = 33 333.
+        let mut ten = month();
+        (ten.housing, ten.other) = (0, 0);
+        let result = |x100| calculate(&with_days_x100(ten.clone(), 0, x100));
+        assert_eq!(amount(&result(50), "UNPAID_LEAVE"), Some(16_667));
+        assert_eq!(amount(&result(100), "UNPAID_LEAVE"), Some(33_333));
+    }
+
+    #[test]
+    fn whole_days_and_a_half_are_one_line_rounded_once() {
+        // 1.5 days: 1 300 000 x 150 / 3000 = 65 000 exactly (a day 43 333 + a half 21 667 would be the same
+        // here); 2.5 days: 1 300 000 x 250 / 3000 = 108 333.33 -> 108 333, while 2 days (86 667) + a half
+        // (21 667) rounded apart would be 108 334.
+        let result = calculate(&with_days_x100(month(), 0, 150));
+        assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(65_000));
+        let line = line_of(&result, "UNPAID_LEAVE");
+        assert_eq!((line.quantity, line.quantity_x100), (Some(1), Some(150)));
+        let result = calculate(&with_days_x100(month(), 0, 250));
+        assert_eq!(amount(&result, "UNPAID_LEAVE"), Some(108_333));
+        assert_eq!(
+            result
+                .lines
+                .iter()
+                .filter(|l| l.code == "UNPAID_LEAVE")
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_absent_half_of_a_leave_day_costs_half_a_day_and_never_a_whole_one() {
+        // Paid first half, he did not come for the second: absent 50 hundredths = 21 667, not a day (43 333).
+        let paid_half = calculate(&with_days_x100(month(), 50, 0));
+        assert_eq!(amount(&paid_half, "ABSENCE"), Some(21_667));
+        assert_eq!(amount(&paid_half, "UNPAID_LEAVE"), None);
+        assert_eq!(paid_half.net, 1_300_000 - 21_667);
+
+        // An unpaid half on one day and the absent half of a PAID leave on another day: two halves of different
+        // days, each on its own line, each rounded once: 21 667 and 21 667. They are not one day, so nothing caps
+        // them (as a day of absence beside a day of unpaid leave always was 43 333 + 43 333 for 86 666.67).
+        let apart = calculate(&with_days_x100(month(), 50, 50));
+        assert_eq!(amount(&apart, "ABSENCE"), Some(21_667));
+        assert_eq!(amount(&apart, "UNPAID_LEAVE"), Some(21_667));
+        assert_eq!(apart.net, 1_300_000 - 43_334);
+
+        // A day of absence and, on another day, the absent half of a leave: 1.5 days = 65 000 on one line.
+        let more = calculate(&with_days_x100(month(), 150, 0));
+        assert_eq!(amount(&more, "ABSENCE"), Some(65_000));
+    }
+
+    /// The month with `absent` and `unpaid_leave` hundredths, `same_day` days of them an unpaid half with the
+    /// other half absent.
+    fn with_same_day(
+        mut input: EmployeeMonth,
+        absent: i64,
+        unpaid_leave: i64,
+        same_day: i64,
+    ) -> EmployeeMonth {
+        input.set_days(absent, unpaid_leave, same_day);
+        input
+    }
+
+    /// (ABSENCE, UNPAID_LEAVE) of the result.
+    fn day_lines(input: &EmployeeMonth) -> (i64, i64) {
+        let result = calculate(input);
+        (
+            amount_of(&result, "ABSENCE"),
+            amount_of(&result, "UNPAID_LEAVE"),
+        )
+    }
+
+    #[test]
+    fn an_unpaid_half_and_the_absent_other_half_never_cost_more_than_the_day() {
+        // 13 000.00 SAR: the day is 1 300 000 / 30 = 43 333.33 -> 43 333. Its two halves are 21 667 + 21 667 =
+        // 43 334 when each line is rounded on its own. The halala comes off the ABSENCE line: 21 666 + 21 667.
+        let input = with_same_day(month(), 50, 50, 1);
+        assert_eq!(day_lines(&input), (21_666, 21_667));
+        let result = calculate(&input);
+        assert_eq!(result.net, 1_300_000 - 43_333);
+        // The lines still say half a day each.
+        assert_eq!(line_of(&result, "ABSENCE").quantity_x100, Some(50));
+        assert_eq!(line_of(&result, "UNPAID_LEAVE").quantity_x100, Some(50));
+        // The same day as one whole unpaid day costs the same 43 333.
+        let mut whole = month();
+        whole.unpaid_leave_days = 1;
+        assert_eq!(calculate(&whole).net, result.net);
+
+        // 10 000.00 SAR: the day is 33 333.33 -> 33 333; the halves 16 667 + 16 667 = 33 334 -> 16 666 + 16 667.
+        let mut ten = month();
+        (ten.housing, ten.other) = (0, 0);
+        assert_eq!(
+            day_lines(&with_same_day(ten.clone(), 50, 50, 1)),
+            (16_666, 16_667)
+        );
+    }
+
+    #[test]
+    fn the_cap_of_a_day_follows_the_day_basis() {
+        // 13 000.00 SAR by the days of the month.
+        // 31 days: day 41 935.48 -> 41 935; half 20 967.74 -> 20 968; two halves 41 936 -> 20 967 + 20 968.
+        // 30 days: day 43 333; half 21 667 -> 21 666 + 21 667.
+        // 28 days: day 46 428.57 -> 46 429; half 23 214.29 -> 23 214; two halves 46 428: under the day, untouched.
+        for (days, absence, leave, day) in [
+            (31, 20_967, 20_968, 41_935),
+            (30, 21_666, 21_667, 43_333),
+            (28, 23_214, 23_214, 46_429),
+        ] {
+            for rules in [CALENDAR, CALENDAR_BY_THE_DAY] {
+                let input = with_same_day(month_of(days, days, rules), 50, 50, 1);
+                assert_eq!(day_lines(&input), (absence, leave), "{days} days");
+                assert!(absence + leave <= day);
+            }
+        }
+    }
+
+    #[test]
+    fn several_such_days_in_a_month_cost_at_most_their_days() {
+        // 13 000.00 SAR. Two days: 100 + 100 hundredths, 43 333 + 43 333 = 86 666, under two days (86 666.67 ->
+        // 86 667): untouched. Three days: 65 000 + 65 000 = 130 000 = three days exactly.
+        assert_eq!(
+            day_lines(&with_same_day(month(), 100, 100, 2)),
+            (43_333, 43_333)
+        );
+        assert_eq!(
+            day_lines(&with_same_day(month(), 150, 150, 3)),
+            (65_000, 65_000)
+        );
+        // 10 000.10 SAR (1 000 010 halalas): a day is 33 333.67. Two such days: each line 1 000 010 x 100 / 3000 =
+        // 33 333.67 -> 33 334, together 66 668; two days are 66 667.33 -> 66 667. One halala off the absence.
+        let mut odd = month();
+        (odd.basic, odd.housing, odd.other) = (1_000_010, 0, 0);
+        assert_eq!(
+            day_lines(&with_same_day(odd.clone(), 100, 100, 2)),
+            (33_333, 33_334)
+        );
+        // The totals are whole days there, and the days are still known to the month.
+        assert_eq!(with_same_day(odd.clone(), 100, 100, 2).same_day_halves(), 2);
+        // Without such a day the same wage and the same whole days are what they always were.
+        let mut whole = odd;
+        (whole.absent_days, whole.unpaid_leave_days) = (1, 1);
+        assert_eq!(day_lines(&whole), (33_334, 33_334));
+        assert_eq!(whole.days_x100, None);
+    }
+
+    #[test]
+    fn halves_of_different_days_are_not_capped_together() {
+        // An absent half on one day (beside a PAID leave half) and an unpaid half on another day he worked: no day
+        // has both, so each line is its own rounding: 21 667 + 21 667.
+        assert_eq!(
+            day_lines(&with_same_day(month(), 50, 50, 0)),
+            (21_667, 21_667)
+        );
+        // One such day and, on another day, one more unpaid half: only the day with both is capped. The leave
+        // line is 100 hundredths = 43 333; the absence 21 667 less the halala of that day.
+        assert_eq!(
+            day_lines(&with_same_day(month(), 50, 100, 1)),
+            (21_666, 43_333)
+        );
+        // More such days claimed than there are halves for: counted down to what the figures hold.
+        assert_eq!(with_same_day(month(), 0, 50, 3).same_day_halves(), 0);
+        assert_eq!(with_same_day(month(), 50, 150, 3).same_day_halves(), 1);
+        // A month of whole days has none, keeps no hundredths and is calculated as before.
+        assert_eq!(DaysX100::kept(200, 300, 0), None);
+        // HR types whole days on a correction: the days with both halves that still fit stay.
+        let mut typed = with_same_day(month(), 50, 50, 1);
+        typed.set_days_x100(0, 50);
+        assert_eq!(typed.same_day_halves(), 0);
+    }
+
+    #[test]
+    fn the_days_with_both_halves_are_stored_only_when_there_are_some() {
+        let none = serde_json::to_value(DaysX100::kept(50, 0, 0).unwrap()).unwrap();
+        assert_eq!(none, serde_json::json!({ "absent": 50, "unpaid_leave": 0 }));
+        let one = DaysX100::kept(50, 50, 1).unwrap();
+        let sent = serde_json::to_value(one).unwrap();
+        assert_eq!(sent["same_day_halves"], 1);
+        assert_eq!(serde_json::from_value::<DaysX100>(sent).unwrap(), one);
+        // Stored without the key: none.
+        let old: DaysX100 = serde_json::from_value(none).unwrap();
+        assert_eq!(old.same_day_halves, 0);
+    }
+
+    #[test]
+    fn half_a_day_follows_the_day_basis_of_the_run() {
+        // (days of the month, half of 1/30, half of 1/the days of the month)
+        // 1 300 000 x 50 / 3000 = 21 666.67; / 3100 = 20 967.74; / 2800 = 23 214.29
+        for (days, thirty, calendar) in [
+            (31, 21_667, 20_968),
+            (30, 21_667, 21_667),
+            (28, 21_667, 23_214),
+        ] {
+            for (rules, half) in [
+                (THIRTY, thirty),
+                (THIRTY_BY_THE_DAY, thirty),
+                (CALENDAR, calendar),
+                (CALENDAR_BY_THE_DAY, calendar),
+            ] {
+                let result = calculate(&with_days_x100(month_of(days, days, rules), 50, 50));
+                assert_eq!(amount_of(&result, "UNPAID_LEAVE"), half, "{days} days");
+                assert_eq!(amount_of(&result, "ABSENCE"), half, "{days} days");
+            }
+        }
+    }
+
+    #[test]
+    fn half_a_day_in_a_first_or_last_month_is_half_of_the_full_daily_wage() {
+        // Joined on the 22nd of a 31-day month: 10 employed days. The fixed pay is prorated as before, and the
+        // unpaid half costs half a day of the FULL monthly wage, as a whole unpaid day does: 21 667.
+        let part = month_of(31, 10, THIRTY);
+        let without = calculate(&part);
+        let with = calculate(&with_days_x100(part.clone(), 0, 50));
+        assert_eq!(with.gross, without.gross);
+        assert_eq!(with.net, without.net - 21_667);
+        let mut whole = part;
+        whole.unpaid_leave_days = 1;
+        assert_eq!(amount(&calculate(&whole), "UNPAID_LEAVE"), Some(43_333));
+    }
+
+    #[test]
+    fn half_a_day_moves_no_other_line() {
+        // Late minutes, overtime and GOSI of a month are priced from the wage, not from the days worked: with
+        // and without the half every line but the two day lines is the same.
+        let mut busy = month();
+        busy.late_minutes = 45;
+        busy.overtime_minutes = 120;
+        busy.days_added = 1;
+        busy.gosi = Some(GosiTerms {
+            employee_rate_bp: 975,
+            employer_rate_bp: 1_175,
+            min_wage: 150_000,
+            max_wage: 4_500_000,
+        });
+        let plain = calculate(&busy);
+        let half = calculate(&with_days_x100(busy, 50, 50));
+        let others = |result: &Calculated| -> Vec<PayLine> {
+            let day_line = |l: &&PayLine| l.code != "ABSENCE" && l.code != "UNPAID_LEAVE";
+            result.lines.iter().filter(day_line).cloned().collect()
+        };
+        assert_eq!(others(&half), others(&plain));
+        assert_eq!(half.gross, plain.gross);
+        assert_eq!(half.net, plain.net - 21_667 - 21_667);
+    }
+
+    #[test]
+    fn the_warnings_of_days_by_hand_count_half_a_day() {
+        // Half a day not paid beside a day taken off by hand may be the same day: flagged, as a whole day is.
+        let mut input = with_days_x100(month(), 0, 50);
+        input.days_deducted = 1;
+        assert_eq!(calculate(&input).warnings, [DEDUCTED_DAYS_MAY_REPEAT]);
+        // Ten days of employment: 9 by hand and half a day fit (9.5), 10 and a half do not (10.5).
+        input.employed_days = 10;
+        input.days_deducted = 9;
+        assert!(
+            !calculate(&input)
+                .warnings
+                .contains(&UNPAID_DAYS_OVER_EMPLOYMENT)
+        );
+        input.days_deducted = 10;
+        assert!(
+            calculate(&input)
+                .warnings
+                .contains(&UNPAID_DAYS_OVER_EMPLOYMENT)
+        );
+    }
+
+    #[test]
+    fn the_hundredths_are_kept_only_when_a_half_is_there() {
+        assert_eq!(DaysX100::when_not_whole(0, 0), None);
+        assert_eq!(DaysX100::when_not_whole(200, 300), None);
+        let half = DaysX100::when_not_whole(150, 300).unwrap();
+        assert_eq!((half.absent, half.unpaid_leave), (150, 300));
+        // Whole days without the hundredths read as hundredths; with them the exact figures win.
+        let mut input = month();
+        (input.absent_days, input.unpaid_leave_days) = (2, 3);
+        assert_eq!((input.absent_x100(), input.unpaid_leave_x100()), (200, 300));
+        input.set_days_x100(150, 50);
+        assert_eq!((input.absent_days, input.unpaid_leave_days), (1, 0));
+        assert_eq!((input.absent_x100(), input.unpaid_leave_x100()), (150, 50));
+    }
+
+    #[test]
+    fn a_line_stored_before_half_days_reads_as_it_was() {
+        // A stored line of an old payslip has no `quantity_x100`: it reads as whole days and is written back
+        // without the field.
+        let stored = serde_json::json!({
+            "code": "UNPAID_LEAVE", "kind": "DEDUCTION", "amount": 130_000, "quantity": 3, "unit": "DAYS"
+        });
+        let line: PayLine = serde_json::from_value(stored).unwrap();
+        assert_eq!((line.quantity, line.quantity_x100), (Some(3), None));
+        let mut whole = month();
+        whole.unpaid_leave_days = 3;
+        let now = calculate(&whole);
+        assert_eq!(line_of(&now, "UNPAID_LEAVE"), &line);
+        let written = serde_json::to_value(&line).unwrap();
+        assert!(written.get("quantity_x100").is_none());
+        // And a line with a half keeps it through storage.
+        let half = calculate(&with_days_x100(month(), 0, 50));
+        let line = line_of(&half, "UNPAID_LEAVE");
+        let back: PayLine = serde_json::from_value(serde_json::to_value(line).unwrap()).unwrap();
+        assert_eq!(&back, line);
+        assert_eq!(serde_json::to_value(line).unwrap()["quantity_x100"], 50);
     }
 
     const THIRTY: DayRules = DayRules {

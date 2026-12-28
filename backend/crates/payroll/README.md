@@ -388,6 +388,16 @@ RECALCULATED. Every file of an operation is removed `KEPT_DAYS` (7) after it was
 - fixed components = contract basic + housing + other + recurring components valid on the last paid day; pro rata
   `employed days / calendar days` for a part month;
 - daily wage = monthly wage / 30 → absence days (attendance) and unpaid leave days (leave) deducted at it;
+- half a day (T-0253 S2 part A): absence and unpaid leave are counted in hundredths of a day when a half-day leave is in the month
+  (`DaysX100`: 50 = an unpaid half, 50 = the other half of a leave day he did not come for). The halves of the month are added first, then
+  the line is `wage × hundredths / (divisor × 100)` with the one rounding: two unpaid halves are one day to the halala. A month of whole
+  days is calculated and stored exactly as before: `days_x100` (facts) and `quantity_x100` (line) exist only when a half is there, and
+  `absent_days` / `unpaid_leave_days` / `quantity` are then rounded down. A paid half changes nothing. **A day never costs more than
+  its wage**: an unpaid half (21 667 of a 13 000 wage) and the absent other half of the SAME day (21 667) are two lines rounded on their
+  own, 43 334 for a day of 43 333; the halves of the `n` such days of the month (`DaysX100::same_day_halves`) cost together at most
+  `n` days rounded once, and the halala above it comes off the ABSENCE line (21 666 + 21 667), never off the leave line. Halves of
+  different days are not capped.
+  Read live only: a confirmed sheet still holds the day as a whole leave day (part B, migration 0123);
 - sick days below full pay (Art. 117, `leave::payroll::sick_reduced_days`): line `SICK_LEAVE_REDUCED` per tier =
   daily wage × days × unpaid share (`rate_bp` 2500 or 10000), official holidays excepted; not earned for Art. 93;
 - early leave and short hours: lines `EARLY_LEAVE`, `SHORT_HOURS` at the minute wage, only from a sheet whose policy says MINUTE_RATE; not earned

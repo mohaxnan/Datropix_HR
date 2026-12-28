@@ -293,6 +293,7 @@ async fn a_mixed_file_drafts_the_good_rows_and_returns_the_bad_ones() {
         start: ymd(15),
         end: ymd(15),
         leave_type_code: "annual".into(),
+        half: None,
     }];
     let module = module(&db, leave);
     let owner = caller(&w.owner);
