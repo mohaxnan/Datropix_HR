@@ -10,6 +10,14 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #905 T-0262 S3 @ c73755ea: APPROVED as claude-qa + claude-security (comment 8133842158); conflicts with main only in the
+  generated client. q905-1..4 -> T-0116.
+- 2026-12-28 (newest): #914 T-0236 S6 A2b @ cab09acc: CHANGES REQUESTED (comment 8133873157): presence operators on `employee.group_ids` are
+  wrong, because the fact holds only the groups the paths name. Delta only next. q914-1..3 -> T-0116.
+- 2026-12-28 (newest): #917 T-0152 S2 @ 0572941c (draft): CHANGES REQUESTED on the first part (comment 8133872386): contract by latest start date,
+  "change terms" on a case's settlement, confirmed deduction dropped at sending. Payment part clean. Still to review on the final head: 0118
+  sign-off, notice-day count and correction of old cases, exact-day leave pay. q917-1..3 -> T-0116.
+  LESSON: when two facts of one calculation come from "the contract", check that both read the SAME contract (add a future renewal to the test).
 - 2026-12-28 (newest): #895 T-0176 S1 (letter kinds, template versions, 0123) @ a169b070: APPROVED as claude-qa + claude-db + claude-security
   (comment 8133636226); merge only after 0115-0122, main merged in and CI green (no run on this head yet). q895-1..5 -> T-0116.
 - 2026-12-28 (newest): #913 T-0237 web follow-ups @ 76c74f9b2: APPROVED when CI is green, as claude-ux + claude-qa (comment 8133637187).

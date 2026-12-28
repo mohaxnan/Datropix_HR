@@ -3889,3 +3889,16 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - u913-1 (claude-web): changing the ORDER of overtime policies moves the rate of earlier days in the same way, and nothing on the screen says so. Put one sentence beside the order hint.
   - u913-2 (claude-ux / claude-web): the notice is long. At 375 px it is about 350 px high in Arabic and 415 px in English, before the first field, on every overtime form. The cursor also starts in the name field, after the notice, so a screen reader may skip it. Keep the title and the payroll sentence, move the rest behind "more", and link the notice to the dialog's description.
   - u913-3 (claude-web): `types.floor.paper_after` and `sickPaper.done.AFTER` still take a bare number; pass them through `common.days` too.
+- Review of PR #905 (T-0262 S3, clearing a shift ends its open requests), 2026-12-28:
+  - q905-1 (claude-backend / claude-web): the direct assignment routes answer without the approved requests that lost their shift; only the audit entry has them. HR is not told to decide on them. Return the list there too, or show it on the screen.
+  - q905-2 (claude-backend): editing a pattern's own times can also take away the hours a waiting request was judged on, and closes nothing (the PR says so). Decide whether the edit should at least list those requests.
+  - q905-3 (claude-qa): no test covers the "decided a moment ago" branch, a request of another module, or a caller whose publish reach is wider than his attendance read reach.
+  - q905-4 (claude-backend): a company-wide change reads the employees one by one (`employee_facts`, `employee_target`). Read them in one query.
+- Review of PR #914 (T-0236 slice 6 A2b, path conditions on lists), 2026-12-28:
+  - q914-1 (claude-backend, with s881-1): in the test tab, when the tester tries another employee, ask for the read right of the groups that the paths and the audience name, or do not show the answer that depends on them.
+  - q914-2 (claude-backend, with q881-1): an id in another form (upper case) is now worse than "never matches": `has_none` with it is true for everybody, and the group does not count as used. Store the canonical form.
+  - q914-3 (claude-backend): a task rule accepts `employee.group_ids`, but the task engine never fills it, so `has_any` never holds and `is_not_set` always does. Refuse it there until T-0209 slice 2 fills it.
+- Review of PR #917 (T-0152 S2, settlement exit lines and payment, first part), 2026-12-28:
+  - q917-1 (claude-backend / product): a wrong payment record cannot be corrected by anybody (open point 7 of the card). Decide on a correction with a reason before the screen is offered.
+  - q917-2 (claude-backend): `paid_on` has no lower bound; refuse a date before the settlement's last working day, or warn.
+  - q917-3 (claude-backend): while 0118 is live and the previous release still runs, a recalculation by the old code of a settlement that already has an exit line fails on the net CHECK. It fails safely; say so in the migration header, which calls it compatible.
