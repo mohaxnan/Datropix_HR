@@ -31,7 +31,7 @@ fn sqlstate(error: sqlx::Error) -> String {
 
 async fn assert_sees_only_own_rows(db: &Database, tenant: &Tenant) {
     let mut tx = db.begin_tenant(&tenant.context()).await.unwrap();
-    for table in TENANT_TABLES.map(|t| t.name) {
+    for table in TENANT_TABLES.iter().map(|t| t.name) {
         let (total, foreign) = count_rows(&mut tx, table).await;
         assert!(total >= 1, "{table}: tenant must see its own seeded rows");
         assert_eq!(foreign, 0, "{table}: tenant saw another tenant's rows");
@@ -52,7 +52,7 @@ async fn each_tenant_reads_only_its_own_rows_in_every_tenant_table() {
 
     // Exact counts for A: 1 membership, 1 role, 1 note, 1 job.
     let mut tx = db.app_user().begin_tenant(&a.context()).await.unwrap();
-    for table in TENANT_TABLES.map(|t| t.name) {
+    for table in TENANT_TABLES.iter().map(|t| t.name) {
         assert_eq!(count_rows(&mut tx, table).await, (1, 0), "{table}");
     }
     tx.rollback().await.unwrap();
@@ -230,7 +230,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
     for role in [roles::USER, roles::WORKER] {
         let pool = db.raw_pool_as(role).await;
         let mut conn = pool.acquire().await.unwrap();
-        for table in TENANT_TABLES.map(|t| t.name) {
+        for table in TENANT_TABLES.iter().map(|t| t.name) {
             // Audited: constant table name.
             let sql = format!("SELECT count(*) FROM {table}");
             let missing: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql.clone()))
@@ -247,7 +247,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
             .execute(&mut *tx)
             .await
             .unwrap();
-        for table in TENANT_TABLES.map(|t| t.name) {
+        for table in TENANT_TABLES.iter().map(|t| t.name) {
             // Audited: constant table name.
             let sql = format!("SELECT count(*) FROM {table}");
             let empty: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
@@ -276,7 +276,7 @@ async fn without_tenant_context_the_db_layer_refuses_and_sql_sees_zero_rows() {
 
     // 3. A SystemTx (no tenant) sees zero tenant rows as well.
     let mut tx = db.app_user().begin_without_tenant().await.unwrap();
-    for table in TENANT_TABLES.map(|t| t.name) {
+    for table in TENANT_TABLES.iter().map(|t| t.name) {
         // Audited: constant table name.
         let sql = format!("SELECT count(*) FROM {table}");
         let count: i64 = sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
