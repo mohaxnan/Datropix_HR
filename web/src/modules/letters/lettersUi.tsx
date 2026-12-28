@@ -1,4 +1,4 @@
-import { BadgeCheckIcon, BanIcon, CircleMinusIcon, CircleXIcon, ClockIcon, DownloadIcon, type LucideIcon } from 'lucide-react';
+import { BadgeCheckIcon, BanIcon, CircleMinusIcon, CircleXIcon, ClockIcon, DownloadIcon, type LucideIcon, TriangleAlertIcon } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
 import { Link } from '@/app/router';
 import { SaveFailureMessage } from '@/components/states/ApiFailureState';
@@ -23,6 +23,7 @@ const STATUS_LOOK: Record<LetterStatus, { tone: Tone; icon: LucideIcon }> = {
   REJECTED: { tone: 'danger', icon: CircleXIcon },
   CANCELLED: { tone: 'muted', icon: CircleMinusIcon },
   REVOKED: { tone: 'warning', icon: BanIcon },
+  ISSUE_FAILED: { tone: 'danger', icon: TriangleAlertIcon },
 };
 
 /** Letter status = icon shape + text (never colour alone). */

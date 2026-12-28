@@ -62,6 +62,9 @@ const EN_TITLES: Record<LetterType, string> = {
   SALARY_TRANSFER: 'Salary Transfer Letter',
 };
 
+/** The built-in type of a kind code; `undefined` for a company kind (`co_…`). */
+const builtinType = (code: string): LetterType | undefined => LETTER_TYPES.find((type) => type === code);
+
 export interface LettersDb {
   people: PeopleDb;
   letters: Letter[];
@@ -91,16 +94,24 @@ function template(db: LettersDb, type: LetterType, language: LetterLanguage): Le
 
 function build(db: LettersDb, employeeId: string, input: LetterInput, status: Letter['status']): Letter {
   const n = ++db.seq;
+  const type = builtinType(input.letter_type);
   const letter: Letter = {
     id: uuid('b0000000', n),
     reference: `HR-${(0x1a2b3c00 + n).toString(16).toUpperCase()}`,
     employee_id: employeeId,
     letter_type: input.letter_type,
+    kind_name_ar: type ? AR_TITLES[type] : input.letter_type,
+    kind_name_en: type ? EN_TITLES[type] : input.letter_type,
     language: input.language,
     addressee: input.addressee ?? null,
     purpose: input.purpose ?? null,
+    answers: input.answers ?? {},
     status,
     approval_request_id: uuid('b1000000', n),
+    template_version_no: null,
+    letter_number: null,
+    pdf_available: false,
+    failure_code: null,
     issued_on: null,
     issued_at: null,
     decided_at: null,
@@ -113,7 +124,7 @@ function build(db: LettersDb, employeeId: string, input: LetterInput, status: Le
 }
 
 function issue(db: LettersDb, letter: Letter) {
-  Object.assign(letter, { status: 'ISSUED', issued_on: todayCivilDate(), issued_at: T0, decided_at: T0 });
+  Object.assign(letter, { status: 'ISSUED', issued_on: todayCivilDate(), issued_at: T0, decided_at: T0, template_version_no: 1, pdf_available: true });
   // Synthetic code: a fixed pattern per letter (Crockford base32 letters only).
   const code = `TEST-${letter.reference.slice(3, 7)}-${letter.reference.slice(7, 11)}-0000`.toUpperCase();
   db.codes.set(code, letter.id);
@@ -187,7 +198,7 @@ export function createLettersHandlers(db: LettersDb): RequestHandler[] {
       const letter = id ? find(id) : undefined;
       const body: LetterVerification =
         letter && (letter.status === 'ISSUED' || letter.status === 'REVOKED')
-          ? { valid: letter.status === 'ISSUED', letter_type: letter.letter_type, issued_on: letter.issued_on }
+          ? { valid: letter.status === 'ISSUED', letter_type: builtinType(letter.letter_type) ?? null, issued_on: letter.issued_on }
           : { valid: false, letter_type: null, issued_on: null };
       return HttpResponse.json(body);
     }),
@@ -207,10 +218,11 @@ export function createLettersHandlers(db: LettersDb): RequestHandler[] {
       const problems: Array<{ field: string; code: string }> = [];
       const addressee = input.addressee?.trim() ?? '';
       const purpose = input.purpose?.trim() ?? '';
+      const type = builtinType(input.letter_type);
       if (addressee.length > ADDRESSEE_MAX) problems.push({ field: 'addressee', code: 'TOO_LONG' });
-      else if (NEEDS_ADDRESSEE.has(input.letter_type) && !addressee) problems.push({ field: 'addressee', code: 'REQUIRED' });
+      else if (type && NEEDS_ADDRESSEE.has(type) && !addressee) problems.push({ field: 'addressee', code: 'REQUIRED' });
       if (purpose.length > PURPOSE_MAX) problems.push({ field: 'purpose', code: 'TOO_LONG' });
-      else if (NEEDS_PURPOSE.has(input.letter_type) && !purpose) problems.push({ field: 'purpose', code: 'REQUIRED' });
+      else if (type && NEEDS_PURPOSE.has(type) && !purpose) problems.push({ field: 'purpose', code: 'REQUIRED' });
       if (problems.length > 0) return error(422, 'VALIDATION_FAILED', problems);
       const tpl = db.templates.find((candidate) => candidate.letter_type === input.letter_type && candidate.language === input.language);
       if (!tpl?.active) return error(422, 'VALIDATION_FAILED', [{ field: 'letter_type', code: 'TEMPLATE_INACTIVE' }]);
@@ -234,7 +246,7 @@ export function createLettersHandlers(db: LettersDb): RequestHandler[] {
       const letter = find(String(params.letterId));
       if (!letter) return error(404, 'NOT_FOUND');
       if (letter.status !== 'ISSUED') return error(409, 'CONFLICT', [{ field: 'status', code: 'NOT_ISSUED' }]);
-      Object.assign(letter, { status: 'REVOKED', revoked_at: new Date().toISOString() });
+      Object.assign(letter, { status: 'REVOKED', revoked_at: new Date().toISOString(), pdf_available: false });
       return HttpResponse.json(letter);
     }),
   ];
