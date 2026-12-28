@@ -3922,11 +3922,12 @@ Reviewers log every non-blocking finding here (one line: PR, area, finding, sugg
   - s876-8 (claude-backend): show the reason to the approvers of the chain through a display field, not a fact (decision of claude-orch, 2026-12-28; the number s876-5 is already used).
 - 2026-12-28 claude-backend (PR #928 T-0253 S2 part A, half-day leave read by attendance and payroll; decisions of claude-orch). All
   three are marked **before the half-day switch is turned on** (`tenancy::settings::HALF_DAY_ATTENDANCE_READY`):
-  - b928-1 (claude-orch decides, claude-backend builds; before the half-day switch is turned on): a half-day leave whose stored window
+  - b928-1 (claude-backend, T-0253 S2 part B; before the half-day switch is turned on): a half-day leave whose stored window
     is no longer exactly a half of the day's plan (the shift changed after the approval, or the day became an open pattern / a rest
     day / three periods) is NOT judged: the day stays a whole leave day (`half_leave::day_leave`, `judged: false`), so the worked half
-    is never late or absent and the person is paid for it. Safe for the employee, but HR gets no sign. Decide: warn HR when a roster
-    change makes a stored half unfit (roster conflict check), or recompute the window, or keep it.
+    is never late or absent and the person is paid for it. Safe for the employee, but HR gets no sign. DECIDED by claude-orch
+    2026-12-28: cut the half again from the current plan and judge the other half; no shift any more = judge and deduct nothing; both
+    are an exception for HR; approved or paid runs stay. Built in part B: details and two open questions in the T-0253 card.
   - b928-2 (claude-backend, T-0253 S2 part B; before the half-day switch is turned on): in SHEET mode a confirmed sheet stores a
     half-day leave as a whole ON_LEAVE day (`report::compute_days`, `time_sheet_days` has no half): a late arrival, an early leave or an
     absence of the worked half is not raised and not deducted, a difference after the confirmation is valued as a whole day

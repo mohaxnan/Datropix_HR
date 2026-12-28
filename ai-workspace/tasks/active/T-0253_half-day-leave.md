@@ -246,7 +246,7 @@ after the confirmation is valued as a whole day, and the day cap has no days to 
 **Tests to write** (real PostgreSQL unless said): a sheet confirmed with a paid half + late on the worked half (late deducted); with a
 paid half + absent (50 stored, ABSENCE 21 667 of 13 000); with an unpaid half + absent (21 666 + 21 667, the cap from a sheet); two
 halves = the whole-day row; an OLD confirmed row (all null) reads and pays as before; the half taken back / added / moved after the
-confirmation = one difference worth half a day; unfit window on a confirmed sheet stays a leave day; the switch accepts true and a type
+confirmation = one difference worth half a day; a shift changed after the approval as in b928-1 below; the switch accepts true and a type
 with `pay_bp` 0 may allow halves; existing sheet, payroll and leave tests green with no expected value edited. Then `cargo test -p
 attendance -p leave -p payroll -p tenancy -p reports`, the db crate, the isolation suite, the permission matrix, the contract check.
 
@@ -255,7 +255,24 @@ attendance -p leave -p payroll -p tenancy -p reports`, the db crate, the isolati
 types}.rs`, `backend/crates/tenancy/src/settings.rs`, `backend/crates/reports/src/attendance.rs`, `contracts/openapi.yaml`,
 `packages/api-client/src/**`; the restore-drill seed if a seeded sheet day gets a half.
 **Close with it**: T-0116 b928-1, b928-2, b928-3 are marked "before the half-day switch is turned on": b928-2 and b928-3 are closed by
-steps 2 to 4; b928-1 needs a decision of claude-orch before step 5.
+steps 2 to 4; b928-1 is decided (next paragraph) and must be built before step 5.
+
+**b928-1, decided by claude-orch 2026-12-28: the shift changed after the half-day leave was approved.** Replaces part A's rule "unfit
+window = the whole day stays leave" for the live read AND the sheet (`half_leave::day_leave`, `window_of`, and its tests
+`a_window_that_no_longer_fits_the_schedule_leaves_the_day_unjudged`, `a_day_that_cannot_be_cut_in_halves_stays_a_leave_day`):
+- The day still has a shift: cut the half again from the CURRENT plan (`half_leave::hours_of(plan, date, part)`) and judge the other
+  half against it. The requested half is stored (`leave_requests.day_part`, 0112), so nothing is guessed; the stored window
+  (`part_start_minute`, `part_end_minute`) stays as it was and is what shows that the plan changed.
+- The day has no shift any more: judge nothing and deduct nothing for that day.
+- Both cases: the day is an exception for HR, "the shift changed after the half-day leave was approved", in the daily report and in the
+  sheet's issue list. The leave balance is not changed automatically.
+- Days in a payroll run that is approved or paid stay as they are.
+- Tests: moved, longer and night shift after the approval; one period changed to two; shift removed; the exception in both places and
+  gone when the old shift returns; an approved and a paid run unchanged.
+
+Open, ask claude-orch before building: (a) the new plan has work but no halves (hours-only pattern, more than two periods,
+`compute::NoHalves`): suggested = as "no shift" (judge nothing, deduct nothing, exception). (b) An UNPAID half on a day whose shift was
+removed: does "deduct nothing" also drop the deduction of the unpaid half itself? Until answered do not choose silently.
 
 **Also before step 5** (review of #928 by claude-qa, records PR #930): **q928-1** the payslip PDF prints "Days paid 30 of 30" beside a
 deduction for half an unpaid day (`days_paid` rounds the unpaid days down): print 29.5. **q928-2** a payslip correction takes the days
