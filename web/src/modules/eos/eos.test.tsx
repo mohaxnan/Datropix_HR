@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { http, HttpResponse, type RequestHandler } from 'msw';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PERMISSION, grantedPermissions } from '@/lib/permissions';
@@ -209,6 +209,62 @@ describe('EOS settlement — un-returned custody (T-0125)', () => {
     await user.click(screen.getByRole('button', { name: 'أرسل للاعتماد' }));
     expect(await screen.findByText('أُرسلت التسوية للاعتماد.')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it.each([
+    ['ar', 'أعد الحساب', 'إعادة الحساب', /آخر يوم عمل/, 'هذه التسوية تابعة لحالة إنهاء خدمة: غيّر آخر يوم عمل أو السبب من حالة إنهاء الخدمة، لا من التسوية.'],
+    ['en', 'Recalculate', 'Recalculate', /Last working day/, 'This settlement belongs to an exit case: change the last working day or the reason on the exit case, not on the settlement.'],
+  ] as const)('a settlement of an exit case keeps its terms: the refusal says where to change them (TERMS_FROM_EXIT_CASE, %s)', async (locale, open, title, dayLabel, sentence) => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.fromExitCase.add(draft.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale });
+    await user.click(await screen.findByRole('button', { name: open }));
+    const terms = await screen.findByRole('dialog', { name: title });
+    fireEvent.change(within(terms).getByLabelText(dayLabel), { target: { value: '2026-07-15' } });
+    await user.click(within(terms).getByRole('button', { name: open }));
+    expect(await within(terms).findByText(sentence)).toBeInTheDocument();
+    expect(db.settlements[0]!.last_working_day).toBe('2026-06-30');
+    // The same terms recalculate with today's data, as before.
+    fireEvent.change(within(terms).getByLabelText(dayLabel), { target: { value: '2026-06-30' } });
+    await user.click(within(terms).getByRole('button', { name: open }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it.each([
+    [
+      'ar',
+      'أرسل للاعتماد',
+      'أعد الحساب',
+      'إعادة الحساب',
+      'لم تُرسل التسوية: تغيّر المبلغ بعد تأكيده. أعد الحساب، وراجع المبالغ الجديدة، وأكّدها من جديد، ثم أرسلها للاعتماد.',
+      'أُرسلت التسوية للاعتماد.',
+    ],
+    [
+      'en',
+      'Send for approval',
+      'Recalculate',
+      'Recalculate',
+      'The settlement was not sent: the amount changed since it was confirmed. Recalculate, check the new amounts, confirm them again, then send it for approval.',
+      'The settlement was sent for approval.',
+    ],
+  ] as const)('amounts that changed after they were confirmed are not sent: the refusal says what to do (CONFIRMATION_OUTDATED, %s)', async (locale, send, recalculate, title, sentence, sent) => {
+    const { client, db, people } = mockApi();
+    const draft = await draftFor(client, people.employees[0]!.id);
+    db.outdatedConfirmation.add(draft.id);
+    const { user } = renderScreen(<EosSettlementPage id={draft.id} />, { client, permissions: ALL, locale });
+    await user.click(await screen.findByRole('button', { name: send }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(sentence);
+    expect(db.settlements[0]!.status).toBe('DRAFT');
+
+    // Recalculated: the sentence goes, and the settlement is sent.
+    await user.click(screen.getByRole('button', { name: recalculate }));
+    const terms = await screen.findByRole('dialog', { name: title });
+    await user.click(within(terms).getByRole('button', { name: recalculate }));
+    await waitFor(() => expect(screen.queryByRole('alert')).toBeNull());
+    await user.click(screen.getByRole('button', { name: send }));
+    expect(await screen.findByText(sent)).toBeInTheDocument();
+    expect(db.settlements[0]!.status).toBe('PENDING_APPROVAL');
   });
 
   it('warns when the custody changed after sending (CUSTODY_CHANGED), in English too', async () => {
