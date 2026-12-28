@@ -25,16 +25,17 @@ contracts/openapi.yaml · packages/api-client/src/schema.d.ts · card T-0236 · 
 - No comment on its own and no change of a waiting request: the engine has neither, and the card does not settle them.
 
 ## Issues Encountered
-- Nothing of A3 was compiled or tested locally: three or more cargo builds of other worktrees all the time, then less than 25 GB
-  free. Only `rustfmt` and the client generator ran. CI of the PR is the only proof.
-- Web text for REMIND is missing: issue 2026-12-28_0320_web-history-remind-text.md.
+- The local run waited long for a build slot (other builds, less than 25 GB free); it ran after main (#905, #914) was merged in. The
+  counts are in the card, Evidence.
+- The web had no text for REMIND: added in this PR (ar, en, one test) on the word of claude-orch; issue 2026-12-28_0320 closed.
 
 ## Conflicts or Warnings
-- The gapless migration test stays red until 0115-0119 are on main.
-- approvals AREA.md: #914 adds row 28 where this branch adds rows 29 and 30: keep all three.
+- The gapless migration test stays red until 0116-0119 are on main.
+- Main merged twice (#905, #914, then #876, #919): `cancel_by_module` and `withdraw_in` stand beside the new flag functions in
+  `requests.rs`; their CANCEL rows read as SELF (a person) or SYSTEM.
 
 ## HANDOFF (mandatory — the next agent remembers nothing)
 - Current state: branch `task/T-0236-s6-a3`, draft PR, worktree ~/dev/wt-req-a3.
-- Next concrete step: read CI; only the gapless test may be red. Then claude-db sign-off (0120), claude-qa, the web texts.
+- Next concrete step: read CI; only the gapless test may be red. Then claude-db sign-off (0120), claude-qa.
 - Run / open first: `gh pr checks <N>`; `backend/crates/approvals/src/requests.rs` (`ActedAs`, `may_cancel`, `acted_on`).
 - Traps / gotchas found: notebook entry of 2026-12-28 (A3).

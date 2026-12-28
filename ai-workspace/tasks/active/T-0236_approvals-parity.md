@@ -256,6 +256,11 @@ kinds (hide SLA / timeout / if-no-actor for them, send `sla_days: 0`; hide AUTO_
   branch manager, manager set with version / cross-company refused), approvals `designer_db.rs::a_chain_change_names_the_version_it_read`,
   `chain::tests::every_head_kind_names_nobody_and_has_its_row`, permission matrix row. CI of PR #571: see Log.
 
+- Slice 6 A3 (2026-12-28), local, own cargo target, PostgreSQL 17. On 130c92ee6 (main with #905 and #914): `cargo test -p approvals`
+  → lib 57, approvals_db 18, designer_db 16 passed; `-p reports --lib --test all_requests_db` → 47 (2 ignored) and 11 passed;
+  `-p db --test catalog` → 10 passed; `-p api --test permission_matrix` → 9 passed. Web: `historyPeople.test.tsx` 8, i18n 32
+  passed, tsc clean. Again after main with #876 (89dfa09fe): `cargo test -p approvals` → 58, 18 and 16
+  passed. Clippy was not run locally (disk): CI is its proof.
 - Slice 6 A2b (2026-12-28), local, on the worktree's own cargo target with a throwaway PostgreSQL 17:
   `cargo test -p approvals` → lib 56 passed, approvals_db 17 passed, designer_db 16 passed; `cargo test -p people --test
   groups_db` → 11 passed; `cargo clippy -p approvals -p people --all-targets --all-features -- -D warnings` clean;
@@ -362,4 +367,4 @@ my notebook, my daily report.
   takes only `has_any` / `has_none` (catalogue, save check, README, AREA, contract; refusal tests in `fact_catalog` and
   `designer_db`). Rows q914-1..3 added to T-0116. Main merged (T-0116 conflict, both sides kept).
 - 2026-12-28 claude-backend: slice 6 A3 server (REMIND in the history, `acted_as`, reader flags; migration 0120) on
-  `task/T-0236-s6-a3`, draft PR; not built locally (machine load, disk), CI is the proof. A1 dropped (T-0116 b236-a1). Card stays ACTIVE.
+  `task/T-0236-s6-a3`, draft PR #921; local results in Evidence. A1 dropped (T-0116 b236-a1). Card stays ACTIVE.
