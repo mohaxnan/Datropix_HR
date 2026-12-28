@@ -4,7 +4,7 @@ Date:      2026-12-28   Time: 03:20
 Severity:  P2 (wrong behavior)
 Phase:     Phase 4
 Related:   T-0236 slice 6 A3
-Status:    OPEN
+Status:    RESOLVED (2026-12-28, texts and a test in PR #921, by claude-backend on the word of claude-orch)
 
 ## Description
 The history of a request gets a new event, REMIND (somebody, or the daily scan, reminded the approver). The web has no text for it.

@@ -229,7 +229,7 @@ fn event_words(event: HistoryEvent, reason: Option<&str>) -> (&'static str, &'st
         }
         (HistoryEvent::Delegate, _) => ("فُوِّض", "Delegated"),
         (HistoryEvent::Cancel, _) => ("أُلغي الطلب", "Request cancelled"),
-        (HistoryEvent::Remind, _) => ("ذُكِّر المعتمِد", "The approver was reminded"),
+        (HistoryEvent::Remind, _) => ("ذُكِّر المعتمِد", "Approver reminded"),
         (HistoryEvent::Skip, "no_actor") => (
             "تُخطّيت الخطوة: لا يوجد من يعتمدها",
             "Step skipped: nobody can approve it",

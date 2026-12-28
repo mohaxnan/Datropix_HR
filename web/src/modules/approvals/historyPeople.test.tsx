@@ -97,6 +97,14 @@ describe('people in the history whom the server has no name for (T-0189)', () =>
     expect(rows.join(' ')).not.toMatch(/684fd2f/i);
   });
 
+  it.each([
+    ['ar', 'ذُكِّر المعتمِد — بواسطة مستخدم ليس له سجل موظف'],
+    ['en', 'Approver reminded — by a user without an employee record'],
+  ] as const)('a reminder is a line with who pressed (%s)', async (locale, text) => {
+    const [row] = await openHistory(detail([OWNER], [entry(1, 'REMIND', { actor_membership_id: NAMELESS })]), locale);
+    expect(row).toContain(text);
+  });
+
   it('names a role only when it is certain', () => {
     const decided = entry(3, 'REJECT', { actor_membership_id: NAMELESS });
     expect(roleOfStep(detail([OWNER], [decided]), decided)).toBe('owner');

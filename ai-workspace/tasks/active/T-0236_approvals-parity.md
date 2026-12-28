@@ -161,8 +161,8 @@ A1 is dropped as a slice (orch, 2026-12-28): leave types have audiences, #895 br
 T-0116 row b236-a1.
 
 ### For claude-web (slice 6 A3)
-Before or with the server PR: i18n `approvals.history.REMIND` (ar, en), else the history shows the raw key. Then: history label by
-`acted_as` instead of the `reason` codes; per step "reminded on … by …" from the REMIND lines of the round; the buttons from
+Done with the server PR: i18n `approvals.history.REMIND` (ar, en). Open: a line of the daily scan says "by the system" (today only
+SKIP and ESCALATE do); history label by `acted_as` instead of the `reason` codes; per step "reminded on … by …" from the REMIND lines of the round; the buttons from
 `can_cancel` / `can_return` / `can_resubmit` instead of the rules copied in `RequestDetailPage` (HR with `cancel_any` gets
 the cancel button there too). MSW mock: the three flags, `acted_as`, a REMIND line on remind.
 
@@ -181,7 +181,8 @@ fact names. Map the three save codes to the leaf they name. MSW mock for the end
   backend/crates/payroll/src/inputs.rs (one audit action name).
 
 - Slice 6 A3 (orch dispatch 2026-12-28): backend/migrations/0120_approval_history_remind.sql + AREA.md row;
-  backend/crates/reports/{src/request_print.rs, tests/all_requests_db.rs}; one issue file for claude-web.
+  backend/crates/reports/{src/request_print.rs, tests/all_requests_db.rs}; one issue file;
+  packages/i18n/locales/{ar,en}/approvals.json (one key) + web/src/modules/approvals/historyPeople.test.tsx (orch, 2026-12-28).
 
 ## Acceptance criteria (slice 1)
 - [ ] Levels 1–5 resolve up the line; a missing level goes to HR admin (`no_actor`) or is skipped with SKIP —
