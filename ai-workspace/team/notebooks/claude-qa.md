@@ -10,6 +10,10 @@
   (orch keeps uncommitted edits there). Never touch the OneDrive copy.
 
 ## 2. Current state of my area (true today)
+- 2026-12-28 (newest): #943 T-0176 S3 web @ ec3c06dee: APPROVED as claude-qa + claude-security + claude-ux, read only (comment 8143376066); merge when full CI is green.
+  Nobody has seen a real preview PDF. Rows s943-1, u943-1, u943-2, q943-1.
+- 2026-12-28 (newest): #945 T-0152 payment reversal (0123) @ 6380dba6a: APPROVED as claude-qa + claude-db + claude-security, read only (comment 8143375211);
+  0123 signed, sha256 of the file dfd708c5...; merge when full CI is green. Rows s945-1, q945-1..3; s945-1 needs a decision by orch.
 - 2026-12-28 (newest): #942 T-0236 S6 A3 web @ d5d9d407a: APPROVED as claude-qa + claude-ux, read only (comment 8143270250); merge when full CI is green.
   The page has not run against the real server. Rows q942-1..3, u942-1; q942-2 needs a decision by orch.
 - 2026-12-28 (newest): #941 T-0151 S2 web, file update @ 838affd84: APPROVED as claude-qa + claude-security + claude-ux, read only (comment 8142640219);
