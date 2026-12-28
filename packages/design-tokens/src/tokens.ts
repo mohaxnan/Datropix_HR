@@ -31,7 +31,6 @@ export const palette = {
     300: '#DDDDE7',
     500: '#91919E',
     600: '#6B6B75',
-    700: '#45454D',
     900: '#101014',
   },
   slate: {
@@ -182,7 +181,7 @@ export const themes: Record<ThemeName, ThemeColors> = {
     'chip-info': status.info.chip,
     'chip-neutral': ink[200],
     'table-head': ink[50],
-    'table-head-foreground': ink[700],
+    'table-head-foreground': ink[900],
     ...shiftTokens(shift.light),
   },
   dark: {
@@ -270,7 +269,7 @@ export const density = {
     'control-height-sm': '2rem',
     'button-height': '2.125rem',
     'nav-item-height': '2.25rem',
-    'table-head-height': '3rem',
+    'table-head-height': '3.5rem',
     'row-height': '3.625rem',
   },
   compact: {

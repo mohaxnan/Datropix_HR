@@ -109,14 +109,15 @@ export function NavLinks({ currentPath, closed = false, onNavigate }: NavLinksPr
   const position = positionOf([...groups, ...foot], currentPath);
   const entryProps = { position, closed, onNavigate };
   return (
-    <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col">
-      {/* Longer than the window: it scrolls here, and the foot stays in sight. */}
-      <div className="flex min-h-0 flex-1 flex-col gap-1.5 overflow-y-auto overscroll-contain px-3 pt-4.5 pb-2">
+    // The foot stands at the bottom; in a window too low for the whole menu (a phone on its side, a high zoom) all of
+    // it scrolls.
+    <nav aria-label={t('nav.label')} className="flex min-h-0 flex-1 flex-col overflow-x-hidden overflow-y-auto overscroll-contain">
+      <div className="flex flex-col gap-1.5 px-3 pt-4.5 pb-2">
         {groups.map((group, index) => (
           <Group key={group.labelKey ?? index} group={group} first={index === 0} {...entryProps} />
         ))}
       </div>
-      <div className="shrink-0 border-t border-sidebar-border px-3 py-2">
+      <div className="mt-auto border-t border-sidebar-border px-3 py-2">
         {foot.map((group, index) => (
           <Group key={index} group={group} first {...entryProps} />
         ))}

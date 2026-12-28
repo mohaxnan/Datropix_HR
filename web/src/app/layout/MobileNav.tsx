@@ -27,7 +27,7 @@ export function MobileNav({ currentPath }: { currentPath: string }) {
           <SheetTitle className="text-lg font-semibold text-brand">{t('app.productName')}</SheetTitle>
         </div>
         <TodayDate placement="menu" />
-        {/* As high as the window: a longer menu scrolls inside, between the title and the foot. */}
+        {/* As high as the window: a longer menu scrolls inside, under the title. */}
         <NavLinks currentPath={currentPath} onNavigate={() => setOpen(false)} />
       </SheetContent>
     </Sheet>

@@ -46,7 +46,8 @@
 /* The table look of every list (T-0278 S1), given by the header row (`<thead className="bg-muted …">`): pages keep
    their markup. Small tables inside a card or a dialog have no such header and stay as they are. Not in a layer, so
    that it wins over the alignment utilities of the cells. A table with sizes of its own sets `data-own-rows`. */
-table > thead.bg-muted {
+table > thead.bg-muted,
+table > thead.bg-muted th.bg-muted {
   background-color: var(--color-table-head);
   color: var(--color-table-head-foreground);
 }
