@@ -1,4 +1,5 @@
 import { UsersIcon } from 'lucide-react';
+import { badgeVariants } from '@/components/ui/badge';
 import { InlineMessage } from '@/components/ui/field';
 import { useApiClient } from '@/lib/api';
 import { useApiLoad } from '@/lib/apiResult';
@@ -35,7 +36,7 @@ export function PayGroupBadge({ run, groups }: { run: Pick<PayrollRun, 'legal_en
   const groupName = useGroupName();
   if (!showsRunGroup(run, groups)) return null;
   return (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-badge border border-border bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
+    <span className={badgeVariants({ className: 'max-w-full' })}>
       <UsersIcon className="size-3.5 shrink-0" aria-hidden="true" />
       <span className="sr-only">{t('groups.badge')}: </span>
       <bdi className="max-w-48 truncate">{groupName(run.pay_group)}</bdi>

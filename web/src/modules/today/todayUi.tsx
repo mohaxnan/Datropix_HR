@@ -2,6 +2,7 @@ import { CalendarClockIcon, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { Link } from '@/app/router';
 import { ApiFailureState, EmptyState, LoadingState, StaleNotice } from '@/components/states';
+import { badgeVariants } from '@/components/ui/badge';
 import type { LoadState } from '@/lib/apiResult';
 import { useTodayCivilDate } from '@/lib/date';
 import { cn } from '@/lib/utils';
@@ -56,20 +57,7 @@ export const linkClasses =
 
 /** A count chip in a card header: text, never colour alone. */
 export function CountChip({ children, tone = 'muted' }: { children: ReactNode; tone?: 'muted' | 'warning' | 'danger' }) {
-  return (
-    <span
-      className={cn(
-        'inline-flex items-center whitespace-nowrap rounded-badge border px-2 py-0.5 text-xs font-medium tabular-nums',
-        tone === 'danger'
-          ? 'border-danger-border bg-danger-bg text-danger-fg'
-          : tone === 'warning'
-            ? 'border-warning-border bg-warning-bg text-warning-fg'
-            : 'border-border bg-muted text-muted-foreground',
-      )}
-    >
-      {children}
-    </span>
-  );
+  return <span className={badgeVariants({ tone })}>{children}</span>;
 }
 
 interface TodayCardProps<T> {

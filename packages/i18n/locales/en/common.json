@@ -27,10 +27,10 @@
     "label": "Main navigation",
     "openMenu": "Menu",
     "close": "Close",
-    "home": "Today",
+    "home": "Home",
     "tasks": "Tasks",
     "tasksBadge": "({{n}} overdue or due today)",
-    "reports": "Reports",
+    "reports": "Analytics",
     "me": {
       "group": "My self-service",
       "home": "My page",
@@ -53,7 +53,9 @@
       "custody": "Custody",
       "custodyRequests": "Custody requests",
       "discipline": "Violations and penalties",
-      "letters": "Employee letters"
+      "letters": "Employee letters",
+      "list": "Employee list",
+      "loans": "Loans"
     },
     "approvals": {
       "group": "Requests",
@@ -73,7 +75,7 @@
       "admin": "Leave types and holidays"
     },
     "time": {
-      "group": "Attendance",
+      "group": "Attendance and leave",
       "mine": "My attendance",
       "board": "Daily attendance",
       "punches": "Punches",
@@ -86,13 +88,12 @@
       "overtime": "Overtime requests"
     },
     "payroll": {
-      "group": "Payroll",
+      "group": "Payroll run",
       "month": "Payroll month",
       "runs": "Payroll runs",
       "corrections": "Payslip corrections",
       "names": "Addition and deduction names",
-      "loans": "Loans",
-      "eos": "End of service"
+      "eos": "Final settlement"
     },
     "admin": {
       "group": "Company admin",
@@ -103,7 +104,13 @@
       "letterTemplates": "Letter templates",
       "alerts": "Alert settings",
       "roles": "Roles and permissions"
-    }
+    },
+    "collapse": "Collapse the menu",
+    "expand": "Expand the menu",
+    "sectionPages": "{{section}} pages",
+    "poweredBy": "Powered by",
+    "maker": "Datropix",
+    "path": "Page path"
   },
   "notifications": {
     "bell": "Notifications",
@@ -187,5 +194,8 @@
     "movedTo": "{{name}}: column {{n}} of {{of}}",
     "shownNow": "Column {{name}} is shown",
     "hiddenNow": "Column {{name}} is hidden"
+  },
+  "money": {
+    "sar": "SAR"
   }
 }

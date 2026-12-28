@@ -476,8 +476,8 @@ describe('self-service navigation', () => {
     const { client } = mockApi([], { roles: ['hr_admin', 'employee'] });
     renderScreen(<App />, { client });
     const nav = (await screen.findAllByRole('navigation', { name: 'القائمة الرئيسية' }))[0]!;
-    expect(within(nav).getByRole('link', { name: 'اليوم' })).toHaveAttribute('href', '/');
-    expect(within(nav).getByRole('link', { name: 'صفحتي' })).toHaveAttribute('href', '/me');
+    expect(within(nav).getByRole('link', { name: 'الرئيسية' })).toHaveAttribute('href', '/');
+    expect(within(nav).getByRole('link', { name: 'خدماتي' })).toHaveAttribute('href', '/me');
     expect(within(nav).getByRole('link', { name: 'الموظفون' })).toBeInTheDocument();
   });
 });

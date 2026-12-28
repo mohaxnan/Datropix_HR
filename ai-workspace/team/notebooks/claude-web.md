@@ -2091,3 +2091,10 @@
 - Preview: the tab is opened inside the click (`window.open('')`), then gets the blob; blocked → download. Headless Chromium has no PDF
   viewer, there the tab receives a download.
 - Not done: numbering page (q916-6), changing who may ask (w176-1). S4 = request dialog and lists.
+
+## 2026-12-29 — T-0278 S1: page frame (branch `task/T-0278-s1-frame`)
+- The navigation is data: `web/src/app/layout/navModel.ts`. A new page = one line in its section's `pages` (it becomes a tab).
+- Look of every page comes from tokens, `badgeVariants`, `Button`, and the table rules in `globals.css` keyed on `thead.bg-muted`.
+- New text size `text-control` (13 px): a new `text-*` token must also be named in `lib/utils.ts`, or tailwind-merge takes it for a colour.
+- Riyal: the word stays in the DOM as `sr-only`, so `toHaveTextContent('1,250.00 ر.س')` still holds; `getByText` on the joined text does not.
+- The loans module still has its own money part with the letters (locked by the loans branch): swap it to `Riyal` there.
