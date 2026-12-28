@@ -3,7 +3,7 @@
 | Field | Value |
 |-------|-------|
 | Phase | Phase 4 — Core HR (parity slices) · `phases/ROADMAP_CORE_HR.md`, Payroll |
-| Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28, on real server data |
+| Deliverable | The payroll pages look and work as in the prototype the Owner approved on 2026-12-28 and, with loans and settings (v5), on 2026-12-29, on real server data |
 | Role | claude-web (S1–S6); claude-backend (S0); claude-db if S0 needs a migration |
 | Owner | _(unclaimed)_ |
 | Status | BACKLOG — first job on 2027-01-02, before every other slice |
@@ -13,7 +13,7 @@
 | Reviewer | claude-qa, claude-ux for the comparison with the design; the Owner sees every slice in the demo |
 | Branch | task/T-0278-s<N>-<slug> |
 | Created / Started / Done | 2026-12-28 / — / — |
-| Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The builder reads it first; nothing from it is copied here. |
+| Source | Approved prototype, acceptance list, pictures and design values: (private: Datropix_HR-private/ai-workspace/knowledge/design/payroll-run-prototype-v3/ACCEPTANCE.md). The approved picture is the v5 file named there. The builder reads both first, and the Owner's words in `knowledge/jisr/live/26-owner-handover.md`; nothing from them is copied here. |
 
 ## Goal
 A payroll officer runs the month on the screen the Owner approved, with every button working. This card replaces the page design
@@ -25,6 +25,7 @@ of T-0244 ("our own design"); the server rules of T-0244 stay as they are.
 - One calculation and one set of people behind both table views. The web adds up nothing that the server already gives.
 - The prototype's code is not product code: build with our components, generated client, i18n (AR / EN, RTL / LTR) and existing
   dialogs. Its sample numbers are not pay rules.
+- Money shows the new Saudi riyal symbol, not the letters.
 - No dead button. A section we do not have is hidden. Nothing that can be reached today becomes unreachable.
 - Rights and server refusals stay: read, manage, edit amounts, reopen, own salary, a sent run is closed to edits.
 - Before the Owner sees a slice: our page and the design side by side at the same size, with the differences fixed or listed.
